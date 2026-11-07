@@ -6,6 +6,7 @@ from starlette.datastructures import UploadFile
 
 from .. import clients as client_svc
 from .. import content as content_svc
+from .. import image_jobs as job_svc
 from .. import images as image_svc
 from ..db import get_session
 from ..errors import BusinessError
@@ -15,7 +16,7 @@ from .content_views import _item_page
 
 router = APIRouter(include_in_schema=False)
 templates.env.globals.update(IMAGE_TEMPLATES=image_svc.TEMPLATES, IMAGE_SIZES=image_svc.SIZES,
-                             illustration_prompt=image_svc.illustration_prompt,
+                             IMAGE_DRAWABLE=job_svc.DRAWABLE, image_worker_note=job_svc.worker_note,
                              can_download=image_svc.can_download)
 
 
@@ -43,6 +44,11 @@ async def image_create(request: Request, item_id: int, user: User = Depends(web_
     form = await checked_form(request)
     fields = {k: v for k, v in form.items() if isinstance(v, str)}
     try:
+        if fields.get("action") == "codex":
+            job_svc.queue(session, user, item_id, fields.get("template", ""), form.getlist("sizes"),
+                          fields.get("headline", ""), fields.get("subline", ""), fields.get("tag", ""),
+                          fields.get("show_phone") == "1", fields.get("note", ""))
+            return RedirectResponse(f"/bai/{item_id}#anh", status_code=303)
         reuse = fields.get("reuse_from", "")
         image_svc.create_images(
             session, user, item_id, fields.get("template", ""), form.getlist("sizes"), fields.get("headline", ""),
@@ -54,6 +60,14 @@ async def image_create(request: Request, item_id: int, user: User = Depends(web_
         session.rollback()
         return _item_page(request, session, user, item_id, http_status=400, image_error=e.message, image_form=fields)
     return RedirectResponse(f"/bai/{item_id}#anh", status_code=303)
+
+
+@router.post("/viec-anh/{job_id}/huy")
+async def image_job_cancel(request: Request, job_id: int, user: User = Depends(web_user),
+                           session: Session = Depends(get_session)):
+    await checked_form(request)
+    item = job_svc.cancel(session, user, job_id)
+    return RedirectResponse(f"/bai/{item.id}#anh", status_code=303)
 
 
 @router.post("/anh/{image_id}/xoa")

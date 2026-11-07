@@ -29,8 +29,19 @@ Mở bài trong **Lịch nội dung** → mục **Ảnh đăng kèm**:
 Chọn một hoặc nhiều cỡ: **Vuông 1080×1080** (Facebook, Zalo), **Dọc 1080×1350**, **Ngang 1200×630** (ảnh đại diện
 bài web, Google Business). Muốn đổi chữ hay thêm cỡ thì chọn **Dùng lại ảnh chụp đã tải**, khỏi tải lại.
 
-Chưa có ảnh minh họa: mở **Nhờ ChatGPT vẽ ảnh nền**, chép yêu cầu sang ChatGPT (gói đang dùng), tải ảnh về rồi chọn ở
-ô Ảnh 1 với mẫu Mẹo / bài viết.
+## Nhờ Codex vẽ ảnh nền (tự động)
+
+Chưa có ảnh chụp cho mẫu **Mẹo / bài viết** hoặc **Ưu đãi**: điền chữ, chọn cỡ, bấm **Nhờ Codex vẽ ảnh nền rồi ghép**.
+Codex trên Z2 vẽ bằng công cụ image_gen của gói ChatGPT (không tốn API), theo tiêu đề và các mục của bài, không có
+chữ trong ảnh. Vẽ xong (thường 2–5 phút) app tự ghép chữ, logo, hotline vào mẫu ở mọi cỡ đã chọn. Ô **Dặn Codex khi vẽ**
+dùng khi muốn cảnh cụ thể.
+
+- Vẽ ảnh luôn do Codex làm, kể cả khi bài viết bằng Claude: Claude trên Z2 không có công cụ vẽ ảnh.
+- Mẫu Sản phẩm và Trước và sau không nhờ vẽ được: phải là ảnh chụp thật.
+- Bài đã gửi duyệt trong lúc Codex đang vẽ thì app không ghép nữa, báo lỗi để anh đưa về nháp rồi nhờ lại.
+- Ảnh Codex vẽ cũng phải duyệt cùng bài như mọi ảnh khác.
+- Việc vẽ chạy chung dòng cron máy Codex `scripts/may_ai.py --may codex` (xem `docs/MAY-VIET-BAI.md`), không cần cài
+  thêm gì. Codex trên Z2 phải đang đăng nhập gói ChatGPT có công cụ vẽ ảnh.
 
 ## Quy tắc
 

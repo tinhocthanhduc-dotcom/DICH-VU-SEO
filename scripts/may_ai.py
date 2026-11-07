@@ -6,6 +6,7 @@ Chạy trên máy Z2 (không chạy trong Docker), chỉ dùng thư viện có s
     */5 * * * * python3 ~/DICH-VU-SEO/scripts/may_ai.py --may claude >> ~/may-ai-claude.log 2>&1
 Mỗi lần chạy hỏi app có bài nào giao cho máy này mỗi 30 giây trong ~4,5 phút, đưa yêu cầu cho `codex exec`
 (chỉ đọc) hoặc `claude -p`, rồi gửi bài về app. Bài về ở trạng thái Có nháp, người vẫn phải duyệt như thường.
+Máy codex còn nhận việc vẽ ảnh nền (scripts/ve_anh_z2.py), máy claude thì không vì Claude không vẽ được ảnh.
 
 Khóa đọc từ ~/.dichvuseo-ai-key (chmod 600), trùng với AI_WORKER_KEY trong deploy/.env.
 App ở http://127.0.0.1:8020 (đổi bằng SEO_AI_URL). Xem docs/MAY-VIET-BAI.md.
@@ -24,6 +25,11 @@ import urllib.error
 import urllib.request
 from datetime import datetime
 from pathlib import Path
+
+try:  # chạy bằng `python3 scripts/may_ai.py` hoặc import trong test
+    import ve_anh_z2
+except ImportError:
+    from scripts import ve_anh_z2
 
 HOME = Path.home()
 CHO_GIAY = int(os.environ.get("SEO_CODEX_TIMEOUT", "600"))   # một bài tối đa 10 phút
@@ -173,6 +179,8 @@ def main(argv=None) -> int:
     while True:
         try:
             mot_luot(may)
+            if may == "codex":  # chỉ Codex vẽ được ảnh (image_gen của gói ChatGPT)
+                ve_anh_z2.mot_luot(call, codex_bin(), log)
         except LoiApp as exc:
             log(str(exc))
             if exc.code in (401, 404):

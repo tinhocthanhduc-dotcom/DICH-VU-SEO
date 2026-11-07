@@ -35,7 +35,8 @@ Bản đề xuất kiến trúc và lộ trình: https://claude.ai/artifact/1MsW
   từng khách. Chữ dài tự xuống dòng và thu nhỏ.
 - Ảnh gắn với bài nên được **duyệt hai lớp cùng bài**; chỉ tải về để đăng khi khách đã duyệt. Chữ trên ảnh ghi giá
   hay hứa số phút mà khách cấm thì không cho tạo.
-- Bài web lên WordPress kèm ảnh đại diện. Có sẵn yêu cầu để ChatGPT vẽ ảnh nền không chữ. Hướng dẫn: `docs/LAM-ANH.md`.
+- Bài web lên WordPress kèm ảnh đại diện. **Nhờ Codex vẽ ảnh nền**: Codex trên Z2 (gói ChatGPT, không tốn API) vẽ ảnh
+  không chữ theo nội dung bài, app tự ghép vào mẫu. Hướng dẫn: `docs/LAM-ANH.md`.
 
 ## Sắp làm
 

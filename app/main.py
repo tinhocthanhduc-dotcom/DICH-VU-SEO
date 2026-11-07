@@ -13,6 +13,8 @@ from .web import content_views  # noqa: E402
 app.include_router(content_views.router)
 from .web import image_views  # noqa: E402
 app.include_router(image_views.router)
+from . import image_ai_api  # noqa: E402
+app.include_router(image_ai_api.router)
 from . import ai_api  # noqa: E402
 app.include_router(ai_api.router)
 app.mount("/static", web.static, name="static")
