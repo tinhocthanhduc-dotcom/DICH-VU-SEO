@@ -1,0 +1,52 @@
+{% extends "base.jinja" %}
+{% block title %}Xưởng ảnh{% endblock %}
+{% block content %}
+<div class="head">
+  <h1>Xưởng ảnh</h1>
+  <a class="button" href="/xuong-anh/moi{% if client_id %}?khach={{ client_id }}{% endif %}">Làm ảnh mới</a>
+</div>
+<p class="muted">Làm ảnh ngoài bài, theo từng khách. Duyệt xong ảnh vào Thư viện của khách và dùng lại được ở mọi bài, không phải duyệt riêng ảnh nữa.</p>
+
+<form method="get" class="filters">
+  <select name="khach"><option value="">Tất cả khách</option>{% for c in clients %}<option value="{{ c.id }}" {% if c.id == client_id %}selected{% endif %}>{{ c.code }} {{ c.name }}</option>{% endfor %}</select>
+  <select name="trang_thai"><option value="">Mọi bước</option>{% for k, v in MEDIA_STATUSES.items() %}<option value="{{ k }}" {% if k == status %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+  <button>Lọc</button>
+</form>
+
+{% if new_link %}
+<div class="card"><p class="ok">Đã tạo link duyệt. Gửi link này cho khách (Zalo, email); khách mở là xem và duyệt từng ảnh, không cần tài khoản.</p>
+<p><input readonly value="{{ base }}/duyet-anh/{{ new_link }}" onclick="this.select()"></p></div>
+{% endif %}
+{% for r in reviews %}{% if r.token != new_link %}
+<p class="muted">Link đang chờ khách ({{ r.projects | selectattr('status', 'equalto', 'CLIENT_REVIEW') | list | length }} phiếu, tạo {{ r.created_at | vn_time }}): <input readonly value="{{ base }}/duyet-anh/{{ r.token }}" onclick="this.select()"></p>
+{% endif %}{% endfor %}
+
+{% if rows %}
+<form method="post" action="/xuong-anh/gui-khach">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="client_id" value="{{ client_id or '' }}">
+  <div class="table-wrap"><table>
+    <tr><th><input type="checkbox" onclick="for (const b of document.querySelectorAll('input[name=ids]')) b.checked = this.checked"></th><th>Ảnh</th><th>Phiếu</th><th>Khách</th><th>Bước</th><th>Cập nhật</th></tr>
+    {% for p in rows %}{% set pv = p.assets | selectattr('kind', 'equalto', 'ANH') | list %}
+    <tr>
+      <td><input type="checkbox" name="ids" value="{{ p.id }}"></td>
+      <td>{% if pv %}<img src="/media/{{ pv[0].id }}" alt="" loading="lazy" style="width:72px;border-radius:6px">{% else %}<span class="muted">chưa ghép</span>{% endif %}</td>
+      <td><a href="/xuong-anh/{{ p.id }}">{{ p.headline or p.source_title }}</a><br><span class="muted">{{ MEDIA_SOURCES[p.source_type] }} · {{ IMAGE_TEMPLATES[p.template][0] }}</span></td>
+      <td class="nowrap">{{ p.client.code }}</td>
+      <td><span class="tag st-{{ {'DRAFT':'draft','TEAM_OK':'team_ok','CLIENT_REVIEW':'client_review','CHANGES':'changes','DONE':'approved'}[p.status] }}">{{ MEDIA_STATUSES[p.status] }}</span></td>
+      <td class="nowrap">{{ p.updated_at | vn_time }}</td>
+    </tr>
+    {% endfor %}
+  </table></div>
+  <div class="actions wrap" style="margin-top:12px">
+    <button formaction="/xuong-anh/ghep-loat" class="secondary-btn">Ghép thử các phiếu đã chọn</button>
+    {% if user.is_owner %}
+    <button name="action" value="team_ok" class="secondary-btn">Nhóm duyệt các phiếu đã chọn</button>
+    {% if client_id %}<button name="action" value="send">Tạo một link gửi khách duyệt (phiếu Nhóm đã duyệt)</button>{% else %}<span class="muted">Lọc theo một khách để gửi link duyệt gộp.</span>{% endif %}
+    {% endif %}
+  </div>
+</form>
+{% else %}
+<p class="muted">Chưa có phiếu nào.</p>
+{% endif %}
+{% endblock %}

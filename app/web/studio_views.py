@@ -1,0 +1,300 @@
+"""Trang Xưởng ảnh (làm ảnh ngoài bài, theo khách), Thư viện, và trang khách duyệt nhiều ảnh qua một link."""
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .. import clients as client_svc
+from .. import image_jobs as job_svc
+from .. import studio
+from ..db import get_session
+from ..errors import BusinessError
+from ..images import MAX_UPLOAD
+from ..models import (ASSET_KINDS, ASSET_STATUSES, MEDIA_PURPOSES, MEDIA_SOURCES, MEDIA_STATUSES,
+                      ContentItem, MediaAsset, MediaReview, User, WebConnection)
+from . import checked_form, form_data, render, templates, web_user
+from .image_views import _file, _image_response
+
+router = APIRouter(include_in_schema=False)
+templates.env.globals.update(MEDIA_SOURCES=MEDIA_SOURCES, MEDIA_PURPOSES=MEDIA_PURPOSES,
+                             MEDIA_STATUSES=MEDIA_STATUSES, ASSET_KINDS=ASSET_KINDS, ASSET_STATUSES=ASSET_STATUSES,
+                             project_worker_note=job_svc.project_worker_note)
+
+
+def _back(url: str) -> RedirectResponse:
+    return RedirectResponse(url, status_code=303)
+
+
+def _int(value) -> int | None:
+    return int(value) if str(value or "").isdigit() else None
+
+
+# ---------- Danh sách phiếu, tạo phiếu ----------
+
+@router.get("/xuong-anh", response_class=HTMLResponse)
+def studio_list(request: Request, khach: str = "", trang_thai: str = "", link: str = "",
+                user: User = Depends(web_user), session: Session = Depends(get_session)):
+    clients = client_svc.list_clients(session, user)
+    client_id = _int(khach)
+    rows = studio.list_projects(session, user, client_id, trang_thai if trang_thai in MEDIA_STATUSES else "")
+    reviews = []
+    if client_id:
+        client_svc.get_client(session, user, client_id)
+        reviews = [r for r in session.scalars(select(MediaReview).where(MediaReview.client_id == client_id)
+                                              .order_by(MediaReview.id.desc()).limit(10)).all()
+                   if any(p.status == "CLIENT_REVIEW" for p in r.projects)]
+    base = str(request.base_url).rstrip("/")
+    return render(request, "studio_list.jinja", user, clients=clients, rows=rows, client_id=client_id,
+                  status=trang_thai, reviews=reviews, base=base, new_link=link)
+
+
+@router.get("/xuong-anh/moi", response_class=HTMLResponse)
+def studio_new(request: Request, khach: str = "", nguon: str = "SAN_PHAM", q: str = "",
+               user: User = Depends(web_user), session: Session = Depends(get_session)):
+    clients = client_svc.list_clients(session, user)
+    client_id = _int(khach) or (clients[0].id if len(clients) == 1 else None)
+    client = client_svc.get_client(session, user, client_id) if client_id else None
+    nguon = nguon if nguon in MEDIA_SOURCES else "SAN_PHAM"
+    ctx = dict(clients=clients, client=client, nguon=nguon, q=q, products=None, product_error="", items=[],
+               has_web=False)
+    if client and nguon == "SAN_PHAM":
+        ctx["has_web"] = session.get(WebConnection, client.id) is not None
+        if ctx["has_web"]:
+            try:
+                ctx["products"] = studio.products(session, user, client.id, q)
+            except BusinessError as e:
+                ctx["product_error"] = e.message
+    if client and nguon == "BAI_VIET":
+        ctx["items"] = session.scalars(select(ContentItem).where(ContentItem.client_id == client.id)
+                                       .order_by(ContentItem.id.desc()).limit(100)).all()
+    return render(request, "studio_new.jinja", user, **ctx)
+
+
+@router.post("/xuong-anh/moi")
+async def studio_create(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    form = await form_data(request)
+    p = studio.create_project(session, user, _int(form.get("client_id")) or 0, form.get("source_type", ""),
+                              form.get("title", ""), form.get("text", ""), _int(form.get("content_id")),
+                              form.get("purpose", "FACEBOOK"))
+    return _back(f"/xuong-anh/{p.id}")
+
+
+@router.post("/xuong-anh/san-pham")
+async def studio_from_products(request: Request, user: User = Depends(web_user),
+                               session: Session = Depends(get_session)):
+    form = await checked_form(request)
+    chosen = []
+    for pid in form.getlist("ids"):
+        pid = str(pid)
+        chosen.append({k: str(form.get(f"{k}_{pid}", "")) for k in ("name", "text", "image", "url")} | {"id": pid})
+    client_id = _int(form.get("client_id")) or 0
+    made = studio.create_from_products(session, user, client_id, chosen, str(form.get("purpose", "FACEBOOK")))
+    if len(made) == 1:
+        return _back(f"/xuong-anh/{made[0].id}")
+    return _back(f"/xuong-anh?khach={client_id}&trang_thai=DRAFT")
+
+
+@router.post("/xuong-anh/ghep-loat")
+async def studio_batch_preview(request: Request, user: User = Depends(web_user),
+                               session: Session = Depends(get_session)):
+    """Ghép thử nhiều phiếu một lúc (sau khi làm hàng loạt sản phẩm), phiếu nào thiếu ảnh thì bỏ qua."""
+    form = await checked_form(request)
+    client_id = _int(form.get("client_id")) or ""
+    for pid in form.getlist("ids"):
+        if str(pid).isdigit():
+            p = studio.get_project(session, user, int(pid))
+            try:
+                studio.render_preview(session, p, user.full_name)
+                session.commit()
+            except BusinessError:
+                session.rollback()
+    return _back(f"/xuong-anh?khach={client_id}")
+
+
+@router.post("/xuong-anh/gui-khach")
+async def studio_send(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    form = await checked_form(request)
+    client_id = _int(form.get("client_id")) or 0
+    if form.get("action") == "team_ok":
+        for pid in form.getlist("ids"):
+            if str(pid).isdigit():
+                try:
+                    studio.team_approve(session, user, int(pid))
+                except BusinessError as e:
+                    if e.status != 400:
+                        raise
+                    session.rollback()
+        return _back(f"/xuong-anh?khach={client_id}")
+    review = studio.send_to_client(session, user, client_id, [int(x) for x in form.getlist("ids") if str(x).isdigit()])
+    return _back(f"/xuong-anh?khach={client_id}&link={review.token}")
+
+
+# ---------- Một phiếu ----------
+
+def _project_page(request, session, user, project_id, http_status=200, **extra):
+    p = studio.get_project(session, user, project_id)
+    return render(request, "studio_project.jinja", user, http_status=http_status, p=p,
+                  suggestions=studio.suggestions(p), checks=studio.checks(p), previews=studio.previews(p),
+                  raw=studio.raw_choices(session, p.client_id), editable=p.status in studio.EDITABLE,
+                  ready=studio.ready_to_send(p), **extra)
+
+
+@router.get("/xuong-anh/{project_id}", response_class=HTMLResponse)
+def studio_project(request: Request, project_id: int, user: User = Depends(web_user),
+                   session: Session = Depends(get_session)):
+    return _project_page(request, session, user, project_id)
+
+
+@router.post("/xuong-anh/{project_id}/luu")
+async def studio_save(request: Request, project_id: int, user: User = Depends(web_user),
+                      session: Session = Depends(get_session)):
+    form = await checked_form(request)
+    fields = {k: v for k, v in form.items() if isinstance(v, str)}
+    fields["sizes"] = [str(s) for s in form.getlist("sizes")]
+    fields["show_phone"] = "1" if fields.get("show_phone") == "1" else ""
+    try:
+        studio.update_project(session, user, project_id, fields, await _file(form, "photo1"),
+                              await _file(form, "photo2"))
+        action = fields.get("action", "")
+        if action == "preview":
+            studio.preview(session, user, project_id)
+        elif action == "codex":
+            job_svc.queue_project(session, user, project_id, fields.get("note", ""))
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _project_page(request, session, user, project_id, http_status=400, error=e.message, form=fields)
+    return _back(f"/xuong-anh/{project_id}#ket-qua")
+
+
+def _step(fn):
+    async def handler(request: Request, project_id: int, user: User = Depends(web_user),
+                      session: Session = Depends(get_session)):
+        form = await form_data(request)
+        try:
+            out = fn(session, user, project_id, form)
+        except BusinessError as e:
+            if e.status != 400:
+                raise
+            session.rollback()
+            return _project_page(request, session, user, project_id, http_status=400, error=e.message)
+        return _back(out if isinstance(out, str) else f"/xuong-anh/{project_id}")
+    return handler
+
+
+router.post("/xuong-anh/{project_id}/nhom-duyet")(_step(lambda s, u, i, f: studio.team_approve(s, u, i)))
+router.post("/xuong-anh/{project_id}/ve-dang-lam")(_step(lambda s, u, i, f: studio.back_to_draft(s, u, i)))
+router.post("/xuong-anh/{project_id}/duyet-thay")(
+    _step(lambda s, u, i, f: studio.approve_on_behalf(s, u, i, f.get("note", ""))))
+router.post("/xuong-anh/{project_id}/ban-moi")(
+    _step(lambda s, u, i, f: f"/xuong-anh/{studio.duplicate(s, u, i).id}"))
+router.post("/xuong-anh/{project_id}/xoa")(
+    _step(lambda s, u, i, f: f"/xuong-anh?khach={studio.delete_project(s, u, i)}"))
+router.post("/xuong-anh/{project_id}/gui-khach")(
+    _step(lambda s, u, i, f: "/xuong-anh?khach={0}&link={1}".format(
+        studio.get_project(s, u, i).client_id,
+        studio.send_to_client(s, u, studio.get_project(s, u, i).client_id, [i]).token)))
+
+
+@router.post("/xuong-anh/viec-anh/{job_id}/huy")
+async def studio_job_cancel(request: Request, job_id: int, user: User = Depends(web_user),
+                            session: Session = Depends(get_session)):
+    await checked_form(request)
+    return _back(f"/xuong-anh/{job_svc.cancel_project_job(session, user, job_id)}")
+
+
+# ---------- File ảnh ----------
+
+@router.get("/media/{asset_id}")
+def media_view(asset_id: int, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    return _image_response(studio.get_asset(session, user, asset_id).file)
+
+
+@router.get("/media/{asset_id}/tai")
+def media_download(asset_id: int, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    a = studio.get_asset(session, user, asset_id)
+    if not studio.can_download(a):
+        raise BusinessError("NOT_APPROVED", "Ảnh chưa được khách duyệt, chưa tải về để đăng được.", status=403)
+    return _image_response(a.file, studio.download_name(a))
+
+
+# ---------- Thư viện ----------
+
+@router.get("/thu-vien", response_class=HTMLResponse)
+def library(request: Request, khach: str = "", loai: str = "ANH", q: str = "", cu: str = "",
+            user: User = Depends(web_user), session: Session = Depends(get_session)):
+    clients = client_svc.list_clients(session, user)
+    client_id = _int(khach) or (clients[0].id if clients else None)
+    loai = loai if loai in ASSET_KINDS else "ANH"
+    rows = studio.library(session, user, client_id, loai, q, cu == "1") if client_id else []
+    return render(request, "library.jinja", user, clients=clients, client_id=client_id, loai=loai, q=q,
+                  show_retired=cu == "1", rows=rows)
+
+
+@router.post("/thu-vien/tai-len")
+async def library_upload(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    form = await checked_form(request)
+    client_id = _int(form.get("client_id")) or 0
+    files = []
+    for f in form.getlist("photos"):
+        if hasattr(f, "read") and getattr(f, "filename", ""):
+            data = await f.read(MAX_UPLOAD + 1)
+            if data:
+                files.append(data)
+    studio.upload_raw(session, user, client_id, files, str(form.get("title", "")))
+    return _back(f"/thu-vien?khach={client_id}&loai=GOC")
+
+
+@router.post("/thu-vien/{asset_id}/sua")
+async def library_edit(request: Request, asset_id: int, user: User = Depends(web_user),
+                       session: Session = Depends(get_session)):
+    form = await form_data(request)
+    a = studio.update_asset(session, user, asset_id, form.get("description", ""), form.get("tags", ""),
+                            form.get("expires_on", ""))
+    return _back(f"/thu-vien?khach={a.client_id}&loai={a.kind}#a{a.id}")
+
+
+@router.post("/thu-vien/{asset_id}/trang-thai")
+async def library_status(request: Request, asset_id: int, user: User = Depends(web_user),
+                         session: Session = Depends(get_session)):
+    form = await form_data(request)
+    a = studio.set_asset_status(session, user, asset_id, form.get("active") == "1")
+    return _back(f"/thu-vien?khach={a.client_id}&loai={a.kind}&cu=1#a{a.id}")
+
+
+# ---------- Khách duyệt nhiều ảnh qua một link ----------
+
+@router.get("/duyet-anh/{token}", response_class=HTMLResponse)
+def media_review(request: Request, token: str, session: Session = Depends(get_session)):
+    request.state.web = True
+    review = studio.review_by_token(session, token)
+    return render(request, "media_review.jinja", None, review=review, token=token)
+
+
+@router.post("/duyet-anh/{token}/{project_id}", response_class=HTMLResponse)
+async def media_review_decide(request: Request, token: str, project_id: int, session: Session = Depends(get_session)):
+    request.state.web = True
+    form = {k: v for k, v in (await request.form()).items() if isinstance(v, str)}
+    try:
+        studio.client_decide(session, token, project_id, form.get("decision") == "approve", form.get("name", ""),
+                             form.get("feedback", ""))
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        review = studio.review_by_token(session, token)
+        return render(request, "media_review.jinja", None, http_status=400, review=review, token=token,
+                      error=e.message, error_id=project_id, form=form)
+    return _back(f"/duyet-anh/{token}#p{project_id}")
+
+
+@router.get("/duyet-anh/{token}/media/{asset_id}")
+def media_review_image(request: Request, token: str, asset_id: int, session: Session = Depends(get_session)):
+    request.state.web = True
+    review = studio.review_by_token(session, token)
+    a = session.get(MediaAsset, asset_id)
+    if a is None or a.project_id not in {p.id for p in review.projects}:
+        raise BusinessError("NOT_FOUND", "Không tìm thấy ảnh.", status=404)
+    return _image_response(a.file)
+

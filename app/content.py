@@ -375,6 +375,8 @@ def approve_on_behalf(session: Session, user: User, item_id: int, note: str) -> 
     item.status = "APPROVED"
     item.review_token = None
     _event(item, user.full_name, "Ghi nhận khách đã duyệt", note or "Khách nội bộ")
+    from .studio import from_content
+    from_content(session, item)
     session.commit()
     return item
 
@@ -413,6 +415,8 @@ def client_decide(session: Session, token: str, approve: bool, name: str, feedba
     if approve:
         item.status = "APPROVED"
         _event(item, f"{name} (khách)", "Khách duyệt qua link", feedback)
+        from .studio import from_content
+        from_content(session, item)
     else:
         if not feedback:
             raise BusinessError("FEEDBACK_REQUIRED", "Anh/chị ghi giúp cần sửa chỗ nào.")
