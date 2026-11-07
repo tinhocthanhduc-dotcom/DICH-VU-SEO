@@ -9,13 +9,14 @@ from .. import clients as client_svc
 from .. import content as content_svc
 from .. import keywords as keyword_svc
 from .. import markdown
+from .. import web_index
 from ..db import get_session
 from ..errors import BusinessError
-from ..models import CHANNELS, CONTENT_STATUSES, WRITERS, KEYWORD_SOURCES, KEYWORD_STATUSES, User, WebConnection
+from ..models import CHANNELS, CONTENT_STATUSES, WRITERS, KEYWORD_SOURCES, KEYWORD_STATUSES, WEB_KINDS, User, WebConnection
 from . import checked_form, form_data, render, templates, web_user
 
 router = APIRouter(include_in_schema=False)
-templates.env.globals.update(WRITERS=WRITERS, CHANNELS=CHANNELS, CONTENT_STATUSES=CONTENT_STATUSES, KEYWORD_STATUSES=KEYWORD_STATUSES,
+templates.env.globals.update(WEB_KINDS=WEB_KINDS, WRITERS=WRITERS, CHANNELS=CHANNELS, CONTENT_STATUSES=CONTENT_STATUSES, KEYWORD_STATUSES=KEYWORD_STATUSES,
                              KEYWORD_SOURCES=KEYWORD_SOURCES, search_link=keyword_svc.search_link)
 templates.env.filters["md"] = markdown.to_html
 templates.env.filters["plain_text"] = markdown.to_text
@@ -123,6 +124,7 @@ def _item_page(request, session, user, item_id, **extra):
                   checks=content_svc.checks(item), review_url=review_url,
                   has_web=session.get(WebConnection, item.client_id) is not None,
                   editable=item.status in content_svc.EDITABLE, worker_seen=content_svc.worker_seen(session, content_svc.writer_of(item)),
+                  matches=web_index.similar(session, item.client_id, item.title, exclude_item_id=item.id),
                   now=datetime.now(timezone.utc), **extra)
 
 
@@ -186,6 +188,37 @@ async def connection_save(request: Request, client_id: int, user: User = Depends
         return render(request, "connection.jinja", user, http_status=400, client=client,
                       conn=session.get(WebConnection, client.id), error=e.message, form=form)
     return _back(f"/khach-hang/{client_id}/ket-noi?ok=Đã lưu và đăng nhập web được với tài khoản {name}.")
+
+
+# ---------- Bài, sản phẩm có sẵn trên web khách ----------
+
+@router.get("/khach-hang/{client_id}/tren-web", response_class=HTMLResponse)
+def web_items_page(request: Request, client_id: int, loai: str = "", q: str = "", ok: str = "",
+                   user: User = Depends(web_user), session: Session = Depends(get_session)):
+    client, rows = web_index.items(session, user, client_id)
+    counts = {k: sum(1 for r in rows if r.kind == k) for k in WEB_KINDS}
+    if loai in WEB_KINDS:
+        rows = [r for r in rows if r.kind == loai]
+    matches = web_index.similar(session, client.id, q, min_score=0.15, limit=10) if q.strip() else None
+    return render(request, "web_items.jinja", user, client=client, rows=rows, counts=counts, loai=loai, q=q,
+                  matches=matches, has_conn=session.get(WebConnection, client.id) is not None, message=ok or None)
+
+
+@router.post("/khach-hang/{client_id}/tren-web/lay-ve")
+async def web_items_sync(request: Request, client_id: int, user: User = Depends(web_user),
+                         session: Session = Depends(get_session)):
+    await form_data(request)
+    try:
+        counts = web_index.sync_client(session, user, client_id)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        client, rows = web_index.items(session, user, client_id)
+        return render(request, "web_items.jinja", user, http_status=400, client=client, rows=rows,
+                      counts={k: sum(1 for r in rows if r.kind == k) for k in WEB_KINDS}, loai="", q="",
+                      matches=None, has_conn=session.get(WebConnection, client.id) is not None, error=e.message)
+    text = ", ".join(f"{n} {WEB_KINDS[k].lower()}" for k, n in counts.items())
+    return _back(f"/khach-hang/{client_id}/tren-web?ok=Đã lấy về {text}.")
 
 
 # ---------- Khách duyệt bài (không cần đăng nhập) ----------

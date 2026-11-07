@@ -1,4 +1,4 @@
-"""Bài viết: lịch tháng, soạn bằng AI (dán tay, không tốn API), duyệt hai lớp, đưa lên web ở dạng nháp.
+"""Bài viết: lịch tháng, máy trên Z2 viết (không tốn API), quét trùng trước khi viết, duyệt hai lớp, đưa lên web ở dạng nháp.
 
 Vòng đời: Ý tưởng → Có nháp → Nhóm đã duyệt → Chờ khách duyệt → (Khách yêu cầu sửa → Có nháp ...) → Đã duyệt
 → Đã lên nháp web / Đã đăng. Không có đường tắt nào đưa bài chưa duyệt lên web.
@@ -9,9 +9,9 @@ from calendar import monthrange
 from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import func, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
-from . import audit, markdown
+from . import audit, markdown, web_index
 from .clients import brand_brief, get_client
 from .errors import BusinessError
 from .models import CHANNELS, WRITERS, Client, ContentEvent, ContentItem, User, WebConnection, WorkerHeartbeat
@@ -53,7 +53,13 @@ def create_item(session: Session, user: User, client_id: int, title: str, channe
     item = ContentItem(client_id=client.id, title=title[:300], channel=channel, planned_date=_parse_date(planned_date),
                        keyword_id=keyword_id, request_note=(request_note or "").strip())
     _event(item, user.full_name, "Tạo ý tưởng")
-    if client.auto_write:  # tự động: bài mới vào hàng chờ, máy trên Z2 tự viết
+    # Quét trùng với bài đang có trên web khách và bài trong app trước khi cho máy viết.
+    web_index.sync_if_stale(session, client)
+    dups = [m for m in web_index.similar(session, client.id, item.title) if m.is_dup]
+    if dups:
+        item.dup_note = "\n".join(f"{m.title} ({m.where})" for m in dups)[:2000]
+        _event(item, "Quét trùng", "Có thể trùng, chưa cho máy viết", item.dup_note)
+    elif client.auto_write:  # tự động: bài mới vào hàng chờ, máy trên Z2 tự viết
         item.ai_status, item.ai_changed_at = "QUEUED", func.now()
         _event(item, user.full_name, f"Tự gửi {WRITERS[client.ai_writer]} viết")
     session.add(item)
@@ -91,9 +97,17 @@ def update_plan(session: Session, user: User, item_id: int, title: str, channel:
     if item.status not in EDITABLE and (title != item.title or channel != item.channel):
         raise BusinessError("LOCKED", "Bài đã gửi duyệt hoặc đã duyệt: muốn đổi tiêu đề hay kênh thì bấm "
                                       "\"Đưa về nháp\" trước.")
+    renamed = title[:300] != item.title
     item.title, item.channel = title[:300], channel
     item.planned_date = _parse_date(planned_date)
     item.request_note = (request_note or "").strip()
+    if renamed and item.dup_note and not item.body and not item.ai_status:
+        # Đổi chủ đề sau cảnh báo trùng: quét lại, hết trùng thì cho máy viết như bài mới.
+        dups = [m for m in web_index.similar(session, item.client_id, item.title, exclude_item_id=item.id) if m.is_dup]
+        item.dup_note = "\n".join(f"{m.title} ({m.where})" for m in dups)[:2000]
+        if not dups and item.client.auto_write:
+            item.ai_status, item.ai_error, item.ai_changed_at = "QUEUED", "", func.now()
+            _event(item, user.full_name, f"Đổi chủ đề, hết trùng: tự gửi {WRITERS[item.client.ai_writer]} viết")
     session.commit()
     return item
 
@@ -134,6 +148,14 @@ def build_prompt(item: ContentItem) -> str:
         ]
     else:
         lines += ["- Câu ngắn, dễ đọc trên điện thoại, 1–3 biểu tượng cảm xúc là đủ, kết bằng lời mời liên hệ."]
+    session = object_session(item)
+    related = web_index.similar(session, item.client_id, item.title, exclude_item_id=item.id, web_only=True) \
+        if session is not None else []
+    if related:
+        lines += ["", "BÀI ĐÃ CÓ TRÊN WEB CỦA KHÁCH (gần chủ đề này):"]
+        lines += [f"- {m.title}: {m.link}" for m in related]
+        lines += ["- Không viết lặp lại nội dung các bài trên; tìm góc khác, trả lời câu hỏi khác.",
+                  "- Nếu thật sự liên quan, có thể mời đọc thêm 1 bài bằng link Markdown [tên bài](link)."]
     lines += [
         "- Không bịa thông tin, con số, giá, chính sách không có trong phần thương hiệu.",
         "- Tuân thủ tuyệt đối mục \"Tuyệt đối không viết\".",
@@ -222,6 +244,7 @@ def queue_ai(session: Session, user: User, item_id: int, writer: str = "") -> Co
         raise BusinessError("ALREADY_QUEUED", "Bài này đang chờ máy viết rồi.")
     item.ai_writer = writer or None
     item.ai_status, item.ai_error, item.ai_changed_at = "QUEUED", "", func.now()
+    item.dup_note = ""  # người đã xem cảnh báo trùng và vẫn cho viết
     name = WRITERS[writer_of(item)]
     _event(item, user.full_name, f"Gửi {name} viết" if not item.body else f"Gửi {name} viết lại")
     session.commit()

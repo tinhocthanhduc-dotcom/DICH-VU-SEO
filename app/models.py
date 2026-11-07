@@ -58,6 +58,8 @@ class Client(Base):
     notes: Mapped[str] = mapped_column(Text, default="")
     ai_writer: Mapped[str] = mapped_column(String(10), default="CODEX")   # máy viết mặc định của khách
     auto_write: Mapped[bool] = mapped_column(Boolean, default=True)      # bài mới tự vào hàng chờ viết
+    web_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # lần lấy bài từ web
+    web_sync_error: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now())
@@ -156,6 +158,7 @@ class ContentItem(Base):
     # Nhờ Codex trên Z2 viết: QUEUED (chờ), RUNNING (đang viết), FAILED (lỗi), trống là không có việc.
     ai_status: Mapped[str | None] = mapped_column(String(10), nullable=True)
     ai_writer: Mapped[str | None] = mapped_column(String(10), nullable=True)  # trống: theo máy mặc định của khách
+    dup_note: Mapped[str] = mapped_column(Text, default="")  # lúc tạo thấy có thể trùng bài nào (không tự viết)
     ai_error: Mapped[str] = mapped_column(Text, default="")
     ai_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -190,6 +193,31 @@ class WebConnection(Base):
     wp_password_enc: Mapped[str] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now())
+
+
+WEB_KINDS = {"post": "Bài viết", "page": "Trang", "product": "Sản phẩm"}
+
+
+class WebItem(Base):
+    """Bài viết, trang, sản phẩm đang có trên web của khách (lấy về bằng nút "Lấy bài từ web").
+
+    Dùng để quét trùng trước khi viết, gợi ý dẫn link nội bộ, và cho Xưởng ảnh lấy ảnh có sẵn để sửa.
+    """
+    __tablename__ = "web_items"
+    __table_args__ = (UniqueConstraint("client_id", "kind", "wp_id", name="web_items_unique"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(10))
+    wp_id: Mapped[int] = mapped_column(BigInteger)
+    title: Mapped[str] = mapped_column(String(500))
+    slug: Mapped[str] = mapped_column(String(300), default="")
+    link: Mapped[str] = mapped_column(String(1000), default="")
+    excerpt: Mapped[str] = mapped_column(Text, default="")
+    featured_image: Mapped[str] = mapped_column(String(1000), default="")   # ảnh đại diện
+    gallery: Mapped[list[str]] = mapped_column(JSONB, default=list)          # ảnh album sản phẩm
+    body_images: Mapped[list[str]] = mapped_column(JSONB, default=list)      # ảnh trong nội dung / mô tả
+    modified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class WorkerHeartbeat(Base):
