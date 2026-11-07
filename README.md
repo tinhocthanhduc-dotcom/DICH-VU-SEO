@@ -28,11 +28,19 @@ Bản đề xuất kiến trúc và lộ trình: https://claude.ai/artifact/1MsW
 - **Lên web**: chỉ bài Đã duyệt mới đưa lên WordPress của khách, luôn ở dạng **bản nháp**; người bấm Đăng trong
   wp-admin. Mật khẩu ứng dụng WordPress lưu mã hóa.
 
+## Ảnh (giai đoạn 2)
+
+- **4 mẫu**: Sản phẩm, Trước và sau, Mẹo / bài viết, Ưu đãi / thông báo; **3 cỡ**: vuông 1080×1080, dọc 1080×1350,
+  ngang 1200×630. Ghép bằng Pillow trên Z2, font Be Vietnam Pro (đủ dấu tiếng Việt), màu + logo + hotline theo hồ sơ
+  từng khách. Chữ dài tự xuống dòng và thu nhỏ.
+- Ảnh gắn với bài nên được **duyệt hai lớp cùng bài**; chỉ tải về để đăng khi khách đã duyệt. Chữ trên ảnh ghi giá
+  hay hứa số phút mà khách cấm thì không cho tạo.
+- Bài web lên WordPress kèm ảnh đại diện. Có sẵn yêu cầu để ChatGPT vẽ ảnh nền không chữ. Hướng dẫn: `docs/LAM-ANH.md`.
+
 ## Sắp làm
 
 1. Báo cáo tháng từ Search Console và GA4, cổng cho khách xem báo cáo.
-3. Ảnh theo khung thương hiệu, bài Facebook/Zalo/Google Business.
-4. Video ngắn, kiểm tra SEO kỹ thuật.
+2. Video ngắn, kiểm tra SEO kỹ thuật.
 
 ## Thư mục
 
@@ -44,12 +52,15 @@ Bản đề xuất kiến trúc và lộ trình: https://claude.ai/artifact/1MsW
 | `app/keywords.py` | Từ khóa, gợi ý Google |
 | `app/content.py` | Bài viết: lịch, soạn AI, duyệt, lên web |
 | `app/web_publish.py` | Gọi WordPress REST, mã hóa mật khẩu |
+| `app/images.py`, `app/image_render.py` | Ảnh của bài: tải ảnh, logo, ghép theo mẫu |
+| `app/fonts/` | Font Be Vietnam Pro (giấy phép OFL, miễn phí) |
 | `app/web/` | Giao diện web (Jinja) |
 | `migrations/` | Lịch sử cấu trúc database (Alembic) |
 | `scripts/` | Tạo tài khoản, tạo khách Thành Đức, sao lưu |
 | `deploy/` | Docker Compose cho Z2 |
 | `docs/CAI-DAT-Z2.md` | Hướng dẫn cài từng bước |
 | `docs/CODEX-VIET-BAI.md` | Cho Codex trên Z2 tự viết bài |
+| `docs/LAM-ANH.md` | Làm ảnh theo khung thương hiệu |
 
 ## Chạy test
 

@@ -77,6 +77,61 @@
 </section>
 {% endif %}
 
+<section class="card" id="anh">
+  <h2>Ảnh đăng kèm</h2>
+  {% if image_error %}<p class="error">{{ image_error }}</p>{% endif %}
+  {% if item.images %}
+  <div class="img-grid">
+    {% for im in item.images %}
+    <figure>
+      <a href="/anh/{{ im.id }}" target="_blank" rel="noopener"><img src="/anh/{{ im.id }}" alt="{{ im.headline }}" loading="lazy"></a>
+      <figcaption>
+        <b>{{ IMAGE_TEMPLATES[im.template][0] }}</b> · {{ IMAGE_SIZES[im.size][0].split(' (')[0] }}
+        <div class="actions wrap">
+          {% if can_download(item) %}<a class="button" href="/anh/{{ im.id }}/tai">Tải về để đăng</a>{% endif %}
+          {% if editable %}<form method="post" action="/anh/{{ im.id }}/xoa"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Xóa</button></form>{% endif %}
+        </div>
+      </figcaption>
+    </figure>
+    {% endfor %}
+  </div>
+  {% if not can_download(item) %}<p class="muted">Ảnh được duyệt cùng bài. Khách duyệt xong mới có nút "Tải về để đăng".</p>{% endif %}
+  {% elif not editable %}<p class="muted">Bài này không có ảnh.</p>{% endif %}
+
+  {% if editable %}
+  {% set f = image_form or {} %}
+  <form method="post" action="/bai/{{ item.id }}/anh" enctype="multipart/form-data" class="grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="wide">Mẫu
+      <select name="template">{% for k, v in IMAGE_TEMPLATES.items() %}<option value="{{ k }}" {% if (f.template or ('UU_DAI' if item.channel != 'WEB' else 'MEO')) == k %}selected{% endif %}>{{ v[0] }}: {{ v[1] }}</option>{% endfor %}</select>
+    </label>
+    <div class="wide">Cỡ ảnh (chọn nhiều cỡ được)
+      {% for k, v in IMAGE_SIZES.items() %}
+      <label class="check"><input type="checkbox" name="sizes" value="{{ k }}" {% if k == ('NGANG' if item.channel == 'WEB' else 'VUONG') %}checked{% endif %}> {{ v[0] }}</label>
+      {% endfor %}
+    </div>
+    <label class="wide">Dòng chữ lớn (tên sản phẩm, tên lỗi, tiêu đề) <input name="headline" maxlength="200" value="{{ f.headline or item.title }}"></label>
+    <label class="wide">Dòng chữ nhỏ (không bắt buộc) <input name="subline" maxlength="300" value="{{ f.subline or '' }}" placeholder="Ví dụ: Thợ có mặt trong ngày, nhắn Zalo để được tư vấn"></label>
+    <label>Nhãn nhỏ (không bắt buộc) <input name="tag" maxlength="60" value="{{ f.tag or '' }}" placeholder="Ví dụ: Mẹo hay, Ưu đãi tháng 12"></label>
+    <label class="check">{% if item.client.phone %}<input type="checkbox" name="show_phone" value="1" checked> Ghi "Gọi {{ item.client.phone }}" trên ảnh{% else %}<span class="muted">Khách chưa có số điện thoại nên ảnh không ghi hotline.</span>{% endif %}</label>
+    <label>Ảnh 1 (sản phẩm, ảnh trước khi sửa, ảnh minh họa) <input type="file" name="photo1" accept="image/jpeg,image/png,image/webp"></label>
+    <label>Ảnh 2 (chỉ mẫu Trước và sau: ảnh sau khi sửa) <input type="file" name="photo2" accept="image/jpeg,image/png,image/webp"></label>
+    {% if item.images %}
+    <label class="wide">Hoặc dùng lại ảnh chụp đã tải (để đổi chữ, đổi mẫu, thêm cỡ)
+      <select name="reuse_from"><option value="">Không, dùng ảnh vừa chọn ở trên</option>{% for im in item.images if im.photo1 %}<option value="{{ im.id }}">Ảnh chụp của: {{ im.headline[:60] }} ({{ IMAGE_SIZES[im.size][0].split(' (')[0] }})</option>{% endfor %}</select>
+    </label>
+    {% endif %}
+    <div class="wide actions"><button>Tạo ảnh</button><span class="muted">Màu và logo lấy từ <a href="/khach-hang/{{ item.client_id }}/thuong-hieu">hồ sơ thương hiệu</a>.</span></div>
+  </form>
+  <details><summary>Chưa có ảnh minh họa? Nhờ ChatGPT vẽ ảnh nền (không tốn API)</summary>
+    <p class="muted">Chép yêu cầu này sang ChatGPT, tải ảnh về máy rồi chọn ở ô Ảnh 1 với mẫu "Mẹo / bài viết". Chữ do app ghép để không sai dấu.</p>
+    <textarea rows="9" readonly onclick="this.select()">{{ illustration_prompt(item) }}</textarea>
+  </details>
+  {% else %}
+  <p class="muted">Muốn sửa ảnh thì bấm "Đưa về nháp để sửa" ở trên.</p>
+  {% endif %}
+</section>
+
 {% if editable %}
 <section class="card">
   <h2>Nhờ Codex viết</h2>

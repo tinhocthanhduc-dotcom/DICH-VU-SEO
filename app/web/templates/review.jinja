@@ -13,6 +13,12 @@
     <h1>{{ item.title }}</h1>
     {% if item.meta_description %}<p class="muted">{{ item.meta_description }}</p>{% endif %}
     <article class="card preview">{{ item.body | md | safe }}</article>
+    {% if item.images %}
+    <div class="card"><h2>Ảnh đăng kèm</h2>
+      <div class="img-grid">{% for im in item.images %}<figure><a href="/duyet/{{ token }}/anh/{{ im.id }}" target="_blank" rel="noopener"><img src="/duyet/{{ token }}/anh/{{ im.id }}" alt="{{ im.headline }}" loading="lazy"></a></figure>{% endfor %}</div>
+      <p class="muted">Anh/chị duyệt bài là duyệt luôn các ảnh này. Cần sửa ảnh thì ghi vào ô góp ý.</p>
+    </div>
+    {% endif %}
     {% if error %}<p class="error">{{ error }}</p>{% endif %}
     <form method="post" class="card">
       <label>Tên anh/chị <input name="name" value="{{ form.name if form else '' }}" placeholder="Để bên em ghi nhận người duyệt"></label>

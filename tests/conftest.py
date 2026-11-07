@@ -1,6 +1,7 @@
 """Test chạy trên PostgreSQL thật. Đặt SEO_TEST_DATABASE_URL tới một database rỗng dành riêng cho test."""
 import os
 import re
+import tempfile
 
 import pytest
 from alembic import command
@@ -12,6 +13,7 @@ TEST_URL = os.environ.get("SEO_TEST_DATABASE_URL", "postgresql+psycopg://postgre
 os.environ["SEO_DATABASE_URL"] = TEST_URL
 os.environ["SEO_SECRET_KEY"] = "test-secret-key-at-least-32-bytes-long"
 os.environ["SEO_AI_WORKER_KEY"] = "khoa-may-viet-bai-test"
+os.environ["SEO_MEDIA_DIR"] = tempfile.mkdtemp(prefix="seo-media-test-")
 
 from app.config import get_settings  # noqa: E402
 from app.db import new_session, reset_engine  # noqa: E402
@@ -40,7 +42,7 @@ def engine():
 @pytest.fixture(autouse=True)
 def clean(engine):
     with engine.begin() as conn:
-        conn.execute(text("truncate worker_heartbeats, content_events, content_items, keywords, web_connections, audit_log, client_members, brand_profiles, clients, users restart identity cascade"))
+        conn.execute(text("truncate content_images, worker_heartbeats, content_events, content_items, keywords, web_connections, audit_log, client_members, brand_profiles, clients, users restart identity cascade"))
     yield
 
 

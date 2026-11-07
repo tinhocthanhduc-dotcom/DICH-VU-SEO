@@ -1,0 +1,55 @@
+# Làm ảnh theo khung thương hiệu
+
+Ảnh đăng mạng xã hội và ảnh đại diện bài web, ghép ngay trên Z2 bằng Pillow, không tốn phí, không gọi AI vẽ chữ
+(AI hay viết sai dấu tiếng Việt). Màu, logo, số điện thoại lấy từ hồ sơ từng khách.
+
+## Chuẩn bị cho mỗi khách (làm một lần)
+
+1. Vào khách → **Thông tin** → **Sửa hồ sơ thương hiệu**.
+2. Ô **Màu thương hiệu**: dòng 1 là màu chính (nền, dải màu), dòng 2 là màu nhấn (nút hotline, nhãn). Ví dụ:
+   ```
+   #0B5CAD
+   #F5A524
+   ```
+   Để trống thì dùng xanh dương và vàng cam mặc định.
+3. Mục **Logo đóng lên ảnh**: tải file logo (PNG nền trong suốt là đẹp nhất). Chưa có logo thì ảnh ghi tên khách.
+4. Số điện thoại ở **Thông tin khách** là số in trên ảnh ("Gọi 0888.304.668").
+
+## Làm ảnh cho một bài
+
+Mở bài trong **Lịch nội dung** → mục **Ảnh đăng kèm**:
+
+| Mẫu | Dùng khi | Ảnh cần |
+| --- | --- | --- |
+| Sản phẩm | Giới thiệu máy, mực, linh kiện | 1 ảnh sản phẩm (nên nền trắng) |
+| Trước và sau | Khoe việc thợ vừa sửa | 2 ảnh: trước và sau |
+| Mẹo / bài viết | Bài mẹo, bài web | 1 ảnh minh họa (không bắt buộc) |
+| Ưu đãi / thông báo | Ưu đãi theo mùa, thông báo nghỉ lễ | Không bắt buộc |
+
+Chọn một hoặc nhiều cỡ: **Vuông 1080×1080** (Facebook, Zalo), **Dọc 1080×1350**, **Ngang 1200×630** (ảnh đại diện
+bài web, Google Business). Muốn đổi chữ hay thêm cỡ thì chọn **Dùng lại ảnh chụp đã tải**, khỏi tải lại.
+
+Chưa có ảnh minh họa: mở **Nhờ ChatGPT vẽ ảnh nền**, chép yêu cầu sang ChatGPT (gói đang dùng), tải ảnh về rồi chọn ở
+ô Ảnh 1 với mẫu Mẹo / bài viết.
+
+## Quy tắc
+
+- Chữ trên ảnh ghi giá hoặc hứa "… phút" mà hồ sơ khách cấm thì app **không cho tạo ảnh**.
+- Ảnh duyệt cùng bài: Nhóm duyệt → khách duyệt (link duyệt có hiện ảnh). Thêm hay xóa ảnh sau khi nhóm duyệt thì bài
+  quay về **Có nháp**. Bài đang chờ khách hoặc đã duyệt thì khóa ảnh, muốn sửa bấm **Đưa về nháp**.
+- Nút **Tải về để đăng** chỉ hiện khi bài đã được khách duyệt.
+- Bài web đã duyệt: bấm **Đưa lên web dạng nháp** là ảnh (ưu tiên cỡ Ngang) tự lên làm ảnh đại diện bài WordPress.
+
+## Cập nhật trên Z2
+
+Dán **từng dòng một**, mỗi dòng bấm Enter:
+
+```sh
+cd ~/DICH-VU-SEO
+git pull
+docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+curl -s http://127.0.0.1:8020/health
+```
+
+Thấy `{"ok":true}` là xong. App tự thêm bảng ảnh vào database. Ảnh lưu trong ổ dữ liệu Docker `dichvuseo_media`,
+không mất khi cập nhật. Script sao lưu đêm (`scripts/sao-luu.sh`) chép thêm ảnh thành `anh-*.tar.gz`, giữ 7 bản.

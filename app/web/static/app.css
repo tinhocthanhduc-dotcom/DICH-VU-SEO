@@ -83,3 +83,10 @@ td input[type=checkbox], th input[type=checkbox] { width: auto; margin: 0; }
 .history li { padding: 4px 0; border-bottom: 1px solid var(--line); }
 .review { max-width: 760px; margin: 0 auto; }
 code { background: var(--bg); padding: 1px 4px; border-radius: 4px; }
+.img-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.img-grid figure { margin: 0; }
+.img-grid img { width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--line); display: block; }
+.img-grid figcaption { font-size: .9rem; margin-top: 6px; }
+.img-grid .actions { gap: 10px; margin-top: 6px; }
+.logo-preview { max-height: 90px; max-width: 260px; background: #fff; padding: 8px; border-radius: 8px; border: 1px solid var(--line); }
+.file-inline { width: auto; flex: 1 1 240px; }

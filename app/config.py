@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     app_name: str = "Dịch vụ SEO"
     # Khóa cho Codex trên Z2 hỏi việc viết bài (scripts/codex_viet_bai.py). Trống thì cổng /ai tắt.
     ai_worker_key: str = ""
+    # Thư mục lưu ảnh tải lên, logo khách và ảnh đã ghép (trên Z2 là ổ dữ liệu Docker "media").
+    media_dir: str = "media"
 
 
 @lru_cache

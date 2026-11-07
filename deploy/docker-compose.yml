@@ -29,6 +29,10 @@ services:
       SEO_COOKIE_SECURE: "true"
       # Khóa cho Codex trên Z2 viết bài (docs/CODEX-VIET-BAI.md). Trống thì tắt.
       SEO_AI_WORKER_KEY: ${AI_WORKER_KEY:-}
+      # Ảnh tải lên, logo khách, ảnh đã ghép.
+      SEO_MEDIA_DIR: /data/media
+    volumes:
+      - media:/data/media
     depends_on:
       db:
         condition: service_healthy
@@ -48,3 +52,4 @@ services:
 
 volumes:
   pgdata:
+  media:
