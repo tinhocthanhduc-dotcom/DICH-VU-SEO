@@ -1,0 +1,27 @@
+{% extends "base.jinja" %}
+{% block title %}Duyệt ảnh{% endblock %}
+{% block content %}
+<div class="review">
+  <h1>Duyệt ảnh cho {{ review.client.name }}</h1>
+  <p class="muted">Anh/chị xem từng ảnh, bấm Duyệt hoặc ghi góp ý rồi bấm Yêu cầu sửa. Ảnh đã duyệt sẽ được dùng cho các bài đăng sau.</p>
+  {% for p in review.projects %}
+  <div class="card" id="p{{ p.id }}">
+    <h2>{{ p.headline }}</h2>
+    <div class="img-grid">{% for a in p.assets if a.kind == 'ANH' %}<figure><a href="/duyet-anh/{{ token }}/media/{{ a.id }}" target="_blank" rel="noopener"><img src="/duyet-anh/{{ token }}/media/{{ a.id }}" alt="{{ p.headline }}" loading="lazy"></a></figure>{% endfor %}</div>
+    {% if p.status == 'CLIENT_REVIEW' %}
+      {% if error and error_id == p.id %}<p class="error">{{ error }}</p>{% endif %}
+      <form method="post" action="/duyet-anh/{{ token }}/{{ p.id }}">
+        <label>Tên anh/chị <input name="name" value="{{ form.name if form and error_id == p.id else '' }}"></label>
+        <label>Góp ý (bắt buộc nếu cần sửa) <textarea name="feedback" rows="2">{{ form.feedback if form and error_id == p.id else '' }}</textarea></label>
+        <div class="actions wrap">
+          <button name="decision" value="approve">Duyệt ảnh này</button>
+          <button name="decision" value="changes" class="secondary-btn">Yêu cầu sửa</button>
+        </div>
+      </form>
+    {% elif p.status == 'DONE' %}<p class="ok">Đã duyệt. Cảm ơn anh/chị.</p>
+    {% elif p.status == 'CHANGES' %}<p class="ok">Đã nhận yêu cầu sửa, bên em sẽ gửi lại.</p>
+    {% else %}<p class="muted">Ảnh đang được chỉnh sửa.</p>{% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

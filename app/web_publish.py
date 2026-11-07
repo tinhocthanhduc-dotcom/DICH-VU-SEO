@@ -1,6 +1,8 @@
 """Đưa bài lên WordPress của khách ở dạng Bản nháp, qua REST API và mật khẩu ứng dụng (Application Password)."""
 import base64
 import hashlib
+import html
+import re
 
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
@@ -8,6 +10,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from .config import get_settings
 from .errors import BusinessError
 
+_TAGS = re.compile(r"<[^>]+>")
 USER_AGENT = "DichVuSEO/1.0 (+https://marketing.quanlythanhduc.com)"
 
 
@@ -74,3 +77,47 @@ class WordPress:
                                                         "không ghi đè. Sửa trực tiếp trong wp-admin.")
             return self._call("POST", f"wp/v2/posts/{int(post_id)}", json=payload)
         return self._call("POST", "wp/v2/posts", json={**payload, "status": "draft"})
+
+    def products(self, search: str = "", per_page: int = 30) -> list[dict]:
+        """Sản phẩm WooCommerce của khách (tên, mô tả ngắn, ảnh, link). Không lấy giá.
+
+        Dùng Store API (công khai, sẵn có từ WooCommerce 6); web chặn thì thử REST v3 bằng mật khẩu ứng dụng.
+        """
+        params = {"per_page": max(1, min(per_page, 100))}
+        if search.strip():
+            params["search"] = search.strip()[:100]
+        try:
+            rows = self._call("GET", "wc/store/v1/products", params=params)
+        except BusinessError:
+            rows = self._call("GET", "wc/v3/products", params={**params, "status": "publish"})
+        if not isinstance(rows, list):
+            raise BusinessError("WEB_ERROR", "Web không trả về danh sách sản phẩm (có cài WooCommerce không?).")
+        out = []
+        for p in rows:
+            imgs = p.get("images") or []
+            out.append({
+                "id": str(p.get("id", "")),
+                "name": html.unescape(_TAGS.sub("", str(p.get("name", "")))).strip(),
+                "text": html.unescape(_TAGS.sub(" ", str(p.get("short_description") or p.get("description") or "")))
+                .split("\n\n")[0].strip()[:1500],
+                "image": str(imgs[0].get("src", "")) if imgs and isinstance(imgs[0], dict) else "",
+                "url": str(p.get("permalink", "")),
+            })
+        return [p for p in out if p["id"] and p["name"]]
+
+    def fetch_image(self, url: str, limit: int = 15 * 1024 * 1024) -> bytes:
+        """Tải ảnh sản phẩm (chỉ https, có giới hạn dung lượng)."""
+        if not url.startswith("https://"):
+            raise BusinessError("BAD_IMAGE_URL", "Ảnh sản phẩm phải là link https.")
+        try:
+            with self.client.stream("GET", url, headers={"User-Agent": USER_AGENT}) as r:
+                if r.status_code >= 400:
+                    raise BusinessError("WEB_ERROR", f"Không tải được ảnh sản phẩm (lỗi {r.status_code}).")
+                data = b""
+                for chunk in r.iter_bytes():
+                    data += chunk
+                    if len(data) > limit:
+                        raise BusinessError("TOO_BIG", "Ảnh sản phẩm quá lớn (tối đa 15 MB).")
+                return data
+        except httpx.HTTPError as e:
+            raise BusinessError("WEB_UNREACHABLE", f"Không tải được ảnh sản phẩm: {e}")

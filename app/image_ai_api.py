@@ -25,8 +25,7 @@ def take(session: Session = Depends(get_session)):
 
 @router.post("/viec/{job_id}/anh")
 def submit(job_id: int, body: Picture, session: Session = Depends(get_session)):
-    item = image_jobs.submit(session, job_id, body.anh_base64)
-    return {"ok": True, "so_anh": len(item.images)}
+    return {"ok": True, "so_anh": image_jobs.submit(session, job_id, body.anh_base64)}
 
 
 @router.post("/viec/{job_id}/loi")

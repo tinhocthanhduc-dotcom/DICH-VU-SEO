@@ -221,10 +221,15 @@ class ContentImage(Base):
 
 
 class ImageJob(Base):
-    """Việc nhờ Codex trên Z2 vẽ ảnh nền. Vẽ xong app ghép vào mẫu, tạo ảnh của bài rồi xóa việc."""
+    """Việc nhờ Codex trên Z2 vẽ ảnh nền. Vẽ xong app ghép vào mẫu rồi xóa việc.
+
+    Việc của một bài (content_id) hoặc của một phiếu Xưởng ảnh (project_id), đúng một trong hai.
+    """
     __tablename__ = "image_jobs"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    content_id: Mapped[int] = mapped_column(ForeignKey("content_items.id", ondelete="CASCADE"))
+    content_id: Mapped[int | None] = mapped_column(ForeignKey("content_items.id", ondelete="CASCADE"), nullable=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("media_projects.id", ondelete="CASCADE"),
+                                                   nullable=True)
     template: Mapped[str] = mapped_column(String(20))
     sizes: Mapped[list[str]] = mapped_column(ARRAY(String(10)))
     tag: Mapped[str] = mapped_column(String(60), default="")
@@ -237,3 +242,99 @@ class ImageJob(Base):
     changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ---------- Xưởng ảnh và Thư viện ----------
+
+MEDIA_SOURCES = {"SAN_PHAM": "Sản phẩm trên web", "BAI_VIET": "Bài viết có sẵn", "TU_DO": "Chủ đề tự do"}
+# Mục đích đăng: gợi ý mẫu và cỡ.
+MEDIA_PURPOSES = {
+    "FACEBOOK": ("Facebook / Zalo", ["VUONG", "DOC"]),
+    "GOOGLE": ("Google Business", ["NGANG"]),
+    "WEB": ("Ảnh đại diện bài web", ["NGANG"]),
+    "TAT_CA": ("Dùng nhiều nơi", ["VUONG", "DOC", "NGANG"]),
+}
+# Vòng đời phiếu làm ảnh. Duyệt xong thì ảnh vào Thư viện (Sẵn dùng), không phải duyệt lại khi dùng ở bài khác.
+MEDIA_STATUSES = {
+    "DRAFT": "Đang làm",
+    "TEAM_OK": "Nhóm đã duyệt",
+    "CLIENT_REVIEW": "Chờ khách duyệt",
+    "CHANGES": "Khách yêu cầu sửa",
+    "DONE": "Đã vào thư viện",
+}
+ASSET_KINDS = {"ANH": "Ảnh thành phẩm", "GOC": "Tư liệu gốc"}
+ASSET_STATUSES = {"DRAFT": "Bản thử", "READY": "Sẵn dùng", "RETIRED": "Ngừng dùng"}
+
+
+class MediaReview(Base):
+    """Một link duyệt gộp nhiều phiếu ảnh của cùng một khách."""
+    __tablename__ = "media_reviews"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    token: Mapped[str] = mapped_column(String(64), unique=True)
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    client: Mapped[Client] = relationship()
+    projects: Mapped[list["MediaProject"]] = relationship(back_populates="review", order_by="MediaProject.id")
+
+
+class MediaProject(Base):
+    """Phiếu làm ảnh trong Xưởng ảnh: một nguồn nội dung, một dòng chữ, ra một hoặc nhiều cỡ ảnh."""
+    __tablename__ = "media_projects"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    source_type: Mapped[str] = mapped_column(String(10))           # MEDIA_SOURCES
+    source_ref: Mapped[str] = mapped_column(String(60), default="")  # mã sản phẩm web / mã bài
+    source_title: Mapped[str] = mapped_column(String(300))
+    source_text: Mapped[str] = mapped_column(Text, default="")
+    source_url: Mapped[str] = mapped_column(String(500), default="")
+    purpose: Mapped[str] = mapped_column(String(10), default="FACEBOOK")
+    template: Mapped[str] = mapped_column(String(20), default="SAN_PHAM")
+    sizes: Mapped[list[str]] = mapped_column(ARRAY(String(10)), default=list)
+    tag: Mapped[str] = mapped_column(String(60), default="")
+    headline: Mapped[str] = mapped_column(String(200), default="")
+    subline: Mapped[str] = mapped_column(String(300), default="")
+    show_phone: Mapped[bool] = mapped_column(Boolean, default=True)
+    photo1: Mapped[str] = mapped_column(String(200), default="")
+    photo2: Mapped[str] = mapped_column(String(200), default="")
+    status: Mapped[str] = mapped_column(String(15), default="DRAFT")
+    review_id: Mapped[int | None] = mapped_column(ForeignKey("media_reviews.id", ondelete="SET NULL"), nullable=True)
+    client_feedback: Mapped[str] = mapped_column(Text, default="")
+    history: Mapped[list] = mapped_column(JSONB, default=list)     # [{at, actor, action, note}]
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+
+    client: Mapped[Client] = relationship()
+    review: Mapped[MediaReview | None] = relationship(back_populates="projects")
+    assets: Mapped[list["MediaAsset"]] = relationship(order_by="MediaAsset.id", back_populates="project")
+    image_jobs: Mapped[list[ImageJob]] = relationship(order_by="ImageJob.id", cascade="all, delete-orphan")
+
+
+class MediaAsset(Base):
+    """Thư viện của khách: ảnh thành phẩm (đã duyệt thì Sẵn dùng) và tư liệu gốc (ảnh chụp thật chưa chỉnh)."""
+    __tablename__ = "media_assets"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(5), default="ANH")    # ASSET_KINDS
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("media_projects.id", ondelete="SET NULL"),
+                                                   nullable=True)
+    content_image_id: Mapped[int | None] = mapped_column(ForeignKey("content_images.id", ondelete="SET NULL"),
+                                                         nullable=True, unique=True)
+    template: Mapped[str] = mapped_column(String(20), default="")
+    size: Mapped[str] = mapped_column(String(10), default="")
+    file: Mapped[str] = mapped_column(String(200))
+    headline: Mapped[str] = mapped_column(String(200), default="")
+    description: Mapped[str] = mapped_column(String(500), default="")  # câu mô tả: chữ thay thế, để AI tìm ảnh
+    tags: Mapped[list[str]] = mapped_column(ARRAY(String(80)), default=list)
+    status: Mapped[str] = mapped_column(String(10), default="DRAFT")
+    expires_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    wp_media_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    used_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    client: Mapped[Client] = relationship()
+    project: Mapped[MediaProject | None] = relationship(back_populates="assets")

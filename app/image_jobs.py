@@ -35,17 +35,23 @@ def _outline(body: str, limit: int = 1200) -> str:
 
 
 def build_prompt(item: ContentItem, job: ImageJob) -> str:
-    client = item.client
+    return _prompt(item.client, item.title, _outline(item.body), job)
+
+
+def build_project_prompt(project, job: ImageJob) -> str:
+    return _prompt(project.client, project.source_title, _outline(project.source_text), job)
+
+
+def _prompt(client, title: str, outline: str, job: ImageJob) -> str:
     brand = client.brand or BrandProfile()
     ratio = _RATIO[job.sizes[0]] if job.sizes else _RATIO["VUONG"]
     parts = [
         f"Dùng công cụ tạo ảnh image_gen vẽ đúng 1 ảnh, {ratio}, làm ảnh nền cho bài đăng của doanh nghiệp dưới đây.",
         f"Doanh nghiệp: {client.name}" + (f" ({client.industry})" if client.industry else "")
         + (f", khu vực {', '.join(brand.areas)}" if brand.areas else "") + ".",
-        f"Chủ đề bài: {item.title}",
+        f"Chủ đề bài: {title}",
         f"Dòng chữ sẽ đặt lên ảnh: {job.headline}",
     ]
-    outline = _outline(item.body)
     if outline:
         parts.append("Nội dung bài (để vẽ đúng tình huống, đúng loại thiết bị):\n" + outline)
     if brand.colors:
@@ -83,7 +89,7 @@ def queue(session: Session, user: User, item_id: int, template: str, sizes: list
 
 def _get(session: Session, user: User, job_id: int) -> tuple[ImageJob, ContentItem]:
     job = session.get(ImageJob, job_id)
-    if job is None:
+    if job is None or job.content_id is None:
         raise BusinessError("NOT_FOUND", "Không tìm thấy việc vẽ ảnh.", status=404)
     return job, get_item(session, user, job.content_id)
 
@@ -96,6 +102,51 @@ def cancel(session: Session, user: User, job_id: int) -> ContentItem:
     _event(item, user.full_name, "Hủy việc nhờ Codex vẽ ảnh" if job.status != "FAILED" else "Bỏ việc vẽ ảnh bị lỗi")
     session.commit()
     return item
+
+
+def queue_project(session: Session, user: User, project_id: int, note: str = "") -> ImageJob:
+    """Phiếu Xưởng ảnh: nhờ Codex vẽ ảnh nền theo mẫu, cỡ, chữ đã lưu trên phiếu; vẽ xong tự ghép thử."""
+    from .studio import _log, _need_editable, get_project
+    p = get_project(session, user, project_id)
+    _need_editable(p)
+    if p.template not in DRAWABLE:
+        raise BusinessError("NOT_DRAWABLE", f"Mẫu \"{TEMPLATES[p.template][0]}\" cần ảnh chụp thật. "
+                                            "Nhờ Codex vẽ chỉ dùng cho mẫu Mẹo / bài viết và Ưu đãi.")
+    if not p.headline or not p.sizes:
+        raise BusinessError("HEADLINE_REQUIRED", "Lưu chữ và cỡ ảnh trước khi nhờ vẽ.")
+    if any(j.status in ("QUEUED", "RUNNING") for j in p.image_jobs):
+        raise BusinessError("ALREADY_QUEUED", "Phiếu này đang chờ Codex vẽ rồi, đợi xong hoặc hủy trước.")
+    job = ImageJob(template=p.template, sizes=list(p.sizes), headline=p.headline, subline=p.subline, tag=p.tag,
+                   show_phone=p.show_phone, note=" ".join((note or "").split())[:300], status="QUEUED",
+                   changed_at=func.now(), created_by=user.full_name)
+    p.image_jobs.append(job)
+    _log(p, user.full_name, "Nhờ Codex vẽ ảnh nền")
+    session.commit()
+    return job
+
+
+def cancel_project_job(session: Session, user: User, job_id: int) -> int:
+    from .studio import _log, get_project
+    job = session.get(ImageJob, job_id)
+    if job is None or job.project_id is None:
+        raise BusinessError("NOT_FOUND", "Không tìm thấy việc vẽ ảnh.", status=404)
+    p = get_project(session, user, job.project_id)
+    p.image_jobs.remove(job)
+    session.delete(job)
+    _log(p, user.full_name, "Hủy việc nhờ Codex vẽ ảnh" if job.status != "FAILED" else "Bỏ việc vẽ ảnh bị lỗi")
+    session.commit()
+    return p.id
+
+
+def project_worker_note(project) -> str:
+    if not any(j.status in ("QUEUED", "RUNNING") for j in project.image_jobs):
+        return ""
+    session = object_session(project)
+    seen = worker_seen(session) if session else None
+    if seen is None:
+        return "Codex trên Z2 chưa hỏi việc vẽ ảnh lần nào. Kiểm tra cron máy AI trên Z2 (docs/LAM-ANH.md)."
+    minutes = int((datetime.now(timezone.utc) - seen).total_seconds() // 60)
+    return f"Codex trên Z2 không hỏi việc vẽ ảnh đã {minutes} phút. Kiểm tra cron máy AI trên Z2." if minutes > 10 else ""
 
 
 def worker_seen(session: Session) -> datetime | None:
@@ -128,6 +179,17 @@ def take_jobs(session: Session, limit: int = 2) -> list[dict]:
                            .with_for_update(skip_locked=True)).all()
     out = []
     for job in jobs:
+        if job.project_id is not None:
+            from .models import MediaProject
+            from .studio import EDITABLE as P_EDITABLE
+            p = session.get(MediaProject, job.project_id)
+            if p.status not in P_EDITABLE:
+                job.status, job.error = "FAILED", "Phiếu đã gửi duyệt nên không ghép ảnh nữa. Đưa về đang làm rồi nhờ vẽ lại."
+                continue
+            job.status, job.changed_at = "RUNNING", func.now()
+            out.append({"id": job.id, "ten": f"{p.client.code} · Xưởng ảnh · {p.source_title}",
+                        "lenh": build_project_prompt(p, job), "so_anh": 1})
+            continue
         item = session.get(ContentItem, job.content_id)
         if item.status not in EDITABLE:  # bài đã gửi khách/duyệt trong lúc chờ: không vẽ nữa
             job.status, job.error = "FAILED", "Bài đã gửi duyệt nên không ghép ảnh nữa. Đưa về nháp rồi nhờ vẽ lại."
@@ -139,16 +201,55 @@ def take_jobs(session: Session, limit: int = 2) -> list[dict]:
     return out
 
 
-def _running(session: Session, job_id: int) -> tuple[ImageJob, ContentItem]:
+def _running(session: Session, job_id: int) -> tuple[ImageJob, ContentItem | None]:
     job = session.get(ImageJob, job_id)
     if job is None or job.status != "RUNNING":
         raise BusinessError("NOT_RUNNING", "Việc vẽ này không còn chờ Codex (đã hủy hoặc đã xong).", status=409)
-    return job, session.get(ContentItem, job.content_id)
+    return job, session.get(ContentItem, job.content_id) if job.content_id else None
 
 
-def submit(session: Session, job_id: int, image_b64: str) -> ContentItem:
-    """Codex gửi ảnh nền về: lưu làm ảnh 1 rồi ghép theo mẫu và các cỡ đã chọn, việc xong thì xóa."""
+def _decode(session: Session, job: ImageJob, image_b64: str) -> bytes:
+    try:
+        try:
+            data = base64.b64decode(image_b64 or "", validate=True)
+        except (binascii.Error, ValueError):
+            raise BusinessError("BAD_IMAGE", "ảnh gửi về không đúng dạng base64.")
+        from .images import _open_upload
+        _open_upload(data, "ảnh Codex vẽ")
+        return data
+    except BusinessError as e:
+        job.status, job.error = "FAILED", f"Ảnh Codex gửi về không dùng được: {e.message}"
+        session.commit()
+        raise BusinessError(e.code, e.message, status=422)
+
+
+def _submit_project(session: Session, job: ImageJob, image_b64: str) -> int:
+    from .models import MediaProject
+    from .studio import EDITABLE as P_EDITABLE, _log, render_preview, save_raw
+    p = session.get(MediaProject, job.project_id)
+    if p.status not in P_EDITABLE:
+        job.status, job.error = "FAILED", "Phiếu đã gửi duyệt trong lúc Codex vẽ. Đưa về đang làm rồi nhờ vẽ lại."
+        session.commit()
+        raise BusinessError("LOCKED", job.error, status=409)
+    data = _decode(session, job, image_b64)
+    p.photo1 = save_raw(session, p.client_id, "Codex (Z2)", data, "ảnh Codex vẽ",
+                        f"Ảnh nền Codex vẽ: {p.source_title}").file
+    p.image_jobs.remove(job)
+    session.delete(job)
+    made = render_preview(session, p, "Codex (Z2)")
+    _log(p, "Codex (Z2)", f"Vẽ ảnh nền xong, ghép thử {len(made)} cỡ")
+    session.commit()
+    return len(made)
+
+
+def submit(session: Session, job_id: int, image_b64: str) -> int:
+    """Codex gửi ảnh nền về: lưu làm ảnh 1 rồi ghép theo mẫu và các cỡ đã chọn, việc xong thì xóa.
+
+    Trả về số ảnh của bài (việc của bài) hoặc số cỡ đã ghép thử (việc của phiếu Xưởng ảnh).
+    """
     job, item = _running(session, job_id)
+    if item is None:
+        return _submit_project(session, job, image_b64)
     if item.status not in EDITABLE:
         job.status, job.error = "FAILED", "Bài đã gửi duyệt trong lúc Codex vẽ. Đưa về nháp rồi nhờ vẽ lại."
         session.commit()
@@ -169,11 +270,16 @@ def submit(session: Session, job_id: int, image_b64: str) -> ContentItem:
     item.image_jobs.remove(job)
     session.delete(job)
     session.commit()
-    return item
+    return len(item.images)
 
 
 def fail(session: Session, job_id: int, reason: str) -> None:
     job, item = _running(session, job_id)
     job.status, job.error = "FAILED", (reason or "Codex không vẽ được.")[:500]
-    _event(item, "Codex (Z2)", "Không vẽ được ảnh", job.error)
+    if item is None:
+        from .models import MediaProject
+        from .studio import _log
+        _log(session.get(MediaProject, job.project_id), "Codex (Z2)", "Không vẽ được ảnh", job.error)
+    else:
+        _event(item, "Codex (Z2)", "Không vẽ được ảnh", job.error)
     session.commit()

@@ -1,0 +1,525 @@
+"""Xưởng ảnh và Thư viện: làm ảnh ngoài bài, theo từng khách, duyệt một lần rồi dùng lại.
+
+Quy trình một phiếu (mỗi bước chốt trước khi sang bước đắt hơn, để ít phải sửa):
+1. Chọn khách và nguồn (sản phẩm trên web khách, bài viết có sẵn, chủ đề tự do) → app kéo sẵn tên, mô tả, ảnh.
+2. Chọn mục đích đăng → app gợi ý mẫu và cỡ.
+3. Chốt chữ: app gợi ý 3 phương án từ nguồn + hồ sơ thương hiệu; chặn ghi giá/hứa phút nếu khách cấm.
+4. Chọn ảnh gốc: tư liệu gốc trong Thư viện, tải lên, hoặc nhờ Codex vẽ nền (mẫu Mẹo, Ưu đãi).
+5. Ghép thử mọi cỡ cùng lúc.
+6. Máy tự kiểm rồi Nhóm duyệt → gửi khách một link gộp nhiều phiếu.
+7. Khách duyệt thì ảnh vào Thư viện (Sẵn dùng), dùng lại ở bài khác không phải duyệt riêng ảnh nữa.
+"""
+import re
+import secrets
+from datetime import date, datetime, timezone
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from . import audit, markdown
+from .clients import get_client, plain
+from .content import get_item, wordpress_for
+from .errors import BusinessError
+from .images import SIZES, TEMPLATES, _clean, _design, _load, _remove, _save, check_text, save_photo
+from .image_render import render
+from .models import (MEDIA_PURPOSES, MEDIA_SOURCES, MEDIA_STATUSES, BrandProfile, ContentItem, MediaAsset,
+                     MediaProject, MediaReview, User)
+
+EDITABLE = {"DRAFT", "TEAM_OK", "CHANGES"}
+HEADLINE_SOFT = 70   # chữ lớn dài hơn thì vẫn ghép được nhưng nhỏ, khó đọc trên điện thoại
+MIN_PHOTO = 800      # cạnh ngắn ảnh gốc nhỏ hơn thì ảnh ghép bị mờ
+_SENTENCE = re.compile(r"(?<=[.!?])\s+")
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _log(p: MediaProject, actor: str, action: str, note: str = "") -> None:
+    p.history = [{"at": _now(), "actor": actor, "action": action, "note": note}] + list(p.history or [])
+
+
+def _owner(user: User) -> None:
+    if not user.is_owner:
+        raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ mới làm được bước này.", status=403)
+
+
+def _first_sentence(text: str, limit: int = 110) -> str:
+    text = " ".join(markdown.to_text(re.sub(r"<[^>]+>", " ", text or "")).split())
+    if not text:
+        return ""
+    first = _SENTENCE.split(text)[0]
+    if len(first) > limit:
+        first = first[:limit].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+    return first
+
+
+def _default_template(source_type: str, title: str) -> str:
+    if source_type == "SAN_PHAM":
+        return "SAN_PHAM"
+    return "UU_DAI" if "ưu đãi" in title.lower() or "khuyến mãi" in title.lower() else "MEO"
+
+
+# ---------- Bước 1–2: tạo phiếu ----------
+
+def get_project(session: Session, user: User, project_id: int) -> MediaProject:
+    p = session.get(MediaProject, project_id)
+    if p is None:
+        raise BusinessError("NOT_FOUND", "Không tìm thấy phiếu làm ảnh.", status=404)
+    get_client(session, user, p.client_id)  # kiểm tra quyền xem khách
+    return p
+
+
+def _new(client_id: int, actor: str, source_type: str, title: str, text: str = "", ref: str = "", url: str = "",
+         purpose: str = "FACEBOOK") -> MediaProject:
+    if source_type not in MEDIA_SOURCES:
+        raise BusinessError("BAD_SOURCE", "Chọn nguồn nội dung.")
+    title = " ".join((title or "").split())[:300]
+    if not title:
+        raise BusinessError("TITLE_REQUIRED", "Cần tên sản phẩm hoặc chủ đề.")
+    purpose = purpose if purpose in MEDIA_PURPOSES else "FACEBOOK"
+    p = MediaProject(client_id=client_id, source_type=source_type, source_ref=(ref or "")[:60], source_title=title,
+                     source_text=(text or "").strip()[:5000], source_url=(url or "")[:500], purpose=purpose,
+                     template=_default_template(source_type, title), sizes=list(MEDIA_PURPOSES[purpose][1]),
+                     tag=TEMPLATES[_default_template(source_type, title)][3], show_phone=True, status="DRAFT",
+                     history=[], created_by=actor)
+    _log(p, actor, f"Tạo phiếu từ {MEDIA_SOURCES[source_type].lower()}")
+    return p
+
+
+def create_project(session: Session, user: User, client_id: int, source_type: str, title: str = "", text: str = "",
+                   content_id: int | None = None, purpose: str = "FACEBOOK") -> MediaProject:
+    client = get_client(session, user, client_id)
+    ref = ""
+    if source_type == "BAI_VIET":
+        if not content_id:
+            raise BusinessError("CONTENT_REQUIRED", "Chọn bài viết làm nguồn.")
+        item = get_item(session, user, content_id)
+        if item.client_id != client.id:
+            raise BusinessError("NOT_FOUND", "Bài này không thuộc khách đã chọn.", status=404)
+        title, text, ref = item.title, item.meta_description + "\n\n" + item.body, str(item.id)
+    elif source_type == "SAN_PHAM":
+        raise BusinessError("USE_PRODUCTS", "Sản phẩm chọn ở danh sách sản phẩm lấy từ web khách.")
+    p = _new(client.id, user.full_name, source_type, title, text, ref, purpose=purpose)
+    p.headline, p.subline = suggestions(p, client)[0]
+    session.add(p)
+    session.commit()
+    return p
+
+
+def products(session: Session, user: User, client_id: int, search: str = "", http=None) -> list[dict]:
+    client = get_client(session, user, client_id)
+    return wordpress_for(session, client.id, http).products(search)
+
+
+def create_from_products(session: Session, user: User, client_id: int, chosen: list[dict], purpose: str = "FACEBOOK",
+                         http=None) -> list[MediaProject]:
+    """Làm hàng loạt: mỗi sản phẩm một phiếu, cùng mẫu và cỡ; ảnh sản phẩm tải về làm tư liệu gốc."""
+    client = get_client(session, user, client_id)
+    if not chosen:
+        raise BusinessError("NOTHING_CHOSEN", "Chọn ít nhất một sản phẩm.")
+    if len(chosen) > 30:
+        raise BusinessError("TOO_MANY", "Mỗi lượt tối đa 30 sản phẩm.")
+    wp = None
+    made = []
+    for row in chosen:
+        p = _new(client.id, user.full_name, "SAN_PHAM", row.get("name", ""), row.get("text", ""), row.get("id", ""),
+                 row.get("url", ""), purpose)
+        p.headline, p.subline = suggestions(p, client)[0]
+        image_url = (row.get("image") or "").strip()
+        if image_url:
+            try:
+                wp = wp or wordpress_for(session, client.id, http)
+                p.photo1 = save_photo(client.id, wp.fetch_image(image_url), "ảnh sản phẩm")
+                session.add(MediaAsset(client_id=client.id, kind="GOC", file=p.photo1, headline=p.source_title,
+                                       description=f"Ảnh sản phẩm {p.source_title} (từ web)",
+                                       tags=["Sản phẩm", p.source_title[:80]], status="READY",
+                                       created_by=user.full_name))
+            except BusinessError as e:
+                _log(p, user.full_name, "Không tải được ảnh sản phẩm", e.message)
+        session.add(p)
+        made.append(p)
+    session.commit()
+    return made
+
+
+# ---------- Bước 3: chữ ----------
+
+def suggestions(p: MediaProject, client=None) -> list[tuple[str, str]]:
+    """3 phương án chữ lớn + dòng phụ, lấy từ nguồn và hồ sơ thương hiệu. Không gọi AI, không tốn lượt."""
+    client = client or p.client
+    brand = client.brand or BrandProfile()
+    title = p.source_title
+    short = title if len(title) <= HEADLINE_SOFT else title[:HEADLINE_SOFT].rsplit(" ", 1)[0]
+    first = _first_sentence(p.source_text)
+    point = next((ln.strip(" -•\t") for ln in (brand.selling_points or "").splitlines() if ln.strip(" -•\t")), "")
+    areas = ", ".join((brand.areas or [])[:3])
+    options = [
+        (short, first),
+        (short, point),
+        (short, f"Phục vụ {areas}" if areas else client.name),
+    ]
+    out: list[tuple[str, str]] = []
+    for h, s in options:
+        h, s = _clean(h, 200), _clean(s, 300)
+        if h and (h, s) not in out:
+            out.append((h, s))
+    return out[:3] or [(short, "")]
+
+
+# ---------- Bước 4–5: ảnh gốc, ghép thử ----------
+
+def _need_editable(p: MediaProject) -> None:
+    if p.status not in EDITABLE:
+        raise BusinessError("LOCKED", f"Phiếu đang ở bước \"{MEDIA_STATUSES[p.status]}\". "
+                                      "Đưa về đang làm rồi mới sửa." if p.status != "DONE" else
+                                      "Phiếu đã vào thư viện. Bấm \"Làm bản mới từ phiếu này\" để sửa.")
+
+
+def _drop_previews(session: Session, p: MediaProject) -> None:
+    for a in [a for a in p.assets if a.status == "DRAFT" and a.kind == "ANH"]:
+        p.assets.remove(a)
+        session.delete(a)
+        _remove(a.file)
+
+
+def _back_to_draft(session: Session, p: MediaProject, actor: str, action: str) -> None:
+    if p.status == "TEAM_OK":
+        p.status = "DRAFT"
+        action += " (phiếu quay về Đang làm)"
+    _drop_previews(session, p)
+    _log(p, actor, action)
+
+
+def _raw_asset(session: Session, client_id: int, asset_id: int) -> MediaAsset:
+    a = session.get(MediaAsset, asset_id)
+    if a is None or a.client_id != client_id or a.status == "DRAFT":
+        raise BusinessError("NOT_FOUND", "Không thấy ảnh trong thư viện của khách này.", status=404)
+    return a
+
+
+def save_raw(session: Session, client_id: int, actor: str, data: bytes, label: str, title: str = "") -> MediaAsset:
+    rel = save_photo(client_id, data, label)
+    a = MediaAsset(client_id=client_id, kind="GOC", file=rel, headline=title[:200],
+                   description=(title or "Ảnh chụp tải lên")[:500], tags=[], status="READY", created_by=actor)
+    session.add(a)
+    return a
+
+
+def update_project(session: Session, user: User, project_id: int, form: dict[str, str],
+                   photo1: bytes | None = None, photo2: bytes | None = None) -> MediaProject:
+    """Lưu bước 2–4: mục đích, mẫu, cỡ, chữ, ảnh gốc. Sửa gì thì bản ghép thử cũ bị bỏ để không duyệt nhầm."""
+    p = get_project(session, user, project_id)
+    _need_editable(p)
+    template = form.get("template", p.template)
+    if template not in TEMPLATES:
+        raise BusinessError("BAD_TEMPLATE", "Chọn mẫu ảnh.")
+    sizes = [s for s in dict.fromkeys(form.get("sizes", p.sizes) or []) if s in SIZES]
+    if not sizes:
+        raise BusinessError("BAD_SIZE", "Chọn ít nhất một cỡ ảnh.")
+    headline = _clean(form.get("headline", p.headline), 200)
+    subline, tag = _clean(form.get("subline", p.subline), 300), _clean(form.get("tag", p.tag), 60)
+    if not headline:
+        raise BusinessError("HEADLINE_REQUIRED", "Cần dòng chữ lớn (tên sản phẩm, tên lỗi hoặc tiêu đề).")
+    check_text(p, headline, subline, tag)
+    purpose = form.get("purpose", p.purpose)
+    p.purpose = purpose if purpose in MEDIA_PURPOSES else p.purpose
+    p.template, p.sizes, p.headline, p.subline, p.tag = template, sizes, headline, subline, tag
+    p.show_phone = form.get("show_phone", "1" if p.show_phone else "") == "1"
+    for slot, data in (("photo1", photo1), ("photo2", photo2)):
+        pick = form.get(f"{slot}_asset", "")
+        if data:
+            setattr(p, slot, save_raw(session, p.client_id, user.full_name, data, "ảnh gốc", p.source_title).file)
+        elif pick == "none":
+            setattr(p, slot, "")
+        elif pick.isdigit():
+            setattr(p, slot, _raw_asset(session, p.client_id, int(pick)).file)
+    _back_to_draft(session, p, user.full_name, "Sửa chữ / ảnh")
+    session.commit()
+    return p
+
+
+def render_preview(session: Session, p: MediaProject, actor: str) -> list[MediaAsset]:
+    """Ghép ảnh ở mọi cỡ đã chọn (bản thử, chưa vào thư viện)."""
+    _need_editable(p)
+    need = TEMPLATES[p.template][2]
+    if need >= 1 and not p.photo1 or need >= 2 and not p.photo2:
+        raise BusinessError("PHOTO_REQUIRED", f"Mẫu \"{TEMPLATES[p.template][0]}\" cần {need} ảnh chụp.")
+    if not p.headline:
+        raise BusinessError("HEADLINE_REQUIRED", "Cần dòng chữ lớn.")
+    check_text(p, p.headline, p.subline, p.tag)
+    _drop_previews(session, p)
+    made = []
+    for size in p.sizes:
+        out = render(_design(p, p.template, size, p.headline, p.subline, p.tag, p.show_phone, p.photo1, p.photo2))
+        a = MediaAsset(client_id=p.client_id, kind="ANH", template=p.template, size=size,
+                       file=_save(out, p.client_id, "anh"), headline=p.headline, status="DRAFT", created_by=actor)
+        p.assets.append(a)
+        made.append(a)
+    _log(p, actor, f"Ghép thử {len(made)} cỡ")
+    return made
+
+
+def preview(session: Session, user: User, project_id: int) -> MediaProject:
+    p = get_project(session, user, project_id)
+    render_preview(session, p, user.full_name)
+    session.commit()
+    return p
+
+
+def previews(p: MediaProject) -> list[MediaAsset]:
+    return [a for a in p.assets if a.kind == "ANH"]
+
+
+# ---------- Bước 6: máy tự kiểm ----------
+
+def checks(p: MediaProject) -> list[tuple[str, str]]:
+    out: list[tuple[str, str]] = []
+    brand = p.client.brand or BrandProfile()
+    done = {a.size for a in previews(p)}
+    if not done:
+        out.append(("warn", "Chưa ghép thử"))
+    elif set(p.sizes) - done:
+        out.append(("warn", "Thiếu bản ghép thử của cỡ: " + ", ".join(SIZES[s][0].split(" (")[0]
+                                                                      for s in p.sizes if s not in done)))
+    else:
+        out.append(("ok", f"Đã ghép thử đủ {len(done)} cỡ"))
+    out.append(("ok", "Có màu thương hiệu") if brand.colors else
+               ("warn", "Khách chưa có màu thương hiệu, đang dùng màu mặc định"))
+    out.append(("ok", "Có logo") if brand.logo_file else ("warn", "Khách chưa có logo, ảnh chỉ ghi tên"))
+    if p.show_phone:
+        out.append(("ok", f"Hotline {p.client.phone}") if p.client.phone else
+                   ("warn", "Bật hotline nhưng khách chưa có số điện thoại"))
+    if len(p.headline) > HEADLINE_SOFT:
+        out.append(("warn", f"Chữ lớn dài {len(p.headline)} ký tự, nên dưới {HEADLINE_SOFT} để đọc rõ trên điện thoại"))
+    for slot in ("photo1", "photo2"):
+        im = _load(getattr(p, slot))
+        if im is not None and min(im.size) < MIN_PHOTO:
+            out.append(("warn", f"Ảnh gốc {slot[-1]} nhỏ ({im.size[0]}×{im.size[1]}), ảnh ghép có thể bị mờ"))
+    return out
+
+
+def ready_to_send(p: MediaProject) -> bool:
+    done = {a.size for a in previews(p)}
+    return bool(done) and not set(p.sizes) - done
+
+
+# ---------- Duyệt ----------
+
+def team_approve(session: Session, user: User, project_id: int) -> MediaProject:
+    p = get_project(session, user, project_id)
+    _owner(user)
+    if p.status != "DRAFT":
+        raise BusinessError("BAD_STEP", f"Phiếu đang ở bước \"{MEDIA_STATUSES[p.status]}\".")
+    if not ready_to_send(p):
+        raise BusinessError("NO_PREVIEW", "Ghép thử đủ các cỡ đã chọn rồi mới duyệt.")
+    p.status = "TEAM_OK"
+    _log(p, user.full_name, "Nhóm duyệt")
+    session.commit()
+    return p
+
+
+def send_to_client(session: Session, user: User, client_id: int, project_ids: list[int]) -> MediaReview:
+    """Gộp các phiếu Nhóm đã duyệt của một khách vào một link duyệt."""
+    client = get_client(session, user, client_id)
+    _owner(user)
+    rows = session.scalars(select(MediaProject).where(MediaProject.client_id == client.id,
+                                                      MediaProject.id.in_(project_ids or [0]),
+                                                      MediaProject.status == "TEAM_OK")).all()
+    if not rows:
+        raise BusinessError("NOTHING_CHOSEN", "Chọn ít nhất một phiếu đã được nhóm duyệt.")
+    review = MediaReview(client_id=client.id, token=secrets.token_urlsafe(24), created_by=user.full_name)
+    session.add(review)
+    for p in rows:
+        p.status, p.review, p.client_feedback = "CLIENT_REVIEW", review, ""
+        _log(p, user.full_name, "Gửi khách duyệt (link gộp)")
+    audit.log(session, user.id, "media.send_review", client.id, projects=[p.id for p in rows])
+    session.commit()
+    return review
+
+
+def _finish(p: MediaProject, actor: str, action: str, note: str = "") -> None:
+    """Duyệt xong: bản ghép thử thành ảnh Sẵn dùng trong Thư viện, có nhãn và câu mô tả để tìm, để AI chọn."""
+    p.status = "DONE"
+    tags = [MEDIA_SOURCES[p.source_type], TEMPLATES[p.template][0], p.source_title[:80]]
+    desc = _clean(f"{p.headline}. {p.subline}" if p.subline else p.headline, 500)
+    for a in previews(p):
+        if a.status == "DRAFT":
+            a.status, a.description = "READY", desc
+            a.tags = tags + [SIZES[a.size][0].split(" (")[0]]
+    _log(p, actor, action, note)
+
+
+def approve_on_behalf(session: Session, user: User, project_id: int, note: str) -> MediaProject:
+    p = get_project(session, user, project_id)
+    _owner(user)
+    if p.status not in ("TEAM_OK", "CLIENT_REVIEW"):
+        raise BusinessError("BAD_STEP", "Nhóm duyệt trước rồi mới ghi nhận khách duyệt.")
+    note = (note or "").strip()
+    if not note and p.client.package != "NOI_BO":
+        raise BusinessError("NOTE_REQUIRED", "Ghi rõ khách duyệt bằng cách nào, ví dụ: \"Anh Nam duyệt qua Zalo 10/12\".")
+    _finish(p, user.full_name, "Ghi nhận khách đã duyệt, ảnh vào thư viện", note or "Khách nội bộ")
+    session.commit()
+    return p
+
+
+def back_to_draft(session: Session, user: User, project_id: int) -> MediaProject:
+    p = get_project(session, user, project_id)
+    if p.status not in ("TEAM_OK", "CLIENT_REVIEW", "CHANGES"):
+        raise BusinessError("BAD_STEP", "Phiếu không ở bước đưa về được.")
+    p.status, p.review = "DRAFT", None
+    _log(p, user.full_name, "Đưa về đang làm")
+    session.commit()
+    return p
+
+
+def review_by_token(session: Session, token: str) -> MediaReview:
+    r = session.scalar(select(MediaReview).where(MediaReview.token == token)) if token else None
+    if r is None:
+        raise BusinessError("NOT_FOUND", "Đường link duyệt không còn hiệu lực. Liên hệ người gửi để lấy link mới.",
+                            status=404)
+    return r
+
+
+def client_decide(session: Session, token: str, project_id: int, approve: bool, name: str,
+                  feedback: str) -> MediaProject:
+    review = review_by_token(session, token)
+    p = next((x for x in review.projects if x.id == project_id), None)
+    if p is None or p.status != "CLIENT_REVIEW":
+        raise BusinessError("BAD_STEP", "Ảnh này không còn chờ duyệt.")
+    name = " ".join((name or "").split())[:120] or "Khách"
+    feedback = (feedback or "").strip()
+    if approve:
+        _finish(p, f"{name} (khách)", "Khách duyệt qua link, ảnh vào thư viện", feedback)
+    else:
+        if not feedback:
+            raise BusinessError("FEEDBACK_REQUIRED", "Anh/chị ghi giúp cần sửa chỗ nào.")
+        p.status, p.client_feedback = "CHANGES", feedback
+        _log(p, f"{name} (khách)", "Khách yêu cầu sửa", feedback)
+    session.commit()
+    return p
+
+
+def duplicate(session: Session, user: User, project_id: int) -> MediaProject:
+    """Làm bản mới từ phiếu cũ (đổi chữ, thêm cỡ): ảnh đã duyệt giữ nguyên trong thư viện."""
+    src = get_project(session, user, project_id)
+    p = MediaProject(client_id=src.client_id, source_type=src.source_type, source_ref=src.source_ref,
+                     source_title=src.source_title, source_text=src.source_text, source_url=src.source_url,
+                     purpose=src.purpose, template=src.template, sizes=list(src.sizes), tag=src.tag,
+                     headline=src.headline, subline=src.subline, show_phone=src.show_phone, photo1=src.photo1,
+                     photo2=src.photo2, status="DRAFT", history=[], created_by=user.full_name)
+    _log(p, user.full_name, f"Làm bản mới từ phiếu #{src.id}")
+    session.add(p)
+    session.commit()
+    return p
+
+
+def delete_project(session: Session, user: User, project_id: int) -> int:
+    p = get_project(session, user, project_id)
+    if p.status == "DONE":
+        raise BusinessError("LOCKED", "Phiếu đã vào thư viện. Muốn bỏ ảnh thì bấm Ngừng dùng trong Thư viện.")
+    client_id = p.client_id
+    _drop_previews(session, p)
+    session.delete(p)
+    session.commit()
+    return client_id
+
+
+def list_projects(session: Session, user: User, client_id: int | None = None, status: str = "") -> list[MediaProject]:
+    from .clients import list_clients
+    ids = [c.id for c in list_clients(session, user)]
+    if client_id:
+        ids = [i for i in ids if i == client_id]
+    stmt = select(MediaProject).where(MediaProject.client_id.in_(ids or [0]))
+    if status:
+        stmt = stmt.where(MediaProject.status == status)
+    return session.scalars(stmt.order_by(MediaProject.updated_at.desc(), MediaProject.id.desc()).limit(300)).all()
+
+
+# ---------- Thư viện ----------
+
+def library(session: Session, user: User, client_id: int, kind: str = "ANH", q: str = "",
+            show_retired: bool = False) -> list[MediaAsset]:
+    client = get_client(session, user, client_id)
+    stmt = select(MediaAsset).where(MediaAsset.client_id == client.id, MediaAsset.kind == kind,
+                                    MediaAsset.status.in_(["READY", "RETIRED"] if show_retired else ["READY"]))
+    rows = session.scalars(stmt.order_by(MediaAsset.id.desc()).limit(500)).all()
+    if q.strip():
+        needle = plain(q.strip())
+        rows = [a for a in rows if needle in plain(" ".join([a.headline, a.description, *a.tags]))]
+    return rows
+
+
+def raw_choices(session: Session, client_id: int) -> list[MediaAsset]:
+    return session.scalars(select(MediaAsset).where(MediaAsset.client_id == client_id, MediaAsset.kind == "GOC",
+                                                    MediaAsset.status == "READY")
+                           .order_by(MediaAsset.id.desc()).limit(60)).all()
+
+
+def get_asset(session: Session, user: User, asset_id: int) -> MediaAsset:
+    a = session.get(MediaAsset, asset_id)
+    if a is None:
+        raise BusinessError("NOT_FOUND", "Không tìm thấy ảnh.", status=404)
+    get_client(session, user, a.client_id)
+    return a
+
+
+def update_asset(session: Session, user: User, asset_id: int, description: str, tags: str,
+                 expires_on: str = "") -> MediaAsset:
+    a = get_asset(session, user, asset_id)
+    if a.status == "DRAFT":
+        raise BusinessError("LOCKED", "Ảnh thử chưa duyệt, sửa ở phiếu làm ảnh.")
+    a.description = _clean(description, 500)
+    a.tags = [t[:80] for t in dict.fromkeys(x.strip() for x in re.split(r"[,\n]", tags or "")) if t][:20]
+    try:
+        a.expires_on = date.fromisoformat(expires_on.strip()) if (expires_on or "").strip() else None
+    except ValueError:
+        raise BusinessError("BAD_DATE", "Sai định dạng ngày hết hạn.")
+    session.commit()
+    return a
+
+
+def set_asset_status(session: Session, user: User, asset_id: int, active: bool) -> MediaAsset:
+    a = get_asset(session, user, asset_id)
+    if a.status == "DRAFT":
+        raise BusinessError("LOCKED", "Ảnh thử chưa duyệt.")
+    a.status = "READY" if active else "RETIRED"
+    session.commit()
+    return a
+
+
+def upload_raw(session: Session, user: User, client_id: int, files: list[bytes], title: str = "") -> int:
+    client = get_client(session, user, client_id)
+    if not files:
+        raise BusinessError("NO_FILE", "Chưa chọn ảnh.")
+    for i, data in enumerate(files[:20], 1):
+        save_raw(session, client.id, user.full_name, data, f"ảnh {i}", _clean(title, 200))
+    session.commit()
+    return min(len(files), 20)
+
+
+def can_download(a: MediaAsset) -> bool:
+    return a.kind == "GOC" or a.status in ("READY", "RETIRED")
+
+
+def download_name(a: MediaAsset) -> str:
+    return f"{a.client.code}-thuvien{a.id}" + (f"-{a.size.lower()}" if a.size else "") + ".jpg"
+
+
+def file_in_use(session: Session, rel: str) -> bool:
+    """File ảnh còn nằm trong Thư viện thì không xóa khi bài xóa ảnh của nó."""
+    return bool(rel) and bool(session.scalar(select(func.count()).select_from(MediaAsset).where(
+        MediaAsset.file == rel, MediaAsset.status != "DRAFT")))
+
+
+def from_content(session: Session, item: ContentItem) -> None:
+    """Bài được khách duyệt: ảnh đăng kèm của bài cũng vào Thư viện để dùng lại."""
+    for im in item.images:
+        if session.scalar(select(MediaAsset.id).where(MediaAsset.content_image_id == im.id)):
+            continue
+        session.add(MediaAsset(client_id=item.client_id, kind="ANH", content_image_id=im.id, template=im.template,
+                               size=im.size, file=im.file, headline=im.headline,
+                               description=_clean(f"{im.headline}. {im.subline}" if im.subline else im.headline, 500),
+                               tags=[f"Từ bài: {item.title[:70]}", TEMPLATES.get(im.template, ("",))[0],
+                                     SIZES.get(im.size, ("",))[0].split(" (")[0]],
+                               status="READY", wp_media_id=im.wp_media_id, created_by=im.created_by))

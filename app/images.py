@@ -243,11 +243,21 @@ def delete_image(session: Session, user: User, image_id: int) -> ContentItem:
     session.flush()
     for rel in files[1:]:  # ảnh gốc còn ảnh khác dùng (cùng lần tải, cỡ khác) thì giữ
         if rel and not session.scalar(select(func.count()).select_from(ContentImage).where(
-                (ContentImage.photo1 == rel) | (ContentImage.photo2 == rel))):
+                (ContentImage.photo1 == rel) | (ContentImage.photo2 == rel))) and not _raw_in_use(session, rel):
             _remove(rel)
-    _remove(files[0])
+    from .studio import file_in_use
+    if not file_in_use(session, files[0]):  # ảnh đã vào Thư viện thì giữ file cho thư viện
+        _remove(files[0])
     session.commit()
     return item
+
+
+def _raw_in_use(session: Session, rel: str) -> bool:
+    """Ảnh gốc còn là tư liệu trong Thư viện hoặc phiếu Xưởng ảnh đang dùng thì không xóa."""
+    from .models import MediaAsset, MediaProject
+    return bool(session.scalar(select(func.count()).select_from(MediaAsset).where(MediaAsset.file == rel))
+                or session.scalar(select(func.count()).select_from(MediaProject).where(
+                    (MediaProject.photo1 == rel) | (MediaProject.photo2 == rel))))
 
 
 def download_name(img: ContentImage, item: ContentItem) -> str:

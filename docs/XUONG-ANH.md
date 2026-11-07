@@ -1,0 +1,48 @@
+# Xưởng ảnh và Thư viện
+
+Làm ảnh ngoài bài, theo từng khách. Ảnh duyệt hai lớp (nhóm rồi khách) một lần, xong vào **Thư viện** của khách
+và dùng lại ở bài nào cũng được, không phải duyệt riêng ảnh nữa. Ghép bằng Pillow trên Z2, không tốn phí.
+
+## Làm một phiếu ảnh
+
+Menu **Xưởng ảnh** → **Làm ảnh mới**:
+
+1. **Chọn khách và nguồn**: sản phẩm trên web khách (WooCommerce, cần "Kết nối web"), bài viết có sẵn, hoặc chủ đề tự do.
+   Chọn nhiều sản phẩm thì mỗi sản phẩm một phiếu, ảnh sản phẩm tự tải về làm tư liệu gốc. App không lấy giá.
+2. **Đăng ở đâu**: app gợi ý mẫu và cỡ (Facebook/Zalo: vuông + dọc; Google Business, web: ngang).
+3. **Chốt chữ**: bấm một trong 3 gợi ý rồi sửa. Chữ ghi giá hoặc hứa "... phút" mà hồ sơ khách cấm thì không lưu được.
+4. **Ảnh gốc**: chọn từ tư liệu gốc, tải lên, hoặc (mẫu Mẹo, Ưu đãi) **nhờ Codex vẽ ảnh nền** — vẽ xong tự ghép thử.
+5. **Lưu và ghép thử mọi cỡ**: xem các cỡ cạnh nhau.
+6. Máy tự kiểm (đủ cỡ, màu, logo, hotline, chữ dài, ảnh gốc nhỏ) → **Nhóm duyệt** (tài khoản Chủ).
+7. Ở trang Xưởng ảnh, lọc theo khách, tick các phiếu Nhóm đã duyệt → **Tạo một link gửi khách duyệt**. Khách mở link,
+   duyệt hoặc góp ý từng ảnh. Khách nội bộ hoặc duyệt qua Zalo: bấm **Ghi nhận khách đã duyệt** trên phiếu.
+
+Sửa chữ hay ảnh sau khi nhóm duyệt thì phiếu quay về Đang làm và phải ghép thử lại. Phiếu đã vào thư viện thì khóa;
+muốn đổi thì bấm **Làm bản mới từ phiếu này** (ảnh cũ trong thư viện giữ nguyên).
+
+Làm nhiều sản phẩm một lúc: sau khi tạo phiếu, ở trang Xưởng ảnh tick tất cả → **Ghép thử các phiếu đã chọn** →
+xem nhanh → **Nhóm duyệt các phiếu đã chọn** → gửi một link.
+
+## Thư viện
+
+Menu **Thư viện**, chọn khách:
+
+- **Ảnh thành phẩm**: ảnh đã duyệt. Sửa câu mô tả (chữ thay thế, sau này AI dùng để chọn ảnh cho bài), nhãn, ngày hết
+  hạn (ảnh ưu đãi theo mùa). Không dùng nữa thì **Ngừng dùng**.
+- **Tư liệu gốc**: ảnh chụp thật chưa chỉnh (tải lên nhiều ảnh một lần), chỉ dùng để làm ảnh trong Xưởng.
+
+Ảnh đăng kèm của bài (mục "Ảnh đăng kèm" trong bài) vẫn làm như cũ; bài được khách duyệt thì ảnh của bài cũng tự vào
+Thư viện. Lúc cập nhật, các bài đã duyệt từ trước được chép ảnh sang Thư viện luôn.
+
+## Cập nhật trên Z2
+
+Dán **từng dòng một**:
+
+```sh
+cd ~/DICH-VU-SEO
+git pull
+docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+curl -s http://127.0.0.1:8020/health
+```
+
+Thấy `{"ok":true}` là xong. Không cần sửa cron: máy Codex trên Z2 nhận luôn việc vẽ ảnh nền cho phiếu Xưởng ảnh.

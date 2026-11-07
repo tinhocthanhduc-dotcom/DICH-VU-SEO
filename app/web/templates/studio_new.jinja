@@ -1,0 +1,82 @@
+{% extends "base.jinja" %}
+{% block title %}Làm ảnh mới{% endblock %}
+{% block content %}
+<p class="crumb"><a href="/xuong-anh">Xưởng ảnh</a> › Làm ảnh mới</p>
+<h1>Làm ảnh mới</h1>
+
+<section class="card">
+  <h2>1. Chọn khách và nguồn nội dung</h2>
+  <form method="get" class="filters">
+    <select name="khach" required><option value="">Chọn khách</option>{% for c in clients %}<option value="{{ c.id }}" {% if client and c.id == client.id %}selected{% endif %}>{{ c.code }} {{ c.name }}</option>{% endfor %}</select>
+    <select name="nguon">{% for k, v in MEDIA_SOURCES.items() %}<option value="{{ k }}" {% if k == nguon %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+    <button>Tiếp</button>
+  </form>
+</section>
+
+{% if client %}
+{% set purpose_select %}
+<label>2. Đăng ở đâu (app gợi ý mẫu và cỡ)
+  <select name="purpose">{% for k, v in MEDIA_PURPOSES.items() %}<option value="{{ k }}">{{ v[0] }}</option>{% endfor %}</select>
+</label>
+{% endset %}
+
+{% if nguon == 'SAN_PHAM' %}
+<section class="card">
+  <h2>Sản phẩm trên web {{ client.name }}</h2>
+  {% if not has_web %}
+    <p class="muted">Khách chưa có kết nối web. <a href="/khach-hang/{{ client.id }}/ket-noi">Nhập kết nối WordPress</a> để lấy sản phẩm WooCommerce.</p>
+  {% else %}
+    <form method="get" class="filters">
+      <input type="hidden" name="khach" value="{{ client.id }}"><input type="hidden" name="nguon" value="SAN_PHAM">
+      <input name="q" value="{{ q }}" placeholder="Tìm sản phẩm, ví dụ: mực Brother">
+      <button class="secondary-btn">Tìm</button>
+    </form>
+    {% if product_error %}<p class="error">{{ product_error }}</p>{% endif %}
+    {% if products %}
+    <form method="post" action="/xuong-anh/san-pham">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="client_id" value="{{ client.id }}">
+      <div class="table-wrap"><table>
+        <tr><th><input type="checkbox" onclick="for (const b of document.querySelectorAll('input[name=ids]')) b.checked = this.checked"></th><th>Ảnh</th><th>Sản phẩm</th></tr>
+        {% for pr in products %}
+        <tr>
+          <td><input type="checkbox" name="ids" value="{{ pr.id }}">
+            <input type="hidden" name="name_{{ pr.id }}" value="{{ pr.name }}"><input type="hidden" name="text_{{ pr.id }}" value="{{ pr.text }}">
+            <input type="hidden" name="image_{{ pr.id }}" value="{{ pr.image }}"><input type="hidden" name="url_{{ pr.id }}" value="{{ pr.url }}"></td>
+          <td>{% if pr.image %}<img src="{{ pr.image }}" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:64px;border-radius:6px">{% endif %}</td>
+          <td><b>{{ pr.name }}</b><br><span class="muted">{{ pr.text[:160] }}</span></td>
+        </tr>
+        {% endfor %}
+      </table></div>
+      {{ purpose_select }}
+      <p class="muted">Chọn nhiều sản phẩm thì mỗi sản phẩm thành một phiếu, ảnh sản phẩm tự tải về làm tư liệu gốc. Sau đó ở Xưởng ảnh tick tất cả rồi bấm "Ghép thử" một lần.</p>
+      <button>Tạo phiếu cho sản phẩm đã chọn</button>
+    </form>
+    {% elif products is not none %}<p class="muted">Không thấy sản phẩm nào.</p>{% endif %}
+  {% endif %}
+</section>
+{% elif nguon == 'BAI_VIET' %}
+<section class="card">
+  <h2>Chọn bài viết của {{ client.name }}</h2>
+  {% if items %}
+  <form method="post" action="/xuong-anh/moi">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="client_id" value="{{ client.id }}"><input type="hidden" name="source_type" value="BAI_VIET">
+    <label>Bài viết <select name="content_id">{% for it in items %}<option value="{{ it.id }}">{{ it.title }} ({{ CONTENT_STATUSES[it.status] }})</option>{% endfor %}</select></label>
+    {{ purpose_select }}
+    <button>Tạo phiếu</button>
+  </form>
+  {% else %}<p class="muted">Khách này chưa có bài nào trong lịch nội dung.</p>{% endif %}
+</section>
+{% else %}
+<section class="card">
+  <h2>Chủ đề tự do</h2>
+  <form method="post" action="/xuong-anh/moi">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="client_id" value="{{ client.id }}"><input type="hidden" name="source_type" value="TU_DO">
+    <label>Chủ đề <input name="title" maxlength="300" required placeholder="Ví dụ: Ưu đãi nạp mực dịp Tết, Thông báo nghỉ lễ 30/4"></label>
+    <label>Nội dung muốn nói (không bắt buộc) <textarea name="text" rows="3"></textarea></label>
+    {{ purpose_select }}
+    <button>Tạo phiếu</button>
+  </form>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}
