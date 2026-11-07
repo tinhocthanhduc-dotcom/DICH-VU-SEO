@@ -1,4 +1,4 @@
-"""Cổng cho Codex trên Z2 (scripts/codex_viet_bai.py) hỏi việc viết bài và gửi bài về. Xác thực bằng khóa riêng."""
+"""Cổng cho máy viết trên Z2 (scripts/may_ai.py, Codex hoặc Claude) hỏi việc viết bài và gửi bài về. Xác thực bằng khóa riêng."""
 import hmac
 
 from fastapi import APIRouter, Depends, Header
@@ -31,8 +31,9 @@ class Failure(BaseModel):
 
 
 @router.get("/viec", dependencies=[Depends(worker_key)])
-def take_jobs(session: Session = Depends(get_session)):
-    return content.ai_take_jobs(session)
+def take_jobs(may: str = "codex", session: Session = Depends(get_session)):
+    """may=codex hoặc claude: mỗi máy chỉ nhận bài được giao cho nó."""
+    return content.ai_take_jobs(session, may)
 
 
 @router.post("/viec/{item_id}/tra-loi", dependencies=[Depends(worker_key)])

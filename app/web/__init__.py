@@ -15,7 +15,7 @@ from .. import users as user_svc
 from ..config import get_settings
 from ..db import get_session
 from ..errors import BusinessError
-from ..models import CLIENT_STATUSES, PACKAGES, ROLES, User
+from ..models import CLIENT_STATUSES, PACKAGES, ROLES, WRITERS, User
 from ..security import csrf_ok, csrf_token, issue_token, user_from_token, verify_password
 
 HERE = Path(__file__).parent
@@ -32,7 +32,7 @@ def money(value: int | None) -> str:
 templates.env.filters["money"] = money
 _VN = ZoneInfo("Asia/Ho_Chi_Minh")
 templates.env.filters["vn_time"] = lambda dt: dt.astimezone(_VN).strftime("%d/%m %H:%M") if dt else ""
-templates.env.globals.update(STATUSES=CLIENT_STATUSES, PACKAGES=PACKAGES, ROLES=ROLES)
+templates.env.globals.update(WRITERS=WRITERS, STATUSES=CLIENT_STATUSES, PACKAGES=PACKAGES, ROLES=ROLES)
 
 
 class LoginRequired(Exception):

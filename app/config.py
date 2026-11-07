@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     # Chạy sau HTTPS (Cloudflare) thì bật để cookie chỉ gửi qua https.
     cookie_secure: bool = False
     app_name: str = "Dịch vụ SEO"
-    # Khóa cho Codex trên Z2 hỏi việc viết bài (scripts/codex_viet_bai.py). Trống thì cổng /ai tắt.
+    # Khóa cho máy viết trên Z2 hỏi việc (scripts/may_ai.py). Trống thì cổng /ai tắt.
     ai_worker_key: str = ""
     # Thư mục lưu ảnh tải lên, logo khách và ảnh đã ghép (trên Z2 là ổ dữ liệu Docker "media").
     media_dir: str = "media"

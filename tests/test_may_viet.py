@@ -21,7 +21,7 @@ def owner(make_user):
 
 @pytest.fixture
 def item(db, owner):
-    c = create_client(db, owner, ClientInput(name="Tiệm A", status="ACTIVE", package="SEO_DIA_PHUONG"))
+    c = create_client(db, owner, ClientInput(name="Tiệm A", status="ACTIVE", package="SEO_DIA_PHUONG", auto_write="0"))
     return content.create_item(db, owner, c.id, "Nạp mực Bình Tân")
 
 
@@ -38,18 +38,18 @@ def test_khoa_sai_hoac_chua_bat(api, monkeypatch):
     assert api.get("/ai/viec", headers=KEY).status_code == 404
 
 
-def test_nho_codex_viet_tron_vong(api, db, owner, item, browser):
+def test_bam_viet_bai_tron_vong(api, db, owner, item, browser):
     browser.login("tuan")
     page = f"/bai/{item.id}"
     assert "chưa hỏi việc lần nào" not in browser.get(page).text
-    assert browser.submit(f"/bai/{item.id}/nho-codex", {}, page=page).status_code == 303
+    assert browser.submit(f"/bai/{item.id}/nho-may", {"writer": ""}, page=page).status_code == 303
     html = browser.get(page).text
-    assert "Đang chờ Codex nhận việc" in html and "chưa hỏi việc lần nào" in html
+    assert "Đang chờ Codex trên Z2 nhận việc" in html and "chưa hỏi việc lần nào" in html
 
     jobs = api.get("/ai/viec", headers=KEY).json()
     assert [j["id"] for j in jobs] == [item.id] and "TIÊU ĐỀ:" in jobs[0]["lenh"]
     assert api.get("/ai/viec", headers=KEY).json() == []  # đã nhận thì không đưa lần nữa
-    assert "Codex đang viết" in browser.get(page).text
+    assert "Codex trên Z2 đang viết" in browser.get(page).text
 
     r = api.post(f"/ai/viec/{item.id}/tra-loi", headers=KEY, json={"tra_loi": AI})
     assert r.status_code == 200 and r.json()["status"] == "DRAFT"
@@ -67,7 +67,7 @@ def test_codex_loi_thi_bao_tren_trang(api, db, owner, item, browser):
     api.post(f"/ai/viec/{item.id}/loi", headers=KEY, json={"ly_do": "hết lượt ChatGPT"})
     browser.login("tuan")
     html = browser.get(f"/bai/{item.id}").text
-    assert "Codex không viết được: hết lượt ChatGPT" in html and "Nhờ Codex viết" in html
+    assert "Lần trước Codex trên Z2 không viết được: hết lượt ChatGPT" in html and "Viết bài" in html
 
 
 def test_sua_tay_thi_huy_viec_codex(api, db, owner, item):
@@ -109,7 +109,7 @@ def test_ban_sua_gui_kem_gop_y_khach(db, owner, item):
 
 
 def test_script_tren_z2(monkeypatch):
-    from scripts import codex_viet_bai as w
+    from scripts import may_ai as w
     calls = []
 
     def fake_call(method, path, body=None):
@@ -123,6 +123,82 @@ def test_script_tren_z2(monkeypatch):
     monkeypatch.setattr(w, "call", fake_call)
     monkeypatch.setattr(w, "hoi_codex", fake_codex)
     monkeypatch.setattr(w, "HOME", __import__("pathlib").Path(__import__("tempfile").mkdtemp()))
-    assert w.mot_luot() == 1
+    assert w.mot_luot("codex") == 1
+    assert calls[0] == ("GET", "/ai/viec?may=codex", None)
     assert ("POST", "/ai/viec/1/tra-loi", {"tra_loi": AI}) in calls
     assert ("POST", "/ai/viec/2/loi", {"ly_do": "hết lượt"}) in calls
+
+
+def test_khong_con_tu_chep_sang_chatgpt(db, owner, item, browser):
+    browser.login("tuan")
+    html = browser.get(f"/bai/{item.id}").text
+    assert "tự chép" not in html and "dan-ai" not in html
+    assert 'name="writer"' in html and "Claude trên Z2" in html
+    assert browser.submit(f"/bai/{item.id}/dan-ai", {"pasted": AI}, page=f"/bai/{item.id}").status_code in (404, 405)
+
+
+def test_bai_moi_tu_vao_hang_cho_theo_may_cua_khach(api, db, owner):
+    c = create_client(db, owner, ClientInput(name="Tiệm B", status="ACTIVE", package="SEO_DIA_PHUONG",
+                                             ai_writer="CLAUDE"))
+    it = content.create_item(db, owner, c.id, "Sửa máy in quận 6")
+    assert it.ai_status == "QUEUED" and content.writer_of(it) == "CLAUDE"
+    assert api.get("/ai/viec?may=codex", headers=KEY).json() == []  # Codex không nhận bài của Claude
+    jobs = api.get("/ai/viec?may=claude", headers=KEY).json()
+    assert [j["id"] for j in jobs] == [it.id]
+    api.post(f"/ai/viec/{it.id}/tra-loi", headers=KEY, json={"tra_loi": AI})
+    db.expire_all()
+    it = db.get(ContentItem, it.id)
+    assert it.status == "DRAFT" and it.events[0].actor == "Claude (Z2)"
+    assert content.worker_seen(db, "CLAUDE") is not None
+
+
+def test_tat_tu_dong_thi_bai_moi_cho_bam(db, owner, item):
+    assert item.ai_status is None
+
+
+def test_chon_may_rieng_cho_tung_bai(api, db, owner, item):
+    content.queue_ai(db, owner, item.id, "CLAUDE")  # khách mặc định Codex, bài này nhờ Claude
+    assert api.get("/ai/viec?may=codex", headers=KEY).json() == []
+    assert [j["id"] for j in api.get("/ai/viec?may=claude", headers=KEY).json()] == [item.id]
+    with pytest.raises(BusinessError):
+        content.queue_ai(db, owner, item.id, "GPT")
+
+
+def test_ten_may_sai(api):
+    assert api.get("/ai/viec?may=gpt", headers=KEY).status_code == 400
+
+
+def test_form_khach_chon_may_viet(db, owner, browser):
+    browser.login("tuan")
+    r = browser.submit("/khach-hang/moi", {"name": "Tiệm C", "status": "ACTIVE", "package": "SEO_DIA_PHUONG",
+                                           "ai_writer": "CLAUDE", "auto_write": "0"}, page="/khach-hang/moi")
+    assert r.status_code == 303
+    from app.models import Client
+    c = db.query(Client).filter_by(name="Tiệm C").one()
+    assert c.ai_writer == "CLAUDE" and c.auto_write is False
+
+
+def test_script_claude_bo_khoa_api(monkeypatch, tmp_path):
+    from scripts import may_ai as w
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen.update(cmd=cmd, env=kw["env"])
+        return __import__("subprocess").CompletedProcess(cmd, 0, stdout=AI, stderr="")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    monkeypatch.setenv("SEO_CLAUDE_BIN", "/bin/true")
+    monkeypatch.setattr(w.subprocess, "run", fake_run)
+    assert w.hoi_claude("viết", tmp_path) == AI
+    assert seen["cmd"][:2] == ["/bin/true", "-p"] and "ANTHROPIC_API_KEY" not in seen["env"]
+
+
+def test_script_ten_cu_van_chay_codex(monkeypatch):
+    from scripts import may_ai as w
+    got = []
+    monkeypatch.setattr(w, "main", lambda argv=None: got.append(argv) or 0)
+    import runpy
+    import sys
+    monkeypatch.setitem(sys.modules, "may_ai", w)
+    with pytest.raises(SystemExit):
+        runpy.run_path("scripts/codex_viet_bai.py", run_name="__main__")
+    assert got == [["--may", "codex"]]

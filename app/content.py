@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from . import audit, markdown
 from .clients import brand_brief, get_client
 from .errors import BusinessError
-from .models import CHANNELS, ContentEvent, ContentItem, User, WebConnection, WorkerHeartbeat
+from .models import CHANNELS, WRITERS, Client, ContentEvent, ContentItem, User, WebConnection, WorkerHeartbeat
 from .web_publish import WordPress, decrypt, encrypt
 
 EDITABLE = {"IDEA", "DRAFT", "TEAM_OK", "CHANGES"}
@@ -53,6 +53,9 @@ def create_item(session: Session, user: User, client_id: int, title: str, channe
     item = ContentItem(client_id=client.id, title=title[:300], channel=channel, planned_date=_parse_date(planned_date),
                        keyword_id=keyword_id, request_note=(request_note or "").strip())
     _event(item, user.full_name, "Tạo ý tưởng")
+    if client.auto_write:  # tự động: bài mới vào hàng chờ, máy trên Z2 tự viết
+        item.ai_status, item.ai_changed_at = "QUEUED", func.now()
+        _event(item, user.full_name, f"Tự gửi {WRITERS[client.ai_writer]} viết")
     session.add(item)
     session.flush()
     audit.log(session, user.id, "content.create", client.id, content_id=item.id)
@@ -102,7 +105,7 @@ _LENGTH = {"WEB": "khoảng 900–1.300 chữ", "FACEBOOK": "khoảng 120–220 
 
 
 def build_prompt(item: ContentItem) -> str:
-    """Yêu cầu dán vào ChatGPT/Claude (gói có sẵn, không tốn API). Kèm hồ sơ thương hiệu để AI viết đúng giọng."""
+    """Yêu cầu gửi cho máy viết trên Z2 (Codex hoặc Claude, gói có sẵn, không tốn API). Kèm hồ sơ thương hiệu để AI viết đúng giọng."""
     kw = item.keyword.keyword if item.keyword else item.title
     lines = [
         "Anh/chị là người viết nội dung marketing tiếng Việt cho doanh nghiệp địa phương ở TP.HCM.",
@@ -188,26 +191,39 @@ def set_body(session: Session, user: User, item_id: int, pasted: str = "", title
     item = get_item(session, user, item_id)
     _apply_body(item, user.full_name, pasted, title, meta, body)
     if item.ai_status in ("QUEUED", "RUNNING"):
-        _event(item, user.full_name, "Hủy việc nhờ Codex viết (đã có bài)")
+        _event(item, user.full_name, "Hủy việc nhờ máy viết (đã sửa tay)")
     item.ai_status, item.ai_error = None, ""
     session.commit()
     return item
 
 
-# ---------- Codex trên Z2 viết bài (miễn phí, dùng gói ChatGPT) ----------
+# ---------- Máy trên Z2 viết bài: Codex (gói ChatGPT) hoặc Claude Code (gói Claude), không tốn API ----------
 
-AI_WORKER = "codex-z2"
-AI_STUCK_MINUTES = 20  # đang viết quá lâu (Codex chết giữa chừng) thì đưa lại vào hàng chờ
+AI_STUCK_MINUTES = 20  # đang viết quá lâu (máy chết giữa chừng) thì đưa lại vào hàng chờ
+MACHINES = {"codex": "CODEX", "claude": "CLAUDE"}  # tên máy trong script trên Z2 -> máy viết
 
 
-def queue_ai(session: Session, user: User, item_id: int) -> ContentItem:
+def writer_of(item: ContentItem) -> str:
+    return item.ai_writer or item.client.ai_writer or "CODEX"
+
+
+def _actor(writer: str) -> str:
+    return "Claude (Z2)" if writer == "CLAUDE" else "Codex (Z2)"
+
+
+def queue_ai(session: Session, user: User, item_id: int, writer: str = "") -> ContentItem:
+    """Gửi bài cho máy trên Z2 viết. writer trống thì theo máy mặc định của khách."""
     item = get_item(session, user, item_id)
+    if writer and writer not in WRITERS:
+        raise BusinessError("BAD_WRITER", "Máy viết không hợp lệ.")
     if item.status not in EDITABLE:
         raise BusinessError("LOCKED", "Bài đang chờ khách hoặc đã duyệt. Bấm \"Đưa về nháp\" rồi mới nhờ viết lại.")
     if item.ai_status in ("QUEUED", "RUNNING"):
-        raise BusinessError("ALREADY_QUEUED", "Bài này đang chờ Codex viết rồi.")
+        raise BusinessError("ALREADY_QUEUED", "Bài này đang chờ máy viết rồi.")
+    item.ai_writer = writer or None
     item.ai_status, item.ai_error, item.ai_changed_at = "QUEUED", "", func.now()
-    _event(item, user.full_name, "Nhờ Codex viết" if not item.body else "Nhờ Codex viết lại")
+    name = WRITERS[writer_of(item)]
+    _event(item, user.full_name, f"Gửi {name} viết" if not item.body else f"Gửi {name} viết lại")
     session.commit()
     return item
 
@@ -216,34 +232,42 @@ def cancel_ai(session: Session, user: User, item_id: int) -> ContentItem:
     item = get_item(session, user, item_id)
     if item.ai_status:
         item.ai_status, item.ai_error = None, ""
-        _event(item, user.full_name, "Hủy việc nhờ Codex viết")
+        _event(item, user.full_name, "Hủy việc nhờ máy viết")
         session.commit()
     return item
 
 
-def worker_seen(session: Session) -> datetime | None:
-    hb = session.get(WorkerHeartbeat, AI_WORKER)
+def worker_seen(session: Session, writer: str) -> datetime | None:
+    may = next(k for k, v in MACHINES.items() if v == writer)
+    hb = session.get(WorkerHeartbeat, f"{may}-z2")
     return hb.seen_at if hb else None
 
 
-def ai_take_jobs(session: Session, limit: int = 3) -> list[dict]:
-    """Codex hỏi việc: ghi nhận Codex còn sống, nhận tối đa `limit` bài đang chờ (chuyển sang Đang viết)."""
-    hb = session.get(WorkerHeartbeat, AI_WORKER) or WorkerHeartbeat(name=AI_WORKER)
+def ai_take_jobs(session: Session, may: str = "codex", limit: int = 3) -> list[dict]:
+    """Máy trên Z2 hỏi việc: ghi nhận máy còn sống, nhận tối đa `limit` bài của đúng máy đó (chuyển sang Đang viết)."""
+    writer = MACHINES.get(may)
+    if writer is None:
+        raise BusinessError("BAD_MACHINE", "Tên máy phải là codex hoặc claude.")
+    name = f"{may}-z2"
+    hb = session.get(WorkerHeartbeat, name) or WorkerHeartbeat(name=name)
     hb.seen_at = func.now()
     session.add(hb)
     stuck = datetime.now(timezone.utc) - timedelta(minutes=AI_STUCK_MINUTES)
     session.execute(update(ContentItem).where(ContentItem.ai_status == "RUNNING", ContentItem.ai_changed_at < stuck)
                     .values(ai_status="QUEUED"))
-    items = session.scalars(select(ContentItem).where(ContentItem.ai_status == "QUEUED")
+    mine = func.coalesce(ContentItem.ai_writer, Client.ai_writer) == writer
+    items = session.scalars(select(ContentItem).join(Client, Client.id == ContentItem.client_id)
+                            .where(ContentItem.ai_status == "QUEUED", mine)
                             .order_by(ContentItem.ai_changed_at, ContentItem.id).limit(limit)
-                            .with_for_update(skip_locked=True)).all()
+                            .with_for_update(of=ContentItem, skip_locked=True)).all()
     jobs = []
     for item in items:
         if item.status not in EDITABLE:  # bài đã được duyệt/gửi khách trong lúc chờ: bỏ việc
             item.ai_status = None
             continue
         item.ai_status, item.ai_changed_at = "RUNNING", func.now()
-        jobs.append({"id": item.id, "ten": f"{item.client.code} · {item.title}", "lenh": build_prompt(item)})
+        jobs.append({"id": item.id, "loai": "viet_bai", "ten": f"{item.client.code} · {item.title}",
+                     "lenh": build_prompt(item)})
     session.commit()
     return jobs
 
@@ -251,11 +275,12 @@ def ai_take_jobs(session: Session, limit: int = 3) -> list[dict]:
 def ai_submit(session: Session, item_id: int, text: str) -> ContentItem:
     item = session.get(ContentItem, item_id)
     if item is None or item.ai_status != "RUNNING":
-        raise BusinessError("NOT_RUNNING", "Bài này không còn chờ Codex (đã hủy hoặc đã có người sửa).", status=409)
+        raise BusinessError("NOT_RUNNING", "Bài này không còn chờ máy viết (đã hủy hoặc đã có người sửa).", status=409)
+    actor = _actor(writer_of(item))
     try:
-        _apply_body(item, "Codex (Z2)", pasted=text, action="Codex viết xong")
+        _apply_body(item, actor, pasted=text, action="Viết xong")
     except BusinessError as e:
-        item.ai_status, item.ai_error = "FAILED", f"Kết quả Codex không dùng được: {e.message}"
+        item.ai_status, item.ai_error = "FAILED", f"Kết quả {actor} không dùng được: {e.message}"
         session.commit()
         raise
     item.ai_status, item.ai_error = None, ""
@@ -266,9 +291,9 @@ def ai_submit(session: Session, item_id: int, text: str) -> ContentItem:
 def ai_fail(session: Session, item_id: int, reason: str) -> ContentItem:
     item = session.get(ContentItem, item_id)
     if item is None or item.ai_status != "RUNNING":
-        raise BusinessError("NOT_RUNNING", "Bài này không còn chờ Codex.", status=409)
-    item.ai_status, item.ai_error = "FAILED", (reason or "Codex không viết được.")[:500]
-    _event(item, "Codex (Z2)", "Không viết được", item.ai_error)
+        raise BusinessError("NOT_RUNNING", "Bài này không còn chờ máy viết.", status=409)
+    item.ai_status, item.ai_error = "FAILED", (reason or "Máy không viết được.")[:500]
+    _event(item, _actor(writer_of(item)), "Không viết được", item.ai_error)
     session.commit()
     return item
 
