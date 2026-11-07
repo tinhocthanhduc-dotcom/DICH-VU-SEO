@@ -1,0 +1,55 @@
+{% extends "base.jinja" %}
+{% block title %}Bài trên web · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'web' %}{% include "_client_tabs.jinja" %}
+<div class="head">
+  <h1>Bài trên web</h1>
+  <form method="post" action="/khach-hang/{{ client.id }}/tren-web/lay-ve"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Lấy bài từ web</button></form>
+</div>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<p class="muted">
+  Bài viết, trang, sản phẩm đang đăng trên web khách, kèm ảnh đại diện, ảnh album và ảnh trong bài.
+  App dùng danh sách này để <b>quét trùng</b>: chủ đề mới giống bài đã có thì không tự cho máy viết, chờ người xem.
+  Máy viết cũng được gửi kèm các bài gần chủ đề để tránh lặp ý.
+  {% if client.web_synced_at %}Lấy lần cuối {{ client.web_synced_at | vn_time }}{% if client.web_sync_error %} (lỗi: {{ client.web_sync_error }}){% endif %}. Tự lấy lại khi tạo bài mới nếu đã quá 24 giờ.
+  {% else %}Chưa lấy lần nào.{% endif %}
+  {% if not has_conn %}Chưa có kết nối web: app đọc công khai theo địa chỉ website của khách.{% endif %}
+</p>
+
+<form method="get" class="card filters">
+  <input name="q" value="{{ q }}" placeholder="Gõ chủ đề định viết để xem đã có bài giống chưa" style="flex:1">
+  <button>Quét trùng</button>
+</form>
+{% if matches is not none %}
+<section class="card">
+  <h2>Kết quả quét: “{{ q }}”</h2>
+  {% if matches %}
+  <ul class="plain">{% for m in matches %}
+    <li>{% if m.is_dup %}<span class="tag tag-ended">Có thể trùng</span>{% else %}<span class="tag">Liên quan</span>{% endif %}
+      <a href="{{ m.link }}" {% if m.link.startswith('http') %}target="_blank" rel="noopener"{% endif %}>{{ m.title }}</a>
+      <span class="muted">· {{ m.where }} · giống {{ (m.score * 100) | round | int }}%</span></li>
+  {% endfor %}</ul>
+  {% else %}<p class="ok">Chưa có bài nào giống. Viết được.</p>{% endif %}
+</section>
+{% endif %}
+
+<nav class="tabs">
+  <a href="?" class="{{ 'on' if not loai }}">Tất cả ({{ counts.values() | sum }})</a>
+  {% for k, v in WEB_KINDS.items() %}<a href="?loai={{ k }}" class="{{ 'on' if loai == k }}">{{ v }} ({{ counts[k] }})</a>{% endfor %}
+</nav>
+{% if rows %}
+<div class="img-grid web-grid">{% for r in rows %}
+  <figure>
+    {% if r.featured_image %}<a href="{{ r.link }}" target="_blank" rel="noopener"><img src="{{ r.featured_image }}" alt="" loading="lazy" referrerpolicy="no-referrer"></a>
+    {% else %}<div class="no-img">Chưa có ảnh đại diện</div>{% endif %}
+    <figcaption>
+      <span class="tag">{{ WEB_KINDS[r.kind] }}</span> <a href="{{ r.link }}" target="_blank" rel="noopener">{{ r.title }}</a>
+      <div class="muted">{% if r.kind == 'product' %}{{ r.gallery | length }} ảnh album · {% endif %}{{ r.body_images | length }} ảnh trong {{ 'mô tả' if r.kind == 'product' else 'bài' }}{% if r.modified_at %} · sửa {{ r.modified_at | vn_time }}{% endif %}</div>
+      {% set more = (r.gallery + r.body_images)[:6] %}
+      {% if more %}<div class="mini-thumbs">{% for u in more %}<a href="{{ u }}" target="_blank" rel="noopener"><img src="{{ u }}" alt="" loading="lazy" referrerpolicy="no-referrer"></a>{% endfor %}</div>{% endif %}
+    </figcaption>
+  </figure>
+{% endfor %}</div>
+{% else %}<p class="muted">Chưa có bài nào. Bấm "Lấy bài từ web".</p>{% endif %}
+{% endblock %}

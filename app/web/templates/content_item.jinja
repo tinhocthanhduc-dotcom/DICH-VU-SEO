@@ -8,6 +8,26 @@
 </div>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 
+{% set dups = matches | selectattr("is_dup") | list %}
+{% if editable and (item.dup_note or dups) and item.ai_status not in ('QUEUED', 'RUNNING') and not item.body %}
+<section class="card warn-box">
+  <h2>Có thể trùng bài đã có</h2>
+  <p>Chủ đề này giống bài dưới đây nên app <b>chưa cho máy viết</b>. Xem bài cũ: nếu đã đủ thì đổi sang chủ đề khác
+    ở phần kế hoạch; nếu muốn viết góc khác thì ghi rõ vào "Yêu cầu thêm" rồi bấm Viết bài ở mục Máy viết.</p>
+  <ul class="plain">{% for m in dups %}
+    <li><a href="{{ m.link }}" {% if m.link.startswith('http') %}target="_blank" rel="noopener"{% endif %}>{{ m.title }}</a>
+      <span class="muted">· {{ m.where }} · giống {{ (m.score * 100) | round | int }}%</span></li>
+  {% else %}<li class="pre">{{ item.dup_note }}</li>{% endfor %}</ul>
+</section>
+{% elif matches %}
+<details class="card"><summary>Bài gần chủ đề này ({{ matches | length }})</summary>
+  <ul class="plain">{% for m in matches %}
+    <li><a href="{{ m.link }}" {% if m.link.startswith('http') %}target="_blank" rel="noopener"{% endif %}>{{ m.title }}</a>
+      <span class="muted">· {{ m.where }} · giống {{ (m.score * 100) | round | int }}%</span></li>
+  {% endfor %}</ul>
+</details>
+{% endif %}
+
 <section class="card steps">
   <h2>Bước tiếp theo</h2>
   {% if item.status == 'IDEA' %}
