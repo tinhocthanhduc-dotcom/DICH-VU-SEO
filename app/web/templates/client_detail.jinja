@@ -15,6 +15,7 @@
     <dt>Liên hệ</dt><dd>{{ [client.contact_name, client.phone, client.email] | select | join(" · ") or "—" }}</dd>
     <dt>Địa chỉ</dt><dd>{{ client.address or "—" }}</dd>
     <dt>Gói</dt><dd>{{ PACKAGES[client.package] }}{% if client.monthly_fee is not none %} · {{ client.monthly_fee | money }} đ/tháng{% endif %}</dd>
+    <dt>Viết bài</dt><dd>{{ WRITERS[client.ai_writer] }}{{ ', tự viết khi lên lịch' if client.auto_write else ', chỉ viết khi bấm' }}</dd>
     <dt>Hợp đồng</dt><dd>{% if client.contract_start %}{{ client.contract_start.strftime('%d/%m/%Y') }}{% else %}—{% endif %}{% if client.contract_end %} → {{ client.contract_end.strftime('%d/%m/%Y') }}{% endif %}</dd>
     {% if client.notes %}<dt>Ghi chú</dt><dd class="pre">{{ client.notes }}</dd>{% endif %}
   </dl>

@@ -21,6 +21,12 @@
   <label>Phí hằng tháng (đồng) <input name="monthly_fee" value="{{ form.monthly_fee or '' }}" inputmode="numeric" placeholder="Để trống nếu chưa chốt"></label>
   <label>Bắt đầu hợp đồng <input type="date" name="contract_start" value="{{ form.contract_start or '' }}"></label>
   <label>Kết thúc hợp đồng <input type="date" name="contract_end" value="{{ form.contract_end or '' }}"></label>
+  <label>Máy viết bài mặc định
+    <select name="ai_writer">{% for k, v in WRITERS.items() %}<option value="{{ k }}" {% if (form.ai_writer or 'CODEX') == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+  </label>
+  <label class="check" style="align-self:end"><input type="hidden" name="auto_write" value="0">
+    <input type="checkbox" name="auto_write" value="1" {% if form.auto_write is not defined or form.auto_write in (true, '1', 'on') %}checked{% endif %}>
+    Bài mới lên lịch là tự gửi máy viết</label>
   <label class="wide">Ghi chú <textarea name="notes" rows="3">{{ form.notes or '' }}</textarea></label>
   <div class="wide actions">
     <button>Lưu</button>

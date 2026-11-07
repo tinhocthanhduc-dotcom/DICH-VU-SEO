@@ -101,7 +101,7 @@ def test_vong_duyet_hai_lop_va_len_web(browser, owner, client_tiem, db):
     assert "Không ghi giá" in content.build_prompt(item)
     browser.login("tuan")
     page = f"/bai/{item.id}"
-    assert browser.submit(f"/bai/{item.id}/dan-ai", {"pasted": AI_RESULT}, page=page).status_code == 303
+    content.set_body(db, owner, item.id, pasted=AI_RESULT)  # như máy viết xong (sửa tay thì bỏ việc trong hàng chờ)
     # Chưa nhóm duyệt thì không gửi khách được.
     r = browser.submit(f"/bai/{item.id}/gui-khach", {}, page=page)
     assert r.status_code == 400 and "không làm được" in r.text

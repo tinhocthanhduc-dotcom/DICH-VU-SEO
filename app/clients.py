@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from . import audit
 from .errors import BusinessError
-from .models import CLIENT_STATUSES, PACKAGES, BrandProfile, Client, ClientMember, User
+from .models import CLIENT_STATUSES, PACKAGES, WRITERS, BrandProfile, Client, ClientMember, User
 
 _HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
@@ -65,6 +65,8 @@ class ClientInput:
     contract_start: str = ""
     contract_end: str = ""
     notes: str = ""
+    ai_writer: str = "CODEX"
+    auto_write: str = "1"
 
     def clean(self) -> dict:
         name = self.name.strip()
@@ -72,6 +74,8 @@ class ClientInput:
             raise BusinessError("NAME_REQUIRED", "Cần nhập tên khách hàng.")
         if self.status not in CLIENT_STATUSES:
             raise BusinessError("BAD_STATUS", "Trạng thái không hợp lệ.")
+        if self.ai_writer not in WRITERS:
+            raise BusinessError("BAD_WRITER", "Máy viết không hợp lệ.")
         if self.package not in PACKAGES:
             raise BusinessError("BAD_PACKAGE", "Gói dịch vụ không hợp lệ.")
         website = self.website.strip()
@@ -87,7 +91,8 @@ class ClientInput:
         return dict(name=name, industry=self.industry.strip(), website=website, contact_name=self.contact_name.strip(),
                     phone=self.phone.strip(), email=self.email.strip(), address=self.address.strip(),
                     status=self.status, package=self.package, monthly_fee=int(fee_raw) if fee_raw else None,
-                    contract_start=start, contract_end=end, notes=self.notes.strip())
+                    contract_start=start, contract_end=end, notes=self.notes.strip(),
+                    ai_writer=self.ai_writer, auto_write=str(self.auto_write).lower() in ("1", "on", "true"))
 
 
 def _date(value: str, label: str) -> date | None:

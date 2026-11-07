@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""Máy viết bài trên Z2 cho app Dịch vụ SEO: Codex (gói ChatGPT) hoặc Claude Code (gói Claude), không tốn API.
+
+Chạy trên máy Z2 (không chạy trong Docker), chỉ dùng thư viện có sẵn của Python. Mỗi máy một dòng cron, 5 phút:
+    */5 * * * * python3 ~/DICH-VU-SEO/scripts/may_ai.py --may codex >> ~/may-ai-codex.log 2>&1
+    */5 * * * * python3 ~/DICH-VU-SEO/scripts/may_ai.py --may claude >> ~/may-ai-claude.log 2>&1
+Mỗi lần chạy hỏi app có bài nào giao cho máy này mỗi 30 giây trong ~4,5 phút, đưa yêu cầu cho `codex exec`
+(chỉ đọc) hoặc `claude -p`, rồi gửi bài về app. Bài về ở trạng thái Có nháp, người vẫn phải duyệt như thường.
+
+Khóa đọc từ ~/.dichvuseo-ai-key (chmod 600), trùng với AI_WORKER_KEY trong deploy/.env.
+App ở http://127.0.0.1:8020 (đổi bằng SEO_AI_URL). Xem docs/MAY-VIET-BAI.md.
+"""
+import argparse
+import fcntl
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime
+from pathlib import Path
+
+HOME = Path.home()
+CHO_GIAY = int(os.environ.get("SEO_CODEX_TIMEOUT", "600"))   # một bài tối đa 10 phút
+HOI_GIAY = int(os.environ.get("SEO_CODEX_HOI_GIAY", "30"))
+CHAY_GIAY = int(os.environ.get("SEO_CODEX_CHAY_GIAY", "270"))  # dừng trước lần cron sau
+DAN_DAU = ("Bạn là người viết nội dung marketing. Chỉ trả về bài viết đúng mẫu được yêu cầu ở cuối, không giải thích, "
+           "không hỏi lại. Không sửa hay tạo file nào, không chạy lệnh nào.\n\n")
+
+
+def log(msg):
+    print(datetime.now().strftime("%d/%m %H:%M:%S"), msg, flush=True)
+
+
+def _key():
+    raw = os.environ.get("SEO_AI_WORKER_KEY", "").strip()
+    if not raw:
+        path = HOME / ".dichvuseo-ai-key"
+        try:
+            raw = path.read_text().strip()
+        except OSError:
+            sys.exit(f"Chưa có khóa: lưu khóa AI_WORKER_KEY vào {path} (chmod 600). Xem docs/MAY-VIET-BAI.md.")
+    return raw
+
+
+class LoiApp(Exception):
+    def __init__(self, code, message):
+        super().__init__(f"Lỗi {code}: {message}")
+        self.code = code
+
+
+def call(method, path, body=None):
+    url = os.environ.get("SEO_AI_URL", "http://127.0.0.1:8020").rstrip("/") + path
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method, headers={
+        "Authorization": "Bearer " + _key(), "Content-Type": "application/json", "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            return json.loads(resp.read() or b"null")
+    except urllib.error.HTTPError as exc:
+        try:
+            message = json.loads(exc.read()).get("message", exc.reason)
+        except ValueError:
+            message = exc.reason
+        raise LoiApp(exc.code, message) from exc
+    except urllib.error.URLError as exc:
+        raise LoiApp(0, f"Không kết nối được app ở {url}: {exc.reason}") from exc
+
+
+def _tim(ten, bien):
+    found = os.environ.get(bien) or shutil.which(ten)
+    if found:
+        return found
+    for p in (HOME / ".local/bin" / ten, HOME / ".npm-global/bin" / ten, HOME / ".claude/local" / ten,
+              Path("/usr/local/bin") / ten, Path("/usr/bin") / ten):
+        if p.exists():
+            return str(p)
+    nvm = sorted((HOME / ".nvm/versions/node").glob(f"*/bin/{ten}"))
+    return str(nvm[-1]) if nvm else None
+
+
+def hoi_claude(lenh: str, thu_muc: Path) -> str:
+    """Claude Code chạy một lần (claude -p), dùng gói Claude đã đăng nhập. Bỏ ANTHROPIC_API_KEY để không bị tính tiền API."""
+    exe = _tim("claude", "SEO_CLAUDE_BIN")
+    if not exe:
+        raise RuntimeError("Không thấy lệnh claude trên máy chủ.")
+    env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
+    cmd = [exe, "-p", "--output-format", "text"] + shlex.split(os.environ.get("SEO_CLAUDE_THEM", ""))
+    try:
+        kq = subprocess.run(cmd, input=DAN_DAU + lenh, text=True, capture_output=True, cwd=thu_muc, env=env,
+                            timeout=CHO_GIAY)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"claude chạy quá {CHO_GIAY} giây") from exc
+    tra_loi = (kq.stdout or "").strip()
+    if kq.returncode != 0 or not tra_loi:
+        duoi = (kq.stderr or kq.stdout or "").strip().splitlines()[-3:]
+        raise RuntimeError(f"claude thoát mã {kq.returncode}: " + " | ".join(duoi)[:250])
+    return tra_loi
+
+
+def codex_bin():
+    return _tim("codex", "SEO_CODEX_BIN")
+
+
+def hoi_codex(lenh: str, thu_muc: Path) -> str:
+    exe = codex_bin()
+    if not exe:
+        raise RuntimeError("Không thấy lệnh codex trên máy chủ.")
+    with tempfile.NamedTemporaryFile("r", suffix=".txt", dir=thu_muc, delete=False) as f:
+        ra = Path(f.name)
+    try:
+        cmd = [exe, "exec", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never", "-o", str(ra)]
+        cmd += shlex.split(os.environ.get("SEO_CODEX_THEM", ""))
+        cmd.append("-")
+        kq = subprocess.run(cmd, input=DAN_DAU + lenh, text=True, capture_output=True, cwd=thu_muc, timeout=CHO_GIAY)
+        tra_loi = ra.read_text(encoding="utf-8").strip() if ra.exists() else ""
+        if kq.returncode != 0 or not tra_loi:
+            duoi = (kq.stderr or kq.stdout or "").strip().splitlines()[-3:]
+            raise RuntimeError(f"codex thoát mã {kq.returncode}: " + " | ".join(duoi)[:250])
+        return tra_loi
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"codex chạy quá {CHO_GIAY} giây") from exc
+    finally:
+        ra.unlink(missing_ok=True)
+
+
+MAY = {"codex": hoi_codex, "claude": hoi_claude}
+
+
+def mot_luot(may: str = "codex") -> int:
+    viec = call("GET", f"/ai/viec?may={may}")  # lần hỏi này cũng báo app "máy còn chạy"
+    if not viec:
+        return 0
+    viet = globals()[MAY[may].__name__]  # tra theo tên để test thay được hàm
+    thu_muc = HOME / f".dichvuseo-{may}"
+    thu_muc.mkdir(mode=0o700, exist_ok=True)
+    xong = 0
+    for v in viec:
+        ten = f"{v['id']} · {v.get('ten', '')}"
+        try:
+            tra_loi = viet(v["lenh"], thu_muc)
+        except Exception as exc:  # máy lỗi / hết lượt gói: báo app để người bấm viết lại hoặc đổi máy
+            log(f"{ten}: không viết được ({exc})")
+            try:
+                call("POST", f"/ai/viec/{v['id']}/loi", {"ly_do": str(exc)[:300]})
+            except LoiApp as e2:
+                log(f"{ten}: {e2}")
+            continue
+        try:
+            call("POST", f"/ai/viec/{v['id']}/tra-loi", {"tra_loi": tra_loi})
+            log(f"{ten}: đã gửi bài")
+            xong += 1
+        except LoiApp as exc:
+            log(f"{ten}: app không nhận ({exc})")
+    return xong
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Máy viết bài trên Z2")
+    ap.add_argument("--may", choices=sorted(MAY), default="codex")
+    may = ap.parse_args(argv).may
+    khoa = open(HOME / f".dichvuseo-{may}.lock", "w")
+    try:
+        fcntl.flock(khoa, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return 0  # lần chạy trước còn đang viết
+    bat_dau = time.monotonic()
+    while True:
+        try:
+            mot_luot(may)
+        except LoiApp as exc:
+            log(str(exc))
+            if exc.code in (401, 404):
+                return 1  # sai khóa hoặc app chưa bật cổng: thử lại ở lần cron sau
+        if time.monotonic() - bat_dau + HOI_GIAY > CHAY_GIAY:
+            return 0
+        time.sleep(HOI_GIAY)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

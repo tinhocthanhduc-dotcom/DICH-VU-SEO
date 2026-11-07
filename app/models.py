@@ -11,6 +11,8 @@ from .db import Base
 # Vai trò: chủ (thấy và sửa mọi thứ, quản lý tài khoản), biên tập (chỉ khách được giao).
 ROLES = {"owner": "Chủ", "editor": "Biên tập"}
 CLIENT_STATUSES = {"PROSPECT": "Đang tư vấn", "ACTIVE": "Đang phục vụ", "PAUSED": "Tạm dừng", "ENDED": "Đã kết thúc"}
+# Máy viết bài trên Z2: Codex (gói ChatGPT) hoặc Claude Code (gói Claude). Cả hai đều không tốn API.
+WRITERS = {"CODEX": "Codex trên Z2", "CLAUDE": "Claude trên Z2"}
 PACKAGES = {
     "KHAO_SAT": "Khảo sát ban đầu",
     "SEO_DIA_PHUONG": "SEO địa phương",
@@ -54,6 +56,8 @@ class Client(Base):
     contract_start: Mapped[date | None] = mapped_column(Date, nullable=True)
     contract_end: Mapped[date | None] = mapped_column(Date, nullable=True)
     notes: Mapped[str] = mapped_column(Text, default="")
+    ai_writer: Mapped[str] = mapped_column(String(10), default="CODEX")   # máy viết mặc định của khách
+    auto_write: Mapped[bool] = mapped_column(Boolean, default=True)      # bài mới tự vào hàng chờ viết
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now())
@@ -151,6 +155,7 @@ class ContentItem(Base):
     wp_edit_link: Mapped[str] = mapped_column(String(500), default="")
     # Nhờ Codex trên Z2 viết: QUEUED (chờ), RUNNING (đang viết), FAILED (lỗi), trống là không có việc.
     ai_status: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    ai_writer: Mapped[str | None] = mapped_column(String(10), nullable=True)  # trống: theo máy mặc định của khách
     ai_error: Mapped[str] = mapped_column(Text, default="")
     ai_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

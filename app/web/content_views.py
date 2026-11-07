@@ -11,11 +11,11 @@ from .. import keywords as keyword_svc
 from .. import markdown
 from ..db import get_session
 from ..errors import BusinessError
-from ..models import CHANNELS, CONTENT_STATUSES, KEYWORD_SOURCES, KEYWORD_STATUSES, User, WebConnection
+from ..models import CHANNELS, CONTENT_STATUSES, WRITERS, KEYWORD_SOURCES, KEYWORD_STATUSES, User, WebConnection
 from . import checked_form, form_data, render, templates, web_user
 
 router = APIRouter(include_in_schema=False)
-templates.env.globals.update(CHANNELS=CHANNELS, CONTENT_STATUSES=CONTENT_STATUSES, KEYWORD_STATUSES=KEYWORD_STATUSES,
+templates.env.globals.update(WRITERS=WRITERS, CHANNELS=CHANNELS, CONTENT_STATUSES=CONTENT_STATUSES, KEYWORD_STATUSES=KEYWORD_STATUSES,
                              KEYWORD_SOURCES=KEYWORD_SOURCES, search_link=keyword_svc.search_link)
 templates.env.filters["md"] = markdown.to_html
 templates.env.filters["plain_text"] = markdown.to_text
@@ -119,10 +119,10 @@ def _item_page(request, session, user, item_id, **extra):
     item = content_svc.get_item(session, user, item_id)
     base = str(request.base_url).rstrip("/")
     review_url = f"{base}/duyet/{item.review_token}" if item.review_token else ""
-    return render(request, "content_item.jinja", user, item=item, prompt=content_svc.build_prompt(item),
+    return render(request, "content_item.jinja", user, item=item, writer=content_svc.writer_of(item),
                   checks=content_svc.checks(item), review_url=review_url,
                   has_web=session.get(WebConnection, item.client_id) is not None,
-                  editable=item.status in content_svc.EDITABLE, worker_seen=content_svc.worker_seen(session),
+                  editable=item.status in content_svc.EDITABLE, worker_seen=content_svc.worker_seen(session, content_svc.writer_of(item)),
                   now=datetime.now(timezone.utc), **extra)
 
 
@@ -149,17 +149,9 @@ def _guard(fn):
 router.post("/bai/{item_id}/ke-hoach")(_guard(lambda s, u, i, f: content_svc.update_plan(
     s, u, i, f.get("title", ""), f.get("channel", "WEB"), f.get("planned_date", ""), f.get("request_note", ""))))
 
-
-def _paste(s, u, i, f):
-    if not f.get("pasted", "").strip():
-        raise BusinessError("EMPTY", "Chưa dán kết quả AI.")
-    content_svc.set_body(s, u, i, pasted=f["pasted"])
-
-
-router.post("/bai/{item_id}/dan-ai")(_guard(_paste))
 router.post("/bai/{item_id}/noi-dung")(_guard(lambda s, u, i, f: content_svc.set_body(
     s, u, i, title=f.get("title", ""), meta=f.get("meta_description", ""), body=f.get("body", ""))))
-router.post("/bai/{item_id}/nho-codex")(_guard(lambda s, u, i, f: content_svc.queue_ai(s, u, i)))
+router.post("/bai/{item_id}/nho-may")(_guard(lambda s, u, i, f: content_svc.queue_ai(s, u, i, f.get("writer", ""))))
 router.post("/bai/{item_id}/huy-codex")(_guard(lambda s, u, i, f: content_svc.cancel_ai(s, u, i)))
 router.post("/bai/{item_id}/nhom-duyet")(_guard(lambda s, u, i, f: content_svc.team_approve(s, u, i)))
 router.post("/bai/{item_id}/gui-khach")(_guard(lambda s, u, i, f: content_svc.send_to_client(s, u, i)))
