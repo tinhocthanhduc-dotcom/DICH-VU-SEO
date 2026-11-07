@@ -1,0 +1,12 @@
+{% extends "base.jinja" %}
+{% block title %}Đăng nhập{% endblock %}
+{% block content %}
+<form method="post" action="/dang-nhap" class="card narrow">
+  <h1>{{ app_name }}</h1>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  <input type="hidden" name="next" value="{{ next }}">
+  <label>Tên đăng nhập <input name="username" value="{{ username or '' }}" autocomplete="username" required autofocus></label>
+  <label>Mật khẩu <input type="password" name="password" autocomplete="current-password" required></label>
+  <button>Đăng nhập</button>
+</form>
+{% endblock %}

@@ -1,0 +1,271 @@
+"""Giao diện web: đăng nhập, khách hàng, hồ sơ thương hiệu, tài khoản."""
+from pathlib import Path
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .. import clients as client_svc
+from .. import users as user_svc
+from ..config import get_settings
+from ..db import get_session
+from ..errors import BusinessError
+from ..models import CLIENT_STATUSES, PACKAGES, ROLES, User
+from ..security import csrf_ok, csrf_token, issue_token, user_from_token, verify_password
+
+HERE = Path(__file__).parent
+COOKIE = "seo_session"
+router = APIRouter(include_in_schema=False)
+static = StaticFiles(directory=HERE / "static")
+templates = Jinja2Templates(directory=HERE / "templates")
+
+
+def money(value: int | None) -> str:
+    return "" if value is None else f"{int(value):,}".replace(",", ".")
+
+
+templates.env.filters["money"] = money
+templates.env.globals.update(STATUSES=CLIENT_STATUSES, PACKAGES=PACKAGES, ROLES=ROLES)
+
+
+class LoginRequired(Exception):
+    pass
+
+
+async def login_required_handler(request: Request, exc: LoginRequired):
+    nxt = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+    return RedirectResponse(f"/dang-nhap?next={quote(nxt)}", status_code=303)
+
+
+def web_user(request: Request, session: Session = Depends(get_session)) -> User:
+    request.state.web = True
+    user = user_from_token(request.cookies.get(COOKIE), session)
+    if user is None:
+        raise LoginRequired()
+    return user
+
+
+async def form_data(request: Request) -> dict[str, str]:
+    """Đọc form và kiểm tra mã chống giả mạo trước khi làm bất cứ việc gì."""
+    form = await request.form()
+    if not csrf_ok(request.cookies.get(COOKIE), form.get("csrf")):
+        raise BusinessError("CSRF", "Phiên làm việc đã đổi, anh/chị tải lại trang rồi thử lại.", status=403)
+    return {k: v for k, v in form.items() if isinstance(v, str)}
+
+
+def render(request: Request, name: str, user: User | None = None, http_status: int = 200, **ctx) -> HTMLResponse:
+    token = request.cookies.get(COOKIE)
+    ctx.update(request=request, user=user, app_name=get_settings().app_name, csrf=csrf_token(token) if token else "")
+    return templates.TemplateResponse(request, name, ctx, status_code=http_status)
+
+
+async def web_error_page(request: Request, exc: BusinessError) -> HTMLResponse:
+    session_gen = get_session()
+    session = next(session_gen)
+    try:
+        user = user_from_token(request.cookies.get(COOKIE), session)
+        return render(request, "error.jinja", user, http_status=exc.status, message=exc.message)
+    finally:
+        session.close()
+
+
+def _safe_next(nxt: str | None) -> str:
+    return nxt if nxt and nxt.startswith("/") and not nxt.startswith("//") else "/khach-hang"
+
+
+# ---------- Đăng nhập ----------
+
+@router.get("/dang-nhap", response_class=HTMLResponse)
+def login_page(request: Request, next: str = ""):
+    return render(request, "login.jinja", next=next)
+
+
+@router.post("/dang-nhap")
+async def login(request: Request, session: Session = Depends(get_session)):
+    form = await request.form()
+    username = str(form.get("username", "")).strip().lower()
+    user = session.scalar(select(User).where(User.username == username))
+    if not user or not user.active or not verify_password(str(form.get("password", "")), user.password_hash):
+        return render(request, "login.jinja", http_status=400, next=form.get("next", ""),
+                      error="Sai tên đăng nhập hoặc mật khẩu.", username=username)
+    resp = RedirectResponse(_safe_next(str(form.get("next", ""))), status_code=303)
+    resp.set_cookie(COOKIE, issue_token(user), httponly=True, samesite="lax", secure=get_settings().cookie_secure,
+                    max_age=get_settings().session_hours * 3600)
+    return resp
+
+
+@router.post("/dang-xuat")
+async def logout(request: Request, user: User = Depends(web_user)):
+    await form_data(request)
+    resp = RedirectResponse("/dang-nhap", status_code=303)
+    resp.delete_cookie(COOKIE)
+    return resp
+
+
+@router.get("/")
+def home(user: User = Depends(web_user)):
+    return RedirectResponse("/khach-hang", status_code=303)
+
+
+# ---------- Khách hàng ----------
+
+@router.get("/khach-hang", response_class=HTMLResponse)
+def client_list(request: Request, q: str = "", status: str = "", user: User = Depends(web_user),
+                session: Session = Depends(get_session)):
+    rows = client_svc.list_clients(session, user, q, status)
+    return render(request, "clients.jinja", user, rows=rows, q=q, status=status)
+
+
+@router.get("/khach-hang/moi", response_class=HTMLResponse)
+def client_new(request: Request, user: User = Depends(web_user)):
+    if not user.is_owner:
+        raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ mới thêm được khách hàng.", status=403)
+    return render(request, "client_form.jinja", user, client=None, form={})
+
+
+def _client_input(form: dict[str, str]) -> client_svc.ClientInput:
+    fields = client_svc.ClientInput.__dataclass_fields__
+    values = {k: form[k] for k in fields if k in form}
+    values.setdefault("name", "")
+    return client_svc.ClientInput(**values)
+
+
+@router.post("/khach-hang/moi")
+async def client_create(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    form = await form_data(request)
+    try:
+        client = client_svc.create_client(session, user, _client_input(form))
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return render(request, "client_form.jinja", user, http_status=400, client=None, form=form, error=e.message)
+    return RedirectResponse(f"/khach-hang/{client.id}", status_code=303)
+
+
+@router.get("/khach-hang/{client_id}", response_class=HTMLResponse)
+def client_detail(request: Request, client_id: int, user: User = Depends(web_user),
+                  session: Session = Depends(get_session)):
+    client = client_svc.get_client(session, user, client_id)
+    return render(request, "client_detail.jinja", user, client=client, brand=client.brand,
+                  members=client_svc.members(session, client.id),
+                  editors=user_svc.editors(session) if user.is_owner else [],
+                  brief=client_svc.brand_brief(client))
+
+
+@router.get("/khach-hang/{client_id}/sua", response_class=HTMLResponse)
+def client_edit(request: Request, client_id: int, user: User = Depends(web_user),
+                session: Session = Depends(get_session)):
+    client = client_svc.get_client(session, user, client_id)
+    if not user.is_owner:
+        raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ mới sửa được thông tin khách.", status=403)
+    form = {k: getattr(client, k) for k in client_svc.ClientInput.__dataclass_fields__}
+    form["monthly_fee"] = money(client.monthly_fee)
+    for k in ("contract_start", "contract_end"):
+        form[k] = form[k].isoformat() if form[k] else ""
+    return render(request, "client_form.jinja", user, client=client, form=form)
+
+
+@router.post("/khach-hang/{client_id}/sua")
+async def client_update(request: Request, client_id: int, user: User = Depends(web_user),
+                        session: Session = Depends(get_session)):
+    form = await form_data(request)
+    try:
+        client_svc.update_client(session, user, client_id, _client_input(form))
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        client = client_svc.get_client(session, user, client_id)
+        return render(request, "client_form.jinja", user, http_status=400, client=client, form=form, error=e.message)
+    return RedirectResponse(f"/khach-hang/{client_id}", status_code=303)
+
+
+@router.get("/khach-hang/{client_id}/thuong-hieu", response_class=HTMLResponse)
+def brand_edit(request: Request, client_id: int, user: User = Depends(web_user),
+               session: Session = Depends(get_session)):
+    client = client_svc.get_client(session, user, client_id)
+    b = client.brand
+    form = {} if b is None else {
+        "description": b.description, "services": b.services, "areas": "\n".join(b.areas or []),
+        "customers": b.customers, "voice": b.voice, "selling_points": b.selling_points, "forbidden": b.forbidden,
+        "colors": "\n".join(b.colors or []), "font": b.font, "logo_url": b.logo_url}
+    return render(request, "brand_form.jinja", user, client=client, form=form)
+
+
+@router.post("/khach-hang/{client_id}/thuong-hieu")
+async def brand_save(request: Request, client_id: int, user: User = Depends(web_user),
+                     session: Session = Depends(get_session)):
+    form = await form_data(request)
+    try:
+        client_svc.save_brand(session, user, client_id, form)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        client = client_svc.get_client(session, user, client_id)
+        return render(request, "brand_form.jinja", user, http_status=400, client=client, form=form, error=e.message)
+    return RedirectResponse(f"/khach-hang/{client_id}", status_code=303)
+
+
+@router.post("/khach-hang/{client_id}/giao-viec")
+async def client_assign(request: Request, client_id: int, user: User = Depends(web_user),
+                        session: Session = Depends(get_session)):
+    form = await form_data(request)
+    try:
+        member_id = int(form.get("user_id", ""))
+    except ValueError:
+        raise BusinessError("BAD_USER", "Chọn biên tập viên.")
+    client_svc.assign_member(session, user, client_id, member_id, form.get("assigned") == "1")
+    return RedirectResponse(f"/khach-hang/{client_id}", status_code=303)
+
+
+# ---------- Tài khoản ----------
+
+@router.get("/tai-khoan", response_class=HTMLResponse)
+def accounts(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    return render(request, "accounts.jinja", user, users=user_svc.all_users(session) if user.is_owner else [],
+                  form={})
+
+
+@router.post("/tai-khoan/moi")
+async def account_create(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    form = await form_data(request)
+    try:
+        user_svc.create_user(session, user, form.get("username", ""), form.get("full_name", ""),
+                             form.get("password", ""), form.get("role", "editor"))
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return render(request, "accounts.jinja", user, http_status=400, users=user_svc.all_users(session),
+                      form=form, error=e.message)
+    return RedirectResponse("/tai-khoan", status_code=303)
+
+
+@router.post("/tai-khoan/{user_id}/trang-thai")
+async def account_active(request: Request, user_id: int, user: User = Depends(web_user),
+                         session: Session = Depends(get_session)):
+    form = await form_data(request)
+    user_svc.set_active(session, user, user_id, form.get("active") == "1")
+    return RedirectResponse("/tai-khoan", status_code=303)
+
+
+@router.post("/tai-khoan/doi-mat-khau")
+async def account_password(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    form = await form_data(request)
+    try:
+        user_svc.change_password(session, user, form.get("old", ""), form.get("new", ""))
+    except BusinessError as e:
+        session.rollback()
+        return render(request, "accounts.jinja", user, http_status=400,
+                      users=user_svc.all_users(session) if user.is_owner else [], form={}, pw_error=e.message)
+    # Đổi mật khẩu làm mọi phiên cũ hết hạn, cấp lại phiên mới cho chính máy này.
+    resp = RedirectResponse("/tai-khoan?da_doi=1", status_code=303)
+    resp.set_cookie(COOKIE, issue_token(user), httponly=True, samesite="lax", secure=get_settings().cookie_secure,
+                    max_age=get_settings().session_hours * 3600)
+    return resp

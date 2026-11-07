@@ -1,0 +1,30 @@
+{% extends "base.jinja" %}
+{% block title %}{{ client.name if client else "Thêm khách" }}{% endblock %}
+{% block content %}
+<h1>{{ "Sửa " ~ client.code if client else "Thêm khách hàng" }}</h1>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<form method="post" class="card grid">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label class="wide">Tên khách hàng * <input name="name" value="{{ form.name or '' }}" required></label>
+  <label>Ngành <input name="industry" value="{{ form.industry or '' }}" placeholder="Ví dụ: Máy in, mực in"></label>
+  <label>Website <input name="website" value="{{ form.website or '' }}" placeholder="https://..."></label>
+  <label>Người liên hệ <input name="contact_name" value="{{ form.contact_name or '' }}"></label>
+  <label>Điện thoại <input name="phone" value="{{ form.phone or '' }}"></label>
+  <label>Email <input type="email" name="email" value="{{ form.email or '' }}"></label>
+  <label class="wide">Địa chỉ <input name="address" value="{{ form.address or '' }}"></label>
+  <label>Trạng thái
+    <select name="status">{% for k, v in STATUSES.items() %}<option value="{{ k }}" {% if (form.status or 'PROSPECT') == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+  </label>
+  <label>Gói dịch vụ
+    <select name="package">{% for k, v in PACKAGES.items() %}<option value="{{ k }}" {% if (form.package or 'KHAO_SAT') == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+  </label>
+  <label>Phí hằng tháng (đồng) <input name="monthly_fee" value="{{ form.monthly_fee or '' }}" inputmode="numeric" placeholder="Để trống nếu chưa chốt"></label>
+  <label>Bắt đầu hợp đồng <input type="date" name="contract_start" value="{{ form.contract_start or '' }}"></label>
+  <label>Kết thúc hợp đồng <input type="date" name="contract_end" value="{{ form.contract_end or '' }}"></label>
+  <label class="wide">Ghi chú <textarea name="notes" rows="3">{{ form.notes or '' }}</textarea></label>
+  <div class="wide actions">
+    <button>Lưu</button>
+    <a href="{{ '/khach-hang/' ~ client.id if client else '/khach-hang' }}">Hủy</a>
+  </div>
+</form>
+{% endblock %}

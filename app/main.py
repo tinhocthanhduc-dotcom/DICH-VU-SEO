@@ -1,0 +1,26 @@
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from . import web
+from .db import get_session
+from .errors import BusinessError
+
+app = FastAPI(title="Dịch vụ SEO", version="0.1.0", docs_url=None, redoc_url=None)
+app.include_router(web.router)
+app.mount("/static", web.static, name="static")
+app.add_exception_handler(web.LoginRequired, web.login_required_handler)
+
+
+@app.exception_handler(BusinessError)
+async def business_error(request: Request, exc: BusinessError):
+    if getattr(request.state, "web", False):
+        return await web.web_error_page(request, exc)
+    return JSONResponse({"code": exc.code, "message": exc.message}, status_code=exc.status)
+
+
+@app.get("/health")
+def health(session: Session = Depends(get_session)):
+    session.execute(text("select 1"))
+    return {"ok": True}

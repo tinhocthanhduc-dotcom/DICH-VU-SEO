@@ -1,0 +1,74 @@
+{% extends "base.jinja" %}
+{% block title %}{{ client.name }}{% endblock %}
+{% block content %}
+<p class="crumb"><a href="/khach-hang">Khách hàng</a> › {{ client.code }}</p>
+<div class="head">
+  <h1>{{ client.name }} <span class="tag tag-{{ client.status | lower }}">{{ STATUSES[client.status] }}</span></h1>
+  {% if user.is_owner %}<a class="button secondary" href="/khach-hang/{{ client.id }}/sua">Sửa thông tin</a>{% endif %}
+</div>
+
+<section class="card">
+  <h2>Thông tin</h2>
+  <dl class="info">
+    <dt>Ngành</dt><dd>{{ client.industry or "—" }}</dd>
+    <dt>Website</dt><dd>{% if client.website %}<a href="{{ client.website }}" target="_blank" rel="noopener">{{ client.website }}</a>{% else %}—{% endif %}</dd>
+    <dt>Liên hệ</dt><dd>{{ [client.contact_name, client.phone, client.email] | select | join(" · ") or "—" }}</dd>
+    <dt>Địa chỉ</dt><dd>{{ client.address or "—" }}</dd>
+    <dt>Gói</dt><dd>{{ PACKAGES[client.package] }}{% if client.monthly_fee is not none %} · {{ client.monthly_fee | money }} đ/tháng{% endif %}</dd>
+    <dt>Hợp đồng</dt><dd>{% if client.contract_start %}{{ client.contract_start.strftime('%d/%m/%Y') }}{% else %}—{% endif %}{% if client.contract_end %} → {{ client.contract_end.strftime('%d/%m/%Y') }}{% endif %}</dd>
+    {% if client.notes %}<dt>Ghi chú</dt><dd class="pre">{{ client.notes }}</dd>{% endif %}
+  </dl>
+</section>
+
+<section class="card">
+  <div class="head">
+    <h2>Hồ sơ thương hiệu</h2>
+    <a class="button secondary" href="/khach-hang/{{ client.id }}/thuong-hieu">Sửa hồ sơ</a>
+  </div>
+  {% if brand and (brand.description or brand.services) %}
+  <dl class="info">
+    <dt>Giới thiệu</dt><dd class="pre">{{ brand.description or "—" }}</dd>
+    <dt>Dịch vụ chính</dt><dd class="pre">{{ brand.services or "—" }}</dd>
+    <dt>Khu vực</dt><dd>{{ brand.areas | join(", ") or "—" }}</dd>
+    <dt>Khách của họ</dt><dd class="pre">{{ brand.customers or "—" }}</dd>
+    <dt>Giọng văn</dt><dd class="pre">{{ brand.voice or "—" }}</dd>
+    <dt>Điểm mạnh</dt><dd class="pre">{{ brand.selling_points or "—" }}</dd>
+    <dt>Không được viết</dt><dd class="pre">{{ brand.forbidden or "—" }}</dd>
+    <dt>Màu</dt><dd>{% for c in brand.colors %}<span class="swatch" style="background:{{ c }}"></span>{{ c }} {% else %}—{% endfor %}</dd>
+    <dt>Font</dt><dd>{{ brand.font or "—" }}</dd>
+  </dl>
+  <details>
+    <summary>Đoạn tóm tắt dán cho AI khi viết bài</summary>
+    <pre class="brief">{{ brief }}</pre>
+  </details>
+  {% else %}
+  <p class="muted">Chưa có hồ sơ thương hiệu. Điền hồ sơ trước khi viết bài để AI viết đúng giọng và đúng dịch vụ của khách.</p>
+  {% endif %}
+</section>
+
+{% if user.is_owner %}
+<section class="card">
+  <h2>Biên tập viên phụ trách</h2>
+  {% if members %}
+  <ul class="plain">
+    {% for m in members %}
+    <li>{{ m.full_name }}
+      <form method="post" action="/khach-hang/{{ client.id }}/giao-viec" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="user_id" value="{{ m.id }}">
+        <input type="hidden" name="assigned" value="0"><button class="link">Bỏ giao</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="muted">Chưa giao cho ai. Chủ luôn thấy mọi khách.</p>{% endif %}
+  {% set free = editors | rejectattr("id", "in", members | map(attribute="id") | list) | list %}
+  {% if free %}
+  <form method="post" action="/khach-hang/{{ client.id }}/giao-viec" class="filters">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="assigned" value="1">
+    <select name="user_id">{% for e in free %}<option value="{{ e.id }}">{{ e.full_name }}</option>{% endfor %}</select>
+    <button>Giao khách này</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,24 @@
+{% extends "base.jinja" %}
+{% block title %}Thương hiệu · {{ client.name }}{% endblock %}
+{% block content %}
+<p class="crumb"><a href="/khach-hang">Khách hàng</a> › <a href="/khach-hang/{{ client.id }}">{{ client.code }}</a> › Hồ sơ thương hiệu</p>
+<h1>Hồ sơ thương hiệu: {{ client.name }}</h1>
+<p class="muted">Mọi công cụ viết bài, làm ảnh, làm video sẽ đọc hồ sơ này. Viết ngắn, rõ, đúng như khách muốn.</p>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<form method="post" class="card grid">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label class="wide">Giới thiệu ngắn về doanh nghiệp <textarea name="description" rows="3">{{ form.description or '' }}</textarea></label>
+  <label class="wide">Dịch vụ, sản phẩm chính (mỗi dòng một mục) <textarea name="services" rows="4">{{ form.services or '' }}</textarea></label>
+  <label>Khu vực phục vụ (mỗi dòng một quận/huyện) <textarea name="areas" rows="4">{{ form.areas or '' }}</textarea></label>
+  <label>Khách hàng của họ là ai <textarea name="customers" rows="4">{{ form.customers or '' }}</textarea></label>
+  <label class="wide">Giọng văn, cách xưng hô <textarea name="voice" rows="2" placeholder="Ví dụ: thân thiện, xưng Thành Đức, gọi khách là anh/chị">{{ form.voice or '' }}</textarea></label>
+  <label class="wide">Điểm mạnh nên nhắc <textarea name="selling_points" rows="3">{{ form.selling_points or '' }}</textarea></label>
+  <label class="wide">Tuyệt đối không viết <textarea name="forbidden" rows="3" placeholder="Ví dụ: không nêu giá, không cam kết thời gian cụ thể, không nhắc tên đối thủ">{{ form.forbidden or '' }}</textarea></label>
+  <label>Màu thương hiệu (mỗi dòng một mã #RRGGBB) <textarea name="colors" rows="3">{{ form.colors or '' }}</textarea></label>
+  <div>
+    <label>Font chữ <input name="font" value="{{ form.font or '' }}" placeholder="Ví dụ: Be Vietnam Pro"></label>
+    <label>Đường dẫn logo <input name="logo_url" value="{{ form.logo_url or '' }}" placeholder="https://..."></label>
+  </div>
+  <div class="wide actions"><button>Lưu hồ sơ</button><a href="/khach-hang/{{ client.id }}">Hủy</a></div>
+</form>
+{% endblock %}
