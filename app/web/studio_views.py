@@ -11,12 +11,12 @@ from ..db import get_session
 from ..errors import BusinessError
 from ..images import MAX_UPLOAD
 from ..models import (ASSET_KINDS, ASSET_STATUSES, MEDIA_PURPOSES, MEDIA_SOURCES, MEDIA_STATUSES,
-                      ContentItem, MediaAsset, MediaReview, User, WebConnection)
+                      WEB_SLOTS, ContentItem, MediaAsset, MediaReview, User, WebConnection)
 from . import checked_form, form_data, render, templates, web_user
 from .image_views import _file, _image_response
 
 router = APIRouter(include_in_schema=False)
-templates.env.globals.update(MEDIA_SOURCES=MEDIA_SOURCES, MEDIA_PURPOSES=MEDIA_PURPOSES,
+templates.env.globals.update(WEB_SLOTS=WEB_SLOTS, MEDIA_SOURCES=MEDIA_SOURCES, MEDIA_PURPOSES=MEDIA_PURPOSES,
                              MEDIA_STATUSES=MEDIA_STATUSES, ASSET_KINDS=ASSET_KINDS, ASSET_STATUSES=ASSET_STATUSES,
                              project_worker_note=job_svc.project_worker_note)
 
@@ -57,11 +57,12 @@ def studio_new(request: Request, khach: str = "", nguon: str = "SAN_PHAM", q: st
     nguon = nguon if nguon in MEDIA_SOURCES else "SAN_PHAM"
     ctx = dict(clients=clients, client=client, nguon=nguon, q=q, products=None, product_error="", items=[],
                has_web=False)
-    if client and nguon == "SAN_PHAM":
+    if client and nguon in ("SAN_PHAM", "BAI_WEB"):
         ctx["has_web"] = session.get(WebConnection, client.id) is not None
         if ctx["has_web"]:
             try:
-                ctx["products"] = studio.products(session, user, client.id, q)
+                ctx["products"] = (studio.products if nguon == "SAN_PHAM" else studio.web_posts)(
+                    session, user, client.id, q)
             except BusinessError as e:
                 ctx["product_error"] = e.message
     if client and nguon == "BAI_VIET":
@@ -129,6 +130,24 @@ async def studio_send(request: Request, user: User = Depends(web_user), session:
     return _back(f"/xuong-anh?khach={client_id}&link={review.token}")
 
 
+# ---------- Ảnh đang có trên web ----------
+
+@router.get("/xuong-anh/web/{kind}/{item_id}", response_class=HTMLResponse)
+def web_item(request: Request, kind: str, item_id: str, khach: str = "", user: User = Depends(web_user),
+             session: Session = Depends(get_session)):
+    client = client_svc.get_client(session, user, _int(khach) or 0)
+    data = studio.web_item(session, user, client.id, kind, item_id)
+    return render(request, "web_item.jinja", user, client=client, item=data, WEB_KINDS=studio.WEB_KINDS)
+
+
+@router.post("/xuong-anh/web/tao")
+async def web_create(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    form = await form_data(request)
+    p = studio.create_from_web(session, user, _int(form.get("client_id")) or 0, form.get("kind", ""),
+                               form.get("item_id", ""), form.get("slot", ""), form.get("src", ""))
+    return _back(f"/xuong-anh/{p.id}")
+
+
 # ---------- Một phiếu ----------
 
 def _project_page(request, session, user, project_id, http_status=200, **extra):
@@ -191,6 +210,10 @@ router.post("/xuong-anh/{project_id}/ban-moi")(
     _step(lambda s, u, i, f: f"/xuong-anh/{studio.duplicate(s, u, i).id}"))
 router.post("/xuong-anh/{project_id}/xoa")(
     _step(lambda s, u, i, f: f"/xuong-anh?khach={studio.delete_project(s, u, i)}"))
+router.post("/xuong-anh/{project_id}/thay-len-web")(
+    _step(lambda s, u, i, f: studio.replace_on_web(s, u, i) and f"/xuong-anh/{i}#web"))
+router.post("/xuong-anh/{project_id}/hoan-tac-web")(
+    _step(lambda s, u, i, f: studio.undo_replace(s, u, i) and f"/xuong-anh/{i}#web"))
 router.post("/xuong-anh/{project_id}/gui-khach")(
     _step(lambda s, u, i, f: "/xuong-anh?khach={0}&link={1}".format(
         studio.get_project(s, u, i).client_id,

@@ -20,9 +20,9 @@ from . import audit, markdown
 from .clients import get_client, plain
 from .content import get_item, wordpress_for
 from .errors import BusinessError
-from .images import SIZES, TEMPLATES, _clean, _design, _load, _remove, _save, check_text, save_photo
+from .images import NO_TEXT, SIZES, TEMPLATES, _clean, _design, _load, _remove, _save, check_text, save_photo
 from .image_render import render
-from .models import (MEDIA_PURPOSES, MEDIA_SOURCES, MEDIA_STATUSES, BrandProfile, ContentItem, MediaAsset,
+from .models import (MEDIA_PURPOSES, MEDIA_SOURCES, MEDIA_STATUSES, WEB_SLOTS, BrandProfile, ContentItem, MediaAsset,
                      MediaProject, MediaReview, User)
 
 EDITABLE = {"DRAFT", "TEAM_OK", "CHANGES"}
@@ -98,8 +98,8 @@ def create_project(session: Session, user: User, client_id: int, source_type: st
         if item.client_id != client.id:
             raise BusinessError("NOT_FOUND", "Bài này không thuộc khách đã chọn.", status=404)
         title, text, ref = item.title, item.meta_description + "\n\n" + item.body, str(item.id)
-    elif source_type == "SAN_PHAM":
-        raise BusinessError("USE_PRODUCTS", "Sản phẩm chọn ở danh sách sản phẩm lấy từ web khách.")
+    elif source_type in ("SAN_PHAM", "BAI_WEB"):
+        raise BusinessError("USE_WEB", "Sản phẩm và bài trên web chọn ở danh sách lấy từ web khách.")
     p = _new(client.id, user.full_name, source_type, title, text, ref, purpose=purpose)
     p.headline, p.subline = suggestions(p, client)[0]
     session.add(p)
@@ -219,7 +219,7 @@ def update_project(session: Session, user: User, project_id: int, form: dict[str
         raise BusinessError("BAD_SIZE", "Chọn ít nhất một cỡ ảnh.")
     headline = _clean(form.get("headline", p.headline), 200)
     subline, tag = _clean(form.get("subline", p.subline), 300), _clean(form.get("tag", p.tag), 60)
-    if not headline:
+    if not headline and template not in NO_TEXT:
         raise BusinessError("HEADLINE_REQUIRED", "Cần dòng chữ lớn (tên sản phẩm, tên lỗi hoặc tiêu đề).")
     check_text(p, headline, subline, tag)
     purpose = form.get("purpose", p.purpose)
@@ -245,7 +245,7 @@ def render_preview(session: Session, p: MediaProject, actor: str) -> list[MediaA
     need = TEMPLATES[p.template][2]
     if need >= 1 and not p.photo1 or need >= 2 and not p.photo2:
         raise BusinessError("PHOTO_REQUIRED", f"Mẫu \"{TEMPLATES[p.template][0]}\" cần {need} ảnh chụp.")
-    if not p.headline:
+    if not p.headline and p.template not in NO_TEXT:
         raise BusinessError("HEADLINE_REQUIRED", "Cần dòng chữ lớn.")
     check_text(p, p.headline, p.subline, p.tag)
     _drop_previews(session, p)
@@ -523,3 +523,113 @@ def from_content(session: Session, item: ContentItem) -> None:
                                tags=[f"Từ bài: {item.title[:70]}", TEMPLATES.get(im.template, ("",))[0],
                                      SIZES.get(im.size, ("",))[0].split(" (")[0]],
                                status="READY", wp_media_id=im.wp_media_id, created_by=im.created_by))
+
+
+# ---------- Ảnh đang có trên web: xem trực quan, làm lại, thay lên đúng chỗ ----------
+
+WEB_KINDS = {"PRODUCT": "Sản phẩm", "POST": "Bài viết"}
+
+
+def web_posts(session: Session, user: User, client_id: int, search: str = "", http=None) -> list[dict]:
+    client = get_client(session, user, client_id)
+    return wordpress_for(session, client.id, http).posts(search)
+
+
+def web_item(session: Session, user: User, client_id: int, kind: str, item_id: str, http=None) -> dict:
+    """Một sản phẩm / bài trên web với mọi ảnh của nó, kèm phiếu đã làm cho từng ảnh."""
+    client = get_client(session, user, client_id)
+    if kind not in WEB_KINDS or not str(item_id).isdigit():
+        raise BusinessError("NOT_FOUND", "Không rõ sản phẩm hay bài nào.", status=404)
+    wp = wordpress_for(session, client.id, http)
+    data = wp.product_images(item_id) if kind == "PRODUCT" else wp.post_images(item_id)
+    made = session.scalars(select(MediaProject).where(MediaProject.client_id == client.id,
+                                                      MediaProject.target_kind == kind,
+                                                      MediaProject.target_id == str(item_id))
+                           .order_by(MediaProject.id.desc())).all()
+    for im in data["images"]:
+        im["projects"] = [p for p in made if p.target_slot == im["slot"] and p.target_src == im["src"]]
+    data["kind"] = kind
+    return data
+
+
+def create_from_web(session: Session, user: User, client_id: int, kind: str, item_id: str, slot: str = "",
+                    src: str = "", http=None) -> MediaProject:
+    """Tạo phiếu từ sản phẩm / bài trên web. Có `slot` + `src`: làm lại đúng ảnh đó (tải ảnh cũ về làm ảnh gốc),
+    duyệt xong thay lên đúng chỗ. Không có: làm ảnh mới (đăng mạng xã hội) theo nội dung bài."""
+    data = web_item(session, user, client_id, kind, item_id, http)
+    source_type = "SAN_PHAM" if kind == "PRODUCT" else "BAI_WEB"
+    target = None
+    if slot:
+        target = next((im for im in data["images"] if im["slot"] == slot and im["src"] == src), None)
+        if target is None:
+            raise BusinessError("WEB_CHANGED", "Ảnh này không còn trên web. Tải lại trang ảnh rồi chọn lại.")
+    p = _new(client_id, user.full_name, source_type, data["name"], data["text"], str(item_id), data["url"],
+             "WEB" if kind == "POST" else "FACEBOOK")
+    p.headline, p.subline = suggestions(p, get_client(session, user, client_id))[0]
+    if target:
+        p.target_kind, p.target_id, p.target_slot = kind, str(item_id), slot
+        p.target_src, p.target_media_id = target["src"][:1000], target.get("media_id")
+        p.template = "MEO" if (kind, slot) == ("POST", "FEATURED") else "CHI_LOGO"
+        p.sizes = ["VUONG"] if kind == "PRODUCT" else ["NGANG"]
+        p.tag = ""
+        try:
+            wp = wordpress_for(session, client_id, http)
+            p.photo1 = save_raw(session, client_id, user.full_name, wp.fetch_image(target["src"]), "ảnh trên web",
+                                f"{WEB_SLOTS[slot]} của {data['name']}"[:200]).file
+        except BusinessError as e:
+            _log(p, user.full_name, "Không tải được ảnh cũ trên web", e.message)
+        _log(p, user.full_name, f"Làm lại {WEB_SLOTS[slot].lower()} của {WEB_KINDS[kind].lower()} trên web")
+    session.add(p)
+    session.commit()
+    return p
+
+
+def _replacement(p: MediaProject) -> MediaAsset:
+    ready = [a for a in previews(p) if a.status in ("READY", "RETIRED")]
+    for size in p.sizes:
+        hit = next((a for a in ready if a.size == size), None)
+        if hit:
+            return hit
+    raise BusinessError("NO_ASSET", "Phiếu chưa có ảnh đã duyệt để thay.")
+
+
+def replace_on_web(session: Session, user: User, project_id: int, http=None) -> MediaProject:
+    """Thay ảnh cũ trên web bằng ảnh đã duyệt. Chỉ tài khoản Chủ, chỉ sau khi khách duyệt, ghi lại ảnh cũ để hoàn tác."""
+    p = get_project(session, user, project_id)
+    _owner(user)
+    if not p.target_kind:
+        raise BusinessError("NO_TARGET", "Phiếu này không làm lại ảnh trên web.")
+    if p.status != "DONE":
+        raise BusinessError("NOT_APPROVED", "Ảnh chưa được khách duyệt, chưa thay lên web được.")
+    if p.replaced:
+        raise BusinessError("ALREADY", "Ảnh đã được thay lên web rồi.")
+    a = _replacement(p)
+    from .images import path_of
+    wp = wordpress_for(session, p.client_id, http)
+    alt = a.description or p.source_title
+    new = wp.upload_media(path_of(a.file).read_bytes(), download_name(a), alt)
+    wp.replace_image(p.target_kind, p.target_id, p.target_slot, p.target_src, p.target_media_id, new)
+    a.wp_media_id = new["id"]
+    p.replaced = {"media_id": new["id"], "src": new["src"], "asset_id": a.id, "at": _now(), "by": user.full_name}
+    _log(p, user.full_name, f"Thay {WEB_SLOTS[p.target_slot].lower()} trên web", new["src"])
+    audit.log(session, user.id, "media.replace_web", p.client_id, project_id=p.id, kind=p.target_kind,
+              item=p.target_id, slot=p.target_slot, old=p.target_src, new=new["src"])
+    session.commit()
+    return p
+
+
+def undo_replace(session: Session, user: User, project_id: int, http=None) -> MediaProject:
+    p = get_project(session, user, project_id)
+    _owner(user)
+    if not p.replaced:
+        raise BusinessError("NOT_REPLACED", "Ảnh chưa được thay lên web.")
+    if not p.target_media_id and p.target_slot != "INLINE":
+        raise BusinessError("NO_OLD", "Không có mã ảnh cũ để đặt lại, sửa tay trong wp-admin.")
+    wp = wordpress_for(session, p.client_id, http)
+    wp.replace_image(p.target_kind, p.target_id, p.target_slot, p.replaced["src"], p.replaced["media_id"],
+                     {"id": p.target_media_id or 0, "src": p.target_src})
+    _log(p, user.full_name, "Hoàn tác: đặt lại ảnh cũ trên web", p.target_src)
+    audit.log(session, user.id, "media.undo_replace", p.client_id, project_id=p.id)
+    p.replaced = {}
+    session.commit()
+    return p

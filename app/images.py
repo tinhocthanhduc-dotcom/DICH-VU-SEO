@@ -27,7 +27,10 @@ TEMPLATES = {
     "TRUOC_SAU": ("Trước và sau", "2 ảnh thợ chụp đặt cạnh nhau + tên lỗi đã xử lý", 2, ""),
     "MEO": ("Mẹo / bài viết", "Ảnh minh họa phủ kín + tiêu đề bài chữ lớn (không có ảnh thì nền màu)", 0, "Mẹo hay"),
     "UU_DAI": ("Ưu đãi / thông báo", "Nền màu thương hiệu, chữ lớn, hotline nổi bật; ảnh không bắt buộc", 0, "Ưu đãi"),
+    "CHI_LOGO": ("Chỉ logo (ảnh web)", "Ảnh gốc trên nền trắng, logo nhỏ ở góc, không có chữ: ảnh đại diện, album, "
+                 "ảnh trong bài trên web", 1, ""),
 }
+NO_TEXT = {"CHI_LOGO"}  # mẫu không có chữ: không bắt buộc dòng chữ lớn
 SIZES = {
     "VUONG": ("Vuông 1080×1080 (Facebook, Zalo)", 1080, 1080),
     "DOC": ("Dọc 1080×1350 (Facebook, Instagram)", 1080, 1350),
@@ -174,7 +177,7 @@ def _validate(item: ContentItem, template: str, sizes: list[str], headline: str,
         raise BusinessError("BAD_SIZE", "Chọn ít nhất một cỡ ảnh.")
     headline = _clean(headline, 200)
     subline, tag = _clean(subline, 300), _clean(tag, 60)
-    if not headline:
+    if not headline and template not in NO_TEXT:
         raise BusinessError("HEADLINE_REQUIRED", "Cần dòng chữ lớn (tên sản phẩm, tên lỗi hoặc tiêu đề).")
     check_text(item, headline, subline, tag)
     return sizes, headline, subline, tag

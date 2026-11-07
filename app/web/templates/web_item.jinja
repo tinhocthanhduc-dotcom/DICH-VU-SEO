@@ -1,0 +1,38 @@
+{% extends "base.jinja" %}
+{% block title %}Ảnh: {{ item.name }}{% endblock %}
+{% block content %}
+<p class="crumb"><a href="/xuong-anh?khach={{ client.id }}">Xưởng ảnh</a> › {{ client.code }} {{ client.name }} › {{ WEB_KINDS[item.kind] }} trên web</p>
+<div class="head">
+  <h1>{{ item.name }}</h1>
+  {% if item.url %}<a class="button secondary" href="{{ item.url }}" target="_blank" rel="noopener">Mở trên web</a>{% endif %}
+</div>
+<p class="muted">Mọi ảnh của {{ WEB_KINDS[item.kind] | lower }} này trên web. Bấm "Làm lại ảnh này" để ghép theo khung thương hiệu; duyệt xong (nhóm rồi khách) mới thay lên đúng chỗ, hoàn tác được.</p>
+
+{% for slot, label in WEB_SLOTS.items() %}
+{% set imgs = item.images | selectattr('slot', 'equalto', slot) | list %}
+{% if imgs or slot != 'GALLERY' or item.kind == 'PRODUCT' %}
+<section class="card">
+  <h2>{{ label }} <span class="muted">({{ imgs | length }})</span></h2>
+  {% if imgs %}
+  <div class="img-grid">{% for im in imgs %}
+    <figure>
+      <a href="{{ im.src }}" target="_blank" rel="noopener"><img src="{{ im.src }}" alt="{{ im.alt }}" loading="lazy" referrerpolicy="no-referrer"></a>
+      <figcaption>
+        {% if im.alt %}<span class="muted">{{ im.alt[:80] }}</span><br>{% endif %}
+        {% for p in im.projects[:3] %}
+          <a href="/xuong-anh/{{ p.id }}">Phiếu #{{ p.id }}</a>: {{ 'Đã thay lên web' if p.replaced else MEDIA_STATUSES[p.status] }}<br>
+        {% endfor %}
+        <form method="post" action="/xuong-anh/web/tao">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="client_id" value="{{ client.id }}">
+          <input type="hidden" name="kind" value="{{ item.kind }}"><input type="hidden" name="item_id" value="{{ item.id }}">
+          <input type="hidden" name="slot" value="{{ slot }}"><input type="hidden" name="src" value="{{ im.src }}">
+          <button class="secondary-btn">Làm lại ảnh này</button>
+        </form>
+      </figcaption>
+    </figure>
+  {% endfor %}</div>
+  {% else %}<p class="muted">Không có ảnh.</p>{% endif %}
+</section>
+{% endif %}
+{% endfor %}
+{% endblock %}

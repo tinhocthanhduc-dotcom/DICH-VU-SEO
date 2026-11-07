@@ -13,6 +13,24 @@
 <section class="card">
   <h2>1. Nguồn: {{ MEDIA_SOURCES[p.source_type] }}</h2>
   <p><b>{{ p.source_title }}</b>{% if p.source_url %} · <a href="{{ p.source_url }}" target="_blank" rel="noopener">xem trên web</a>{% endif %}{% if p.source_type == 'BAI_VIET' and p.source_ref %} · <a href="/bai/{{ p.source_ref }}">mở bài</a>{% endif %}</p>
+  {% if p.target_kind %}
+  <div class="two" id="web">
+    <div><b>Làm lại: {{ WEB_SLOTS[p.target_slot] }}</b><p><img src="{{ p.target_src }}" alt="Ảnh cũ trên web" referrerpolicy="no-referrer" style="max-width:220px;border-radius:6px;border:1px solid var(--line)"></p><p class="muted">Ảnh đang có trên web</p></div>
+    <div>
+      {% if p.replaced %}
+        <p class="ok">Đã thay lên web lúc {{ p.replaced.at[:16].replace('T', ' ') }} (giờ UTC), người thay: {{ p.replaced.by }}.</p>
+        <p><img src="{{ p.replaced.src }}" alt="Ảnh mới trên web" referrerpolicy="no-referrer" style="max-width:220px;border-radius:6px"></p>
+        {% if user.is_owner %}<form method="post" action="/xuong-anh/{{ p.id }}/hoan-tac-web" onsubmit="return confirm('Đặt lại ảnh cũ trên web?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Hoàn tác: đặt lại ảnh cũ</button></form>{% endif %}
+      {% elif p.status == 'DONE' and user.is_owner %}
+        <p>Ảnh mới đã được duyệt. Bấm để thay đúng chỗ này trên web (ảnh cũ vẫn nằm trong thư viện WordPress, hoàn tác được).</p>
+        <form method="post" action="/xuong-anh/{{ p.id }}/thay-len-web" onsubmit="return confirm('Thay ảnh này trên web ngay bây giờ?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Thay ảnh lên web</button></form>
+      {% else %}
+        <p class="muted">Duyệt xong (nhóm rồi khách) mới có nút thay ảnh lên web.</p>
+      {% endif %}
+      <p><a href="/xuong-anh/web/{{ p.target_kind }}/{{ p.target_id }}?khach={{ p.client_id }}">Xem mọi ảnh của {{ 'sản phẩm' if p.target_kind == 'PRODUCT' else 'bài' }} này</a></p>
+    </div>
+  </div>
+  {% endif %}
   {% if p.source_text %}<details><summary>Nội dung nguồn</summary><p class="pre muted">{{ p.source_text[:1500] }}</p></details>{% endif %}
 </section>
 
