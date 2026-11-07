@@ -167,6 +167,7 @@ class ContentItem(Base):
     events: Mapped[list["ContentEvent"]] = relationship(order_by="ContentEvent.id.desc()",
                                                         cascade="all, delete-orphan")
     images: Mapped[list["ContentImage"]] = relationship(order_by="ContentImage.id", cascade="all, delete-orphan")
+    image_jobs: Mapped[list["ImageJob"]] = relationship(order_by="ImageJob.id", cascade="all, delete-orphan")
 
 
 class ContentEvent(Base):
@@ -215,5 +216,24 @@ class ContentImage(Base):
     photo2: Mapped[str] = mapped_column(String(200), default="")
     file: Mapped[str] = mapped_column(String(200))                # ảnh đã ghép (JPEG)
     wp_media_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # đã tải lên thư viện ảnh WordPress
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ImageJob(Base):
+    """Việc nhờ Codex trên Z2 vẽ ảnh nền. Vẽ xong app ghép vào mẫu, tạo ảnh của bài rồi xóa việc."""
+    __tablename__ = "image_jobs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    content_id: Mapped[int] = mapped_column(ForeignKey("content_items.id", ondelete="CASCADE"))
+    template: Mapped[str] = mapped_column(String(20))
+    sizes: Mapped[list[str]] = mapped_column(ARRAY(String(10)))
+    tag: Mapped[str] = mapped_column(String(60), default="")
+    headline: Mapped[str] = mapped_column(String(200))
+    subline: Mapped[str] = mapped_column(String(300), default="")
+    show_phone: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str] = mapped_column(String(300), default="")      # dặn thêm khi vẽ
+    status: Mapped[str] = mapped_column(String(10), default="QUEUED")  # QUEUED, RUNNING, FAILED
+    error: Mapped[str] = mapped_column(Text, default="")
+    changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

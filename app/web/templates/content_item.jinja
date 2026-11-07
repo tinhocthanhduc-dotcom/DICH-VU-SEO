@@ -98,6 +98,20 @@
   {% if not can_download(item) %}<p class="muted">Ảnh được duyệt cùng bài. Khách duyệt xong mới có nút "Tải về để đăng".</p>{% endif %}
   {% elif not editable %}<p class="muted">Bài này không có ảnh.</p>{% endif %}
 
+  {% for j in item.image_jobs %}
+  <div class="job {{ 'error' if j.status == 'FAILED' }}">
+    {% if j.status == 'FAILED' %}
+      Codex không vẽ được ảnh "{{ j.headline }}": {{ j.error }}
+    {% else %}
+      <meta http-equiv="refresh" content="30">
+      <b>{{ 'Đang chờ Codex nhận việc vẽ…' if j.status == 'QUEUED' else 'Codex đang vẽ ảnh nền…' }}</b>
+      "{{ j.headline }}" ({{ IMAGE_TEMPLATES[j.template][0] }}). Trang tự tải lại, thường mất 2–5 phút.
+    {% endif %}
+    <form method="post" action="/viec-anh/{{ j.id }}/huy" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">{{ 'Bỏ' if j.status == 'FAILED' else 'Hủy' }}</button></form>
+  </div>
+  {% endfor %}
+  {% set worker_note = image_worker_note(item) %}{% if worker_note %}<p class="error">{{ worker_note }}</p>{% endif %}
+
   {% if editable %}
   {% set f = image_form or {} %}
   <form method="post" action="/bai/{{ item.id }}/anh" enctype="multipart/form-data" class="grid">
@@ -114,19 +128,21 @@
     <label class="wide">Dòng chữ nhỏ (không bắt buộc) <input name="subline" maxlength="300" value="{{ f.subline or '' }}" placeholder="Ví dụ: Thợ có mặt trong ngày, nhắn Zalo để được tư vấn"></label>
     <label>Nhãn nhỏ (không bắt buộc) <input name="tag" maxlength="60" value="{{ f.tag or '' }}" placeholder="Ví dụ: Mẹo hay, Ưu đãi tháng 12"></label>
     <label class="check">{% if item.client.phone %}<input type="checkbox" name="show_phone" value="1" checked> Ghi "Gọi {{ item.client.phone }}" trên ảnh{% else %}<span class="muted">Khách chưa có số điện thoại nên ảnh không ghi hotline.</span>{% endif %}</label>
-    <label>Ảnh 1 (sản phẩm, ảnh trước khi sửa, ảnh minh họa) <input type="file" name="photo1" accept="image/jpeg,image/png,image/webp"></label>
+    <label>Ảnh 1 (sản phẩm, ảnh trước khi sửa, ảnh minh họa; để trống nếu nhờ Codex vẽ) <input type="file" name="photo1" accept="image/jpeg,image/png,image/webp"></label>
     <label>Ảnh 2 (chỉ mẫu Trước và sau: ảnh sau khi sửa) <input type="file" name="photo2" accept="image/jpeg,image/png,image/webp"></label>
     {% if item.images %}
     <label class="wide">Hoặc dùng lại ảnh chụp đã tải (để đổi chữ, đổi mẫu, thêm cỡ)
       <select name="reuse_from"><option value="">Không, dùng ảnh vừa chọn ở trên</option>{% for im in item.images if im.photo1 %}<option value="{{ im.id }}">Ảnh chụp của: {{ im.headline[:60] }} ({{ IMAGE_SIZES[im.size][0].split(' (')[0] }})</option>{% endfor %}</select>
     </label>
     {% endif %}
-    <div class="wide actions"><button>Tạo ảnh</button><span class="muted">Màu và logo lấy từ <a href="/khach-hang/{{ item.client_id }}/thuong-hieu">hồ sơ thương hiệu</a>.</span></div>
+    <label class="wide">Dặn Codex khi vẽ (không bắt buộc) <input name="note" maxlength="300" value="{{ f.note or '' }}" placeholder="Ví dụ: cảnh văn phòng nhỏ, máy in laser trắng đen, có người đang lấy giấy"></label>
+    <div class="wide actions wrap">
+      <button>Tạo ảnh từ ảnh đã chọn</button>
+      <button name="action" value="codex" class="secondary-btn">Nhờ Codex vẽ ảnh nền rồi ghép</button>
+    </div>
+    <p class="wide muted">Codex trên Z2 vẽ bằng gói ChatGPT, không tốn API, chỉ dùng cho mẫu Mẹo / bài viết và Ưu đãi (ảnh Sản phẩm, Trước và sau phải là ảnh chụp thật).
+      Ảnh vẽ không có chữ; chữ, logo, hotline do app ghép. Màu và logo lấy từ <a href="/khach-hang/{{ item.client_id }}/thuong-hieu">hồ sơ thương hiệu</a>.</p>
   </form>
-  <details><summary>Chưa có ảnh minh họa? Nhờ ChatGPT vẽ ảnh nền (không tốn API)</summary>
-    <p class="muted">Chép yêu cầu này sang ChatGPT, tải ảnh về máy rồi chọn ở ô Ảnh 1 với mẫu "Mẹo / bài viết". Chữ do app ghép để không sai dấu.</p>
-    <textarea rows="9" readonly onclick="this.select()">{{ illustration_prompt(item) }}</textarea>
-  </details>
   {% else %}
   <p class="muted">Muốn sửa ảnh thì bấm "Đưa về nháp để sửa" ở trên.</p>
   {% endif %}

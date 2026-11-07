@@ -90,3 +90,5 @@ code { background: var(--bg); padding: 1px 4px; border-radius: 4px; }
 .img-grid .actions { gap: 10px; margin-top: 6px; }
 .logo-preview { max-height: 90px; max-width: 260px; background: #fff; padding: 8px; border-radius: 8px; border: 1px solid var(--line); }
 .file-inline { width: auto; flex: 1 1 240px; }
+.job { padding: 8px 12px; border-radius: 8px; background: var(--bg); margin-bottom: 10px; }
+.job.error { color: var(--error); }

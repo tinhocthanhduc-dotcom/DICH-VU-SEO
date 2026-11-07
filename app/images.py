@@ -163,11 +163,8 @@ def _design(item: ContentItem, template: str, size: str, headline: str, subline:
                   logo=_load(brand.logo_file), photo1=_load(photo1), photo2=_load(photo2))
 
 
-def create_images(session: Session, user: User, item_id: int, template: str, sizes: list[str], headline: str,
-                  subline: str = "", tag: str = "", show_phone: bool = True, photo1: bytes | None = None,
-                  photo2: bytes | None = None, reuse_from: int | None = None) -> list[ContentImage]:
-    """Ghép ảnh theo mẫu ở một hoặc nhiều cỡ. reuse_from: dùng lại ảnh gốc của một ảnh đã làm (đổi chữ, đổi cỡ)."""
-    item = get_item(session, user, item_id)
+def _validate(item: ContentItem, template: str, sizes: list[str], headline: str, subline: str,
+              tag: str) -> tuple[list[str], str, str, str]:
     if item.status not in EDITABLE:
         raise BusinessError("LOCKED", "Bài đang chờ khách hoặc đã duyệt. Bấm \"Đưa về nháp\" rồi mới sửa ảnh.")
     if template not in TEMPLATES:
@@ -180,6 +177,28 @@ def create_images(session: Session, user: User, item_id: int, template: str, siz
     if not headline:
         raise BusinessError("HEADLINE_REQUIRED", "Cần dòng chữ lớn (tên sản phẩm, tên lỗi hoặc tiêu đề).")
     check_text(item, headline, subline, tag)
+    return sizes, headline, subline, tag
+
+
+def _make(item: ContentItem, actor: str, template: str, sizes: list[str], headline: str, subline: str, tag: str,
+          show_phone: bool, p1: str, p2: str) -> list[ContentImage]:
+    made = []
+    for size in sizes:
+        out = render(_design(item, template, size, headline, subline, tag, show_phone, p1, p2))
+        img = ContentImage(content_id=item.id, template=template, size=size, tag=tag, headline=headline,
+                           subline=subline, show_phone=show_phone, photo1=p1, photo2=p2,
+                           file=_save(out, item.client_id, "anh"), created_by=actor)
+        item.images.append(img)
+        made.append(img)
+    return made
+
+
+def create_images(session: Session, user: User, item_id: int, template: str, sizes: list[str], headline: str,
+                  subline: str = "", tag: str = "", show_phone: bool = True, photo1: bytes | None = None,
+                  photo2: bytes | None = None, reuse_from: int | None = None) -> list[ContentImage]:
+    """Ghép ảnh theo mẫu ở một hoặc nhiều cỡ. reuse_from: dùng lại ảnh gốc của một ảnh đã làm (đổi chữ, đổi cỡ)."""
+    item = get_item(session, user, item_id)
+    sizes, headline, subline, tag = _validate(item, template, sizes, headline, subline, tag)
     p1 = p2 = ""
     if reuse_from:
         src = session.get(ContentImage, reuse_from)
@@ -193,14 +212,7 @@ def create_images(session: Session, user: User, item_id: int, template: str, siz
     need = TEMPLATES[template][2]
     if need >= 1 and not p1 or need >= 2 and not p2:
         raise BusinessError("PHOTO_REQUIRED", f"Mẫu \"{TEMPLATES[template][0]}\" cần {need} ảnh chụp.")
-    made = []
-    for size in sizes:
-        out = render(_design(item, template, size, headline, subline, tag, show_phone, p1, p2))
-        img = ContentImage(content_id=item.id, template=template, size=size, tag=tag, headline=headline,
-                           subline=subline, show_phone=show_phone, photo1=p1, photo2=p2,
-                           file=_save(out, item.client_id, "anh"), created_by=user.full_name)
-        item.images.append(img)
-        made.append(img)
+    made = _make(item, user.full_name, template, sizes, headline, subline, tag, show_phone, p1, p2)
     _back_to_draft(item, user.full_name, f"Tạo {len(made)} ảnh mẫu {TEMPLATES[template][0]}")
     session.commit()
     return made
@@ -245,21 +257,3 @@ def download_name(img: ContentImage, item: ContentItem) -> str:
 def can_download(item: ContentItem) -> bool:
     """Tải ảnh để đăng chỉ khi bài (gồm cả ảnh) đã được khách duyệt."""
     return item.status in APPROVED
-
-
-def illustration_prompt(item: ContentItem) -> str:
-    """Yêu cầu dán vào ChatGPT (gói đang dùng) để vẽ ảnh nền không chữ, rồi tải về đưa vào mẫu Mẹo / bài viết."""
-    client = item.client
-    brand = client.brand or BrandProfile()
-    colors = ", ".join(brand.colors or []) or "màu trung tính, sáng sủa"
-    return "\n".join([
-        "Vẽ giúp tôi một ảnh minh họa dạng ảnh chụp thật, khổ vuông, để làm nền cho bài đăng mạng xã hội.",
-        f"Doanh nghiệp: {client.name}" + (f" ({client.industry})" if client.industry else ""),
-        f"Chủ đề bài: {item.title}",
-        f"Tông màu nên hợp với: {colors}",
-        "Yêu cầu bắt buộc:",
-        "- KHÔNG có chữ, số, logo, nhãn hiệu hay hình mờ nào trong ảnh (chữ tôi sẽ tự ghép sau).",
-        "- Bối cảnh thật ở Việt Nam (văn phòng, cửa hàng, nhà ở TP.HCM), người Việt nếu có người.",
-        "- Chủ thể ở nửa trên, nửa dưới ảnh đơn giản, hơi tối để đặt chữ trắng.",
-        "- Thiết bị, máy móc vẽ đúng hình dáng thực tế, không bịa chi tiết lạ.",
-    ])
