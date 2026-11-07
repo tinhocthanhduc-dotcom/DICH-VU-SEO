@@ -6,3 +6,4 @@ deploy/.env
 venv/
 .pytest_cache/
 data/
+media/

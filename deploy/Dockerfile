@@ -7,7 +7,8 @@ COPY app ./app
 COPY migrations ./migrations
 COPY scripts ./scripts
 COPY alembic.ini .
-RUN useradd --system --uid 1000 seo && chown -R seo /app
+# Thư mục ảnh (ổ dữ liệu "media" trong docker-compose), tạo sẵn để người dùng seo ghi được.
+RUN useradd --system --uid 1000 seo && mkdir -p /data/media && chown -R seo /app /data/media
 USER seo
 # Mỗi lần khởi động: nâng cấp cấu trúc database rồi chạy web.
 CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2 --proxy-headers --forwarded-allow-ips='*'"]

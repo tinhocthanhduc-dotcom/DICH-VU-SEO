@@ -75,6 +75,8 @@ class BrandProfile(Base):
     colors: Mapped[list[str]] = mapped_column(ARRAY(String(20)), default=list)  # mã màu #RRGGBB
     font: Mapped[str] = mapped_column(String(100), default="")
     logo_url: Mapped[str] = mapped_column(String(500), default="")
+    # Logo tải lên để đóng vào ảnh (PNG nền trong), đường dẫn trong thư mục ảnh. Trống là chưa có.
+    logo_file: Mapped[str] = mapped_column(String(200), default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now())
 
@@ -159,6 +161,7 @@ class ContentItem(Base):
     keyword: Mapped[Keyword | None] = relationship()
     events: Mapped[list["ContentEvent"]] = relationship(order_by="ContentEvent.id.desc()",
                                                         cascade="all, delete-orphan")
+    images: Mapped[list["ContentImage"]] = relationship(order_by="ContentImage.id", cascade="all, delete-orphan")
 
 
 class ContentEvent(Base):
@@ -188,3 +191,24 @@ class WorkerHeartbeat(Base):
     __tablename__ = "worker_heartbeats"
     name: Mapped[str] = mapped_column(String(50), primary_key=True)
     seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+# ---------- Ảnh ----------
+
+class ContentImage(Base):
+    """Ảnh ghép theo khung thương hiệu, gắn với một bài: duyệt bài là duyệt luôn ảnh, sửa ảnh thì bài về nháp."""
+    __tablename__ = "content_images"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    content_id: Mapped[int] = mapped_column(ForeignKey("content_items.id", ondelete="CASCADE"))
+    template: Mapped[str] = mapped_column(String(20))     # mẫu: images.TEMPLATES
+    size: Mapped[str] = mapped_column(String(10))         # cỡ: images.SIZES
+    tag: Mapped[str] = mapped_column(String(60), default="")
+    headline: Mapped[str] = mapped_column(String(200))
+    subline: Mapped[str] = mapped_column(String(300), default="")
+    show_phone: Mapped[bool] = mapped_column(Boolean, default=True)
+    photo1: Mapped[str] = mapped_column(String(200), default="")  # ảnh gốc đã tải lên (đường dẫn trong thư mục ảnh)
+    photo2: Mapped[str] = mapped_column(String(200), default="")
+    file: Mapped[str] = mapped_column(String(200))                # ảnh đã ghép (JPEG)
+    wp_media_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # đã tải lên thư viện ảnh WordPress
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

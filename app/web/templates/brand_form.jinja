@@ -21,4 +21,21 @@
   </div>
   <div class="wide actions"><button>Lưu hồ sơ</button><a href="/khach-hang/{{ client.id }}">Hủy</a></div>
 </form>
+
+<section class="card">
+  <h2>Logo đóng lên ảnh</h2>
+  <p class="muted">Tải file logo (PNG nền trong suốt là đẹp nhất). Máy đặt logo trên nền trắng bo góc ở góc trên ảnh.
+    Màu 1 ở trên là màu chính của ảnh, màu 2 là màu nhấn (nút hotline, nhãn). Chưa có logo thì ảnh ghi tên khách.</p>
+  {% if client.brand and client.brand.logo_file %}
+  <p><img class="logo-preview" src="/khach-hang/{{ client.id }}/logo" alt="Logo {{ client.name }}"></p>
+  {% endif %}
+  <form method="post" action="/khach-hang/{{ client.id }}/logo" enctype="multipart/form-data" class="actions wrap">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" class="file-inline">
+    <button>{{ 'Thay logo' if client.brand and client.brand.logo_file else 'Tải logo lên' }}</button>
+  </form>
+  {% if client.brand and client.brand.logo_file %}
+  <form method="post" action="/khach-hang/{{ client.id }}/logo" class="inline-block"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="remove" value="1"><button class="link">Bỏ logo</button></form>
+  {% endif %}
+</section>
 {% endblock %}

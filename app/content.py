@@ -431,13 +431,25 @@ def wordpress_for(session: Session, client_id: int, http=None) -> WordPress:
     return WordPress(conn.wp_url, conn.wp_user, decrypt(conn.wp_password_enc), client=http)
 
 
+def _featured_image(wp: WordPress, item: ContentItem) -> int | None:
+    """Ảnh đại diện bài web: ưu tiên ảnh cỡ ngang. Mỗi ảnh chỉ tải lên WordPress một lần."""
+    if not item.images:
+        return None
+    from .images import download_name, path_of
+    img = next((i for i in item.images if i.size == "NGANG"), item.images[0])
+    if img.wp_media_id is None:
+        img.wp_media_id = wp.upload_image(path_of(img.file).read_bytes(), download_name(img, item), img.headline)
+    return img.wp_media_id
+
+
 def push_to_web(session: Session, user: User, item_id: int, http=None) -> ContentItem:
     item = get_item(session, user, item_id)
     _need(item, "APPROVED", "ON_WEB_DRAFT")
     if item.channel != "WEB":
         raise BusinessError("NOT_WEB", "Chỉ bài web mới đưa lên WordPress. Bài mạng xã hội chép tay rồi bấm \"Đã đăng\".")
     wp = wordpress_for(session, item.client_id, http)
-    post = wp.save_draft(item.wp_post_id, item.title, markdown.to_html(item.body), item.meta_description)
+    featured = _featured_image(wp, item)
+    post = wp.save_draft(item.wp_post_id, item.title, markdown.to_html(item.body), item.meta_description, featured)
     item.wp_post_id = int(post["id"])
     conn = session.get(WebConnection, item.client_id)
     item.wp_edit_link = f"{conn.wp_url}/wp-admin/post.php?post={item.wp_post_id}&action=edit"

@@ -36,7 +36,8 @@ class WordPress:
 
     def _call(self, method: str, path: str, **kw) -> dict:
         try:
-            r = self.client.request(method, f"{self.url}/wp-json/{path}", headers=self.headers, **kw)
+            headers = {**self.headers, **kw.pop("headers", {})}
+            r = self.client.request(method, f"{self.url}/wp-json/{path}", headers=headers, **kw)
         except httpx.HTTPError as e:
             raise BusinessError("WEB_UNREACHABLE", f"Không nối được tới {self.url}: {e}")
         if r.status_code >= 400:
@@ -52,9 +53,20 @@ class WordPress:
     def whoami(self) -> str:
         return self._call("GET", "wp/v2/users/me", params={"context": "edit"}).get("name", "")
 
-    def save_draft(self, post_id: int | None, title: str, html: str, excerpt: str) -> dict:
+    def upload_image(self, data: bytes, filename: str, alt: str = "") -> int:
+        """Tải ảnh vào thư viện ảnh WordPress, trả về mã ảnh để đặt làm ảnh đại diện bài."""
+        media = self._call("POST", "wp/v2/media", content=data, headers={
+            "Content-Type": "image/jpeg", "Content-Disposition": f'attachment; filename="{filename}"'})
+        if alt:
+            self._call("POST", f"wp/v2/media/{int(media['id'])}", json={"alt_text": alt})
+        return int(media["id"])
+
+    def save_draft(self, post_id: int | None, title: str, html: str, excerpt: str,
+                   featured_media: int | None = None) -> dict:
         """Tạo mới hoặc ghi đè bài nháp. Không bao giờ đăng công khai: người duyệt bấm Đăng trong wp-admin."""
         payload = {"title": title, "content": html, "excerpt": excerpt}
+        if featured_media:
+            payload["featured_media"] = int(featured_media)
         if post_id:
             current = self._call("GET", f"wp/v2/posts/{int(post_id)}", params={"context": "edit"})
             if current.get("status") != "draft":
