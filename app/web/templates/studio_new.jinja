@@ -43,7 +43,7 @@
             <input type="hidden" name="name_{{ pr.id }}" value="{{ pr.name }}"><input type="hidden" name="text_{{ pr.id }}" value="{{ pr.text }}">
             <input type="hidden" name="image_{{ pr.id }}" value="{{ pr.image }}"><input type="hidden" name="url_{{ pr.id }}" value="{{ pr.url }}"></td>
           <td>{% if pr.image %}<img src="{{ pr.image }}" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:64px;border-radius:6px">{% endif %}</td>
-          <td><b>{{ pr.name }}</b><br><span class="muted">{{ pr.text[:160] }}</span></td>
+          <td><b>{{ pr.name }}</b><br><span class="muted">{{ pr.text[:160] }}</span><br><a href="/xuong-anh/web/PRODUCT/{{ pr.id }}?khach={{ client.id }}">Xem và sửa ảnh của sản phẩm</a></td>
         </tr>
         {% endfor %}
       </table></div>
@@ -52,6 +52,34 @@
       <button>Tạo phiếu cho sản phẩm đã chọn</button>
     </form>
     {% elif products is not none %}<p class="muted">Không thấy sản phẩm nào.</p>{% endif %}
+  {% endif %}
+</section>
+{% elif nguon == 'BAI_WEB' %}
+<section class="card">
+  <h2>Bài viết trên web {{ client.name }}</h2>
+  {% if not has_web %}
+    <p class="muted">Khách chưa có kết nối web. <a href="/khach-hang/{{ client.id }}/ket-noi">Nhập kết nối WordPress</a>.</p>
+  {% else %}
+    <form method="get" class="filters">
+      <input type="hidden" name="khach" value="{{ client.id }}"><input type="hidden" name="nguon" value="BAI_WEB">
+      <input name="q" value="{{ q }}" placeholder="Tìm bài, ví dụ: nạp mực">
+      <button class="secondary-btn">Tìm</button>
+    </form>
+    {% if product_error %}<p class="error">{{ product_error }}</p>{% endif %}
+    {% if products %}
+    <div class="table-wrap"><table>
+      <tr><th>Bài</th><th></th></tr>
+      {% for pr in products %}
+      <tr>
+        <td><b>{{ pr.name }}</b>{% if pr.status != 'publish' %} <span class="tag">{{ 'Nháp' if pr.status == 'draft' else 'Hẹn giờ' }}</span>{% endif %}<br><span class="muted">{{ pr.text[:160] }}</span></td>
+        <td class="nowrap">
+          <a href="/xuong-anh/web/POST/{{ pr.id }}?khach={{ client.id }}">Xem và sửa ảnh trong bài</a><br>
+          <form method="post" action="/xuong-anh/web/tao" class="inline-block"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="client_id" value="{{ client.id }}"><input type="hidden" name="kind" value="POST"><input type="hidden" name="item_id" value="{{ pr.id }}"><button class="link">Làm ảnh mới từ bài này</button></form>
+        </td>
+      </tr>
+      {% endfor %}
+    </table></div>
+    {% elif products is not none %}<p class="muted">Không thấy bài nào.</p>{% endif %}
   {% endif %}
 </section>
 {% elif nguon == 'BAI_VIET' %}

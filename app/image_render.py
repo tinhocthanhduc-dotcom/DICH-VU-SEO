@@ -372,7 +372,17 @@ def _uu_dai(d: Design, canvas: Image.Image, draw, primary, accent):
         pill(draw, _phone_text(d), px, bottom - round(size * 1.25 + size * 0.76), size, accent, weight="ExtraBold")
 
 
-LAYOUTS = {"SAN_PHAM": _san_pham, "TRUOC_SAU": _truoc_sau, "MEO": _meo, "UU_DAI": _uu_dai}
+def _chi_logo(d: Design, canvas: Image.Image, draw, primary, accent):
+    """Ảnh cho web (ảnh đại diện, album, ảnh trong bài): ảnh gốc giữa nền trắng, logo nhỏ ở góc, không có chữ."""
+    W, H, s = d.width, d.height, min(d.width, d.height) / 1080
+    pad = round(40 * s)
+    if d.photo1 is not None:
+        canvas.paste(contain(d.photo1, W - pad * 2, H - pad * 2), (pad, pad))
+    lh = round(min(W, H) * 0.11)
+    _logo(canvas, draw, d, pad, H - pad - lh, lh, W * 0.32)
+
+
+LAYOUTS = {"CHI_LOGO": _chi_logo, "SAN_PHAM": _san_pham, "TRUOC_SAU": _truoc_sau, "MEO": _meo, "UU_DAI": _uu_dai}
 
 
 def render(d: Design) -> Image.Image:

@@ -246,7 +246,10 @@ class ImageJob(Base):
 
 # ---------- Xưởng ảnh và Thư viện ----------
 
-MEDIA_SOURCES = {"SAN_PHAM": "Sản phẩm trên web", "BAI_VIET": "Bài viết có sẵn", "TU_DO": "Chủ đề tự do"}
+MEDIA_SOURCES = {"SAN_PHAM": "Sản phẩm trên web", "BAI_WEB": "Bài viết trên web", "BAI_VIET": "Bài viết trong app",
+                 "TU_DO": "Chủ đề tự do"}
+# Làm lại một ảnh đang có trên web: ảnh đại diện, ảnh album sản phẩm, ảnh trong mô tả / trong bài.
+WEB_SLOTS = {"FEATURED": "Ảnh đại diện", "GALLERY": "Ảnh album", "INLINE": "Ảnh trong mô tả / trong bài"}
 # Mục đích đăng: gợi ý mẫu và cỡ.
 MEDIA_PURPOSES = {
     "FACEBOOK": ("Facebook / Zalo", ["VUONG", "DOC"]),
@@ -301,6 +304,13 @@ class MediaProject(Base):
     status: Mapped[str] = mapped_column(String(15), default="DRAFT")
     review_id: Mapped[int | None] = mapped_column(ForeignKey("media_reviews.id", ondelete="SET NULL"), nullable=True)
     client_feedback: Mapped[str] = mapped_column(Text, default="")
+    # Làm lại ảnh đang có trên web: duyệt xong thì thay lên đúng chỗ, giữ thông tin ảnh cũ để hoàn tác.
+    target_kind: Mapped[str] = mapped_column(String(10), default="")   # "", PRODUCT, POST
+    target_id: Mapped[str] = mapped_column(String(30), default="")
+    target_slot: Mapped[str] = mapped_column(String(10), default="")   # WEB_SLOTS
+    target_src: Mapped[str] = mapped_column(String(1000), default="")  # link ảnh cũ trên web
+    target_media_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # mã ảnh cũ trong WordPress
+    replaced: Mapped[dict] = mapped_column(JSONB, default=dict)        # {media_id, src, at, by} khi đã thay
     history: Mapped[list] = mapped_column(JSONB, default=list)     # [{at, actor, action, note}]
     created_by: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
