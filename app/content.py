@@ -1,0 +1,355 @@
+"""Bài viết: lịch tháng, soạn bằng AI (dán tay, không tốn API), duyệt hai lớp, đưa lên web ở dạng nháp.
+
+Vòng đời: Ý tưởng → Có nháp → Nhóm đã duyệt → Chờ khách duyệt → (Khách yêu cầu sửa → Có nháp ...) → Đã duyệt
+→ Đã lên nháp web / Đã đăng. Không có đường tắt nào đưa bài chưa duyệt lên web.
+"""
+import re
+import secrets
+from calendar import monthrange
+from datetime import date
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from . import audit, markdown
+from .clients import brand_brief, get_client
+from .errors import BusinessError
+from .models import CHANNELS, ContentEvent, ContentItem, User, WebConnection
+from .web_publish import WordPress, decrypt, encrypt
+
+EDITABLE = {"IDEA", "DRAFT", "TEAM_OK", "CHANGES"}
+
+
+def _event(item: ContentItem, actor: str, action: str, note: str = "") -> None:
+    item.events.append(ContentEvent(actor=actor, action=action, note=note))
+
+
+def _parse_date(value: str) -> date | None:
+    value = (value or "").strip()
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise BusinessError("BAD_DATE", "Sai định dạng ngày.")
+
+
+def get_item(session: Session, user: User, item_id: int) -> ContentItem:
+    item = session.get(ContentItem, item_id)
+    if item is None:
+        raise BusinessError("NOT_FOUND", "Không tìm thấy bài.", status=404)
+    get_client(session, user, item.client_id)  # kiểm tra quyền xem khách
+    return item
+
+
+def create_item(session: Session, user: User, client_id: int, title: str, channel: str = "WEB",
+                planned_date: str = "", keyword_id: int | None = None, request_note: str = "") -> ContentItem:
+    client = get_client(session, user, client_id)
+    title = " ".join((title or "").split())
+    if not title:
+        raise BusinessError("TITLE_REQUIRED", "Cần nhập chủ đề hoặc tiêu đề bài.")
+    if channel not in CHANNELS:
+        raise BusinessError("BAD_CHANNEL", "Kênh không hợp lệ.")
+    item = ContentItem(client_id=client.id, title=title[:300], channel=channel, planned_date=_parse_date(planned_date),
+                       keyword_id=keyword_id, request_note=(request_note or "").strip())
+    _event(item, user.full_name, "Tạo ý tưởng")
+    session.add(item)
+    session.flush()
+    audit.log(session, user.id, "content.create", client.id, content_id=item.id)
+    session.commit()
+    return item
+
+
+def month_items(session: Session, user: User, client_id: int, month: str) -> tuple[date, list[ContentItem], list[ContentItem]]:
+    """Bài trong tháng (theo ngày dự kiến) và bài chưa xếp ngày."""
+    client = get_client(session, user, client_id)
+    try:
+        y, m = (int(x) for x in month.split("-")) if month else (date.today().year, date.today().month)
+        first = date(y, m, 1)
+    except ValueError:
+        raise BusinessError("BAD_MONTH", "Tháng phải dạng 2026-12.")
+    last = date(first.year, first.month, monthrange(first.year, first.month)[1])
+    base = select(ContentItem).where(ContentItem.client_id == client.id)
+    planned = session.scalars(base.where(ContentItem.planned_date.between(first, last))
+                              .order_by(ContentItem.planned_date, ContentItem.id)).all()
+    unplanned = session.scalars(base.where(ContentItem.planned_date.is_(None))
+                                .where(ContentItem.status != "PUBLISHED").order_by(ContentItem.id)).all()
+    return first, list(planned), list(unplanned)
+
+
+def update_plan(session: Session, user: User, item_id: int, title: str, channel: str, planned_date: str,
+                request_note: str) -> ContentItem:
+    item = get_item(session, user, item_id)
+    if channel not in CHANNELS:
+        raise BusinessError("BAD_CHANNEL", "Kênh không hợp lệ.")
+    title = " ".join((title or "").split())
+    if not title:
+        raise BusinessError("TITLE_REQUIRED", "Cần nhập tiêu đề.")
+    if item.status not in EDITABLE and (title != item.title or channel != item.channel):
+        raise BusinessError("LOCKED", "Bài đã gửi duyệt hoặc đã duyệt: muốn đổi tiêu đề hay kênh thì bấm "
+                                      "\"Đưa về nháp\" trước.")
+    item.title, item.channel = title[:300], channel
+    item.planned_date = _parse_date(planned_date)
+    item.request_note = (request_note or "").strip()
+    session.commit()
+    return item
+
+
+# ---------- Soạn bằng AI ----------
+
+_LENGTH = {"WEB": "khoảng 900–1.300 chữ", "FACEBOOK": "khoảng 120–220 chữ", "ZALO": "khoảng 80–150 chữ",
+           "GOOGLE": "khoảng 80–150 chữ (Google Business giới hạn 1.500 ký tự)"}
+
+
+def build_prompt(item: ContentItem) -> str:
+    """Yêu cầu dán vào ChatGPT/Claude (gói có sẵn, không tốn API). Kèm hồ sơ thương hiệu để AI viết đúng giọng."""
+    kw = item.keyword.keyword if item.keyword else item.title
+    lines = [
+        "Anh/chị là người viết nội dung marketing tiếng Việt cho doanh nghiệp địa phương ở TP.HCM.",
+        "",
+        "THÔNG TIN THƯƠNG HIỆU:",
+        brand_brief(item.client),
+        "",
+        "VIỆC CẦN LÀM:",
+        f"- Kênh: {CHANNELS[item.channel]}",
+        f"- Chủ đề: {item.title}",
+        f"- Từ khóa chính: {kw}",
+        f"- Độ dài: {_LENGTH[item.channel]}",
+    ]
+    if item.request_note:
+        lines.append(f"- Yêu cầu thêm: {item.request_note}")
+    if item.channel == "WEB":
+        lines += [
+            "- Viết cho người đang tìm trên Google: trả lời đúng câu hỏi của họ ngay đoạn đầu, rồi mới giới thiệu dịch vụ.",
+            "- Dùng từ khóa chính tự nhiên trong tiêu đề, đoạn đầu và 1–2 tiêu đề phụ. Không nhồi từ khóa.",
+            "- Chia mục bằng tiêu đề phụ (## ...), có danh sách gạch đầu dòng khi liệt kê, đoạn văn ngắn.",
+            "- Cuối bài có lời mời liên hệ theo thông tin thương hiệu.",
+        ]
+    else:
+        lines += ["- Câu ngắn, dễ đọc trên điện thoại, 1–3 biểu tượng cảm xúc là đủ, kết bằng lời mời liên hệ."]
+    lines += [
+        "- Không bịa thông tin, con số, giá, chính sách không có trong phần thương hiệu.",
+        "- Tuân thủ tuyệt đối mục \"Tuyệt đối không viết\".",
+        "",
+        "TRẢ VỀ ĐÚNG MẪU SAU (không thêm lời bình):",
+        "TIÊU ĐỀ: <tiêu đề bài>",
+    ]
+    if item.channel == "WEB":
+        lines.append("MÔ TẢ: <mô tả 140–160 ký tự cho Google>")
+    lines.append("NỘI DUNG:\n<nội dung, định dạng Markdown>")
+    return "\n".join(lines)
+
+
+def parse_ai_result(text: str) -> tuple[str, str, str]:
+    """Tách TIÊU ĐỀ / MÔ TẢ / NỘI DUNG từ kết quả AI. Không theo mẫu thì coi cả đoạn là nội dung."""
+    text = (text or "").replace("\r\n", "\n").strip()
+    title = desc = ""
+    m = re.search(r"^\**\s*TI[ÊE]U Đ[ỀE]\s*\**\s*:\s*(.+)$", text, flags=re.M | re.I)
+    if m:
+        title = m.group(1).strip(" *#")
+    m = re.search(r"^\**\s*M[ÔO] T[ẢA]\s*\**\s*:\s*(.+)$", text, flags=re.M | re.I)
+    if m:
+        desc = m.group(1).strip(" *")
+    m = re.search(r"^\**\s*N[ỘO]I DUNG\s*\**\s*:\s*\n?", text, flags=re.M | re.I)
+    body = text[m.end():].strip() if m else text
+    if not m and title:
+        body = re.sub(r"^\**\s*(TI[ÊE]U Đ[ỀE]|M[ÔO] T[ẢA])\s*\**\s*:.*$\n?", "", text, flags=re.M | re.I).strip()
+    return title, desc, body
+
+
+def set_body(session: Session, user: User, item_id: int, pasted: str = "", title: str | None = None,
+             meta: str | None = None, body: str | None = None) -> ContentItem:
+    """Dán kết quả AI (pasted) hoặc sửa tay từng ô. Sửa bài đã qua nhóm duyệt thì bài quay về Có nháp."""
+    item = get_item(session, user, item_id)
+    if item.status not in EDITABLE:
+        raise BusinessError("LOCKED", "Bài đang chờ khách hoặc đã duyệt. Bấm \"Đưa về nháp\" rồi mới sửa.")
+    if pasted.strip():
+        t, d, b = parse_ai_result(pasted)
+        title, meta, body = t or item.title, d or item.meta_description, b
+        action = "Dán bài AI soạn"
+    else:
+        action = "Sửa nội dung"
+    if not (body or "").strip():
+        raise BusinessError("BODY_REQUIRED", "Chưa có nội dung bài.")
+    item.title = " ".join((title or item.title).split())[:300]
+    item.meta_description = " ".join((meta or "").split())[:300]
+    item.body = body.strip()
+    was = item.status
+    item.status = "DRAFT"
+    _event(item, user.full_name, action + (" (bài quay về Có nháp)" if was == "TEAM_OK" else ""))
+    session.commit()
+    return item
+
+
+_PRICE = re.compile(r"\d[\d.,]*\s*(đ\b|đồng|vnđ|vnd|k\b|nghìn|ngàn|triệu)", re.I)
+_MINUTES = re.compile(r"\d+\s*phút", re.I)
+
+
+def checks(item: ContentItem) -> list[tuple[str, str]]:
+    """Kiểm tra nhanh trước khi duyệt. Trả về [(mức, lời nhắc)], mức là ok hoặc warn."""
+    out: list[tuple[str, str]] = []
+    if not item.body:
+        return out
+    text = markdown.to_text(item.body)
+    words = markdown.word_count(item.body)
+    if item.channel == "WEB":
+        out.append(("ok" if words >= 700 else "warn", f"Độ dài {words} chữ" + ("" if words >= 700 else ", bài web nên từ 700 chữ")))
+        n = len(item.meta_description)
+        out.append(("ok" if 120 <= n <= 165 else "warn", f"Mô tả Google {n} ký tự (nên 120–165)"))
+    kw = item.keyword.keyword if item.keyword else ""
+    if kw:
+        from .clients import plain
+        in_title = plain(kw) in plain(item.title)
+        in_body = plain(kw) in plain(text)
+        out.append(("ok" if in_title else "warn", "Từ khóa có trong tiêu đề" if in_title else "Từ khóa chưa có trong tiêu đề"))
+        out.append(("ok" if in_body else "warn", "Từ khóa có trong bài" if in_body else "Từ khóa chưa có trong bài"))
+    forbidden = (item.client.brand.forbidden if item.client.brand else "").lower()
+    if "giá" in forbidden and _PRICE.search(text):
+        out.append(("warn", f"Có vẻ có ghi giá (\"{_PRICE.search(text).group(0)}\") trong khi khách không cho ghi giá"))
+    if "phút" in forbidden and _MINUTES.search(text):
+        out.append(("warn", f"Có hứa thời gian tính bằng phút (\"{_MINUTES.search(text).group(0)}\")"))
+    return out
+
+
+# ---------- Duyệt ----------
+
+def _need(item: ContentItem, *statuses: str) -> None:
+    if item.status not in statuses:
+        from .models import CONTENT_STATUSES
+        raise BusinessError("BAD_STEP", f"Bài đang ở bước \"{CONTENT_STATUSES[item.status]}\", không làm được thao tác này.")
+
+
+def _owner(user: User) -> None:
+    if not user.is_owner:
+        raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ mới làm được bước này.", status=403)
+
+
+def team_approve(session: Session, user: User, item_id: int) -> ContentItem:
+    item = get_item(session, user, item_id)
+    _owner(user)
+    _need(item, "DRAFT")
+    item.status = "TEAM_OK"
+    _event(item, user.full_name, "Nhóm duyệt")
+    session.commit()
+    return item
+
+
+def send_to_client(session: Session, user: User, item_id: int) -> ContentItem:
+    item = get_item(session, user, item_id)
+    _owner(user)
+    _need(item, "TEAM_OK")
+    item.status = "CLIENT_REVIEW"
+    item.review_token = secrets.token_urlsafe(24)
+    item.client_feedback = ""
+    _event(item, user.full_name, "Gửi khách duyệt")
+    session.commit()
+    return item
+
+
+def approve_on_behalf(session: Session, user: User, item_id: int, note: str) -> ContentItem:
+    """Khách duyệt qua Zalo/điện thoại, hoặc khách nội bộ: Chủ ghi nhận thay, bắt buộc ghi rõ cách khách duyệt."""
+    item = get_item(session, user, item_id)
+    _owner(user)
+    _need(item, "TEAM_OK", "CLIENT_REVIEW")
+    note = (note or "").strip()
+    if not note and item.client.package != "NOI_BO":
+        raise BusinessError("NOTE_REQUIRED", "Ghi rõ khách duyệt bằng cách nào, ví dụ: \"Anh Nam duyệt qua Zalo 10/12\".")
+    item.status = "APPROVED"
+    item.review_token = None
+    _event(item, user.full_name, "Ghi nhận khách đã duyệt", note or "Khách nội bộ")
+    session.commit()
+    return item
+
+
+def back_to_draft(session: Session, user: User, item_id: int) -> ContentItem:
+    item = get_item(session, user, item_id)
+    _need(item, "TEAM_OK", "CLIENT_REVIEW", "APPROVED", "ON_WEB_DRAFT")
+    item.status = "DRAFT"
+    item.review_token = None
+    _event(item, user.full_name, "Đưa về nháp để sửa")
+    session.commit()
+    return item
+
+
+def mark_published(session: Session, user: User, item_id: int, note: str = "") -> ContentItem:
+    item = get_item(session, user, item_id)
+    _need(item, "APPROVED", "ON_WEB_DRAFT")
+    item.status = "PUBLISHED"
+    _event(item, user.full_name, "Đánh dấu đã đăng", (note or "").strip())
+    session.commit()
+    return item
+
+
+def item_by_token(session: Session, token: str) -> ContentItem:
+    item = session.scalar(select(ContentItem).where(ContentItem.review_token == token)) if token else None
+    if item is None:
+        raise BusinessError("NOT_FOUND", "Đường link duyệt không còn hiệu lực. Liên hệ người gửi để lấy link mới.", status=404)
+    return item
+
+
+def client_decide(session: Session, token: str, approve: bool, name: str, feedback: str) -> ContentItem:
+    item = item_by_token(session, token)
+    _need(item, "CLIENT_REVIEW")
+    name = " ".join((name or "").split())[:120] or "Khách"
+    feedback = (feedback or "").strip()
+    if approve:
+        item.status = "APPROVED"
+        _event(item, f"{name} (khách)", "Khách duyệt qua link", feedback)
+    else:
+        if not feedback:
+            raise BusinessError("FEEDBACK_REQUIRED", "Anh/chị ghi giúp cần sửa chỗ nào.")
+        item.status = "CHANGES"
+        item.client_feedback = feedback
+        _event(item, f"{name} (khách)", "Khách yêu cầu sửa", feedback)
+    session.commit()
+    return item
+
+
+# ---------- Web ----------
+
+def save_connection(session: Session, user: User, client_id: int, url: str, wp_user: str, password: str) -> WebConnection:
+    client = get_client(session, user, client_id)
+    _owner(user)
+    url = (url or "").strip().rstrip("/")
+    if not url.startswith("https://"):
+        raise BusinessError("BAD_URL", "Địa chỉ web phải bắt đầu bằng https://")
+    if not (wp_user or "").strip():
+        raise BusinessError("USER_REQUIRED", "Cần tên đăng nhập WordPress.")
+    conn = session.get(WebConnection, client.id)
+    password = " ".join((password or "").split())
+    if conn is None:
+        if not password:
+            raise BusinessError("PASSWORD_REQUIRED", "Cần mật khẩu ứng dụng.")
+        conn = WebConnection(client_id=client.id, wp_url=url, wp_user=wp_user.strip(), wp_password_enc=encrypt(password))
+        session.add(conn)
+    else:
+        conn.wp_url, conn.wp_user = url, wp_user.strip()
+        if password:
+            conn.wp_password_enc = encrypt(password)
+    audit.log(session, user.id, "web.connection", client.id, url=url)
+    session.commit()
+    return conn
+
+
+def wordpress_for(session: Session, client_id: int, http=None) -> WordPress:
+    conn = session.get(WebConnection, client_id)
+    if conn is None:
+        raise BusinessError("NO_CONNECTION", "Khách này chưa có kết nối web. Vào \"Kết nối web\" để nhập.")
+    return WordPress(conn.wp_url, conn.wp_user, decrypt(conn.wp_password_enc), client=http)
+
+
+def push_to_web(session: Session, user: User, item_id: int, http=None) -> ContentItem:
+    item = get_item(session, user, item_id)
+    _need(item, "APPROVED", "ON_WEB_DRAFT")
+    if item.channel != "WEB":
+        raise BusinessError("NOT_WEB", "Chỉ bài web mới đưa lên WordPress. Bài mạng xã hội chép tay rồi bấm \"Đã đăng\".")
+    wp = wordpress_for(session, item.client_id, http)
+    post = wp.save_draft(item.wp_post_id, item.title, markdown.to_html(item.body), item.meta_description)
+    item.wp_post_id = int(post["id"])
+    conn = session.get(WebConnection, item.client_id)
+    item.wp_edit_link = f"{conn.wp_url}/wp-admin/post.php?post={item.wp_post_id}&action=edit"
+    item.status = "ON_WEB_DRAFT"
+    _event(item, user.full_name, "Đưa lên web dạng nháp", item.wp_edit_link)
+    audit.log(session, user.id, "content.push_web", item.client_id, content_id=item.id, wp_post_id=item.wp_post_id)
+    session.commit()
+    return item

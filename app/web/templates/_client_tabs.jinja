@@ -1,0 +1,7 @@
+<p class="crumb"><a href="/khach-hang">Khách hàng</a> › <a href="/khach-hang/{{ client.id }}">{{ client.code }} {{ client.name }}</a></p>
+<nav class="tabs">
+  <a href="/khach-hang/{{ client.id }}" class="{{ 'on' if tab == 'info' }}">Thông tin</a>
+  <a href="/khach-hang/{{ client.id }}/tu-khoa" class="{{ 'on' if tab == 'kw' }}">Từ khóa</a>
+  <a href="/khach-hang/{{ client.id }}/lich" class="{{ 'on' if tab == 'cal' }}">Lịch nội dung</a>
+  <a href="/khach-hang/{{ client.id }}/ket-noi" class="{{ 'on' if tab == 'conn' }}">Kết nối web</a>
+</nav>

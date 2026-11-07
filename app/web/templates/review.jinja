@@ -1,0 +1,27 @@
+{% extends "base.jinja" %}
+{% block title %}Duyệt bài{% endblock %}
+{% block content %}
+<div class="review">
+  <p class="muted">{{ item.client.name }} · {{ CHANNELS[item.channel] }}{% if item.planned_date %} · dự kiến đăng {{ item.planned_date.strftime('%d/%m/%Y') }}{% endif %}</p>
+  {% if done or item.status != 'CLIENT_REVIEW' %}
+    <div class="card">
+    {% if item.status in ('APPROVED', 'ON_WEB_DRAFT', 'PUBLISHED') %}<p class="ok">Cảm ơn anh/chị, bài đã được duyệt.</p>
+    {% elif item.status == 'CHANGES' %}<p class="ok">Đã nhận yêu cầu sửa. Bên em sẽ sửa rồi gửi lại.</p>
+    {% else %}<p>Bài đang được chỉnh sửa, bên em sẽ gửi link mới.</p>{% endif %}
+    </div>
+  {% else %}
+    <h1>{{ item.title }}</h1>
+    {% if item.meta_description %}<p class="muted">{{ item.meta_description }}</p>{% endif %}
+    <article class="card preview">{{ item.body | md | safe }}</article>
+    {% if error %}<p class="error">{{ error }}</p>{% endif %}
+    <form method="post" class="card">
+      <label>Tên anh/chị <input name="name" value="{{ form.name if form else '' }}" placeholder="Để bên em ghi nhận người duyệt"></label>
+      <label>Góp ý (bắt buộc nếu cần sửa) <textarea name="feedback" rows="4">{{ form.feedback if form else '' }}</textarea></label>
+      <div class="actions wrap">
+        <button name="decision" value="approve">Duyệt bài này</button>
+        <button name="decision" value="changes" class="secondary-btn">Yêu cầu sửa</button>
+      </div>
+    </form>
+  {% endif %}
+</div>
+{% endblock %}

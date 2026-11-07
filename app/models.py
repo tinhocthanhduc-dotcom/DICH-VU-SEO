@@ -98,3 +98,82 @@ class AuditLog(Base):
     client_id: Mapped[int | None] = mapped_column(ForeignKey("clients.id", ondelete="SET NULL"), nullable=True)
     action: Mapped[str] = mapped_column(String(60))
     detail: Mapped[dict] = mapped_column(JSONB, default=dict)
+
+
+# ---------- Nội dung ----------
+
+KEYWORD_SOURCES = {"GOOGLE_GOI_Y": "Gợi ý Google", "NHAP_TAY": "Nhập tay", "SEARCH_CONSOLE": "Search Console"}
+KEYWORD_STATUSES = {"NEW": "Mới", "CHOSEN": "Đã chọn", "SKIPPED": "Bỏ qua"}
+CHANNELS = {"WEB": "Bài web", "FACEBOOK": "Facebook", "ZALO": "Zalo OA", "GOOGLE": "Google Business"}
+# Vòng đời một bài. Chỉ bài Đã duyệt mới được đưa lên web hay đánh dấu đã đăng.
+CONTENT_STATUSES = {
+    "IDEA": "Ý tưởng",
+    "DRAFT": "Có nháp",
+    "TEAM_OK": "Nhóm đã duyệt",
+    "CLIENT_REVIEW": "Chờ khách duyệt",
+    "CHANGES": "Khách yêu cầu sửa",
+    "APPROVED": "Đã duyệt",
+    "ON_WEB_DRAFT": "Đã lên nháp web",
+    "PUBLISHED": "Đã đăng",
+}
+
+
+class Keyword(Base):
+    __tablename__ = "keywords"
+    __table_args__ = (UniqueConstraint("client_id", "keyword_plain"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    keyword: Mapped[str] = mapped_column(String(200))
+    keyword_plain: Mapped[str] = mapped_column(String(200))  # bỏ dấu, chữ thường: chống trùng
+    area: Mapped[str] = mapped_column(String(100), default="")
+    source: Mapped[str] = mapped_column(String(20), default="NHAP_TAY")
+    status: Mapped[str] = mapped_column(String(10), default="NEW")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ContentItem(Base):
+    __tablename__ = "content_items"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    keyword_id: Mapped[int | None] = mapped_column(ForeignKey("keywords.id", ondelete="SET NULL"), nullable=True)
+    title: Mapped[str] = mapped_column(String(300))
+    channel: Mapped[str] = mapped_column(String(20), default="WEB")
+    planned_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="IDEA")
+    request_note: Mapped[str] = mapped_column(Text, default="")      # yêu cầu thêm khi viết
+    meta_description: Mapped[str] = mapped_column(String(300), default="")
+    body: Mapped[str] = mapped_column(Text, default="")              # Markdown đơn giản
+    review_token: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    client_feedback: Mapped[str] = mapped_column(Text, default="")
+    wp_post_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    wp_edit_link: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+
+    client: Mapped[Client] = relationship()
+    keyword: Mapped[Keyword | None] = relationship()
+    events: Mapped[list["ContentEvent"]] = relationship(order_by="ContentEvent.id.desc()",
+                                                        cascade="all, delete-orphan")
+
+
+class ContentEvent(Base):
+    """Lịch sử từng bài: ai soạn, ai duyệt, khách góp ý gì."""
+    __tablename__ = "content_events"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    content_id: Mapped[int] = mapped_column(ForeignKey("content_items.id", ondelete="CASCADE"))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    actor: Mapped[str] = mapped_column(String(120))
+    action: Mapped[str] = mapped_column(String(200))
+    note: Mapped[str] = mapped_column(Text, default="")
+
+
+class WebConnection(Base):
+    """Kết nối WordPress của khách. Mật khẩu ứng dụng lưu mã hóa bằng khóa trong deploy/.env."""
+    __tablename__ = "web_connections"
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), primary_key=True)
+    wp_url: Mapped[str] = mapped_column(String(300))
+    wp_user: Mapped[str] = mapped_column(String(100))
+    wp_password_enc: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())

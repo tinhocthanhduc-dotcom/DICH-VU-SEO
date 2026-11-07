@@ -9,6 +9,8 @@ from .errors import BusinessError
 
 app = FastAPI(title="Dịch vụ SEO", version="0.1.0", docs_url=None, redoc_url=None)
 app.include_router(web.router)
+from .web import content_views  # noqa: E402
+app.include_router(content_views.router)
 app.mount("/static", web.static, name="static")
 app.add_exception_handler(web.LoginRequired, web.login_required_handler)
 

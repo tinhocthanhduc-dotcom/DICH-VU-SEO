@@ -14,10 +14,21 @@ Bản đề xuất kiến trúc và lộ trình: https://claude.ai/artifact/1MsW
 - Nhật ký thao tác, mã chống giả mạo form, khóa tài khoản là đăng xuất ngay.
 - Thành Đức là khách số 1 (`scripts/tao_khach_thanh_duc.py`) để chạy thử quy trình.
 
+## Nội dung (giai đoạn 1)
+
+- **Từ khóa**: lấy gợi ý miễn phí từ ô tìm kiếm Google theo từ gốc × khu vực của khách, thêm tay, chọn/bỏ qua,
+  tick nhiều dòng để đưa thành bài trong lịch.
+- **Lịch nội dung** theo tháng, mỗi bài một kênh (web, Facebook, Zalo OA, Google Business).
+- **Soạn bằng AI**: app tạo sẵn yêu cầu kèm hồ sơ thương hiệu để dán vào ChatGPT/Claude (gói đang dùng, không tốn API),
+  dán kết quả về là tự tách tiêu đề, mô tả Google, nội dung. Kiểm tra nhanh: độ dài, từ khóa, lỡ ghi giá, hứa số phút.
+- **Duyệt hai lớp**: Chủ duyệt (Nhóm duyệt), rồi khách duyệt qua link không cần tài khoản, hoặc Chủ ghi nhận khách
+  đã duyệt qua Zalo (bắt buộc ghi rõ). Sửa bài sau khi duyệt thì phải đưa về nháp, link cũ hết hiệu lực.
+- **Lên web**: chỉ bài Đã duyệt mới đưa lên WordPress của khách, luôn ở dạng **bản nháp**; người bấm Đăng trong
+  wp-admin. Mật khẩu ứng dụng WordPress lưu mã hóa.
+
 ## Sắp làm
 
-1. Nội dung: từ khóa theo quận, lịch nội dung tháng, viết bài AI, duyệt hai lớp (nhóm rồi khách qua link), đăng nháp WordPress.
-2. Báo cáo tháng từ Search Console và GA4, cổng cho khách xem báo cáo.
+1. Báo cáo tháng từ Search Console và GA4, cổng cho khách xem báo cáo.
 3. Ảnh theo khung thương hiệu, bài Facebook/Zalo/Google Business.
 4. Video ngắn, kiểm tra SEO kỹ thuật.
 
@@ -28,6 +39,9 @@ Bản đề xuất kiến trúc và lộ trình: https://claude.ai/artifact/1MsW
 | `app/models.py` | Cấu trúc bảng; mọi dữ liệu nghiệp vụ gắn `client_id` |
 | `app/clients.py` | Quy tắc khách hàng, hồ sơ thương hiệu, giao việc |
 | `app/users.py` | Tài khoản người làm |
+| `app/keywords.py` | Từ khóa, gợi ý Google |
+| `app/content.py` | Bài viết: lịch, soạn AI, duyệt, lên web |
+| `app/web_publish.py` | Gọi WordPress REST, mã hóa mật khẩu |
 | `app/web/` | Giao diện web (Jinja) |
 | `migrations/` | Lịch sử cấu trúc database (Alembic) |
 | `scripts/` | Tạo tài khoản, tạo khách Thành Đức, sao lưu |
