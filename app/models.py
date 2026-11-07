@@ -147,6 +147,10 @@ class ContentItem(Base):
     client_feedback: Mapped[str] = mapped_column(Text, default="")
     wp_post_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     wp_edit_link: Mapped[str] = mapped_column(String(500), default="")
+    # Nhờ Codex trên Z2 viết: QUEUED (chờ), RUNNING (đang viết), FAILED (lỗi), trống là không có việc.
+    ai_status: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    ai_error: Mapped[str] = mapped_column(Text, default="")
+    ai_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now())
@@ -177,3 +181,10 @@ class WebConnection(Base):
     wp_password_enc: Mapped[str] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now())
+
+
+class WorkerHeartbeat(Base):
+    """Lần cuối máy viết bài (Codex trên Z2) hỏi việc: để biết nó còn chạy không."""
+    __tablename__ = "worker_heartbeats"
+    name: Mapped[str] = mapped_column(String(50), primary_key=True)
+    seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
