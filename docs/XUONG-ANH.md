@@ -7,7 +7,8 @@ và dùng lại ở bài nào cũng được, không phải duyệt riêng ảnh
 
 Menu **Xưởng ảnh** → **Làm ảnh mới**:
 
-1. **Chọn khách và nguồn**: sản phẩm trên web khách (WooCommerce, cần "Kết nối web"), bài viết có sẵn, hoặc chủ đề tự do.
+1. **Chọn khách và nguồn**: sản phẩm trên web khách (WooCommerce, cần "Kết nối web"), bài viết trên web, bài viết
+   trong app, hoặc chủ đề tự do.
    Chọn nhiều sản phẩm thì mỗi sản phẩm một phiếu, ảnh sản phẩm tự tải về làm tư liệu gốc. App không lấy giá.
 2. **Đăng ở đâu**: app gợi ý mẫu và cỡ (Facebook/Zalo: vuông + dọc; Google Business, web: ngang).
 3. **Chốt chữ**: bấm một trong 3 gợi ý rồi sửa. Chữ ghi giá hoặc hứa "... phút" mà hồ sơ khách cấm thì không lưu được.
@@ -22,6 +23,21 @@ muốn đổi thì bấm **Làm bản mới từ phiếu này** (ảnh cũ trong
 
 Làm nhiều sản phẩm một lúc: sau khi tạo phiếu, ở trang Xưởng ảnh tick tất cả → **Ghép thử các phiếu đã chọn** →
 xem nhanh → **Nhóm duyệt các phiếu đã chọn** → gửi một link.
+
+## Sửa ảnh của sản phẩm và bài đang có trên web
+
+**Làm ảnh mới** → nguồn **Sản phẩm trên web** hoặc **Bài viết trên web** → bấm **Xem và sửa ảnh** ở sản phẩm / bài.
+Trang mở ra hiện mọi ảnh theo nhóm: **Ảnh đại diện**, **Ảnh album** (sản phẩm), **Ảnh trong mô tả / trong bài**,
+kèm phiếu đã làm cho từng ảnh.
+
+1. Bấm **Làm lại ảnh này**: app tải ảnh cũ về làm ảnh gốc, tạo phiếu với mẫu gợi ý (sản phẩm: **Chỉ logo**, vuông;
+   ảnh đại diện bài: Mẹo, ngang). Mẫu **Chỉ logo** đặt ảnh lên nền trắng, đóng logo nhỏ ở góc, không có chữ.
+2. Ghép thử, nhóm duyệt, khách duyệt như mọi phiếu.
+3. Phiếu đã duyệt có nút **Thay ảnh lên web** (chỉ tài khoản Chủ): app tải ảnh mới lên thư viện WordPress rồi thay
+   đúng chỗ đó, không đụng ảnh khác. Ảnh cũ vẫn nằm trong thư viện WordPress; bấm **Hoàn tác** để đặt lại.
+
+Cần: tài khoản WordPress trong "Kết nối web" có quyền quản lý cửa hàng (Quản trị viên hoặc Shop manager) để sửa ảnh
+sản phẩm. Ai đó sửa sản phẩm / bài trên web giữa chừng thì app báo "ảnh cũ không còn", mở lại trang ảnh rồi làm lại.
 
 ## Thư viện
 

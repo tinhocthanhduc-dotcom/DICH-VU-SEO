@@ -121,3 +121,134 @@ class WordPress:
                 return data
         except httpx.HTTPError as e:
             raise BusinessError("WEB_UNREACHABLE", f"Không tải được ảnh sản phẩm: {e}")
+
+    # ---------- Ảnh đang có trên web: xem và thay ----------
+
+    def upload_media(self, data: bytes, filename: str, alt: str = "") -> dict:
+        """Tải ảnh vào thư viện WordPress, trả về {id, src}."""
+        media = self._call("POST", "wp/v2/media", content=data, headers={
+            "Content-Type": "image/jpeg", "Content-Disposition": f'attachment; filename="{filename}"'})
+        if alt:
+            self._call("POST", f"wp/v2/media/{int(media['id'])}", json={"alt_text": alt})
+        return {"id": int(media["id"]), "src": str(media.get("source_url", ""))}
+
+    def posts(self, search: str = "", per_page: int = 30) -> list[dict]:
+        params = {"per_page": max(1, min(per_page, 100)), "context": "edit", "status": "publish,draft,future"}
+        if search.strip():
+            params["search"] = search.strip()[:100]
+        rows = self._call("GET", "wp/v2/posts", params=params)
+        out = []
+        for p in rows if isinstance(rows, list) else []:
+            title = (p.get("title") or {}).get("raw") or (p.get("title") or {}).get("rendered", "")
+            excerpt = (p.get("excerpt") or {}).get("raw") or (p.get("excerpt") or {}).get("rendered", "")
+            out.append({"id": str(p.get("id", "")), "name": html.unescape(_TAGS.sub("", str(title))).strip(),
+                        "text": html.unescape(_TAGS.sub(" ", str(excerpt))).strip()[:1500],
+                        "url": str(p.get("link", "")), "status": str(p.get("status", ""))})
+        return [p for p in out if p["id"] and p["name"]]
+
+    def media_src(self, media_id: int | None) -> str:
+        if not media_id:
+            return ""
+        try:
+            return str(self._call("GET", f"wp/v2/media/{int(media_id)}").get("source_url", ""))
+        except BusinessError:
+            return ""
+
+    def post_images(self, post_id: str) -> dict:
+        """Bài trên web: tên, đoạn mở, ảnh đại diện và các ảnh trong bài."""
+        p = self._call("GET", f"wp/v2/posts/{int(post_id)}", params={"context": "edit"})
+        raw = (p.get("content") or {}).get("raw", "")
+        featured = int(p.get("featured_media") or 0)
+        images = []
+        if featured:
+            images.append({"slot": "FEATURED", "media_id": featured, "src": self.media_src(featured), "alt": ""})
+        images += [{"slot": "INLINE", **im} for im in inline_images(raw)]
+        title = (p.get("title") or {}).get("raw", "")
+        return {"id": str(p.get("id", post_id)), "name": title, "url": str(p.get("link", "")),
+                "text": html.unescape(_TAGS.sub(" ", raw)).strip()[:3000], "images": images}
+
+    def product_images(self, product_id: str) -> dict:
+        """Sản phẩm WooCommerce (REST v3, cần mật khẩu ứng dụng có quyền quản lý cửa hàng): ảnh đại diện, album,
+        ảnh trong mô tả. Không lấy giá."""
+        p = self._call("GET", f"wc/v3/products/{int(product_id)}", params={"context": "edit"})
+        images = []
+        for i, im in enumerate(p.get("images") or []):
+            images.append({"slot": "FEATURED" if i == 0 else "GALLERY", "media_id": int(im.get("id") or 0) or None,
+                           "src": str(im.get("src", "")), "alt": str(im.get("alt", ""))})
+        desc = str(p.get("description") or "")
+        images += [{"slot": "INLINE", **im} for im in inline_images(desc)]
+        return {"id": str(p.get("id", product_id)), "name": str(p.get("name", "")), "url": str(p.get("permalink", "")),
+                "text": html.unescape(_TAGS.sub(" ", str(p.get("short_description") or desc))).strip()[:3000],
+                "images": images}
+
+    def replace_image(self, kind: str, item_id: str, slot: str, old_src: str, old_media_id: int | None,
+                      new: dict) -> None:
+        """Thay một ảnh của sản phẩm / bài bằng ảnh mới (đã tải lên thư viện WordPress). Không đụng chỗ khác."""
+        if kind == "POST":
+            path = f"wp/v2/posts/{int(item_id)}"
+            if slot == "FEATURED":
+                self._call("POST", path, json={"featured_media": int(new["id"])})
+                return
+            raw = (self._call("GET", path, params={"context": "edit"}).get("content") or {}).get("raw", "")
+            self._call("POST", path, json={"content": swap_inline(raw, old_src, old_media_id, new)})
+            return
+        path = f"wc/v3/products/{int(item_id)}"
+        p = self._call("GET", path, params={"context": "edit"})
+        if slot in ("FEATURED", "GALLERY"):
+            imgs = [{"id": int(im["id"])} for im in p.get("images") or [] if im.get("id")]
+            hit = next((i for i, im in enumerate(imgs) if im["id"] == old_media_id), None)
+            if hit is None:
+                raise BusinessError("WEB_CHANGED", "Ảnh cũ không còn trong sản phẩm (ai đó đã sửa trên web). "
+                                                   "Mở lại trang ảnh của sản phẩm rồi làm lại.")
+            imgs[hit] = {"id": int(new["id"])}
+            self._call("PUT", path, json={"images": imgs})
+            return
+        self._call("PUT", path, json={"description": swap_inline(str(p.get("description") or ""), old_src,
+                                                                 old_media_id, new)})
+
+
+_IMG = re.compile(r"<img\b[^>]*>", re.I)
+_SRC = re.compile(r"""\bsrc\s*=\s*["']([^"']+)["']""", re.I)
+_ALT = re.compile(r"""\balt\s*=\s*["']([^"']*)["']""", re.I)
+_WPID = re.compile(r"\bwp-image-(\d+)\b")
+
+
+def inline_images(content: str) -> list[dict]:
+    out = []
+    for tag in _IMG.findall(content or ""):
+        src = _SRC.search(tag)
+        if not src:
+            continue
+        mid = _WPID.search(tag)
+        alt = _ALT.search(tag)
+        out.append({"src": html.unescape(src.group(1)), "media_id": int(mid.group(1)) if mid else None,
+                    "alt": html.unescape(alt.group(1)) if alt else ""})
+    return out
+
+
+def swap_inline(content: str, old_src: str, old_media_id: int | None, new: dict) -> str:
+    """Đổi đúng thẻ <img> của ảnh cũ sang ảnh mới; bỏ srcset/sizes cũ để trình duyệt không hiện lại ảnh cũ.
+
+    Bài soạn bằng Gutenberg có chú thích <!-- wp:image {"id":...} --> ngay trước ảnh: đổi luôn mã ảnh ở đó để
+    trình soạn thảo không báo khối lỗi.
+    """
+    content = content or ""
+    for m in _IMG.finditer(content):
+        tag = m.group(0)
+        src = _SRC.search(tag)
+        if not src or html.unescape(src.group(1)) != old_src:
+            continue
+        new_tag = _SRC.sub(f'src="{html.escape(new["src"], quote=True)}"', tag, count=1)
+        new_tag = re.sub(r"""\s(srcset|sizes)\s*=\s*["'][^"']*["']""", "", new_tag, flags=re.I)
+        before = content[:m.start()]
+        if old_media_id:
+            new_tag = new_tag.replace(f"wp-image-{int(old_media_id)}", f"wp-image-{int(new['id'])}")
+            start = before.rfind("<!-- wp:image")
+            if start != -1 and "<!-- /wp:image" not in before[start:]:
+                end = before.find("-->", start)
+                if end != -1:
+                    block = before[start:end].replace(f'"id":{int(old_media_id)}', f'"id":{int(new["id"])}', 1)
+                    before = before[:start] + block + before[end:]
+        return before + new_tag + content[m.end():]
+    raise BusinessError("WEB_CHANGED", "Không thấy ảnh cũ trong nội dung nữa (ai đó đã sửa trên web). "
+                                       "Mở lại trang ảnh rồi làm lại.")

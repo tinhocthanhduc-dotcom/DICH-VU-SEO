@@ -213,3 +213,126 @@ def test_trang_xuong_anh_hien_duoc(browser, db, owner, khach):
     assert r.status_code == 303
     assert "Nhóm duyệt" in browser.get(page).text
     assert browser.get(f"/thu-vien?khach={khach.id}&loai=GOC").status_code == 200
+
+
+class FakeWeb:
+    """WordPress + WooCommerce giả: giữ trạng thái sản phẩm và bài để kiểm tra thay ảnh, hoàn tác."""
+
+    def __init__(self):
+        self.product = {"id": 5, "name": "Máy in Brother HL-L2321D", "permalink": "https://tiema.vn/sp/hl2321",
+                        "short_description": "<p>Máy in laser trắng đen, in 2 mặt.</p>",
+                        "description": '<p>Mô tả</p><img class="wp-image-31" src="https://tiema.vn/u/mota.jpg" alt="mặt trước">',
+                        "images": [{"id": 21, "src": "https://tiema.vn/u/dai-dien.jpg", "alt": ""},
+                                   {"id": 22, "src": "https://tiema.vn/u/album.jpg", "alt": "mặt sau"}]}
+        self.post = {"id": 7, "link": "https://tiema.vn/bai/nap-muc", "featured_media": 40, "status": "publish",
+                     "title": {"raw": "Nạp mực tại Bình Tân"}, "excerpt": {"raw": "Nạp mực nhanh."},
+                     "content": {"raw": '<!-- wp:image {"id":41} --><figure><img src="https://tiema.vn/u/trong-bai.jpg" '
+                                        'class="wp-image-41" srcset="https://tiema.vn/u/trong-bai-300.jpg 300w"/></figure>'
+                                        '<!-- /wp:image --><p>Nội dung</p>'}}
+        self.media = {40: "https://tiema.vn/u/bai-dai-dien.jpg"}
+        self.next_id = 900
+
+    def __call__(self, req: httpx.Request):
+        path, m = req.url.path, req.method
+        if path.endswith(".jpg") and m == "GET":
+            return httpx.Response(200, content=_jpeg(size=(1000, 1000)))
+        if path == "/wp-json/wc/v3/products/5":
+            if m == "PUT":
+                body = __import__("json").loads(req.content)
+                if "images" in body:
+                    self.product["images"] = [{"id": i["id"], "src": self.media.get(i["id"], f"old-{i['id']}"), "alt": ""}
+                                              for i in body["images"]]
+                self.product.update({k: v for k, v in body.items() if k == "description"})
+            return httpx.Response(200, json=self.product)
+        if path == "/wp-json/wp/v2/posts":
+            return httpx.Response(200, json=[self.post])
+        if path == "/wp-json/wp/v2/posts/7":
+            if m == "POST":
+                body = __import__("json").loads(req.content)
+                if "featured_media" in body:
+                    self.post["featured_media"] = body["featured_media"]
+                if "content" in body:
+                    self.post["content"]["raw"] = body["content"]
+            return httpx.Response(200, json=self.post)
+        if path == "/wp-json/wp/v2/media" and m == "POST":
+            self.next_id += 1
+            self.media[self.next_id] = f"https://tiema.vn/u/moi-{self.next_id}.jpg"
+            return httpx.Response(201, json={"id": self.next_id, "source_url": self.media[self.next_id]})
+        if path.startswith("/wp-json/wp/v2/media/"):
+            mid = int(path.rsplit("/", 1)[1])
+            return httpx.Response(200, json={"id": mid, "source_url": self.media.get(mid, "")})
+        return httpx.Response(404, json={"message": path})
+
+
+def test_xem_va_lam_lai_anh_san_pham_tren_web_roi_thay_va_hoan_tac(db, owner, khach):
+    web = FakeWeb()
+    http = httpx.Client(transport=httpx.MockTransport(web))
+    data = studio.web_item(db, owner, khach.id, "PRODUCT", "5", http=http)
+    assert [(i["slot"], i["media_id"]) for i in data["images"]] == [("FEATURED", 21), ("GALLERY", 22), ("INLINE", 31)]
+    with pytest.raises(BusinessError):
+        studio.create_from_web(db, owner, khach.id, "PRODUCT", "5", "GALLERY", "https://khac.vn/x.jpg", http=http)
+    db.rollback()
+    p = studio.create_from_web(db, owner, khach.id, "PRODUCT", "5", "GALLERY", "https://tiema.vn/u/album.jpg",
+                               http=http)
+    assert (p.template, p.sizes, p.target_media_id, p.source_type) == ("CHI_LOGO", ["VUONG"], 22, "SAN_PHAM")
+    assert p.photo1 and p.source_title == "Máy in Brother HL-L2321D"
+    studio.render_preview(db, p, "x")
+    db.commit()
+    with pytest.raises(BusinessError):  # chưa duyệt thì không thay
+        studio.replace_on_web(db, owner, p.id, http=http)
+    db.rollback()
+    studio.team_approve(db, owner, p.id)
+    studio.approve_on_behalf(db, owner, p.id, "Anh Nam duyệt qua Zalo")
+    studio.replace_on_web(db, owner, p.id, http=http)
+    assert [i["id"] for i in web.product["images"]] == [21, 901]  # chỉ đổi ảnh album, ảnh đại diện giữ nguyên
+    assert p.replaced["media_id"] == 901 and studio.previews(p)[0].wp_media_id == 901
+    with pytest.raises(BusinessError):
+        studio.replace_on_web(db, owner, p.id, http=http)
+    db.rollback()
+    again = studio.web_item(db, owner, khach.id, "PRODUCT", "5", http=http)
+    assert again["images"][1]["src"] == "https://tiema.vn/u/moi-901.jpg"
+    studio.undo_replace(db, owner, p.id, http=http)
+    assert [i["id"] for i in web.product["images"]] == [21, 22] and p.replaced == {}
+
+    # Ảnh trong mô tả sản phẩm.
+    q = studio.create_from_web(db, owner, khach.id, "PRODUCT", "5", "INLINE", "https://tiema.vn/u/mota.jpg", http=http)
+    studio.render_preview(db, q, "x")
+    db.commit()
+    studio.team_approve(db, owner, q.id)
+    studio.approve_on_behalf(db, owner, q.id, "Qua Zalo")
+    studio.replace_on_web(db, owner, q.id, http=http)
+    assert "moi-902.jpg" in web.product["description"] and "wp-image-902" in web.product["description"]
+    assert "mota.jpg" not in web.product["description"]
+
+
+def test_bai_tren_web_anh_dai_dien_va_anh_trong_bai(browser, db, owner, khach):
+    web = FakeWeb()
+    http = httpx.Client(transport=httpx.MockTransport(web))
+    assert studio.web_posts(db, owner, khach.id, http=http)[0]["name"] == "Nạp mực tại Bình Tân"
+    data = studio.web_item(db, owner, khach.id, "POST", "7", http=http)
+    assert [(i["slot"], i["src"]) for i in data["images"]] == [
+        ("FEATURED", "https://tiema.vn/u/bai-dai-dien.jpg"), ("INLINE", "https://tiema.vn/u/trong-bai.jpg")]
+    p = studio.create_from_web(db, owner, khach.id, "POST", "7", "FEATURED", "https://tiema.vn/u/bai-dai-dien.jpg",
+                               http=http)
+    assert (p.template, p.sizes, p.source_type, p.headline) == ("MEO", ["NGANG"], "BAI_WEB", "Nạp mực tại Bình Tân")
+    studio.render_preview(db, p, "x")
+    db.commit()
+    studio.team_approve(db, owner, p.id)
+    studio.approve_on_behalf(db, owner, p.id, "Qua Zalo")
+    studio.replace_on_web(db, owner, p.id, http=http)
+    assert web.post["featured_media"] == 901
+
+    q = studio.create_from_web(db, owner, khach.id, "POST", "7", "INLINE", "https://tiema.vn/u/trong-bai.jpg", http=http)
+    studio.render_preview(db, q, "x")
+    db.commit()
+    studio.team_approve(db, owner, q.id)
+    studio.approve_on_behalf(db, owner, q.id, "Qua Zalo")
+    studio.replace_on_web(db, owner, q.id, http=http)
+    raw = web.post["content"]["raw"]
+    assert '{"id":902}' in raw and "wp-image-902" in raw and "srcset" not in raw and "trong-bai.jpg" not in raw
+    studio.undo_replace(db, owner, q.id, http=http)
+    assert "trong-bai.jpg" in web.post["content"]["raw"] and '{"id":41}' in web.post["content"]["raw"]
+
+    # Làm ảnh mới (mạng xã hội) từ bài, không thay gì trên web.
+    r = studio.create_from_web(db, owner, khach.id, "POST", "7", http=http)
+    assert not r.target_kind and r.template == "MEO" and not r.photo1
