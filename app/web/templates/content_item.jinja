@@ -1,0 +1,127 @@
+{% extends "base.jinja" %}
+{% block title %}{{ item.title }}{% endblock %}
+{% block content %}
+{% set client = item.client %}{% set tab = 'cal' %}{% include "_client_tabs.jinja" %}
+<div class="head">
+  <h1>{{ item.title }}</h1>
+  <span class="tag st-{{ item.status | lower }}">{{ CONTENT_STATUSES[item.status] }}</span>
+</div>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+<section class="card steps">
+  <h2>Bước tiếp theo</h2>
+  {% if item.status == 'IDEA' %}
+    <p>Chép yêu cầu ở mục "Soạn bằng AI" bên dưới, dán vào ChatGPT hoặc Claude, rồi dán kết quả về.</p>
+  {% elif item.status in ('DRAFT', 'CHANGES') %}
+    {% if item.status == 'CHANGES' %}<p class="error">Khách yêu cầu sửa: {{ item.client_feedback }}</p>{% endif %}
+    <p>Đọc lại bài, sửa nếu cần.{% if user.is_owner %} Ổn thì bấm Nhóm duyệt.{% else %} Chủ sẽ duyệt.{% endif %}</p>
+    {% if user.is_owner and item.status == 'DRAFT' %}
+    <form method="post" action="/bai/{{ item.id }}/nhom-duyet"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Nhóm duyệt</button></form>
+    {% endif %}
+  {% elif item.status == 'TEAM_OK' and user.is_owner %}
+    <div class="actions wrap">
+      <form method="post" action="/bai/{{ item.id }}/gui-khach"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Tạo link gửi khách duyệt</button></form>
+      <form method="post" action="/bai/{{ item.id }}/duyet-thay" class="filters">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input name="note" placeholder="{{ 'Khách nội bộ, có thể để trống' if item.client.package == 'NOI_BO' else 'Khách duyệt cách nào, ví dụ: qua Zalo 10/12' }}">
+        <button class="secondary-btn">Ghi nhận khách đã duyệt</button>
+      </form>
+    </div>
+  {% elif item.status == 'CLIENT_REVIEW' %}
+    <p>Gửi link này cho khách (Zalo, email). Khách mở là đọc được bài và bấm Duyệt hoặc Yêu cầu sửa, không cần tài khoản.</p>
+    <p><input readonly value="{{ review_url }}" onclick="this.select()"></p>
+    {% if user.is_owner %}
+    <form method="post" action="/bai/{{ item.id }}/duyet-thay" class="filters">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input name="note" placeholder="Khách đã duyệt qua kênh khác? Ghi rõ ở đây">
+      <button class="secondary-btn">Ghi nhận khách đã duyệt</button>
+    </form>
+    {% endif %}
+  {% elif item.status in ('APPROVED', 'ON_WEB_DRAFT') %}
+    {% if item.channel == 'WEB' %}
+      {% if item.wp_edit_link %}<p>Bài đã nằm trên web ở dạng nháp: <a href="{{ item.wp_edit_link }}" target="_blank" rel="noopener">mở trong wp-admin</a>, xem lại rồi bấm Đăng ở đó.</p>{% endif %}
+      {% if has_web %}
+      <form method="post" action="/bai/{{ item.id }}/len-web"><input type="hidden" name="csrf" value="{{ csrf }}"><button>{{ 'Cập nhật bản nháp trên web' if item.wp_post_id else 'Đưa lên web dạng nháp' }}</button></form>
+      {% else %}<p class="muted">Chưa có kết nối web. <a href="/khach-hang/{{ item.client_id }}/ket-noi">Nhập kết nối</a> hoặc chép bài đăng tay.</p>{% endif %}
+    {% else %}
+      <p>Chép bài ở mục "Bản để chép" rồi đăng lên {{ CHANNELS[item.channel] }}.</p>
+    {% endif %}
+    <form method="post" action="/bai/{{ item.id }}/da-dang" class="filters">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input name="note" placeholder="Link bài đã đăng (nếu có)">
+      <button class="secondary-btn">Đánh dấu đã đăng</button>
+    </form>
+  {% elif item.status == 'PUBLISHED' %}
+    <p class="ok">Bài đã đăng.</p>
+  {% endif %}
+  {% if item.status in ('TEAM_OK', 'CLIENT_REVIEW', 'APPROVED', 'ON_WEB_DRAFT') %}
+  <form method="post" action="/bai/{{ item.id }}/ve-nhap" class="inline-block"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Đưa về nháp để sửa</button></form>
+  {% endif %}
+</section>
+
+{% if checks %}
+<section class="card">
+  <h2>Kiểm tra nhanh</h2>
+  <ul class="plain checks">{% for level, text in checks %}<li class="{{ level }}">{{ '✓' if level == 'ok' else '!' }} {{ text }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+{% if item.body %}
+<section class="card">
+  <h2>Xem trước</h2>
+  {% if item.meta_description %}<p class="muted">Mô tả Google: {{ item.meta_description }}</p>{% endif %}
+  <article class="preview">{{ item.body | md | safe }}</article>
+  {% if item.channel != 'WEB' %}
+  <details><summary>Bản để chép</summary><textarea rows="10" readonly onclick="this.select()">{{ item.body | plain_text }}</textarea></details>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if editable %}
+<section class="card">
+  <h2>Soạn bằng AI</h2>
+  <p class="muted">Bấm vào ô để chọn hết, chép, dán vào ChatGPT hoặc Claude (gói đang dùng, không tốn API). Yêu cầu đã kèm hồ sơ thương hiệu của khách.</p>
+  <textarea rows="8" readonly onclick="this.select()">{{ prompt }}</textarea>
+  <form method="post" action="/bai/{{ item.id }}/dan-ai">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Dán kết quả AI vào đây <textarea name="pasted" rows="8">{{ form.pasted if form else '' }}</textarea></label>
+    <button>Lưu kết quả</button>
+  </form>
+</section>
+
+{% if item.body %}
+<section class="card">
+  <h2>Sửa tay</h2>
+  <form method="post" action="/bai/{{ item.id }}/noi-dung">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Tiêu đề <input name="title" value="{{ item.title }}"></label>
+    {% if item.channel == 'WEB' %}<label>Mô tả Google <input name="meta_description" value="{{ item.meta_description }}" maxlength="300"></label>{% endif %}
+    <label>Nội dung (Markdown: ## tiêu đề phụ, - gạch đầu dòng, **in đậm**) <textarea name="body" rows="18">{{ item.body }}</textarea></label>
+    <button>Lưu</button>
+  </form>
+</section>
+{% endif %}
+{% endif %}
+
+<section class="card">
+  <h2>Kế hoạch</h2>
+  <form method="post" action="/bai/{{ item.id }}/ke-hoach" class="grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="wide">Chủ đề / tiêu đề <input name="title" value="{{ item.title }}" {{ '' if editable else 'readonly' }}></label>
+    <label>Kênh <select name="channel" {{ '' if editable else 'disabled' }}>{% for k, v in CHANNELS.items() %}<option value="{{ k }}" {% if item.channel == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+    {% if not editable %}<input type="hidden" name="channel" value="{{ item.channel }}">{% endif %}
+    <label>Ngày dự kiến <input type="date" name="planned_date" value="{{ item.planned_date.isoformat() if item.planned_date else '' }}"></label>
+    <label class="wide">Yêu cầu thêm khi viết <textarea name="request_note" rows="2" placeholder="Ví dụ: nhắc ưu đãi tháng 12, viết cho văn phòng">{{ item.request_note }}</textarea></label>
+    <div class="wide actions"><button>Lưu kế hoạch</button></div>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Lịch sử</h2>
+  <ul class="plain history">
+  {% for e in item.events %}
+    <li><span class="muted">{{ e.at | vn_time }}</span> {{ e.actor }}: {{ e.action }}{% if e.note %}<div class="pre muted">{{ e.note }}</div>{% endif %}</li>
+  {% endfor %}
+  </ul>
+</section>
+{% endblock %}

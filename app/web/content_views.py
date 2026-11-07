@@ -1,0 +1,220 @@
+"""Trang từ khóa, lịch nội dung, bài viết, kết nối web, và trang duyệt bài cho khách (không cần đăng nhập)."""
+from datetime import date, timedelta
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from sqlalchemy.orm import Session
+
+from .. import clients as client_svc
+from .. import content as content_svc
+from .. import keywords as keyword_svc
+from .. import markdown
+from ..db import get_session
+from ..errors import BusinessError
+from ..models import CHANNELS, CONTENT_STATUSES, KEYWORD_SOURCES, KEYWORD_STATUSES, User, WebConnection
+from . import checked_form, form_data, render, templates, web_user
+
+router = APIRouter(include_in_schema=False)
+templates.env.globals.update(CHANNELS=CHANNELS, CONTENT_STATUSES=CONTENT_STATUSES, KEYWORD_STATUSES=KEYWORD_STATUSES,
+                             KEYWORD_SOURCES=KEYWORD_SOURCES, search_link=keyword_svc.search_link)
+templates.env.filters["md"] = markdown.to_html
+templates.env.filters["plain_text"] = markdown.to_text
+
+
+def _back(url: str) -> RedirectResponse:
+    return RedirectResponse(url, status_code=303)
+
+
+# ---------- Từ khóa ----------
+
+def _keyword_page(request, session, user, client_id, status="", area="", **extra):
+    client = client_svc.get_client(session, user, client_id)
+    rows = keyword_svc.list_keywords(session, user, client_id, status, area)
+    areas = sorted({k.area for k in keyword_svc.list_keywords(session, user, client_id) if k.area})
+    return render(request, "keywords.jinja", user, client=client, rows=rows, status=status, area=area, areas=areas,
+                  **extra)
+
+
+@router.get("/khach-hang/{client_id}/tu-khoa", response_class=HTMLResponse)
+def keyword_list(request: Request, client_id: int, status: str = "", area: str = "", them: int | None = None,
+                 user: User = Depends(web_user), session: Session = Depends(get_session)):
+    msg = None if them is None else f"Đã thêm {them} từ khóa mới."
+    return _keyword_page(request, session, user, client_id, status, area, message=msg)
+
+
+@router.post("/khach-hang/{client_id}/tu-khoa/goi-y")
+async def keyword_suggest(request: Request, client_id: int, user: User = Depends(web_user),
+                          session: Session = Depends(get_session)):
+    form = await form_data(request)
+    try:
+        n = keyword_svc.suggest(session, user, client_id, form.get("seeds", ""), form.get("with_areas") == "1")
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _keyword_page(request, session, user, client_id, error=e.message, seeds=form.get("seeds", ""))
+    return _back(f"/khach-hang/{client_id}/tu-khoa?them={n}")
+
+
+@router.post("/khach-hang/{client_id}/tu-khoa/them")
+async def keyword_add(request: Request, client_id: int, user: User = Depends(web_user),
+                      session: Session = Depends(get_session)):
+    form = await form_data(request)
+    n = keyword_svc.add_manual(session, user, client_id, form.get("keywords", ""))
+    return _back(f"/khach-hang/{client_id}/tu-khoa?them={n}")
+
+
+@router.post("/khach-hang/{client_id}/tu-khoa/xu-ly")
+async def keyword_bulk(request: Request, client_id: int, user: User = Depends(web_user),
+                       session: Session = Depends(get_session)):
+    """Chọn nhiều từ khóa một lúc: đánh dấu chọn/bỏ qua, hoặc đưa thành bài trong lịch."""
+    form = await checked_form(request)
+    ids = [int(x) for x in form.getlist("ids") if str(x).isdigit()]
+    if not ids:
+        raise BusinessError("NONE_SELECTED", "Chưa tick từ khóa nào.")
+    action = form.get("action", "")
+    if action in KEYWORD_STATUSES:
+        keyword_svc.set_status(session, user, client_id, ids, action)
+        return _back(f"/khach-hang/{client_id}/tu-khoa")
+    if action == "len-lich":
+        channel = str(form.get("channel", "WEB"))
+        for kid in ids:
+            kw = keyword_svc.get_keyword(session, user, client_id, kid)
+            content_svc.create_item(session, user, client_id, kw.keyword[:1].upper() + kw.keyword[1:], channel,
+                                    "", keyword_id=kw.id)
+            kw.status = "CHOSEN"
+        session.commit()
+        return _back(f"/khach-hang/{client_id}/lich")
+    raise BusinessError("BAD_ACTION", "Chọn việc cần làm.")
+
+
+# ---------- Lịch nội dung ----------
+
+@router.get("/khach-hang/{client_id}/lich", response_class=HTMLResponse)
+def calendar(request: Request, client_id: int, thang: str = "", user: User = Depends(web_user),
+             session: Session = Depends(get_session)):
+    client = client_svc.get_client(session, user, client_id)
+    first, planned, unplanned = content_svc.month_items(session, user, client_id, thang)
+    prev_m = (first - timedelta(days=1)).strftime("%Y-%m")
+    next_m = (first + timedelta(days=32)).replace(day=1).strftime("%Y-%m")
+    counts = {}
+    for it in planned:
+        counts[it.status] = counts.get(it.status, 0) + 1
+    return render(request, "calendar.jinja", user, client=client, first=first, planned=planned, unplanned=unplanned,
+                  prev_m=prev_m, next_m=next_m, counts=counts, today=date.today())
+
+
+@router.post("/khach-hang/{client_id}/lich/them")
+async def calendar_add(request: Request, client_id: int, user: User = Depends(web_user),
+                       session: Session = Depends(get_session)):
+    form = await form_data(request)
+    item = content_svc.create_item(session, user, client_id, form.get("title", ""), form.get("channel", "WEB"),
+                                   form.get("planned_date", ""), request_note=form.get("request_note", ""))
+    return _back(f"/bai/{item.id}")
+
+
+# ---------- Bài viết ----------
+
+def _item_page(request, session, user, item_id, **extra):
+    item = content_svc.get_item(session, user, item_id)
+    base = str(request.base_url).rstrip("/")
+    review_url = f"{base}/duyet/{item.review_token}" if item.review_token else ""
+    return render(request, "content_item.jinja", user, item=item, prompt=content_svc.build_prompt(item),
+                  checks=content_svc.checks(item), review_url=review_url,
+                  has_web=session.get(WebConnection, item.client_id) is not None,
+                  editable=item.status in content_svc.EDITABLE, **extra)
+
+
+@router.get("/bai/{item_id}", response_class=HTMLResponse)
+def item_detail(request: Request, item_id: int, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    return _item_page(request, session, user, item_id)
+
+
+def _guard(fn):
+    async def handler(request: Request, item_id: int, user: User = Depends(web_user),
+                      session: Session = Depends(get_session)):
+        form = await form_data(request)
+        try:
+            fn(session, user, item_id, form)
+        except BusinessError as e:
+            if e.status != 400:
+                raise
+            session.rollback()
+            return _item_page(request, session, user, item_id, http_status=400, error=e.message, form=form)
+        return _back(f"/bai/{item_id}")
+    return handler
+
+
+router.post("/bai/{item_id}/ke-hoach")(_guard(lambda s, u, i, f: content_svc.update_plan(
+    s, u, i, f.get("title", ""), f.get("channel", "WEB"), f.get("planned_date", ""), f.get("request_note", ""))))
+
+
+def _paste(s, u, i, f):
+    if not f.get("pasted", "").strip():
+        raise BusinessError("EMPTY", "Chưa dán kết quả AI.")
+    content_svc.set_body(s, u, i, pasted=f["pasted"])
+
+
+router.post("/bai/{item_id}/dan-ai")(_guard(_paste))
+router.post("/bai/{item_id}/noi-dung")(_guard(lambda s, u, i, f: content_svc.set_body(
+    s, u, i, title=f.get("title", ""), meta=f.get("meta_description", ""), body=f.get("body", ""))))
+router.post("/bai/{item_id}/nhom-duyet")(_guard(lambda s, u, i, f: content_svc.team_approve(s, u, i)))
+router.post("/bai/{item_id}/gui-khach")(_guard(lambda s, u, i, f: content_svc.send_to_client(s, u, i)))
+router.post("/bai/{item_id}/duyet-thay")(_guard(lambda s, u, i, f: content_svc.approve_on_behalf(s, u, i, f.get("note", ""))))
+router.post("/bai/{item_id}/ve-nhap")(_guard(lambda s, u, i, f: content_svc.back_to_draft(s, u, i)))
+router.post("/bai/{item_id}/da-dang")(_guard(lambda s, u, i, f: content_svc.mark_published(s, u, i, f.get("note", ""))))
+router.post("/bai/{item_id}/len-web")(_guard(lambda s, u, i, f: content_svc.push_to_web(s, u, i)))
+
+
+# ---------- Kết nối web ----------
+
+@router.get("/khach-hang/{client_id}/ket-noi", response_class=HTMLResponse)
+def connection_page(request: Request, client_id: int, ok: str = "", user: User = Depends(web_user),
+                    session: Session = Depends(get_session)):
+    client = client_svc.get_client(session, user, client_id)
+    return render(request, "connection.jinja", user, client=client, conn=session.get(WebConnection, client.id),
+                  message=ok or None)
+
+
+@router.post("/khach-hang/{client_id}/ket-noi")
+async def connection_save(request: Request, client_id: int, user: User = Depends(web_user),
+                          session: Session = Depends(get_session)):
+    form = await form_data(request)
+    client = client_svc.get_client(session, user, client_id)
+    try:
+        content_svc.save_connection(session, user, client_id, form.get("wp_url", ""), form.get("wp_user", ""),
+                                    form.get("wp_password", ""))
+        name = content_svc.wordpress_for(session, client_id).whoami()
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        return render(request, "connection.jinja", user, http_status=400, client=client,
+                      conn=session.get(WebConnection, client.id), error=e.message, form=form)
+    return _back(f"/khach-hang/{client_id}/ket-noi?ok=Đã lưu và đăng nhập web được với tài khoản {name}.")
+
+
+# ---------- Khách duyệt bài (không cần đăng nhập) ----------
+
+@router.get("/duyet/{token}", response_class=HTMLResponse)
+def review_page(request: Request, token: str, session: Session = Depends(get_session)):
+    request.state.web = True
+    item = content_svc.item_by_token(session, token)
+    return render(request, "review.jinja", None, item=item, token=token)
+
+
+@router.post("/duyet/{token}")
+async def review_submit(request: Request, token: str, session: Session = Depends(get_session)):
+    request.state.web = True
+    form = await request.form()
+    # Link duyệt chính là mã bí mật; không dùng cookie nên không cần mã csrf.
+    try:
+        item = content_svc.client_decide(session, token, form.get("decision") == "approve", str(form.get("name", "")),
+                                         str(form.get("feedback", "")))
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        item = content_svc.item_by_token(session, token)
+        return render(request, "review.jinja", None, http_status=400, item=item, token=token, error=e.message,
+                      form=form)
+    return render(request, "review.jinja", None, item=item, token=token, done=True)

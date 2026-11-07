@@ -7,11 +7,13 @@ App chạy riêng, không đụng app Thành Đức đang chạy: database, mạ
 
 1. Vào https://one.dash.cloudflare.com → **Networks** → **Tunnels** → **Create a tunnel** → chọn **Cloudflared**.
 2. Đặt tên `dich-vu-seo` → **Save tunnel**.
-3. Ở bước cài đặt, chọn **Docker**, chép đoạn mã dài sau chữ `--token` (đây là `TUNNEL_TOKEN`). Không cần chạy lệnh Cloudflare đưa.
-4. Bấm **Next** sang **Public Hostname**:
+3. Ở bước cài đặt, chọn **Docker**, bấm nút copy ở dòng `docker run ...`, dán ra Notepad, lấy đoạn mã dài sau chữ `--token` (đây là `TUNNEL_TOKEN`). Không cần chạy lệnh Cloudflare đưa.
+4. Để nguyên tab này. Nút **Continue** chỉ sáng sau khi app chạy trên Z2 (làm phần 2 và 3 trước).
+5. Khi đã kết nối, bấm **Continue** (hoặc vào đường hầm → **Routes** → **Add route**), điền:
    - Subdomain: `marketing`, Domain: `quanlythanhduc.com`
-   - Service: Type `HTTP`, URL `web:8000`
-5. **Save**. Cloudflare tự tạo bản ghi DNS cho marketing.quanlythanhduc.com.
+   - Path: **để trống**
+   - Service URL: `http://web:8000`
+6. Bấm **Add route**. Cloudflare tự tạo bản ghi DNS cho marketing.quanlythanhduc.com.
 
 ## 2. Lấy code và điền cấu hình (trên Z2)
 
@@ -26,6 +28,8 @@ nano deploy/.env       # dán TUNNEL_TOKEN ở bước 1
 ```
 
 ## 3. Chạy app
+
+Dán **từng dòng một**, mỗi dòng bấm Enter.
 
 ```sh
 docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build

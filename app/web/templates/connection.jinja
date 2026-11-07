@@ -1,0 +1,29 @@
+{% extends "base.jinja" %}
+{% block title %}Kết nối web · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'conn' %}{% include "_client_tabs.jinja" %}
+<h1>Kết nối WordPress</h1>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if user.is_owner %}
+<form method="post" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Địa chỉ web <input name="wp_url" value="{{ (form.wp_url if form else (conn.wp_url if conn else client.website)) or '' }}" placeholder="https://..."></label>
+  <label>Tên đăng nhập WordPress <input name="wp_user" value="{{ (form.wp_user if form else (conn.wp_user if conn else '')) or '' }}"></label>
+  <label>Mật khẩu ứng dụng {% if conn %}<span class="muted">(để trống nếu không đổi)</span>{% endif %}
+    <input type="password" name="wp_password" autocomplete="new-password" placeholder="xxxx xxxx xxxx xxxx xxxx xxxx"></label>
+  <button>Lưu và thử đăng nhập</button>
+</form>
+<section class="card">
+  <h2>Lấy mật khẩu ứng dụng</h2>
+  <ol>
+    <li>Đăng nhập wp-admin của khách, vào <b>Người dùng → Hồ sơ</b>.</li>
+    <li>Kéo xuống <b>Mật khẩu ứng dụng</b>, gõ tên <code>Dich vu SEO</code>, bấm <b>Thêm mật khẩu ứng dụng mới</b>.</li>
+    <li>Chép dãy 24 ký tự hiện ra, dán vào ô trên. Mật khẩu được mã hóa khi lưu.</li>
+  </ol>
+  <p class="muted">App chỉ tạo và sửa <b>bản nháp</b>. Đăng công khai luôn là người bấm trong wp-admin.</p>
+</section>
+{% else %}
+<p class="muted">{% if conn %}Đã kết nối {{ conn.wp_url }}.{% else %}Chưa kết nối.{% endif %} Chỉ tài khoản Chủ mới sửa được kết nối.</p>
+{% endif %}
+{% endblock %}

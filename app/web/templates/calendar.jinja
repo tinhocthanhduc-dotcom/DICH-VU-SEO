@@ -1,0 +1,42 @@
+{% extends "base.jinja" %}
+{% block title %}Lịch nội dung · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'cal' %}{% include "_client_tabs.jinja" %}
+<div class="head">
+  <h1>Lịch tháng {{ first.strftime('%m/%Y') }}</h1>
+  <div><a class="button secondary" href="?thang={{ prev_m }}">‹ Tháng trước</a> <a class="button secondary" href="?thang={{ next_m }}">Tháng sau ›</a></div>
+</div>
+{% if counts %}<p class="muted">{% for k, v in CONTENT_STATUSES.items() if counts.get(k) %}{{ v }}: {{ counts[k] }}{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+
+<form method="post" action="/khach-hang/{{ client.id }}/lich/them" class="card filters">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input name="title" placeholder="Chủ đề bài mới" required style="flex:3 1 260px">
+  <select name="channel">{% for k, v in CHANNELS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+  <input type="date" name="planned_date" value="{{ first.isoformat() if first > today else today.isoformat() }}">
+  <button>Thêm bài</button>
+</form>
+
+{% macro rows_table(items) %}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Ngày</th><th>Bài</th><th>Kênh</th><th>Trạng thái</th></tr></thead>
+  <tbody>
+  {% for it in items %}
+    <tr>
+      <td class="nowrap">{{ it.planned_date.strftime('%d/%m') if it.planned_date else '—' }}</td>
+      <td><a href="/bai/{{ it.id }}">{{ it.title }}</a>{% if it.keyword %}<div class="muted">Từ khóa: {{ it.keyword.keyword }}</div>{% endif %}</td>
+      <td>{{ CHANNELS[it.channel] }}</td>
+      <td><span class="tag st-{{ it.status | lower }}">{{ CONTENT_STATUSES[it.status] }}</span></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endmacro %}
+
+{% if planned %}{{ rows_table(planned) }}{% else %}<p class="muted">Tháng này chưa xếp bài nào.</p>{% endif %}
+{% if unplanned %}
+<h2 style="margin-top:24px">Chưa xếp ngày</h2>
+{{ rows_table(unplanned) }}
+{% endif %}
+{% endblock %}

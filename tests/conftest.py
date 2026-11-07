@@ -39,7 +39,7 @@ def engine():
 @pytest.fixture(autouse=True)
 def clean(engine):
     with engine.begin() as conn:
-        conn.execute(text("truncate audit_log, client_members, brand_profiles, clients, users restart identity cascade"))
+        conn.execute(text("truncate content_events, content_items, keywords, web_connections, audit_log, client_members, brand_profiles, clients, users restart identity cascade"))
     yield
 
 

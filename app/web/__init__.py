@@ -1,5 +1,6 @@
 """Giao diện web: đăng nhập, khách hàng, hồ sơ thương hiệu, tài khoản."""
 from pathlib import Path
+from zoneinfo import ZoneInfo
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request
@@ -29,6 +30,8 @@ def money(value: int | None) -> str:
 
 
 templates.env.filters["money"] = money
+_VN = ZoneInfo("Asia/Ho_Chi_Minh")
+templates.env.filters["vn_time"] = lambda dt: dt.astimezone(_VN).strftime("%d/%m %H:%M") if dt else ""
 templates.env.globals.update(STATUSES=CLIENT_STATUSES, PACKAGES=PACKAGES, ROLES=ROLES)
 
 
@@ -49,11 +52,16 @@ def web_user(request: Request, session: Session = Depends(get_session)) -> User:
     return user
 
 
-async def form_data(request: Request) -> dict[str, str]:
+async def checked_form(request: Request):
     """Đọc form và kiểm tra mã chống giả mạo trước khi làm bất cứ việc gì."""
     form = await request.form()
     if not csrf_ok(request.cookies.get(COOKIE), form.get("csrf")):
         raise BusinessError("CSRF", "Phiên làm việc đã đổi, anh/chị tải lại trang rồi thử lại.", status=403)
+    return form
+
+
+async def form_data(request: Request) -> dict[str, str]:
+    form = await checked_form(request)
     return {k: v for k, v in form.items() if isinstance(v, str)}
 
 
