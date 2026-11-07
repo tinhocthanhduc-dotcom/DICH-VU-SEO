@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{{ app_name }}{% endblock %} · {{ app_name }}</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+{% if user %}
+<header class="top">
+  <a class="brand" href="/khach-hang">{{ app_name }}</a>
+  <nav>
+    <a href="/khach-hang">Khách hàng</a>
+    <a href="/tai-khoan">Tài khoản</a>
+  </nav>
+  <form method="post" action="/dang-xuat" class="logout">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <span class="who">{{ user.full_name }}</span>
+    <button class="link">Đăng xuất</button>
+  </form>
+</header>
+{% endif %}
+<main>
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

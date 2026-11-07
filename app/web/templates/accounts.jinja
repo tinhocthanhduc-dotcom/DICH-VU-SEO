@@ -1,0 +1,48 @@
+{% extends "base.jinja" %}
+{% block title %}Tài khoản{% endblock %}
+{% block content %}
+<h1>Tài khoản</h1>
+<section class="card">
+  <h2>Đổi mật khẩu của tôi</h2>
+  {% if request.query_params.get('da_doi') %}<p class="ok">Đã đổi mật khẩu.</p>{% endif %}
+  {% if pw_error %}<p class="error">{{ pw_error }}</p>{% endif %}
+  <form method="post" action="/tai-khoan/doi-mat-khau" class="filters">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="password" name="old" placeholder="Mật khẩu hiện tại" autocomplete="current-password" required>
+    <input type="password" name="new" placeholder="Mật khẩu mới (≥10 ký tự)" autocomplete="new-password" required>
+    <button>Đổi</button>
+  </form>
+</section>
+{% if user.is_owner %}
+<section class="card">
+  <h2>Người làm</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Họ tên</th><th>Đăng nhập</th><th>Vai trò</th><th></th></tr></thead>
+    <tbody>
+    {% for u in users %}
+      <tr class="{{ '' if u.active else 'muted' }}">
+        <td>{{ u.full_name }}</td><td>{{ u.username }}</td><td>{{ ROLES[u.role] }}{% if not u.active %} (đã khóa){% endif %}</td>
+        <td>{% if u.id != user.id %}
+          <form method="post" action="/tai-khoan/{{ u.id }}/trang-thai" class="inline">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="active" value="{{ '0' if u.active else '1' }}">
+            <button class="link">{{ 'Khóa' if u.active else 'Mở lại' }}</button>
+          </form>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <h3>Thêm biên tập viên</h3>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  <form method="post" action="/tai-khoan/moi" class="grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Họ tên <input name="full_name" value="{{ form.full_name or '' }}" required></label>
+    <label>Tên đăng nhập <input name="username" value="{{ form.username or '' }}" required></label>
+    <label>Mật khẩu ban đầu <input type="password" name="password" autocomplete="new-password" required></label>
+    <label>Vai trò <select name="role">{% for k, v in ROLES.items() %}<option value="{{ k }}" {% if (form.role or 'editor') == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+    <div class="wide actions"><button>Tạo tài khoản</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

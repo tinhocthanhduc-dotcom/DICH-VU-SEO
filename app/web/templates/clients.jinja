@@ -1,0 +1,37 @@
+{% extends "base.jinja" %}
+{% block title %}Khách hàng{% endblock %}
+{% block content %}
+<div class="head">
+  <h1>Khách hàng</h1>
+  {% if user.is_owner %}<a class="button" href="/khach-hang/moi">+ Thêm khách</a>{% endif %}
+</div>
+<form class="filters" method="get">
+  <input name="q" value="{{ q }}" placeholder="Tìm tên, mã, ngành, số điện thoại">
+  <select name="status">
+    <option value="">Mọi trạng thái</option>
+    {% for k, v in STATUSES.items() %}<option value="{{ k }}" {% if status == k %}selected{% endif %}>{{ v }}</option>{% endfor %}
+  </select>
+  <button>Lọc</button>
+</form>
+{% if rows %}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Mã</th><th>Khách hàng</th><th>Ngành</th><th>Gói</th><th>Phí/tháng</th><th>Trạng thái</th></tr></thead>
+  <tbody>
+  {% for c in rows %}
+    <tr>
+      <td>{{ c.code }}</td>
+      <td><a href="/khach-hang/{{ c.id }}">{{ c.name }}</a>{% if c.website %}<div class="muted">{{ c.website }}</div>{% endif %}</td>
+      <td>{{ c.industry }}</td>
+      <td>{{ PACKAGES[c.package] }}</td>
+      <td class="num">{{ c.monthly_fee | money }}</td>
+      <td><span class="tag tag-{{ c.status | lower }}">{{ STATUSES[c.status] }}</span></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="muted">Chưa có khách hàng nào{% if q or status %} khớp bộ lọc{% endif %}.</p>
+{% endif %}
+{% endblock %}
