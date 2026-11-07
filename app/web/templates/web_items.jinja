@@ -47,6 +47,7 @@
       <span class="tag">{{ WEB_KINDS[r.kind] }}</span> <a href="{{ r.link }}" target="_blank" rel="noopener">{{ r.title }}</a>
       <div class="muted">{% if r.kind == 'product' %}{{ r.gallery | length }} ảnh album · {% endif %}{{ r.body_images | length }} ảnh trong {{ 'mô tả' if r.kind == 'product' else 'bài' }}{% if r.modified_at %} · sửa {{ r.modified_at | vn_time }}{% endif %}</div>
       {% set more = (r.gallery + r.body_images)[:6] %}
+      {% if r.kind in ('post', 'product') %}<a href="/xuong-anh/web/{{ 'POST' if r.kind == 'post' else 'PRODUCT' }}/{{ r.wp_id }}?khach={{ client.id }}">Xem và làm lại ảnh</a>{% endif %}
       {% if more %}<div class="mini-thumbs">{% for u in more %}<a href="{{ u }}" target="_blank" rel="noopener"><img src="{{ u }}" alt="" loading="lazy" referrerpolicy="no-referrer"></a>{% endfor %}</div>{% endif %}
     </figcaption>
   </figure>
