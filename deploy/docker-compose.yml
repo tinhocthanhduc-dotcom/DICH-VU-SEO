@@ -27,6 +27,8 @@ services:
       SEO_DATABASE_URL: postgresql+psycopg://seo:${DB_PASSWORD}@db:5432/seo
       SEO_SECRET_KEY: ${SECRET_KEY:?Đặt SECRET_KEY trong deploy/.env}
       SEO_COOKIE_SECURE: "true"
+      # Khóa cho Codex trên Z2 viết bài (docs/CODEX-VIET-BAI.md). Trống thì tắt.
+      SEO_AI_WORKER_KEY: ${AI_WORKER_KEY:-}
     depends_on:
       db:
         condition: service_healthy

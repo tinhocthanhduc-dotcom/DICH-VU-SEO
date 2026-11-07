@@ -11,7 +11,7 @@
 <section class="card steps">
   <h2>Bước tiếp theo</h2>
   {% if item.status == 'IDEA' %}
-    <p>Chép yêu cầu ở mục "Soạn bằng AI" bên dưới, dán vào ChatGPT hoặc Claude, rồi dán kết quả về.</p>
+    <p>Bấm "Nhờ Codex viết" bên dưới, hoặc tự chép yêu cầu sang ChatGPT rồi dán kết quả về.</p>
   {% elif item.status in ('DRAFT', 'CHANGES') %}
     {% if item.status == 'CHANGES' %}<p class="error">Khách yêu cầu sửa: {{ item.client_feedback }}</p>{% endif %}
     <p>Đọc lại bài, sửa nếu cần.{% if user.is_owner %} Ổn thì bấm Nhóm duyệt.{% else %} Chủ sẽ duyệt.{% endif %}</p>
@@ -79,7 +79,23 @@
 
 {% if editable %}
 <section class="card">
-  <h2>Soạn bằng AI</h2>
+  <h2>Nhờ Codex viết</h2>
+  {% set seen_min = ((now - worker_seen).total_seconds() // 60) | int if worker_seen else none %}
+  {% if item.ai_status in ('QUEUED', 'RUNNING') %}
+    <meta http-equiv="refresh" content="20">
+    <p><b>{{ 'Đang chờ Codex nhận việc…' if item.ai_status == 'QUEUED' else 'Codex đang viết…' }}</b> Trang tự tải lại, thường mất 1–5 phút.</p>
+    {% if seen_min is none or seen_min > 10 %}<p class="error">Codex trên Z2 {{ 'chưa hỏi việc lần nào' if seen_min is none else 'không hỏi việc đã ' ~ seen_min ~ ' phút' }}. Kiểm tra cron trên Z2 (docs/CODEX-VIET-BAI.md).</p>{% endif %}
+    <form method="post" action="/bai/{{ item.id }}/huy-codex"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Hủy</button></form>
+  {% else %}
+    {% if item.ai_status == 'FAILED' %}<p class="error">Lần trước Codex không viết được: {{ item.ai_error }}</p>{% endif %}
+    <p class="muted">Codex trên Z2 viết bằng gói ChatGPT, không tốn API. {% if item.status == 'CHANGES' %}Codex sẽ sửa theo góp ý của khách.{% endif %}
+      {% if seen_min is not none %}Codex hỏi việc lần cuối {{ seen_min }} phút trước.{% endif %}</p>
+    <form method="post" action="/bai/{{ item.id }}/nho-codex"><input type="hidden" name="csrf" value="{{ csrf }}"><button>{{ 'Nhờ Codex viết lại' if item.body else 'Nhờ Codex viết' }}</button></form>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Hoặc tự chép sang ChatGPT / Claude</h2>
   <p class="muted">Bấm vào ô để chọn hết, chép, dán vào ChatGPT hoặc Claude (gói đang dùng, không tốn API). Yêu cầu đã kèm hồ sơ thương hiệu của khách.</p>
   <textarea rows="8" readonly onclick="this.select()">{{ prompt }}</textarea>
   <form method="post" action="/bai/{{ item.id }}/dan-ai">

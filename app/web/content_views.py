@@ -1,5 +1,5 @@
 """Trang từ khóa, lịch nội dung, bài viết, kết nối web, và trang duyệt bài cho khách (không cần đăng nhập)."""
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -122,7 +122,8 @@ def _item_page(request, session, user, item_id, **extra):
     return render(request, "content_item.jinja", user, item=item, prompt=content_svc.build_prompt(item),
                   checks=content_svc.checks(item), review_url=review_url,
                   has_web=session.get(WebConnection, item.client_id) is not None,
-                  editable=item.status in content_svc.EDITABLE, **extra)
+                  editable=item.status in content_svc.EDITABLE, worker_seen=content_svc.worker_seen(session),
+                  now=datetime.now(timezone.utc), **extra)
 
 
 @router.get("/bai/{item_id}", response_class=HTMLResponse)
@@ -158,6 +159,8 @@ def _paste(s, u, i, f):
 router.post("/bai/{item_id}/dan-ai")(_guard(_paste))
 router.post("/bai/{item_id}/noi-dung")(_guard(lambda s, u, i, f: content_svc.set_body(
     s, u, i, title=f.get("title", ""), meta=f.get("meta_description", ""), body=f.get("body", ""))))
+router.post("/bai/{item_id}/nho-codex")(_guard(lambda s, u, i, f: content_svc.queue_ai(s, u, i)))
+router.post("/bai/{item_id}/huy-codex")(_guard(lambda s, u, i, f: content_svc.cancel_ai(s, u, i)))
 router.post("/bai/{item_id}/nhom-duyet")(_guard(lambda s, u, i, f: content_svc.team_approve(s, u, i)))
 router.post("/bai/{item_id}/gui-khach")(_guard(lambda s, u, i, f: content_svc.send_to_client(s, u, i)))
 router.post("/bai/{item_id}/duyet-thay")(_guard(lambda s, u, i, f: content_svc.approve_on_behalf(s, u, i, f.get("note", ""))))
