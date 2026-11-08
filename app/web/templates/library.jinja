@@ -2,9 +2,9 @@
 {% block title %}Thư viện{% endblock %}
 {% block content %}
 <h1>Thư viện</h1>
-<form method="get" class="filters">
-  <select name="khach">{% for c in clients %}<option value="{{ c.id }}" {% if c.id == client_id %}selected{% endif %}>{{ c.code }} {{ c.name }}</option>{% endfor %}</select>
-  <select name="loai">{% for k, v in ASSET_KINDS.items() %}<option value="{{ k }}" {% if k == loai %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+<form method="get" class="filters lib-filters">
+  <select name="khach" aria-label="Khách">{% for c in clients %}<option value="{{ c.id }}" {% if c.id == client_id %}selected{% endif %}>{{ c.code }} {{ c.name }}</option>{% endfor %}</select>
+  <select name="loai" aria-label="Loại ảnh">{% for k, v in ASSET_KINDS.items() %}<option value="{{ k }}" {% if k == loai %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
   <input name="q" value="{{ q }}" placeholder="Tìm theo chữ, nhãn, mô tả">
   <label class="check"><input type="checkbox" name="cu" value="1" {% if show_retired %}checked{% endif %}> Hiện cả ảnh ngừng dùng</label>
   <button>Lọc</button>
@@ -21,28 +21,39 @@
 {% endif %}
 
 {% if rows %}
-<div class="img-grid">{% for a in rows %}
-  <figure id="a{{ a.id }}">
-    <a href="/media/{{ a.id }}" target="_blank" rel="noopener"><img src="/media/{{ a.id }}" alt="{{ a.description }}" loading="lazy" {% if a.status == 'RETIRED' %}style="opacity:.45"{% endif %}></a>
+<div class="lib-head">
+  <span class="muted">{{ rows.total }} ảnh{% if rows.pages > 1 %} · trang {{ rows.page }}/{{ rows.pages }}{% endif %}</span>
+  {% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
+</div>
+<div class="lib-grid">{% for a in rows %}
+  {% set retired = a.status == 'RETIRED' %}
+  <figure id="a{{ a.id }}" class="lib-card{% if retired %} retired{% endif %}">
+    <a class="lib-thumb" href="/media/{{ a.id }}" target="_blank" rel="noopener" title="Xem ảnh gốc"><img src="/media/{{ a.id }}" alt="{{ a.description }}" loading="lazy"></a>
     <figcaption>
-      <b>#{{ a.id }}</b>{% if a.size %} · {{ size_name(a.size) }}{% endif %} · {{ ASSET_STATUSES[a.status] }}{% if a.expires_on %} · hết hạn {{ a.expires_on.strftime('%d/%m/%Y') }}{% endif %}
-      {% if a.project_id %} · <a href="/xuong-anh/{{ a.project_id }}">phiếu</a>{% endif %}
-      <details><summary>Mô tả, nhãn</summary>
+      <div class="lib-title" title="{{ a.headline or a.description }}">{{ a.headline or a.description or 'Ảnh #' ~ a.id }}</div>
+      <div class="lib-meta">
+        <span>#{{ a.id }}</span>
+        {% if a.size %}<span title="{{ a.size | size_label }}">{{ a.size | size_short }}</span>{% endif %}
+        {% if retired %}<span class="pill off">{{ ASSET_STATUSES[a.status] }}</span>{% endif %}
+        {% if a.expires_on %}<span class="pill warn" title="Hết hạn">HH {{ a.expires_on.strftime('%d/%m/%y') }}</span>{% endif %}
+      </div>
+      <div class="lib-actions">
+        <a class="button small" href="/media/{{ a.id }}/tai">Tải về</a>
+        {% if a.project_id %}<a class="small-link" href="/xuong-anh/{{ a.project_id }}" title="Mở phiếu làm ảnh này">Phiếu</a>{% endif %}
+        <form method="post" action="/thu-vien/{{ a.id }}/trang-thai"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="trang" value="{{ rows.page }}"><input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="active" value="{{ '1' if retired else '0' }}"><button class="link small-link">{{ 'Dùng lại' if retired else 'Ngừng dùng' }}</button></form>
+      </div>
+      <details class="lib-edit"><summary>Mô tả, nhãn</summary>
         <form method="post" action="/thu-vien/{{ a.id }}/sua">
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="trang" value="{{ rows.page }}"><input type="hidden" name="q" value="{{ q }}">
           <label>Mô tả (chữ thay thế, để AI tìm ảnh) <textarea name="description" rows="2" maxlength="500">{{ a.description }}</textarea></label>
           <label>Nhãn, cách nhau dấu phẩy <input name="tags" value="{{ a.tags | join(', ') }}"></label>
           <label>Hết hạn (không bắt buộc) <input type="date" name="expires_on" value="{{ a.expires_on or '' }}"></label>
-          <button class="secondary-btn">Lưu</button>
+          <button class="secondary-btn small">Lưu</button>
         </form>
       </details>
-      <div class="actions">
-        <a class="button" href="/media/{{ a.id }}/tai">Tải về</a>
-        <form method="post" action="/thu-vien/{{ a.id }}/trang-thai"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="trang" value="{{ rows.page }}"><input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="active" value="{{ '1' if a.status == 'RETIRED' else '0' }}"><button class="link">{{ 'Dùng lại' if a.status == 'RETIRED' else 'Ngừng dùng' }}</button></form>
-      </div>
     </figcaption>
   </figure>
 {% endfor %}</div>
 {% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
-{% else %}<p class="muted">Chưa có ảnh nào.</p>{% endif %}
+{% else %}<p class="muted">{% if q %}Không có ảnh nào khớp “{{ q }}”.{% else %}Chưa có ảnh nào.{% endif %}</p>{% endif %}
 {% endblock %}

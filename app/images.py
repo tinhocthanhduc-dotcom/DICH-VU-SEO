@@ -78,6 +78,16 @@ def size_name(key: str) -> str:
     return f"{SIZES[key][0] if key in SIZES else 'Tùy chỉnh'} {dims[0]}×{dims[1]}"
 
 
+def size_short(key: str) -> str:
+    """Nhãn gọn cho thẻ ảnh trong Thư viện: "Ngang 1200×630", "Dọc 1080×1350", "Vuông 1080×1080"."""
+    dims = size_dims(key)
+    if dims is None:
+        return key or ""
+    w, h = dims
+    shape = "Vuông" if w == h else ("Ngang" if w > h else "Dọc")
+    return f"{shape} {w}×{h}"
+
+
 def custom_size(width, height) -> str:
     """Cỡ tùy chỉnh anh gõ vào → mã "RỘNGxCAO", báo lỗi dễ hiểu nếu ngoài giới hạn."""
     try:
