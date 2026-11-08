@@ -116,7 +116,7 @@ td.break { word-break: break-all; }
 .web-list th, .web-list td { padding: 3px 8px; vertical-align: middle; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .web-list th { padding-top: 6px; padding-bottom: 6px; }
 .web-list col.c-img { width: 46px; } .web-list col.c-kind { width: 90px; } .web-list col.c-pics { width: 190px; }
-.web-list col.c-date { width: 90px; } .web-list col.c-act { width: 100px; }
+.web-list col.c-date { width: 105px; } .web-list col.c-act { width: 100px; }
 .web-list .thumb { width: 28px; height: 28px; object-fit: cover; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; background: var(--bg); color: var(--muted); vertical-align: middle; }
 @media (max-width: 720px) {
   .web-list col.c-kind, .web-list col.c-pics, .web-list col.c-date { width: 0; }
