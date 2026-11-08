@@ -24,15 +24,15 @@ def test_bai_tren_web_chia_trang_giu_tab(db, owner, tiem, browser):
     browser.login("tuan")
     page = f"/khach-hang/{tiem.id}/tren-web"
     html = browser.get(page).text
-    assert html.count("<figure>") == 48 and "Tất cả (105)" in html
-    assert "1–48 / 105" in html and 'href="?trang=2"' in html
+    assert html.count('class="thumb') == 50 and "Tất cả (105)" in html
+    assert "1–50 / 105" in html and 'href="?trang=2"' in html
     html = browser.get(page + "?trang=3").text
-    assert html.count("<figure>") == 9 and "97–105 / 105" in html
+    assert html.count('class="thumb') == 5 and "101–105 / 105" in html
     # Tab Bài viết: link chuyển trang mang theo loai=post.
     html = browser.get(page + "?loai=post").text
     assert "Sản phẩm 1" not in html and 'href="?loai=post&amp;trang=2"' in html
     html = browser.get(page + "?loai=post&trang=2").text
-    assert html.count("<figure>") == 48 and 'href="?loai=post"' in html  # nút về trang 1
+    assert html.count('class="thumb') == 50 and 'href="?loai=post"' in html  # nút về trang 1
     # Số trang sai thì về trang gần nhất, không lỗi.
     assert browser.get(page + "?trang=99").status_code == 200
     assert browser.get(page + "?trang=abc").status_code == 200

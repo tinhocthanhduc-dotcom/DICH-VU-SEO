@@ -200,7 +200,7 @@ def web_items_page(request: Request, client_id: int, loai: str = "", q: str = ""
     if loai in WEB_KINDS:
         rows = [r for r in rows if r.kind == loai]
     matches = web_index.similar(session, client.id, q, min_score=0.15, limit=10) if q.strip() else None
-    return render(request, "web_items.jinja", user, client=client, rows=Page(request, rows, 48), counts=counts, loai=loai, q=q,
+    return render(request, "web_items.jinja", user, client=client, rows=Page(request, rows), counts=counts, loai=loai, q=q,
                   matches=matches, has_conn=session.get(WebConnection, client.id) is not None, message=ok or None)
 
 
@@ -214,7 +214,7 @@ async def web_items_sync(request: Request, client_id: int, user: User = Depends(
         if e.status != 400:
             raise
         client, rows = web_index.items(session, user, client_id)
-        return render(request, "web_items.jinja", user, http_status=400, client=client, rows=Page(request, rows, 48),
+        return render(request, "web_items.jinja", user, http_status=400, client=client, rows=Page(request, rows),
                       counts={k: sum(1 for r in rows if r.kind == k) for k in WEB_KINDS}, loai="", q="",
                       matches=None, has_conn=session.get(WebConnection, client.id) is not None, error=e.message)
     text = ", ".join(f"{n} {WEB_KINDS[k].lower()}" for k, n in counts.items())
