@@ -7,11 +7,13 @@ Chạy trên máy Z2 (không chạy trong Docker), chỉ dùng thư viện có s
 Mỗi lần chạy hỏi app có bài nào giao cho máy này mỗi 30 giây trong ~4,5 phút, đưa yêu cầu cho `codex exec`
 (chỉ đọc) hoặc `claude -p`, rồi gửi bài về app. Bài về ở trạng thái Có nháp, người vẫn phải duyệt như thường.
 Máy codex còn nhận việc vẽ ảnh nền (scripts/ve_anh_z2.py), máy claude thì không vì Claude không vẽ được ảnh.
+Cả hai máy nhận việc chữ của Xưởng ảnh (khách dùng máy nào thì máy đó làm): soạn chữ, chọn ảnh; xem ảnh đã ghép để soát lỗi.
 
 Khóa đọc từ ~/.dichvuseo-ai-key (chmod 600), trùng với AI_WORKER_KEY trong deploy/.env.
 App ở http://127.0.0.1:8020 (đổi bằng SEO_AI_URL). Xem docs/MAY-VIET-BAI.md.
 """
 import argparse
+import base64
 import fcntl
 import json
 import os
@@ -90,13 +92,18 @@ def _tim(ten, bien):
     return str(nvm[-1]) if nvm else None
 
 
-def hoi_claude(lenh: str, thu_muc: Path) -> str:
-    """Claude Code chạy một lần (claude -p), dùng gói Claude đã đăng nhập. Bỏ ANTHROPIC_API_KEY để không bị tính tiền API."""
+def hoi_claude(lenh: str, thu_muc: Path, anh: Path | None = None) -> str:
+    """Claude Code chạy một lần (claude -p), dùng gói Claude đã đăng nhập. Bỏ ANTHROPIC_API_KEY để không bị tính tiền API.
+
+    anh: file ảnh trong thu_muc cần xem (soát ảnh): chỉ cho phép công cụ đọc file.
+    """
     exe = _tim("claude", "SEO_CLAUDE_BIN")
     if not exe:
         raise RuntimeError("Không thấy lệnh claude trên máy chủ.")
     env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
     cmd = [exe, "-p", "--output-format", "text"] + shlex.split(os.environ.get("SEO_CLAUDE_THEM", ""))
+    if anh is not None:
+        cmd += ["--allowedTools", "Read"]
     try:
         kq = subprocess.run(cmd, input=DAN_DAU + lenh, text=True, capture_output=True, cwd=thu_muc, env=env,
                             timeout=CHO_GIAY)
@@ -113,7 +120,7 @@ def codex_bin():
     return _tim("codex", "SEO_CODEX_BIN")
 
 
-def hoi_codex(lenh: str, thu_muc: Path) -> str:
+def hoi_codex(lenh: str, thu_muc: Path, anh: Path | None = None) -> str:
     exe = codex_bin()
     if not exe:
         raise RuntimeError("Không thấy lệnh codex trên máy chủ.")
@@ -122,6 +129,8 @@ def hoi_codex(lenh: str, thu_muc: Path) -> str:
     try:
         cmd = [exe, "exec", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never", "-o", str(ra)]
         cmd += shlex.split(os.environ.get("SEO_CODEX_THEM", ""))
+        if anh is not None:  # soát ảnh: đính kèm ảnh cho Codex xem
+            cmd += ["-i", str(anh)]
         cmd.append("-")
         kq = subprocess.run(cmd, input=DAN_DAU + lenh, text=True, capture_output=True, cwd=thu_muc, timeout=CHO_GIAY)
         tra_loi = ra.read_text(encoding="utf-8").strip() if ra.exists() else ""
@@ -166,6 +175,42 @@ def mot_luot(may: str = "codex") -> int:
     return xong
 
 
+def viec_chu_anh(may: str = "codex") -> int:
+    """Việc chữ của Xưởng ảnh: soạn chữ / chọn ảnh (KE_HOACH) hoặc xem ảnh đã ghép để soát lỗi (SOAT)."""
+    viec = call("GET", f"/ai/anh/chu?may={may}")
+    if not viec:
+        return 0
+    hoi = globals()[MAY[may].__name__]
+    thu_muc = HOME / f".dichvuseo-{may}"
+    thu_muc.mkdir(mode=0o700, exist_ok=True)
+    xong = 0
+    for v in viec:
+        ten = f"ảnh {v['id']} · {v.get('ten', '')}"
+        anh = None
+        try:
+            if v.get("anh_base64"):
+                anh = thu_muc / Path(v.get("ten_file") or f"soat-{v['id']}.jpg").name
+                anh.write_bytes(base64.b64decode(v["anh_base64"]))
+            tra_loi = hoi(v["lenh"], thu_muc, anh) if anh else hoi(v["lenh"], thu_muc)
+        except Exception as exc:
+            log(f"{ten}: không làm được ({exc})")
+            try:
+                call("POST", f"/ai/anh/chu/{v['id']}/loi", {"ly_do": str(exc)[:300]})
+            except LoiApp as e2:
+                log(f"{ten}: {e2}")
+            continue
+        finally:
+            if anh is not None:
+                anh.unlink(missing_ok=True)
+        try:
+            call("POST", f"/ai/anh/chu/{v['id']}/tra-loi", {"tra_loi": tra_loi})
+            log(f"{ten}: xong {v.get('loai', '')}")
+            xong += 1
+        except LoiApp as exc:
+            log(f"{ten}: app không nhận ({exc})")
+    return xong
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Máy viết bài trên Z2")
     ap.add_argument("--may", choices=sorted(MAY), default="codex")
@@ -179,6 +224,7 @@ def main(argv=None) -> int:
     while True:
         try:
             mot_luot(may)
+            viec_chu_anh(may)
             if may == "codex":  # chỉ Codex vẽ được ảnh (image_gen của gói ChatGPT)
                 ve_anh_z2.mot_luot(call, codex_bin(), log)
         except LoiApp as exc:

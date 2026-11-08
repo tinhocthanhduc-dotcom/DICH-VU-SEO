@@ -25,7 +25,7 @@
   <figure id="a{{ a.id }}">
     <a href="/media/{{ a.id }}" target="_blank" rel="noopener"><img src="/media/{{ a.id }}" alt="{{ a.description }}" loading="lazy" {% if a.status == 'RETIRED' %}style="opacity:.45"{% endif %}></a>
     <figcaption>
-      <b>#{{ a.id }}</b>{% if a.size %} · {{ IMAGE_SIZES[a.size][0].split(' (')[0] }}{% endif %} · {{ ASSET_STATUSES[a.status] }}{% if a.expires_on %} · hết hạn {{ a.expires_on.strftime('%d/%m/%Y') }}{% endif %}
+      <b>#{{ a.id }}</b>{% if a.size %} · {{ size_name(a.size) }}{% endif %} · {{ ASSET_STATUSES[a.status] }}{% if a.expires_on %} · hết hạn {{ a.expires_on.strftime('%d/%m/%Y') }}{% endif %}
       {% if a.project_id %} · <a href="/xuong-anh/{{ a.project_id }}">phiếu</a>{% endif %}
       <details><summary>Mô tả, nhãn</summary>
         <form method="post" action="/thu-vien/{{ a.id }}/sua">

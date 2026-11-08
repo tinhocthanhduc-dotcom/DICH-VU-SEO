@@ -282,11 +282,16 @@ MEDIA_SOURCES = {"SAN_PHAM": "Sản phẩm trên web", "BAI_WEB": "Bài viết t
                  "TU_DO": "Chủ đề tự do"}
 # Làm lại một ảnh đang có trên web: ảnh đại diện, ảnh album sản phẩm, ảnh trong mô tả / trong bài.
 WEB_SLOTS = {"FEATURED": "Ảnh đại diện", "GALLERY": "Ảnh album", "INLINE": "Ảnh trong mô tả / trong bài"}
-# Mục đích đăng: gợi ý mẫu và cỡ.
+# Mục đích đăng (chỗ ảnh sẽ nằm): gợi ý cỡ (images.SIZES) và mẫu (studio.PURPOSE_TEMPLATE).
 MEDIA_PURPOSES = {
-    "FACEBOOK": ("Facebook / Zalo", ["VUONG", "DOC"]),
-    "GOOGLE": ("Google Business", ["NGANG"]),
+    "FACEBOOK": ("Bài Facebook / Zalo", ["VUONG", "DOC"]),
     "WEB": ("Ảnh đại diện bài web", ["NGANG"]),
+    "SAN_PHAM": ("Ảnh sản phẩm trên web", ["VUONG"]),
+    "BANNER": ("Banner web", ["BANNER"]),
+    "STORY": ("Story / Reels", ["STORY"]),
+    "BIA": ("Ảnh bìa Facebook / Zalo OA", ["BIA_FB"]),
+    "GOOGLE": ("Google Business", ["GBP"]),
+    "YOUTUBE": ("Ảnh bìa YouTube", ["YOUTUBE"]),
     "TAT_CA": ("Dùng nhiều nơi", ["VUONG", "DOC", "NGANG"]),
 }
 # Vòng đời phiếu làm ảnh. Duyệt xong thì ảnh vào Thư viện (Sẵn dùng), không phải duyệt lại khi dùng ở bài khác.
@@ -344,6 +349,13 @@ class MediaProject(Base):
     target_media_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # mã ảnh cũ trong WordPress
     replaced: Mapped[dict] = mapped_column(JSONB, default=dict)        # {media_id, src, at, by} khi đã thay
     batch: Mapped[str] = mapped_column(String(30), default="", index=True)  # mã lô khi làm hàng loạt
+    # Việc chữ của máy AI trên Z2 (một việc mỗi lúc): KE_HOACH = soạn chữ, chọn mẫu và ảnh; SOAT = xem ảnh ghép xong.
+    ai_task: Mapped[str] = mapped_column(String(10), default="")
+    ai_status: Mapped[str] = mapped_column(String(10), default="")      # QUEUED | RUNNING | FAILED | "" (không có việc)
+    ai_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ai_error: Mapped[str] = mapped_column(String(500), default="")
+    ai_tries: Mapped[int] = mapped_column(Integer, default=0)          # số lượt máy tự vẽ lại (tối đa studio_auto.MAX_TRIES)
+    qc: Mapped[dict] = mapped_column(JSONB, default=dict)              # kết quả AI soát ảnh {ok, note, at, by}
     history: Mapped[list] = mapped_column(JSONB, default=list)     # [{at, actor, action, note}]
     created_by: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -127,7 +127,7 @@ def test_lam_hang_loat_san_pham_den_thu_vien(browser, db, owner, khach):
 
 def test_chu_tu_do_chan_gia_va_sua_thi_bo_ban_thu(db, owner, khach):
     p = studio.create_project(db, owner, khach.id, "TU_DO", "Ưu đãi nạp mực dịp Tết", purpose="GOOGLE")
-    assert p.template == "UU_DAI" and p.sizes == ["NGANG"] and p.tag == "Ưu đãi"
+    assert p.template == "UU_DAI" and p.sizes == ["GBP"] and p.tag == "Ưu đãi"
     with pytest.raises(BusinessError) as e:
         studio.update_project(db, owner, p.id, {"headline": "Nạp mực chỉ 99k", "sizes": ["NGANG"]})
     assert e.value.code == "PRICE_IN_IMAGE"
@@ -141,7 +141,7 @@ def test_chu_tu_do_chan_gia_va_sua_thi_bo_ban_thu(db, owner, khach):
     with pytest.raises(BusinessError):
         studio.team_approve(db, owner, p.id)
     checks = dict((m, k) for k, m in studio.checks(p))
-    assert checks["Chưa ghép thử"] == "warn" and checks["Có màu thương hiệu"] == "ok"
+    assert checks["Chưa có ảnh ghép thử"] == "warn" and checks["Có màu thương hiệu"] == "ok"
     db.rollback()
 
 
@@ -204,7 +204,7 @@ def test_trang_xuong_anh_hien_duoc(browser, db, owner, khach):
     pid = int(r.headers["location"].rsplit("/", 1)[1])
     page = f"/xuong-anh/{pid}"
     text = browser.get(page).text
-    assert "Chốt chữ trước khi ghép" in text and "Thông báo nghỉ lễ" in text
+    assert "Chữ trên ảnh" in text and "Đổi chỗ đăng" in text and "Thông báo nghỉ lễ" in text
     r = browser.submit(f"/xuong-anh/{pid}/luu", {"template": "UU_DAI", "sizes": ["VUONG"], "headline": "Gọi trong 30 phút",
                                                  "action": "preview"}, page=page)
     assert r.status_code == 400 and "phút" in r.text
@@ -335,7 +335,8 @@ def test_bai_tren_web_anh_dai_dien_va_anh_trong_bai(browser, db, owner, khach):
 
     # Làm ảnh mới (mạng xã hội) từ bài, không thay gì trên web.
     r = studio.create_from_web(db, owner, khach.id, "POST", "7", http=http)
-    assert not r.target_kind and r.template == "MEO" and not r.photo1
+    # Máy tự lấy ảnh đại diện cũ của bài (đã nằm trong Thư viện) và giao AI soạn chữ.
+    assert not r.target_kind and r.template == "MEO" and r.photo1 and r.ai_task == "KE_HOACH"
 
 
 def _duyet(db, owner, p):
@@ -432,7 +433,7 @@ def test_trang_anh_tren_web_co_nut_them_va_thay(browser, db, owner, khach, monke
     assert r.status_code == 303, r.text
     pid = int(r.headers["location"].split("#")[0].rsplit("/", 1)[1])
     text = browser.get(f"/xuong-anh/{pid}").text
-    assert "Thêm: Ảnh đại diện" in text and "Nhóm duyệt" in text
+    assert "Sẽ thêm: ảnh đại diện" in text and "Nhóm duyệt" in text
     # Bài đã có ảnh đại diện mà vẫn bấm thêm (trang cũ): báo lỗi trên trang ảnh, không tạo phiếu.
     web.post["featured_media"] = 40
     r = browser.submit("/xuong-anh/web/tao", form, page=page)

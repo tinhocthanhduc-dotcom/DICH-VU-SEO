@@ -114,7 +114,7 @@
     <figure>
       <a href="/anh/{{ im.id }}" target="_blank" rel="noopener"><img src="/anh/{{ im.id }}" alt="{{ im.headline }}" loading="lazy"></a>
       <figcaption>
-        <b>{{ IMAGE_TEMPLATES[im.template][0] }}</b> · {{ IMAGE_SIZES[im.size][0].split(' (')[0] }}
+        <b>{{ IMAGE_TEMPLATES[im.template][0] }}</b> · {{ size_name(im.size) }}
         <div class="actions wrap">
           {% if can_download(item) %}<a class="button" href="/anh/{{ im.id }}/tai">Tải về để đăng</a>{% endif %}
           {% if editable %}<form method="post" action="/anh/{{ im.id }}/xoa"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Xóa</button></form>{% endif %}
@@ -149,7 +149,7 @@
     </label>
     <div class="wide">Cỡ ảnh (chọn nhiều cỡ được)
       {% for k, v in IMAGE_SIZES.items() %}
-      <label class="check"><input type="checkbox" name="sizes" value="{{ k }}" {% if k == ('NGANG' if item.channel == 'WEB' else 'VUONG') %}checked{% endif %}> {{ v[0] }}</label>
+      <label class="check"><input type="checkbox" name="sizes" value="{{ k }}" {% if k == ('NGANG' if item.channel == 'WEB' else 'VUONG') %}checked{% endif %}> {{ size_name(k) }}</label>
       {% endfor %}
     </div>
     <label class="wide">Dòng chữ lớn (tên sản phẩm, tên lỗi, tiêu đề) <input name="headline" maxlength="200" value="{{ f.headline or item.title }}"></label>
@@ -160,7 +160,7 @@
     <label>Ảnh 2 (chỉ mẫu Trước và sau: ảnh sau khi sửa) <input type="file" name="photo2" accept="image/jpeg,image/png,image/webp"></label>
     {% if item.images %}
     <label class="wide">Hoặc dùng lại ảnh chụp đã tải (để đổi chữ, đổi mẫu, thêm cỡ)
-      <select name="reuse_from"><option value="">Không, dùng ảnh vừa chọn ở trên</option>{% for im in item.images if im.photo1 %}<option value="{{ im.id }}">Ảnh chụp của: {{ im.headline[:60] }} ({{ IMAGE_SIZES[im.size][0].split(' (')[0] }})</option>{% endfor %}</select>
+      <select name="reuse_from"><option value="">Không, dùng ảnh vừa chọn ở trên</option>{% for im in item.images if im.photo1 %}<option value="{{ im.id }}">Ảnh chụp của: {{ im.headline[:60] }} ({{ size_name(im.size) }})</option>{% endfor %}</select>
     </label>
     {% endif %}
     <label class="wide">Dặn Codex khi vẽ (không bắt buộc) <input name="note" maxlength="300" value="{{ f.note or '' }}" placeholder="Ví dụ: cảnh văn phòng nhỏ, máy in laser trắng đen, có người đang lấy giấy"></label>

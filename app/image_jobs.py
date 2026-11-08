@@ -22,7 +22,23 @@ WORKER = "codex-anh-z2"
 STUCK_MINUTES = 30  # đang vẽ quá lâu (Codex chết giữa chừng) thì đưa lại vào hàng chờ
 # Mẫu dùng được ảnh nền vẽ: ảnh Sản phẩm và Trước/Sau phải là ảnh chụp thật, không để AI vẽ.
 DRAWABLE = ("MEO", "UU_DAI", "GIU_NGUYEN")
-_RATIO = {"VUONG": "khổ vuông 1:1", "DOC": "khổ dọc 4:5", "NGANG": "khổ ngang 16:9"}
+
+
+def ratio_text(size: str) -> str:
+    """Khổ ảnh nói cho Codex: vuông / ngang / dọc, ảnh rất dài (banner) thì dặn chừa khoảng hai đầu để cắt."""
+    from .images import size_dims
+    w, h = size_dims(size) or (1080, 1080)
+    r = w / h
+    if 0.9 <= r <= 1.1:
+        return "khổ vuông 1:1"
+    if r > 2.2:
+        return (f"khổ ngang 16:9 (ảnh sẽ được cắt thành dải ngang rất dài {w}×{h}: đặt chủ thể ngay giữa theo chiều"
+                " dọc, trên dưới để trống, cảnh trải rộng theo chiều ngang)")
+    if r > 1.1:
+        return "khổ ngang 16:9"
+    if r < 0.65:
+        return f"khổ dọc 9:16 ({w}×{h}, chủ thể ở giữa)"
+    return "khổ dọc 4:5"
 
 
 def _outline(body: str, limit: int = 1200) -> str:
@@ -44,7 +60,7 @@ def build_project_prompt(project, job: ImageJob) -> str:
 
 def _prompt(client, title: str, outline: str, job: ImageJob) -> str:
     brand = client.brand or BrandProfile()
-    ratio = _RATIO[job.sizes[0]] if job.sizes else _RATIO["VUONG"]
+    ratio = ratio_text(job.sizes[0] if job.sizes else "VUONG")
     parts = [
         f"Dùng công cụ tạo ảnh image_gen vẽ đúng 1 ảnh, {ratio}, làm ảnh nền cho bài đăng của doanh nghiệp dưới đây.",
         f"Doanh nghiệp: {client.name}" + (f" ({client.industry})" if client.industry else "")
@@ -256,6 +272,8 @@ def _submit_project(session: Session, job: ImageJob, image_b64: str) -> int:
     session.delete(job)
     made = render_preview(session, p, "Codex (Z2)")
     _log(p, "Codex (Z2)", f"Vẽ ảnh nền xong, ghép thử {len(made)} cỡ")
+    from .studio_auto import after_draw
+    after_draw(p)  # AI soát lại ảnh vừa vẽ, lỗi thì tự vẽ lại
     session.commit()
     return len(made)
 
@@ -297,7 +315,10 @@ def fail(session: Session, job_id: int, reason: str) -> None:
     if item is None:
         from .models import MediaProject
         from .studio import _log
-        _log(session.get(MediaProject, job.project_id), "Codex (Z2)", "Không vẽ được ảnh", job.error)
+        from .studio_auto import retry_failed_draw
+        p = session.get(MediaProject, job.project_id)
+        _log(p, "Codex (Z2)", "Không vẽ được ảnh", job.error)
+        retry_failed_draw(p, job)
     else:
         _event(item, "Codex (Z2)", "Không vẽ được ảnh", job.error)
     session.commit()

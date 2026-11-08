@@ -15,7 +15,8 @@ from . import checked_form, templates, web_user
 from .content_views import _item_page
 
 router = APIRouter(include_in_schema=False)
-templates.env.globals.update(IMAGE_TEMPLATES=image_svc.TEMPLATES, IMAGE_SIZES=image_svc.SIZES,
+templates.env.globals.update(IMAGE_TEMPLATES=image_svc.TEMPLATES, IMAGE_SIZES=image_svc.SIZES, size_name=image_svc.size_name,
+                             SIZE_GROUPS=image_svc.SIZE_GROUPS,
                              IMAGE_DRAWABLE=job_svc.DRAWABLE, image_worker_note=job_svc.worker_note,
                              can_download=image_svc.can_download)
 
