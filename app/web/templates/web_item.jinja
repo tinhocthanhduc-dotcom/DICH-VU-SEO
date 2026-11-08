@@ -1,12 +1,48 @@
 {% extends "base.jinja" %}
 {% block title %}Ảnh: {{ item.name }}{% endblock %}
+{% macro hidden(slot, src='') %}
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="client_id" value="{{ client.id }}">
+  <input type="hidden" name="kind" value="{{ item.kind }}"><input type="hidden" name="item_id" value="{{ item.id }}">
+  <input type="hidden" name="slot" value="{{ slot }}"><input type="hidden" name="src" value="{{ src }}">
+{% endmacro %}
+{% macro pick(slot, src, mode, label) %}
+<details class="pick">
+  <summary class="button {{ 'secondary-btn' if mode == 'THAY' }}">{{ label }}</summary>
+  <form method="post" action="/xuong-anh/web/tao" enctype="multipart/form-data" class="pick-form">
+    {{ hidden(slot, src) }}<input type="hidden" name="mode" value="{{ mode }}">
+    <label class="check"><input type="radio" name="nguon" value="MAY" checked> Tải ảnh lên từ máy</label>
+    <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" onchange="this.form.nguon.value='MAY'">
+    <label class="check"><input type="radio" name="nguon" value="THU_VIEN"> Chọn từ Thư viện</label>
+    {% if lib %}<div class="lib-pick">{% for a in lib[:40] %}
+      <label title="#{{ a.id }} {{ (a.headline or a.description)[:80] }}"><input type="radio" name="asset_id" value="{{ a.id }}" onchange="this.form.nguon.value='THU_VIEN'"><img src="/media/{{ a.id }}" alt="" loading="lazy"></label>
+    {% endfor %}</div>{% else %}<p class="muted">Thư viện của khách chưa có ảnh.</p>{% endif %}
+    <label class="check"><input type="radio" name="nguon" value="AI"> Nhờ AI vẽ (Codex trên Z2, 2–5 phút)</label>
+    <input name="note" maxlength="300" placeholder="Dặn AI vẽ gì, ví dụ: máy in HP trắng trên bàn văn phòng" oninput="this.form.nguon.value='AI'">
+    <label class="check"><input type="radio" name="nguon" value=""> Chọn ảnh sau, ở trang phiếu</label>
+    <button>Tạo phiếu</button>
+    <p class="muted">Ảnh đặt vừa khung, không thêm chữ. Duyệt xong (nhóm rồi khách) mới đưa lên web, hoàn tác được.</p>
+  </form>
+</details>
+{% endmacro %}
 {% block content %}
+<style>
+  .pick { display: inline-block; margin-top: .4rem; }
+  .pick > summary { list-style: none; cursor: pointer; display: inline-block; }
+  .pick > summary::-webkit-details-marker { display: none; }
+  .pick-form { display: grid; gap: .35rem; margin-top: .5rem; padding: .75rem; border: 1px solid var(--line); border-radius: 8px; max-width: 420px; background: #fff; }
+  .lib-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; max-height: 220px; overflow: auto; }
+  .lib-pick label { position: relative; display: block; }
+  .lib-pick input { position: absolute; top: 4px; left: 4px; }
+  .lib-pick img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; border: 1px solid var(--line); }
+  .web-actions { display: flex; flex-wrap: wrap; gap: .4rem; align-items: flex-start; }
+</style>
 <p class="crumb"><a href="/xuong-anh?khach={{ client.id }}">Xưởng ảnh</a> › {{ client.code }} {{ client.name }} › {{ WEB_KINDS[item.kind] }} trên web</p>
 <div class="head">
   <h1>{{ item.name }}</h1>
   {% if item.url %}<a class="button secondary" href="{{ item.url }}" target="_blank" rel="noopener">Mở trên web</a>{% endif %}
 </div>
-<p class="muted">Mọi ảnh của {{ WEB_KINDS[item.kind] | lower }} này trên web. Bấm "Làm lại ảnh này" để ghép theo khung thương hiệu; duyệt xong (nhóm rồi khách) mới thay lên đúng chỗ, hoàn tác được.</p>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<p class="muted">Mọi ảnh của {{ WEB_KINDS[item.kind] | lower }} này trên web. "Làm lại ảnh này": ghép ảnh cũ theo khung thương hiệu. "Thay bằng ảnh khác" và "Thêm ảnh": lấy ảnh từ máy, từ Thư viện, hoặc nhờ AI vẽ. Duyệt xong (nhóm rồi khách) mới đưa lên đúng chỗ, hoàn tác được.</p>
 
 {% for slot, label in WEB_SLOTS.items() %}
 {% set imgs = item.images | selectattr('slot', 'equalto', slot) | list %}
@@ -22,16 +58,21 @@
         {% for p in im.projects[:3] %}
           <a href="/xuong-anh/{{ p.id }}">Phiếu #{{ p.id }}</a>: {{ 'Đã thay lên web' if p.replaced else MEDIA_STATUSES[p.status] }}<br>
         {% endfor %}
-        <form method="post" action="/xuong-anh/web/tao">
-          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="client_id" value="{{ client.id }}">
-          <input type="hidden" name="kind" value="{{ item.kind }}"><input type="hidden" name="item_id" value="{{ item.id }}">
-          <input type="hidden" name="slot" value="{{ slot }}"><input type="hidden" name="src" value="{{ im.src }}">
-          <button class="secondary-btn">Làm lại ảnh này</button>
-        </form>
+        <div class="web-actions">
+          <form method="post" action="/xuong-anh/web/tao">{{ hidden(slot, im.src) }}<button class="secondary-btn">Làm lại ảnh này</button></form>
+          {{ pick(slot, im.src, 'THAY', 'Thay bằng ảnh khác') }}
+        </div>
       </figcaption>
     </figure>
   {% endfor %}</div>
-  {% else %}<p class="muted">Không có ảnh.</p>{% endif %}
+  {% else %}<p class="muted">Chưa có ảnh.</p>{% endif %}
+  {% for p in item.adding[slot] %}
+    <p><a href="/xuong-anh/{{ p.id }}">Phiếu #{{ p.id }}</a> thêm {{ label | lower }}: {{ MEDIA_STATUSES[p.status] }}</p>
+  {% endfor %}
+  {% if item.can_add[slot] %}
+    {{ pick(slot, '', 'THEM', 'Thêm ảnh đại diện' if slot == 'FEATURED' else 'Thêm ảnh vào album') }}
+  {% elif slot == 'GALLERY' and not imgs %}<p class="muted">Thêm ảnh đại diện trước rồi mới thêm ảnh album.</p>
+  {% endif %}
 </section>
 {% endif %}
 {% endfor %}

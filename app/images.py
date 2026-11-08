@@ -29,8 +29,10 @@ TEMPLATES = {
     "UU_DAI": ("Ưu đãi / thông báo", "Nền màu thương hiệu, chữ lớn, hotline nổi bật; ảnh không bắt buộc", 0, "Ưu đãi"),
     "CHI_LOGO": ("Chỉ logo (ảnh web)", "Ảnh gốc trên nền trắng, logo nhỏ ở góc, không có chữ: ảnh đại diện, album, "
                  "ảnh trong bài trên web", 1, ""),
+    "GIU_NGUYEN": ("Giữ nguyên ảnh (ảnh web)", "Ảnh gốc đặt vừa khung trên nền trắng, không logo, không chữ: dùng khi "
+                   "thay hoặc thêm ảnh trên web bằng ảnh có sẵn", 1, ""),
 }
-NO_TEXT = {"CHI_LOGO"}  # mẫu không có chữ: không bắt buộc dòng chữ lớn
+NO_TEXT = {"CHI_LOGO", "GIU_NGUYEN"}  # mẫu không có chữ: không bắt buộc dòng chữ lớn
 SIZES = {
     "VUONG": ("Vuông 1080×1080 (Facebook, Zalo)", 1080, 1080),
     "DOC": ("Dọc 1080×1350 (Facebook, Instagram)", 1080, 1350),

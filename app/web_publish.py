@@ -206,6 +206,49 @@ class WordPress:
         self._call("PUT", path, json={"description": swap_inline(str(p.get("description") or ""), old_src,
                                                                  old_media_id, new)})
 
+    def add_image(self, kind: str, item_id: str, slot: str, new: dict) -> None:
+        """Thêm ảnh vào mục đang thiếu: ảnh đại diện (bài, sản phẩm) hoặc cuối album sản phẩm."""
+        if kind == "POST":
+            if slot != "FEATURED":
+                raise BusinessError("CANNOT_ADD", "Bài viết chỉ thêm được ảnh đại diện.")
+            path = f"wp/v2/posts/{int(item_id)}"
+            if int(self._call("GET", path, params={"context": "edit"}).get("featured_media") or 0):
+                raise BusinessError("WEB_CHANGED", "Bài đã có ảnh đại diện (ai đó vừa đặt trên web). "
+                                                   "Mở lại trang ảnh rồi chọn \"Thay bằng ảnh khác\".")
+            self._call("POST", path, json={"featured_media": int(new["id"])})
+            return
+        path = f"wc/v3/products/{int(item_id)}"
+        imgs = [{"id": int(im["id"])} for im in self._call("GET", path, params={"context": "edit"}).get("images") or []
+                if im.get("id")]
+        if slot == "FEATURED":
+            if imgs:
+                raise BusinessError("WEB_CHANGED", "Sản phẩm đã có ảnh đại diện (ai đó vừa đặt trên web). "
+                                                   "Mở lại trang ảnh rồi chọn \"Thay bằng ảnh khác\".")
+            imgs = [{"id": int(new["id"])}]
+        elif slot == "GALLERY":
+            if not imgs:
+                raise BusinessError("NO_FEATURED", "Sản phẩm chưa có ảnh đại diện: thêm ảnh đại diện trước.")
+            imgs.append({"id": int(new["id"])})
+        else:
+            raise BusinessError("CANNOT_ADD", "Chỉ thêm được ảnh đại diện hoặc ảnh album.")
+        self._call("PUT", path, json={"images": imgs})
+
+    def remove_image(self, kind: str, item_id: str, slot: str, media_id: int) -> None:
+        """Hoàn tác thêm ảnh: gỡ ảnh đã thêm ra khỏi bài / sản phẩm (ảnh vẫn nằm trong thư viện WordPress)."""
+        if kind == "POST":
+            path = f"wp/v2/posts/{int(item_id)}"
+            if int(self._call("GET", path, params={"context": "edit"}).get("featured_media") or 0) != int(media_id):
+                raise BusinessError("WEB_CHANGED", "Ảnh đại diện trên web đã bị đổi sau khi thêm, sửa tay trong wp-admin.")
+            self._call("POST", path, json={"featured_media": 0})
+            return
+        path = f"wc/v3/products/{int(item_id)}"
+        imgs = [{"id": int(im["id"])} for im in self._call("GET", path, params={"context": "edit"}).get("images") or []
+                if im.get("id")]
+        keep = [im for im in imgs if im["id"] != int(media_id)]
+        if len(keep) == len(imgs):
+            raise BusinessError("WEB_CHANGED", "Ảnh đã thêm không còn trong sản phẩm (ai đó đã sửa trên web).")
+        self._call("PUT", path, json={"images": keep})
+
 
 _IMG = re.compile(r"<img\b[^>]*>", re.I)
 _SRC = re.compile(r"""\bsrc\s*=\s*["']([^"']+)["']""", re.I)

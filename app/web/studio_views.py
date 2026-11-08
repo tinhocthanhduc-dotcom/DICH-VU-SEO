@@ -137,17 +137,35 @@ async def studio_send(request: Request, user: User = Depends(web_user), session:
 @router.get("/xuong-anh/web/{kind}/{item_id}", response_class=HTMLResponse)
 def web_item(request: Request, kind: str, item_id: str, khach: str = "", user: User = Depends(web_user),
              session: Session = Depends(get_session)):
-    client = client_svc.get_client(session, user, _int(khach) or 0)
+    return _web_item_page(request, session, user, _int(khach) or 0, kind, item_id)
+
+
+def _web_item_page(request, session, user, client_id, kind, item_id, error: str = ""):
+    client = client_svc.get_client(session, user, client_id)
     data = studio.web_item(session, user, client.id, kind, item_id)
-    return render(request, "web_item.jinja", user, client=client, item=data, WEB_KINDS=studio.WEB_KINDS)
+    return render(request, "web_item.jinja", user, http_status=400 if error else 200, client=client, item=data,
+                  WEB_KINDS=studio.WEB_KINDS, lib=studio.raw_choices(session, client.id), error=error)
 
 
 @router.post("/xuong-anh/web/tao")
 async def web_create(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
-    form = await form_data(request)
-    p = studio.create_from_web(session, user, _int(form.get("client_id")) or 0, form.get("kind", ""),
-                               form.get("item_id", ""), form.get("slot", ""), form.get("src", ""))
-    return _back(f"/xuong-anh/{p.id}")
+    """Làm lại / thay / thêm ảnh trên web. Thay, thêm: ảnh lấy từ máy, từ Thư viện, hoặc nhờ AI vẽ trên Z2."""
+    form = await checked_form(request)
+    f = {k: v for k, v in form.items() if isinstance(v, str)}
+    client_id, kind, item_id = _int(f.get("client_id")) or 0, f.get("kind", ""), f.get("item_id", "")
+    source = f.get("nguon", "")
+    try:
+        p = studio.create_from_web(session, user, client_id, kind, item_id, f.get("slot", ""), f.get("src", ""),
+                                   mode=f.get("mode", "LAM_LAI"),
+                                   photo=await _file(form, "photo") if source == "MAY" else None,
+                                   asset_id=_int(f.get("asset_id")) if source == "THU_VIEN" else None,
+                                   ai=source == "AI", note=f.get("note", ""))
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _web_item_page(request, session, user, client_id, kind, item_id, e.message)
+    return _back(f"/xuong-anh/{p.id}" + ("#ket-qua" if source else ""))
 
 
 # ---------- Một phiếu ----------

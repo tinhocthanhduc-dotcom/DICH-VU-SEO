@@ -382,7 +382,13 @@ def _chi_logo(d: Design, canvas: Image.Image, draw, primary, accent):
     _logo(canvas, draw, d, pad, H - pad - lh, lh, W * 0.32)
 
 
-LAYOUTS = {"CHI_LOGO": _chi_logo, "SAN_PHAM": _san_pham, "TRUOC_SAU": _truoc_sau, "MEO": _meo, "UU_DAI": _uu_dai}
+def _giu_nguyen(d: Design, canvas: Image.Image, draw, primary, accent):
+    """Ảnh gốc đặt vừa khung trên nền trắng, không thêm gì: thay / thêm ảnh trên web bằng ảnh có sẵn hoặc AI vẽ."""
+    if d.photo1 is not None:
+        canvas.paste(contain(d.photo1, d.width, d.height), (0, 0))
+
+
+LAYOUTS = {"CHI_LOGO": _chi_logo, "GIU_NGUYEN": _giu_nguyen, "SAN_PHAM": _san_pham, "TRUOC_SAU": _truoc_sau, "MEO": _meo, "UU_DAI": _uu_dai}
 
 
 def render(d: Design) -> Image.Image:
