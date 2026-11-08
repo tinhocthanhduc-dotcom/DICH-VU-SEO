@@ -58,6 +58,7 @@ class Client(Base):
     notes: Mapped[str] = mapped_column(Text, default="")
     ai_writer: Mapped[str] = mapped_column(String(10), default="CODEX")   # máy viết mặc định của khách
     auto_write: Mapped[bool] = mapped_column(Boolean, default=True)      # bài mới tự vào hàng chờ viết
+    weekly_posts: Mapped[int] = mapped_column(Integer, default=0)        # tự lập lịch: số bài web mỗi tuần, 0 là tắt
     web_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # lần lấy bài từ web
     web_sync_error: Mapped[str] = mapped_column(Text, default="")
     gsc_site: Mapped[str] = mapped_column(String(300), default="")    # Search Console: sc-domain:abc.vn hoặc https://abc.vn/

@@ -12,6 +12,7 @@ from .errors import BusinessError
 from .models import CLIENT_STATUSES, PACKAGES, WRITERS, BrandProfile, Client, ClientMember, User
 
 _HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
+MAX_WEEKLY_POSTS = 14  # tự lập lịch tối đa 2 bài một ngày
 
 
 def plain(s: str) -> str:
@@ -67,6 +68,7 @@ class ClientInput:
     notes: str = ""
     ai_writer: str = "CODEX"
     auto_write: str = "1"
+    weekly_posts: str = "0"
 
     def clean(self) -> dict:
         name = self.name.strip()
@@ -84,6 +86,9 @@ class ClientInput:
         fee_raw = re.sub(r"[.,\s]", "", self.monthly_fee or "")
         if fee_raw and not fee_raw.isdigit():
             raise BusinessError("BAD_FEE", "Phí hằng tháng chỉ gồm chữ số, ví dụ 5.000.000.")
+        weekly = str(self.weekly_posts or "0").strip()
+        if not weekly.isdigit() or int(weekly) > MAX_WEEKLY_POSTS:
+            raise BusinessError("BAD_WEEKLY", f"Số bài mỗi tuần từ 0 đến {MAX_WEEKLY_POSTS}.")
         start = _date(self.contract_start, "ngày bắt đầu")
         end = _date(self.contract_end, "ngày kết thúc")
         if start and end and end < start:
@@ -92,7 +97,8 @@ class ClientInput:
                     phone=self.phone.strip(), email=self.email.strip(), address=self.address.strip(),
                     status=self.status, package=self.package, monthly_fee=int(fee_raw) if fee_raw else None,
                     contract_start=start, contract_end=end, notes=self.notes.strip(),
-                    ai_writer=self.ai_writer, auto_write=str(self.auto_write).lower() in ("1", "on", "true"))
+                    ai_writer=self.ai_writer, auto_write=str(self.auto_write).lower() in ("1", "on", "true"),
+                    weekly_posts=int(weekly))
 
 
 def _date(value: str, label: str) -> date | None:

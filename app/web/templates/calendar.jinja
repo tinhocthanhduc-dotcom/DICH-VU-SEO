@@ -16,6 +16,18 @@
   <button>Thêm bài</button>
 </form>
 
+{% if user.is_owner %}
+<form method="post" action="/khach-hang/{{ client.id }}/lap-lich-tuan" class="card filters">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if client.weekly_posts %}
+  <span>Tự lập lịch: {{ client.weekly_posts }} bài web mỗi tuần, n8n chạy sáng Thứ 2 cho tuần sau.</span>
+  <button class="secondary-btn">Lập lịch tuần sau ngay</button>
+  {% else %}
+  <span class="muted">Tự lập lịch đang tắt. Bật ở <a href="/khach-hang/{{ client.id }}/sua">Sửa thông tin khách</a> (số bài web mỗi tuần).</span>
+  {% endif %}
+</form>
+{% endif %}
+
 {% macro rows_table(items) %}
 <div class="table-wrap">
 <table>
