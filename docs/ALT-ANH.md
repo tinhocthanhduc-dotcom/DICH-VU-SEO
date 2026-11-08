@@ -49,4 +49,4 @@ select id, file_name, applied->>'old_alt' as cu, alt as moi, applied->>'at' as l
 from image_alts where status = 'DA_SUA' order by applied->>'at' desc;
 ```
 
-Code: `app/alt_seo.py`, `app/alt_api.py`, migration `0017`.
+Code: `app/alt_seo.py`, `app/alt_api.py`, migration `0018`.

@@ -1,14 +1,14 @@
 """Alt ảnh chuẩn SEO: ảnh trên web khách, alt hiện tại, alt máy AI trên Z2 viết và ghi lên web (giữ alt cũ để hoàn tác).
 
-Revision ID: 0017
-Revises: 0016
+Revision ID: 0018
+Revises: 0017
 """
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
-revision = "0017"
-down_revision = "0016"
+revision = "0018"
+down_revision = "0017"
 branch_labels = None
 depends_on = None
 
