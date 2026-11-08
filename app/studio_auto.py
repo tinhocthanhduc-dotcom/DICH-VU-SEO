@@ -24,7 +24,11 @@ from .models import MEDIA_PURPOSES, BrandProfile, ImageJob, MediaAsset, MediaPro
 MAX_TRIES = 2         # máy tự vẽ lại tối đa chừng này lượt (khi AI soát thấy lỗi hoặc Codex vẽ hỏng), quá thì báo người
 STUCK_MINUTES = 20    # việc chữ đang chạy quá lâu (máy chết giữa chừng) thì đưa lại hàng chờ
 TEXT_TEMPLATES = [t for t in TEMPLATES if t not in NO_TEXT]
-DRAWABLE = ("MEO", "UU_DAI", "GIU_NGUYEN")  # mẫu dùng được ảnh nền AI vẽ (giống image_jobs.DRAWABLE)
+DRAWABLE = ("MEO", "UU_DAI", "GIU_NGUYEN", "SP_NEN")  # mẫu dùng được ảnh AI vẽ (giống image_jobs.DRAWABLE)
+PRODUCT_LOCK = ("SAN_PHAM", "CHI_LOGO", "SP_NEN")    # ảnh 1 là sản phẩm thật: AI không vẽ, không thay bằng ảnh món khác
+# Ảnh sản phẩm đi chỗ đăng nào thì dùng mẫu nào: khổ dài (banner, bìa, story, YouTube) đặt sản phẩm lên nền AI.
+PRODUCT_TEMPLATE = {"SAN_PHAM": "CHI_LOGO", "BANNER": "SP_NEN", "BIA": "SP_NEN", "STORY": "SP_NEN",
+                    "YOUTUBE": "SP_NEN"}
 AI_TASKS = {"KE_HOACH": "soạn chữ và chọn ảnh", "SOAT": "soát ảnh"}
 # Chỗ đăng → mẫu nên dùng (khi nguồn là sản phẩm thì ưu tiên mẫu Sản phẩm cho ảnh mạng xã hội).
 PURPOSE_TEMPLATE = {"FACEBOOK": "MEO", "WEB": "MEO", "SAN_PHAM": "CHI_LOGO", "BANNER": "UU_DAI", "STORY": "MEO",
@@ -48,8 +52,8 @@ def default_template(source_type: str, title: str, purpose: str) -> str:
     low = title.lower()
     if "ưu đãi" in low or "khuyến mãi" in low or "giảm giá" in low:
         return "UU_DAI"
-    if source_type == "SAN_PHAM" and purpose in ("FACEBOOK", "STORY", "GOOGLE", "TAT_CA"):
-        return "SAN_PHAM"
+    if source_type == "SAN_PHAM":
+        return PRODUCT_TEMPLATE.get(purpose, "SAN_PHAM")
     return PURPOSE_TEMPLATE.get(purpose, "MEO")
 
 
@@ -130,7 +134,7 @@ def autoplan(session: Session, p: MediaProject, actor: str = "Máy") -> None:
     session.flush()
     # Sản phẩm cụ thể thì không lấy ảnh của món khác trong Thư viện (giữ đúng hàng thật).
     if not p.photo1 and TEMPLATES[p.template][2] <= 1 and p.source_type != "SAN_PHAM" \
-            and p.template not in ("SAN_PHAM", "CHI_LOGO"):
+            and p.template not in PRODUCT_LOCK:
         hit = pick_photo(session, p)
         if hit is not None:
             p.photo1 = hit.file
@@ -138,7 +142,10 @@ def autoplan(session: Session, p: MediaProject, actor: str = "Máy") -> None:
     if p.template in TEXT_TEMPLATES:
         queue_ai(p, "KE_HOACH")
         _log(p, "Máy", "Giao AI trên Z2 soạn chữ và chọn ảnh")
-    elif not p.photo1 and p.template in DRAWABLE:
+    if p.template == "SP_NEN":
+        if p.photo1 and not p.background:  # có ảnh sản phẩm thật: nhờ vẽ nền luôn, khỏi đợi AI soạn chữ
+            queue_draw(p, "Máy")
+    elif p.template not in TEXT_TEMPLATES and not p.photo1 and p.template in DRAWABLE:
         queue_draw(p, "Máy")
     _try_render(session, p, "Máy")
 
@@ -162,7 +169,8 @@ def _brand_lines(p: MediaProject) -> list[str]:
 
 def plan_prompt(session: Session, p: MediaProject) -> str:
     from .image_jobs import _outline
-    choices = PURPOSE_CHOICES.get(p.purpose, [t for t in TEXT_TEMPLATES if t != "TRUOC_SAU"])
+    choices = PURPOSE_CHOICES.get(p.purpose, [t for t in TEXT_TEMPLATES if t != "TRUOC_SAU"
+                                              and (t != "SP_NEN" or p.source_type == "SAN_PHAM")])
     if p.template not in choices:
         choices = [p.template] + choices
     lib = candidates(session, p)
@@ -187,7 +195,8 @@ def plan_prompt(session: Session, p: MediaProject) -> str:
         " chữ nhỏ tối đa 90 ký tự hoặc để trống; nhãn tối đa 20 ký tự hoặc để trống. Không ghi giá tiền, không hứa"
         " \"... phút\", không bịa ưu đãi không có trong nguồn.",
         "Bài kỹ thuật cụ thể (thay linh kiện, sửa lỗi, mã máy) thì ưu tiên ảnh chụp thật; chỉ cho AI vẽ cảnh chung"
-        " (văn phòng, người dùng máy, cửa hàng). Ảnh sản phẩm thì không vẽ.",
+        " (văn phòng, người dùng máy, cửa hàng). Sản phẩm cụ thể thì KHÔNG vẽ sản phẩm: dùng mẫu SAN_PHAM (nền trắng)"
+        " hoặc SP_NEN (ảnh sản phẩm thật ghép lên nền AI vẽ; \"ve\" lúc đó nghĩa là chỉ vẽ nền).",
         'Mẫu JSON: {"mau": "MEO", "chu_lon": "...", "chu_nho": "...", "nhan": "...", '
         '"anh": "giu" hoặc "ve" hoặc mã ảnh Thư viện, "mo_ta_ve": "nếu anh = ve: tả cảnh cần vẽ, 1-2 câu"}',
     ]
@@ -215,7 +224,9 @@ def qc_prompt(p: MediaProject, file_name: str) -> str:
         f"Ảnh của {p.client.name}, dùng cho {MEDIA_PURPOSES.get(p.purpose, ('',))[0]}, chủ đề: {p.source_title}.{text}",
         "Không đạt nếu có một trong các lỗi: chữ, số, logo hay watermark lạ do AI vẽ ra (ngoài chữ máy chèn và logo"
         " góc ảnh); máy in, linh kiện, đồ vật hoặc người bị méo, thừa thiếu bộ phận, sai hình dạng; cảnh không hợp chủ"
-        " đề; chữ máy chèn bị che hoặc khó đọc.",
+        " đề; chữ máy chèn bị che hoặc khó đọc."
+        + (" Sản phẩm ghép vào là ảnh chụp thật: không đạt nếu sản phẩm bị cắt cụt, còn sót nền cũ quanh viền,"
+           " lơ lửng sai phối cảnh, hoặc nền AI có vẽ thêm máy in / hộp mực khác." if p.template in PRODUCT_LOCK else ""),
         'Trả về đúng một dòng JSON: {"dat": true hoặc false, "loi": "lỗi thấy được, ngắn gọn, để trống nếu đạt",'
         ' "dan_ve_lai": "dặn AI vẽ lại thế nào để tránh lỗi"}',
     ])
@@ -328,10 +339,12 @@ def apply_plan(session: Session, p: MediaProject, data: dict, actor: str) -> dic
     drew = None
     if pick.isdigit():
         a = session.get(MediaAsset, int(pick))
-        if a is not None and a.client_id == p.client_id and a.kind == "GOC" and a.status == "READY":
+        if a is not None and a.client_id == p.client_id and a.kind == "GOC" and a.status == "READY" \
+                and not (p.source_type == "SAN_PHAM" and p.photo1):  # khóa sản phẩm: không đổi sang ảnh món khác
             p.photo1 = a.file
     elif pick == "ve" and p.template in DRAWABLE:
-        p.photo1 = "" if p.template != "GIU_NGUYEN" else p.photo1
+        if p.template not in ("GIU_NGUYEN", "SP_NEN"):  # SP_NEN: chỉ vẽ nền, giữ ảnh sản phẩm thật
+            p.photo1 = ""
         drew = queue_draw(p, actor, str(data.get("mo_ta_ve", "")))
     _drop_previews(session, p)
     _log(p, actor, "Soạn chữ, chọn mẫu và ảnh", f"{TEMPLATES[p.template][0]}: {p.headline}")
@@ -419,6 +432,9 @@ def cancel_ai(session: Session, user: User, project_id: int) -> MediaProject:
 
 def busy(p: MediaProject) -> str:
     """Máy đang làm gì trên phiếu (để trang tự tải lại và hiện tiến độ), rỗng là xong."""
+    from .cutout import state
+    if p.template in PRODUCT_LOCK and p.photo1 and state(p.photo1) == "pending":
+        return "Máy đang tách nền ảnh sản phẩm"
     if any(j.status == "RUNNING" for j in p.image_jobs):
         return "Codex đang vẽ ảnh nền"
     if any(j.status == "QUEUED" for j in p.image_jobs):
