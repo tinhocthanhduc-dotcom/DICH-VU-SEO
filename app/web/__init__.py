@@ -1,4 +1,5 @@
 """Giao diện web: đăng nhập, khách hàng, hồ sơ thương hiệu, tài khoản."""
+import hashlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -26,6 +27,8 @@ COOKIE = "seo_session"
 router = APIRouter(include_in_schema=False)
 static = StaticFiles(directory=HERE / "static")
 templates = Jinja2Templates(directory=HERE / "templates")
+# Đổi theo nội dung app.css: cập nhật app là trình duyệt tải CSS mới, không dùng bản cũ trong bộ nhớ đệm.
+templates.env.globals["css_version"] = hashlib.sha1((HERE / "static" / "app.css").read_bytes()).hexdigest()[:10]
 
 
 def money(value: int | None) -> str:
