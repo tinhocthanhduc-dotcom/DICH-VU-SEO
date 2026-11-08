@@ -60,6 +60,7 @@ class Client(Base):
     auto_write: Mapped[bool] = mapped_column(Boolean, default=True)      # bài mới tự vào hàng chờ viết
     weekly_posts: Mapped[int] = mapped_column(Integer, default=0)        # tự lập lịch: số bài web mỗi tuần, 0 là tắt
     web_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # lần lấy bài từ web
+    alt_scanned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # lần quét alt ảnh
     web_sync_error: Mapped[str] = mapped_column(Text, default="")
     gsc_site: Mapped[str] = mapped_column(String(300), default="")    # Search Console: sc-domain:abc.vn hoặc https://abc.vn/
     ga4_property: Mapped[str] = mapped_column(String(30), default="")  # GA4: mã thuộc tính (dãy số)
@@ -224,6 +225,39 @@ class WebItem(Base):
     out_links: Mapped[list[str]] = mapped_column(JSONB, default=list)        # link trong nội dung (đếm link nội bộ)
     modified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# Alt ảnh: vấn đề của alt hiện tại và trạng thái sửa.
+ALT_PROBLEMS = {"THIEU": "Thiếu alt", "TEN_FILE": "Alt là tên file", "NGAN": "Alt quá ngắn", "DAI": "Alt quá dài"}
+ALT_STATUSES = {"CAN_SUA": "Cần sửa", "DA_SUA": "Máy đã sửa", "OK": "Đạt", "BO_QUA": "Đã hoàn tác, không tự sửa"}
+
+
+class ImageAlt(Base):
+    """Một ảnh trong thư viện ảnh WordPress của khách và alt của nó (lấy về bằng nút "Quét ảnh trên web").
+
+    Máy AI trên Z2 nhìn ảnh viết alt, app ghi thẳng lên web (không chờ duyệt). applied giữ alt cũ để hoàn tác.
+    """
+    __tablename__ = "image_alts"
+    __table_args__ = (UniqueConstraint("client_id", "wp_media_id", name="image_alts_unique"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), index=True)
+    wp_media_id: Mapped[int] = mapped_column(BigInteger)
+    src: Mapped[str] = mapped_column(String(1000), default="")
+    file_name: Mapped[str] = mapped_column(String(300), default="")
+    wp_title: Mapped[str] = mapped_column(String(500), default="")
+    alt: Mapped[str] = mapped_column(String(500), default="")          # alt đang có trên web
+    problem: Mapped[str] = mapped_column(String(10), default="")        # ALT_PROBLEMS, trống là đạt
+    used_in: Mapped[list[dict]] = mapped_column(JSONB, default=list)    # [{kind, wp_id, title, slot}]
+    status: Mapped[str] = mapped_column(String(10), default="CAN_SUA")
+    suggested: Mapped[str] = mapped_column(String(300), default="")
+    ai_status: Mapped[str | None] = mapped_column(String(10), nullable=True)  # RUNNING, FAILED (thôi không thử)
+    ai_tries: Mapped[int] = mapped_column(Integer, default=0)
+    ai_error: Mapped[str] = mapped_column(Text, default="")
+    ai_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    applied: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    client: Mapped[Client] = relationship()
 
 
 class WorkerHeartbeat(Base):

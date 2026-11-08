@@ -706,8 +706,9 @@ def replace_on_web(session: Session, user: User, project_id: int, http=None) -> 
     a = _replacement(p)
     from .images import path_of
     wp = wordpress_for(session, p.client_id, http)
-    alt = a.description or p.source_title
-    new = wp.upload_media(path_of(a.file).read_bytes(), download_name(a), alt)
+    from .alt_seo import clean_alt, seo_filename
+    alt = clean_alt(a.description or p.source_title)
+    new = wp.upload_media(path_of(a.file).read_bytes(), seo_filename(alt, f"tv{a.id}", fallback=p.source_title), alt)
     if p.target_src:
         wp.replace_image(p.target_kind, p.target_id, p.target_slot, p.target_src, p.target_media_id, new)
     else:
