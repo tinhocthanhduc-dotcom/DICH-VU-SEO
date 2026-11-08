@@ -37,7 +37,7 @@
 
 <nav class="tabs">
   <a href="?" class="{{ 'on' if not loai }}">Tất cả ({{ counts.values() | sum }})</a>
-  {% for k, v in WEB_KINDS.items() %}<a href="?loai={{ k }}" class="{{ 'on' if loai == k }}">{{ v }} ({{ counts[k] }})</a>{% endfor %}
+  {% for k, v in counts.items() %}<a href="?loai={{ k }}" class="{{ 'on' if loai == k }}">{{ WEB_KINDS[k] }} ({{ v }})</a>{% endfor %}
 </nav>
 {% if rows %}
 <div class="table-wrap">

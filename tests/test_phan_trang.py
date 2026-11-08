@@ -50,3 +50,15 @@ def test_tu_khoa_chia_trang_giu_bo_loc(db, owner, tiem, browser):
     assert html.count('name="ids"') == 50 and "120 từ khóa" in html
     html = browser.get(page + "?area=Bình Tân&trang=2").text
     assert html.count('name="ids"') == 10 and "51–60 / 60" in html and "area=B%C3%ACnh+T%C3%A2n" in html
+
+
+def test_an_muc_trang(db, owner, tiem, browser):
+    db.add(WebItem(client_id=tiem.id, kind="page", wp_id=1, title="Giỏ hàng"))
+    db.add(WebItem(client_id=tiem.id, kind="post", wp_id=2, title="Nạp mực Bình Tân"))
+    db.commit()
+    browser.login("tuan")
+    page = f"/khach-hang/{tiem.id}/tren-web"
+    html = browser.get(page).text
+    assert "Nạp mực Bình Tân" in html and "Giỏ hàng" not in html
+    assert "Tất cả (1)" in html and "?loai=page" not in html
+    assert "Giỏ hàng" not in browser.get(page + "?loai=page").text

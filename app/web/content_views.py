@@ -192,12 +192,21 @@ async def connection_save(request: Request, client_id: int, user: User = Depends
 
 # ---------- Bài, sản phẩm có sẵn trên web khách ----------
 
+# Trang (giỏ hàng, liên hệ, chính sách...) không cần xem ở danh sách; quét trùng vẫn dùng.
+LIST_KINDS = {k: v for k, v in WEB_KINDS.items() if k != "page"}
+
+
+def _listed(rows):
+    rows = [r for r in rows if r.kind in LIST_KINDS]
+    return rows, {k: sum(1 for r in rows if r.kind == k) for k in LIST_KINDS}
+
+
 @router.get("/khach-hang/{client_id}/tren-web", response_class=HTMLResponse)
 def web_items_page(request: Request, client_id: int, loai: str = "", q: str = "", ok: str = "",
                    user: User = Depends(web_user), session: Session = Depends(get_session)):
     client, rows = web_index.items(session, user, client_id)
-    counts = {k: sum(1 for r in rows if r.kind == k) for k in WEB_KINDS}
-    if loai in WEB_KINDS:
+    rows, counts = _listed(rows)
+    if loai in LIST_KINDS:
         rows = [r for r in rows if r.kind == loai]
     matches = web_index.similar(session, client.id, q, min_score=0.15, limit=10) if q.strip() else None
     return render(request, "web_items.jinja", user, client=client, rows=Page(request, rows), counts=counts, loai=loai, q=q,
@@ -214,8 +223,9 @@ async def web_items_sync(request: Request, client_id: int, user: User = Depends(
         if e.status != 400:
             raise
         client, rows = web_index.items(session, user, client_id)
+        rows, counts = _listed(rows)
         return render(request, "web_items.jinja", user, http_status=400, client=client, rows=Page(request, rows),
-                      counts={k: sum(1 for r in rows if r.kind == k) for k in WEB_KINDS}, loai="", q="",
+                      counts=counts, loai="", q="",
                       matches=None, has_conn=session.get(WebConnection, client.id) is not None, error=e.message)
     text = ", ".join(f"{n} {WEB_KINDS[k].lower()}" for k, n in counts.items())
     return _back(f"/khach-hang/{client_id}/tren-web?ok=Đã lấy về {text}.")
