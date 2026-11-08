@@ -12,7 +12,7 @@ from .. import studio
 from .. import studio_auto
 from ..db import get_session
 from ..errors import BusinessError
-from ..images import MAX_UPLOAD, NO_TEXT, size_name
+from ..images import CUT_TEMPLATES, MAX_UPLOAD, NO_TEXT, size_name
 from ..models import (ASSET_KINDS, ASSET_STATUSES, MEDIA_PURPOSES, MEDIA_SOURCES, MEDIA_STATUSES,
                       WEB_SLOTS, ContentItem, MediaAsset, MediaReview, User, WebConnection)
 from . import Page, checked_form, form_data, render, templates, web_user
@@ -24,7 +24,7 @@ templates.env.globals.update(WEB_SLOTS=WEB_SLOTS, MEDIA_SOURCES=MEDIA_SOURCES, M
                              project_worker_note=job_svc.project_worker_note, BATCH_SOURCES=studio.BATCH_SOURCES,
                              BATCH_TEMPLATES=studio.BATCH_TEMPLATES, BATCH_MAX=studio.BATCH_MAX,
                              BATCH_STAGES=studio.BATCH_STAGES, BATCH_ACTIONS=studio.BATCH_ACTIONS,
-                             IMAGE_NO_TEXT=NO_TEXT, studio_busy=studio_auto.busy)
+                             IMAGE_NO_TEXT=NO_TEXT, IMAGE_CUT=CUT_TEMPLATES, studio_busy=studio_auto.busy)
 templates.env.filters["size_label"] = size_name
 
 

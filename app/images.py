@@ -29,10 +29,13 @@ TEMPLATES = {
     "UU_DAI": ("Ưu đãi / thông báo", "Nền màu thương hiệu, chữ lớn, hotline nổi bật; ảnh không bắt buộc", 0, "Ưu đãi"),
     "CHI_LOGO": ("Chỉ logo (ảnh web)", "Ảnh gốc trên nền trắng, logo nhỏ ở góc, không có chữ: ảnh đại diện, album, "
                  "ảnh trong bài trên web", 1, ""),
+    "SP_NEN": ("Sản phẩm trên nền AI", "Ảnh sản phẩm thật (tự tách nền) đặt lên nền AI vẽ, chữ và hotline in bằng "
+               "máy: banner, ảnh bìa, bài mạng xã hội. AI chỉ vẽ nền, không vẽ sản phẩm", 1, ""),
     "GIU_NGUYEN": ("Giữ nguyên ảnh (ảnh web)", "Ảnh gốc đặt vừa khung trên nền trắng, không logo, không chữ: dùng khi "
                    "thay hoặc thêm ảnh trên web bằng ảnh có sẵn", 1, ""),
 }
-NO_TEXT = {"CHI_LOGO", "GIU_NGUYEN"}  # mẫu không có chữ: không bắt buộc dòng chữ lớn
+NO_TEXT = {"CHI_LOGO", "GIU_NGUYEN"}
+CUT_TEMPLATES = {"SAN_PHAM", "CHI_LOGO", "SP_NEN"}  # mẫu sản phẩm: ảnh 1 được tách nền (khóa sản phẩm thật)  # mẫu không có chữ: không bắt buộc dòng chữ lớn
 # Cỡ có sẵn theo chỗ đăng: mã (tối đa 10 ký tự) → (tên, rộng, cao). Cỡ tùy chỉnh lưu dạng "1600x900".
 SIZES = {
     "NGANG": ("Ảnh đại diện bài web", 1200, 630),
@@ -209,13 +212,21 @@ def _clean(value: str, limit: int) -> str:
 
 
 def _design(item: ContentItem, template: str, size: str, headline: str, subline: str, tag: str, show_phone: bool,
-            photo1: str, photo2: str) -> Design:
+            photo1: str, photo2: str, background: str = "") -> Design:
     client = item.client
     brand = client.brand or BrandProfile()
     w, h = size_dims(size)
     return Design(template=template, width=w, height=h, headline=headline, subline=subline, tag=tag,
                   phone=client.phone if show_phone else "", brand_name=client.name, colors=list(brand.colors or []),
-                  logo=_load(brand.logo_file), photo1=_load(photo1), photo2=_load(photo2))
+                  logo=_load(brand.logo_file), photo1=_load(photo1), photo2=_load(photo2),
+                  cutout=_cutout(photo1) if template in CUT_TEMPLATES else None, background=_load(background))
+
+
+def _cutout(rel: str):
+    """Ảnh sản phẩm đã tách nền. Tách bằng mô hình (chậm) thì không chờ ở đây: studio.render_preview đã giao tách
+    nền sau và tự ghép lại khi xong."""
+    from .cutout import cutout_for, slow
+    return cutout_for(rel, wait=not slow())
 
 
 def _validate(item: ContentItem, template: str, sizes: list[str], headline: str, subline: str,

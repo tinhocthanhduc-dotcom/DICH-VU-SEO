@@ -21,7 +21,7 @@ from .models import BrandProfile, ContentItem, ImageJob, User, WorkerHeartbeat
 WORKER = "codex-anh-z2"
 STUCK_MINUTES = 30  # đang vẽ quá lâu (Codex chết giữa chừng) thì đưa lại vào hàng chờ
 # Mẫu dùng được ảnh nền vẽ: ảnh Sản phẩm và Trước/Sau phải là ảnh chụp thật, không để AI vẽ.
-DRAWABLE = ("MEO", "UU_DAI", "GIU_NGUYEN")
+DRAWABLE = ("MEO", "UU_DAI", "GIU_NGUYEN", "SP_NEN")  # SP_NEN: chỉ vẽ nền, sản phẩm là ảnh thật ghép vào
 
 
 def ratio_text(size: str) -> str:
@@ -67,6 +67,8 @@ def _prompt(client, title: str, outline: str, job: ImageJob) -> str:
         + (f", khu vực {', '.join(brand.areas)}" if brand.areas else "") + ".",
         f"Chủ đề bài: {title}",
     ]
+    if job.template == "SP_NEN":
+        return _background_prompt(client, title, job, ratio)
     if job.template not in NO_TEXT and job.headline:
         parts.append(f"Dòng chữ sẽ đặt lên ảnh: {job.headline}")
     if outline:
@@ -87,12 +89,39 @@ def _prompt(client, title: str, outline: str, job: ImageJob) -> str:
     return "\n".join(parts)
 
 
+def _background_prompt(client, title: str, job: ImageJob, ratio: str) -> str:
+    """Khóa sản phẩm: Codex chỉ vẽ phông nền trống, sản phẩm thật (ảnh chụp, đã tách nền) được app ghép vào sau."""
+    from .images import size_dims
+    brand = client.brand or BrandProfile()
+    w, h = size_dims(job.sizes[0] if job.sizes else "VUONG") or (1080, 1080)
+    spot = ("nửa bên phải ảnh có mặt bàn / kệ trống để đặt sản phẩm; nửa bên trái đơn giản, hơi tối, để in chữ"
+            if w / h > 1.3 else "phần giữa và dưới ảnh có mặt bàn / kệ trống để đặt sản phẩm; phần trên đơn giản để in chữ")
+    parts = [
+        f"Dùng công cụ tạo ảnh image_gen vẽ đúng 1 ảnh, {ratio}: PHÔNG NỀN TRỐNG cho ảnh quảng cáo sản phẩm.",
+        f"Doanh nghiệp: {client.name}" + (f" ({client.industry})" if client.industry else "") + ".",
+        f"Sản phẩm sẽ được ghép vào sau (ảnh chụp thật): {title}",
+        f"Bố cục: {spot}.",
+        "Bối cảnh hợp sản phẩm: văn phòng, bàn làm việc, cửa hàng thiết bị ở Việt Nam; ánh sáng mềm, chiều sâu nhẹ"
+        " (hậu cảnh hơi mờ).",
+    ]
+    if brand.colors:
+        parts.append(f"Tông màu hài hòa với màu thương hiệu: {', '.join(brand.colors)}.")
+    if job.note:
+        parts.append(f"Yêu cầu thêm (ưu tiên hơn các ý trên): {job.note}")
+    parts += [
+        "TUYỆT ĐỐI không vẽ máy in, hộp mực, linh kiện, máy tính hay bất kỳ sản phẩm nào ở chỗ đặt sản phẩm.",
+        "TUYỆT ĐỐI không có chữ, số, logo, tên hãng hay watermark trong ảnh.",
+        "Lưu ảnh vào thư mục hiện tại với tên anh-1.png. Không tạo hay sửa file nào khác, không chạy lệnh nào khác.",
+    ]
+    return "\n".join(parts)
+
+
 def queue(session: Session, user: User, item_id: int, template: str, sizes: list[str], headline: str,
           subline: str = "", tag: str = "", show_phone: bool = True, note: str = "") -> ImageJob:
     item = get_item(session, user, item_id)
-    if template not in DRAWABLE:
+    if template not in DRAWABLE or template == "SP_NEN":  # ảnh của bài chưa có chỗ giữ nền riêng: làm ở Xưởng ảnh
         raise BusinessError("NOT_DRAWABLE", f"Mẫu \"{TEMPLATES.get(template, ('?',))[0]}\" cần ảnh chụp thật. "
-                                            "Nhờ Codex vẽ chỉ dùng cho mẫu Mẹo / bài viết, Ưu đãi và Giữ nguyên ảnh.")
+                                            "Nhờ Codex vẽ dùng cho mẫu Mẹo / bài viết, Ưu đãi, Giữ nguyên ảnh (Sản phẩm trên nền AI: vẽ nền ở Xưởng ảnh).")
     sizes, headline, subline, tag = _validate(item, template, sizes, headline, subline, tag)
     if any(j.status in ("QUEUED", "RUNNING") for j in item.image_jobs):
         raise BusinessError("ALREADY_QUEUED", "Bài này đang chờ Codex vẽ một ảnh rồi, đợi xong hoặc hủy trước.")
@@ -145,7 +174,7 @@ def queue_project(session: Session, user: User, project_id: int, note: str = "")
     _need_editable(p)
     if p.template not in DRAWABLE:
         raise BusinessError("NOT_DRAWABLE", f"Mẫu \"{TEMPLATES[p.template][0]}\" cần ảnh chụp thật. "
-                                            "Nhờ Codex vẽ chỉ dùng cho mẫu Mẹo / bài viết, Ưu đãi và Giữ nguyên ảnh.")
+                                            "Nhờ Codex vẽ dùng cho mẫu Mẹo / bài viết, Ưu đãi, Giữ nguyên ảnh (Sản phẩm trên nền AI: vẽ nền ở Xưởng ảnh).")
     if not p.headline and p.template not in NO_TEXT or not p.sizes:
         raise BusinessError("HEADLINE_REQUIRED", "Lưu chữ và cỡ ảnh trước khi nhờ vẽ.")
     if any(j.status in ("QUEUED", "RUNNING") for j in p.image_jobs):
@@ -266,8 +295,12 @@ def _submit_project(session: Session, job: ImageJob, image_b64: str) -> int:
         session.commit()
         raise BusinessError("LOCKED", job.error, status=409)
     data = _decode(session, job, image_b64)
-    p.photo1 = save_raw(session, p.client_id, "Codex (Z2)", data, "ảnh Codex vẽ",
-                        f"Ảnh nền Codex vẽ: {p.source_title}").file
+    raw = save_raw(session, p.client_id, "Codex (Z2)", data, "ảnh Codex vẽ", f"Ảnh nền Codex vẽ: {p.source_title}")
+    if p.template == "SP_NEN":  # khóa sản phẩm: ảnh vẽ chỉ làm nền, ảnh 1 vẫn là sản phẩm thật
+        raw.tags = ["Nền AI vẽ"]
+        p.background = raw.file
+    else:
+        p.photo1 = raw.file
     p.image_jobs.remove(job)
     session.delete(job)
     made = render_preview(session, p, "Codex (Z2)")

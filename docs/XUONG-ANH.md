@@ -94,6 +94,20 @@ Dưới danh sách phiếu, tick nhiều phiếu rồi bấm lần lượt: **Nh
 web**. Phiếu AI vẽ lỗi thì **Nhờ AI vẽ lại**. Phiếu nào không hợp bước đó thì app bỏ qua và ghi lý do, không dừng cả lô.
 Các bước duyệt và thay lên web chỉ tài khoản Chủ làm được.
 
+## Ảnh sản phẩm giữ đúng hàng thật (khóa sản phẩm)
+
+AI không bao giờ vẽ lại sản phẩm. Phiếu làm từ sản phẩm luôn dùng ảnh chụp thật:
+
+- **Tách nền ngay trên Z2**, miễn phí (rembg, mô hình isnet-general-use chạy CPU). Máy cắt sát sản phẩm, làm nét nhẹ
+  và đặt bóng mềm để sản phẩm "đứng" trên nền. Bản tách lưu cạnh ảnh gốc (`<tên>-tach.png`), lần sau dùng lại.
+- Lần tách nền đầu tiên máy tải mô hình (~180 MB) vào `/data/media/.mo-hinh`, mất thêm một lúc. Mỗi ảnh tách mất vài
+  giây và chạy nền sau: phiếu hiện "Máy đang tách nền ảnh sản phẩm", xong tự ghép lại.
+- Ảnh nền trắng (ảnh sản phẩm web thường vậy) vẫn tách được kể cả khi tắt mô hình (`SEO_CUTOUT=off` trong `.env`).
+- Mẫu **Sản phẩm trên nền AI** (mặc định cho banner, ảnh bìa, story, YouTube từ sản phẩm): Codex chỉ vẽ phông nền
+  trống, máy đặt sản phẩm thật lên trên rồi ghi chữ. Ảnh vuông từ sản phẩm dùng mẫu Chỉ logo trên nền trắng.
+- AI soạn chữ không được đổi ảnh sản phẩm sang ảnh khác trong Thư viện. Khi soát, AI kiểm tra thêm sản phẩm có bị cắt
+  cụt, méo hay sai màu không.
+
 ## Cập nhật trên Z2
 
 Dán **từng dòng một**:

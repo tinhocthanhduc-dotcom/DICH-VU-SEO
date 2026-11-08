@@ -13,6 +13,7 @@ TEST_URL = os.environ.get("SEO_TEST_DATABASE_URL", "postgresql+psycopg://postgre
 os.environ["SEO_DATABASE_URL"] = TEST_URL
 os.environ["SEO_SECRET_KEY"] = "test-secret-key-at-least-32-bytes-long"
 os.environ["SEO_AI_WORKER_KEY"] = "khoa-may-viet-bai-test"
+os.environ.setdefault("SEO_CUTOUT", "off")  # test không tải mô hình tách nền (180 MB): dùng cách nền trắng
 os.environ["SEO_MEDIA_DIR"] = tempfile.mkdtemp(prefix="seo-media-test-")
 
 from app.config import get_settings  # noqa: E402

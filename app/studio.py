@@ -12,8 +12,8 @@ import re
 import secrets
 from datetime import date, datetime, timezone
 
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import event, func, select
+from sqlalchemy.orm import Session, object_session
 
 from . import audit, markdown
 from .clients import get_client, plain
@@ -274,15 +274,49 @@ def render_preview(session: Session, p: MediaProject, actor: str) -> list[MediaA
         raise BusinessError("HEADLINE_REQUIRED", "Cần dòng chữ lớn.")
     check_text(p, p.headline, p.subline, p.tag)
     _drop_previews(session, p)
+    _cut_later(p)
     made = []
     for size in p.sizes:
-        out = render(_design(p, p.template, size, p.headline, p.subline, p.tag, p.show_phone, p.photo1, p.photo2))
+        out = render(_design(p, p.template, size, p.headline, p.subline, p.tag, p.show_phone, p.photo1, p.photo2,
+                             p.background if p.template == "SP_NEN" else ""))
         a = MediaAsset(client_id=p.client_id, kind="ANH", template=p.template, size=size,
                        file=_save(out, p.client_id, "anh"), headline=p.headline, status="DRAFT", created_by=actor)
         p.assets.append(a)
         made.append(a)
     _log(p, actor, f"Ghép thử {len(made)} cỡ")
     return made
+
+
+def _cut_later(p: MediaProject) -> None:
+    """Mẫu sản phẩm mà ảnh chưa tách nền: tách ở nền sau (mô hình mất vài giây), xong tự ghép lại phiếu."""
+    from . import cutout
+    from .images import CUT_TEMPLATES
+    if p.template not in CUT_TEMPLATES or not cutout.slow() or cutout.state(p.photo1) != "new":
+        return
+    pid, rel = p.id, p.photo1
+
+    def start(*_):
+        if cutout.state(rel) == "new":
+            cutout.warm(rel, lambda: _rerender_after_cut(pid, rel))
+    session = object_session(p)
+    if session is None:
+        start()
+    else:  # chờ phiếu lưu xong mới tách, kẻo bản ghép lại chạy trước bản ghép thử của chính lượt này
+        event.listen(session, "after_commit", start, once=True)
+
+
+def _rerender_after_cut(project_id: int, rel: str) -> None:
+    from .db import new_session
+    with new_session() as session:
+        p = session.get(MediaProject, project_id)
+        if p is None or p.status != "DRAFT" or p.photo1 != rel:
+            return
+        try:
+            render_preview(session, p, "Máy")
+            _log(p, "Máy", "Tách nền ảnh sản phẩm xong, ghép lại")
+            session.commit()
+        except BusinessError:
+            session.rollback()
 
 
 def preview(session: Session, user: User, project_id: int) -> MediaProject:
@@ -411,7 +445,8 @@ def duplicate(session: Session, user: User, project_id: int) -> MediaProject:
                      source_title=src.source_title, source_text=src.source_text, source_url=src.source_url,
                      purpose=src.purpose, template=src.template, sizes=list(src.sizes), tag=src.tag,
                      headline=src.headline, subline=src.subline, show_phone=src.show_phone, photo1=src.photo1,
-                     photo2=src.photo2, status="DRAFT", history=[], created_by=user.full_name)
+                     photo2=src.photo2, background=src.background, status="DRAFT", history=[], qc={}, ai_tries=0,
+                     created_by=user.full_name)
     _log(p, user.full_name, f"Làm bản mới từ phiếu #{src.id}")
     session.add(p)
     session.commit()
