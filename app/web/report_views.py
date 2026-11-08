@@ -1,0 +1,137 @@
+"""Báo cáo tháng: cài kết nối Google, lấy số liệu, nhận xét, gửi link cho khách xem (không cần đăng nhập)."""
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from sqlalchemy.orm import Session
+
+from .. import clients as client_svc
+from .. import google_api
+from .. import reports
+from ..db import get_session
+from ..errors import BusinessError
+from ..models import CHANNELS, User
+from . import checked_form, form_data, render, templates, web_user
+
+router = APIRouter(include_in_schema=False)
+templates.env.filters["n"] = reports.n
+templates.env.filters["dmy"] = lambda iso: "/".join(reversed(iso.split("-"))) if iso else ""
+
+
+def _back(url: str) -> RedirectResponse:
+    return RedirectResponse(url, status_code=303)
+
+
+def _owner(user: User) -> None:
+    if not user.is_owner:
+        raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ mới vào được trang này.", status=403)
+
+
+# ---------- Cài đặt Google (dùng chung mọi khách) ----------
+
+@router.get("/cai-dat/google", response_class=HTMLResponse)
+def google_page(request: Request, ok: str = "", user: User = Depends(web_user), session: Session = Depends(get_session)):
+    _owner(user)
+    return render(request, "google_setup.jinja", user, email=google_api.service_email(session), message=ok)
+
+
+@router.post("/cai-dat/google")
+async def google_save(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    form = await checked_form(request)
+    upload = form.get("key_file")
+    text = str(form.get("key_text", "") or "").strip()
+    if upload is not None and not isinstance(upload, str) and upload.filename:
+        text = (await upload.read(64_000)).decode("utf-8", "replace")
+    try:
+        email = google_api.save_key(session, user, text)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        return render(request, "google_setup.jinja", user, http_status=400,
+                      email=google_api.service_email(session), error=e.message)
+    return _back("/cai-dat/google?ok=" + quote(f"Đã lưu khóa. Email cần cấp quyền: {email}"))
+
+
+@router.post("/cai-dat/google/thu")
+async def google_test(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    await checked_form(request)
+    _owner(user)
+    email = google_api.service_email(session)
+    try:
+        sites = google_api.Google.from_db(session).gsc_sites()
+    except BusinessError as e:
+        return render(request, "google_setup.jinja", user, http_status=400, email=email, error=e.message)
+    return render(request, "google_setup.jinja", user, email=email, sites=sites, tested=True)
+
+
+# ---------- Báo cáo của một khách ----------
+
+def _page(request, session, user, client_id, thang="", **extra):
+    client = client_svc.get_client(session, user, client_id)
+    month = reports.parse_month(thang)
+    report = reports.get_report(session, user, client_id, month)
+    base = str(request.base_url).rstrip("/")
+    share_url = f"{base}/xem-bao-cao/{report.share_token}" if report and report.share_token else ""
+    return render(request, "reports.jinja", user, client=client, month=month, report=report, share_url=share_url,
+                  history=reports.list_reports(session, user, client_id), has_key=bool(google_api.service_email(session)),
+                  CHANNELS=CHANNELS, **extra)
+
+
+@router.get("/khach-hang/{client_id}/bao-cao", response_class=HTMLResponse)
+def report_page(request: Request, client_id: int, thang: str = "", ok: str = "", user: User = Depends(web_user),
+                session: Session = Depends(get_session)):
+    return _page(request, session, user, client_id, thang, message=ok)
+
+
+@router.post("/khach-hang/{client_id}/bao-cao/nguon")
+async def report_sources(request: Request, client_id: int, user: User = Depends(web_user),
+                         session: Session = Depends(get_session)):
+    form = await form_data(request)
+    try:
+        reports.save_sources(session, user, client_id, form.get("gsc_site", ""), form.get("ga4_property", ""))
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _page(request, session, user, client_id, form.get("thang", ""), error=e.message)
+    return _back(f"/khach-hang/{client_id}/bao-cao?thang={form.get('thang', '')}&ok=" + quote("Đã lưu nguồn số liệu."))
+
+
+@router.post("/khach-hang/{client_id}/bao-cao/lay")
+async def report_fetch(request: Request, client_id: int, user: User = Depends(web_user),
+                       session: Session = Depends(get_session)):
+    form = await form_data(request)
+    thang = form.get("thang", "")
+    try:
+        month = reports.parse_month(thang)
+        reports.fetch(session, user, client_id, month)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _page(request, session, user, client_id, thang, error=e.message)
+    return _back(f"/khach-hang/{client_id}/bao-cao?thang={month:%Y-%m}&ok=" + quote("Đã lấy số liệu mới nhất."))
+
+
+@router.post("/bao-cao/{report_id}/{action}")
+async def report_action(request: Request, report_id: int, action: str, user: User = Depends(web_user),
+                        session: Session = Depends(get_session)):
+    form = await form_data(request)
+    if action == "nhan-xet":
+        r, msg = reports.save_note(session, user, report_id, form.get("note", "")), "Đã lưu nhận xét."
+    elif action == "gui":
+        r, msg = reports.share(session, user, report_id), "Đã tạo link cho khách, chép link bên dưới gửi qua Zalo."
+    elif action == "thu-hoi":
+        r, msg = reports.unshare(session, user, report_id), "Đã thu hồi link, khách không xem được nữa."
+    else:
+        raise BusinessError("NOT_FOUND", "Không có thao tác này.", status=404)
+    return _back(f"/khach-hang/{r.client_id}/bao-cao?thang={r.month:%Y-%m}&ok=" + quote(msg))
+
+
+# ---------- Khách xem báo cáo ----------
+
+@router.get("/xem-bao-cao/{token}", response_class=HTMLResponse)
+def report_public(request: Request, token: str, session: Session = Depends(get_session)):
+    request.state.web = True
+    report = reports.by_token(session, token)
+    return render(request, "report_public.jinja", None, report=report, client=report.client, CHANNELS=CHANNELS)

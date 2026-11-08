@@ -46,10 +46,20 @@ chờ lên web, bài quá ngày đăng hoặc sắp tới ngày đăng, máy vi�
 phiếu ảnh trong Xưởng đang chờ, hợp đồng sắp hết hạn. Máy Codex/Claude trên Z2 có việc chờ mà quá 15 phút không hỏi
 việc thì hiện cảnh báo đỏ ở đầu trang. Code: `app/dashboard.py`.
 
+## Báo cáo tháng (Search Console + GA4)
+
+- Một khóa **tài khoản dịch vụ Google** (miễn phí, chỉ đọc) dùng chung mọi khách, tải lên ở **Cài đặt Google**.
+  Mỗi web khách thêm email tài khoản dịch vụ vào quyền xem Search Console và GA4. Hướng dẫn: `docs/BAO-CAO.md`.
+- Tab **Báo cáo** của khách: bấm Lấy số liệu là app gọi Google một lần rồi lưu lại. Có: lượt bấm, lượt hiện, số từ
+  khóa ở trang 1 / top 3, từ khóa mới lên trang 1, vị trí các từ khóa "Đã chọn", trang được bấm nhiều; lượt truy cập,
+  lượt từ Google, lượt liên hệ (sự kiện chính GA4); bài đã duyệt / đã đăng, ảnh làm trong tháng. So với cùng kỳ tháng
+  trước, có câu tóm tắt tự động (không dùng AI).
+- Chủ ghi nhận xét, xem kỹ rồi bấm **tạo link cho khách** (không cần đăng nhập), có tin Zalo soạn sẵn; thu hồi được.
+- Từ ngày 3 hằng tháng, trang Việc hôm nay nhắc khách nào chưa được gửi báo cáo tháng trước.
+
 ## Sắp làm
 
-1. Báo cáo tháng từ Search Console và GA4, cổng cho khách xem báo cáo.
-2. Video ngắn, kiểm tra SEO kỹ thuật.
+1. Video ngắn, kiểm tra SEO kỹ thuật.
 
 ## Thư mục
 

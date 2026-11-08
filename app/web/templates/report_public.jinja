@@ -1,0 +1,9 @@
+{% extends "base.jinja" %}
+{% block title %}Báo cáo tháng {{ report.month.strftime('%m/%Y') }}{% endblock %}
+{% block content %}
+<div class="review">
+  <p class="muted">{{ client.name }}</p>
+  <h1>Báo cáo marketing tháng {{ report.month.strftime('%m/%Y') }}</h1>
+  {% include "_report.jinja" %}
+</div>
+{% endblock %}

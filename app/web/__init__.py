@@ -1,5 +1,5 @@
 """Giao diện web: đăng nhập, khách hàng, hồ sơ thương hiệu, tài khoản."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from urllib.parse import quote
@@ -122,7 +122,8 @@ def home(request: Request, user: User = Depends(web_user), session: Session = De
     """Việc hôm nay: mọi việc đang chờ người làm của các khách mình được xem."""
     t = dashboard.build(session, user, str(request.base_url).rstrip("/"))
     return render(request, "today.jinja", user, t=t, now=datetime.now(timezone.utc), CONTENT_STATUSES=CONTENT_STATUSES,
-                  CHANNELS=CHANNELS, MEDIA_STATUSES=MEDIA_STATUSES, remind_after=dashboard.REMIND_AFTER_DAYS)
+                  CHANNELS=CHANNELS, MEDIA_STATUSES=MEDIA_STATUSES, remind_after=dashboard.REMIND_AFTER_DAYS,
+                  last_month=(datetime.now(timezone.utc).date().replace(day=1) - timedelta(days=1)).strftime("%Y-%m"))
 
 
 # ---------- Khách hàng ----------

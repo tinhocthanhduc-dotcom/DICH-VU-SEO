@@ -16,6 +16,7 @@
     <a href="/xuong-anh">Xưởng ảnh</a>
     <a href="/thu-vien">Thư viện</a>
     <a href="/tai-khoan">Tài khoản</a>
+    {% if user.is_owner %}<a href="/cai-dat/google">Cài đặt Google</a>{% endif %}
   </nav>
   <form method="post" action="/dang-xuat" class="logout">
     <input type="hidden" name="csrf" value="{{ csrf }}">

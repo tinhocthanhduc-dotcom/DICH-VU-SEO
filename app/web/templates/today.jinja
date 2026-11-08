@@ -129,6 +129,17 @@
 </div>
 {% endif %}
 
+{% if t.reports_due %}
+<div class="card">
+  <h2>Báo cáo tháng trước chưa gửi khách ({{ t.reports_due | length }})</h2>
+  <ul class="plain">
+  {% for c in t.reports_due %}
+    <li><a href="/khach-hang/{{ c.id }}/bao-cao?thang={{ last_month }}">{{ c.code }} {{ c.name }}</a></li>
+  {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
 {% if t.contracts %}
 <div class="card">
   <h2>Hợp đồng sắp hết hạn</h2>

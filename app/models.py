@@ -60,6 +60,8 @@ class Client(Base):
     auto_write: Mapped[bool] = mapped_column(Boolean, default=True)      # bài mới tự vào hàng chờ viết
     web_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # lần lấy bài từ web
     web_sync_error: Mapped[str] = mapped_column(Text, default="")
+    gsc_site: Mapped[str] = mapped_column(String(300), default="")    # Search Console: sc-domain:abc.vn hoặc https://abc.vn/
+    ga4_property: Mapped[str] = mapped_column(String(30), default="")  # GA4: mã thuộc tính (dãy số)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now())
@@ -376,3 +378,31 @@ class MediaAsset(Base):
 
     client: Mapped[Client] = relationship()
     project: Mapped[MediaProject | None] = relationship(back_populates="assets")
+
+
+# ---------- Báo cáo tháng ----------
+
+class AppSecret(Base):
+    """Bí mật dùng chung cả app (khóa tài khoản dịch vụ Google), lưu mã hóa bằng khóa trong deploy/.env."""
+    __tablename__ = "app_secrets"
+    name: Mapped[str] = mapped_column(String(50), primary_key=True)
+    value_enc: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+
+
+class MonthlyReport(Base):
+    """Báo cáo một tháng của một khách: số liệu Search Console + GA4 + việc đã làm, chụp lại lúc bấm Lấy số liệu."""
+    __tablename__ = "monthly_reports"
+    __table_args__ = (UniqueConstraint("client_id", "month", name="monthly_reports_client_month"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    month: Mapped[date] = mapped_column(Date)                      # ngày 1 của tháng
+    data: Mapped[dict] = mapped_column(JSONB, default=dict)
+    note: Mapped[str] = mapped_column(Text, default="")            # nhận xét của nhóm, khách đọc được
+    share_token: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    fetched_by: Mapped[str] = mapped_column(String(120), default="")
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    shared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    client: Mapped[Client] = relationship()

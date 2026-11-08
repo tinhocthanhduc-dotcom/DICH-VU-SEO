@@ -1,0 +1,81 @@
+{% extends "base.jinja" %}
+{% block title %}Báo cáo · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'report' %}{% include "_client_tabs.jinja" %}
+<div class="head">
+  <h1>Báo cáo tháng {{ month.strftime('%m/%Y') }}</h1>
+  <form method="get" class="filters">
+    <input type="month" name="thang" value="{{ month.strftime('%Y-%m') }}">
+    <button class="secondary-btn">Xem</button>
+  </form>
+</div>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+{% if not client.gsc_site and not client.ga4_property %}
+<p class="warn-box card">Khách chưa có nguồn số liệu. Điền địa chỉ Search Console và/hoặc mã GA4 bên dưới. Báo cáo vẫn liệt kê việc nhóm đã làm.</p>
+{% endif %}
+{% if user.is_owner and not has_key and (client.gsc_site or client.ga4_property) %}
+<p class="warn-box card">Chưa cài kết nối Google. Vào <a href="/cai-dat/google">Cài đặt Google</a> trước.</p>
+{% endif %}
+
+<div class="actions wrap">
+  <form method="post" action="/khach-hang/{{ client.id }}/bao-cao/lay">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="thang" value="{{ month.strftime('%Y-%m') }}">
+    <button>{{ 'Lấy lại số liệu' if report else 'Lấy số liệu tháng này' }}</button>
+  </form>
+  {% if report and user.is_owner %}
+    {% if report.share_token %}
+    <form method="post" action="/bao-cao/{{ report.id }}/thu-hoi"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">Thu hồi link khách</button></form>
+    {% else %}
+    <form method="post" action="/bao-cao/{{ report.id }}/gui"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">Đã xem kỹ, tạo link cho khách</button></form>
+    {% endif %}
+  {% endif %}
+</div>
+
+{% if share_url %}
+<div class="card">
+  <p>Link khách xem (không cần đăng nhập), gửi lúc {{ report.shared_at | vn_time }}:</p>
+  <input readonly value="{{ share_url }}" onclick="this.select()">
+  <textarea rows="3" readonly id="tin-bao-cao">Chào anh/chị{% if client.contact_name %} {{ client.contact_name }}{% endif %}, bên em gửi báo cáo marketing tháng {{ report.month.strftime('%m/%Y') }}: {{ share_url }}
+Anh/chị xem giúp em, có gì cần trao đổi anh/chị nhắn lại nhé. Cảm ơn anh/chị!</textarea>
+  <button type="button" class="secondary-btn" onclick="var t=document.getElementById('tin-bao-cao');t.select();navigator.clipboard&&navigator.clipboard.writeText(t.value);this.textContent='Đã chép'">Chép tin gửi Zalo</button>
+</div>
+{% endif %}
+
+{% if report %}
+  {% if report.data.google_error %}<p class="error">{{ report.data.google_error }}</p>{% endif %}
+  <form method="post" action="/bao-cao/{{ report.id }}/nhan-xet" class="card">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Nhận xét của nhóm (khách đọc được): việc tháng này, kế hoạch tháng sau
+      <textarea name="note" rows="4">{{ report.note }}</textarea></label>
+    <button class="secondary-btn">Lưu nhận xét</button>
+  </form>
+  {% include "_report.jinja" %}
+{% else %}
+<p class="muted">Chưa lấy số liệu tháng này.</p>
+{% endif %}
+
+<details class="card" {% if not client.gsc_site and not client.ga4_property %}open{% endif %}>
+  <summary>Nguồn số liệu của khách</summary>
+  {% if user.is_owner %}
+  <form method="post" action="/khach-hang/{{ client.id }}/bao-cao/nguon">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="thang" value="{{ month.strftime('%Y-%m') }}">
+    <label>Search Console <input name="gsc_site" value="{{ client.gsc_site }}" placeholder="sc-domain:thanhduc.vn hoặc https://thanhduc.vn/"></label>
+    <label>Mã thuộc tính GA4 <input name="ga4_property" value="{{ client.ga4_property }}" placeholder="ví dụ 412345678"></label>
+    <button>Lưu</button>
+  </form>
+  <p class="muted">Nhớ thêm email tài khoản dịch vụ (xem ở <a href="/cai-dat/google">Cài đặt Google</a>) vào quyền xem Search Console và GA4 của web này.</p>
+  {% else %}
+  <p>Search Console: {{ client.gsc_site or 'chưa có' }} · GA4: {{ client.ga4_property or 'chưa có' }}</p>
+  {% endif %}
+</details>
+
+{% if history %}
+<div class="card">
+  <h2>Các tháng đã lấy</h2>
+  <ul class="plain">{% for h in history %}<li><a href="?thang={{ h.month.strftime('%Y-%m') }}">Tháng {{ h.month.strftime('%m/%Y') }}</a>
+    <span class="muted">· lấy {{ h.fetched_at | vn_time }}{% if h.share_token %} · đã gửi khách{% endif %}</span></li>{% endfor %}</ul>
+</div>
+{% endif %}
+{% endblock %}
