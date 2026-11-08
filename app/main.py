@@ -21,6 +21,8 @@ from . import image_ai_api  # noqa: E402
 app.include_router(image_ai_api.router)
 from . import ai_api  # noqa: E402
 app.include_router(ai_api.router)
+from . import n8n_api  # noqa: E402
+app.include_router(n8n_api.router)
 app.mount("/static", web.static, name="static")
 app.add_exception_handler(web.LoginRequired, web.login_required_handler)
 

@@ -1,0 +1,86 @@
+"""Cổng cho n8n trên Z2 (Đợt 2 rút gọn quy trình): lấy tóm tắt việc đang chờ người làm để nhắn Zalo lúc 8:00 và 16:00.
+
+Chỉ đọc. n8n KHÔNG có quyền duyệt hay đăng bài: tin nhắn chỉ dẫn link về app, người bấm Duyệt trong app.
+Xác thực bằng khóa riêng SEO_N8N_KEY (khác khóa máy viết), trống thì cổng tắt.
+"""
+import hmac
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, Header
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from . import dashboard
+from .config import get_settings
+from .db import get_session
+from .errors import BusinessError
+from .models import ContentItem, User
+from .web_publish import today_vn
+
+router = APIRouter(prefix="/n8n", tags=["n8n"])
+
+MAX_LINES = 5          # mỗi nhóm việc liệt kê tối đa chừng này bài, còn lại ghi "và N bài khác"
+OLD_HOURS = 24         # bài chờ duyệt quá chừng này giờ thì ghi chú "chờ hơn 1 ngày"
+
+
+def n8n_key(authorization: str = Header(default="")) -> None:
+    key = get_settings().n8n_key
+    if not key:
+        raise BusinessError("DISABLED", "Chưa bật cổng n8n (thiếu SEO_N8N_KEY).", status=404)
+    given = authorization.removeprefix("Bearer ").strip()
+    if not hmac.compare_digest(given.encode(), key.encode()):
+        raise BusinessError("UNAUTHENTICATED", "Sai khóa n8n.", status=401)
+
+
+def _lines(base: str, title: str, items: list[ContentItem], now: datetime, mark_old: bool = False) -> list[str]:
+    if not items:
+        return []
+    out = [f"{title} ({len(items)}):"]
+    for i in items[:MAX_LINES]:
+        old = mark_old and i.updated_at and now - i.updated_at > timedelta(hours=OLD_HOURS)
+        out.append(f"- {i.client.code} · {i.title}{' (chờ hơn 1 ngày)' if old else ''}: {base}/bai/{i.id}")
+    if len(items) > MAX_LINES:
+        out.append(f"- và {len(items) - MAX_LINES} bài khác")
+    return out
+
+
+def summary(session: Session, base: str, now: datetime | None = None) -> dict:
+    """Việc chờ người làm của mọi khách (nhìn như tài khoản Chủ), kèm tin Zalo soạn sẵn. Không có việc thì tin rỗng."""
+    now = now or datetime.now(timezone.utc)
+    owner = session.scalar(select(User).where(User.role == "owner", User.active).order_by(User.id))
+    if owner is None:
+        return {"so_viec": 0, "co_tin": False, "tin": ""}
+    t = dashboard.build(session, owner, base, today=today_vn(), now=now)
+    blocks = [
+        _lines(base, "Chờ anh duyệt", t.to_review, now, mark_old=True),
+        _lines(base, "Khách yêu cầu sửa", t.changes, now),
+        _lines(base, "Đã duyệt, chưa lên web", t.to_publish, now),
+        _lines(base, "Có thể trùng, máy chưa viết", t.dup_held, now),
+        _lines(base, "Máy viết bị lỗi", t.ai_failed, now),
+        _lines(base, "Quá ngày đăng mà chưa duyệt xong", t.overdue, now),
+    ]
+    extra = []
+    if t.to_send:
+        extra.append(f"- {len(t.to_send)} bài nhóm đã duyệt, chờ gửi khách")
+    if t.remind_count:
+        extra.append(f"- {t.remind_count} bài khách chưa duyệt quá {dashboard.REMIND_AFTER_DAYS} ngày (có tin nhắc soạn sẵn)")
+    if t.image_failed:
+        extra.append(f"- {len(t.image_failed)} việc vẽ ảnh bị lỗi")
+    late = [m.name for m in t.machines if m.late]
+    if late:
+        extra.append(f"- Máy {', '.join(late)} trên Z2 không hỏi việc quá {dashboard.WORKER_LATE_MINUTES} phút")
+    if t.reports_due:
+        extra.append(f"- {len(t.reports_due)} khách chưa được gửi báo cáo tháng trước")
+    if extra:
+        blocks.append(["Việc khác:"] + extra)
+    blocks = [b for b in blocks if b]
+    if not blocks:
+        return {"so_viec": 0, "co_tin": False, "tin": ""}
+    head = f"Dịch vụ SEO: {t.total} việc đang chờ"
+    text = "\n\n".join([head] + ["\n".join(b) for b in blocks] + [f"Mở app: {base}/"])
+    return {"so_viec": t.total, "co_tin": True, "tin": text[:1900]}
+
+
+@router.get("/viec-cho", dependencies=[Depends(n8n_key)])
+def waiting(session: Session = Depends(get_session)):
+    return summary(session, get_settings().public_url.rstrip("/"))

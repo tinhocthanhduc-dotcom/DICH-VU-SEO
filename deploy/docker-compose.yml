@@ -29,6 +29,7 @@ services:
       SEO_COOKIE_SECURE: "true"
       # Khóa cho máy viết trên Z2 (docs/MAY-VIET-BAI.md). Trống thì tắt.
       SEO_AI_WORKER_KEY: ${AI_WORKER_KEY:-}
+      SEO_N8N_KEY: ${N8N_KEY:-}
       # Ảnh tải lên, logo khách, ảnh đã ghép.
       SEO_MEDIA_DIR: /data/media
     volumes:
