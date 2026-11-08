@@ -451,7 +451,9 @@ def library(session: Session, user: User, client_id: int, kind: str = "ANH", q: 
 
 
 def raw_choices(session: Session, client_id: int) -> list[MediaAsset]:
-    return session.scalars(select(MediaAsset).where(MediaAsset.client_id == client_id, MediaAsset.kind == "GOC",
+    """Ảnh chọn được làm ảnh gốc: tư liệu gốc và thành phẩm đã duyệt trong Thư viện của khách."""
+    return session.scalars(select(MediaAsset).where(MediaAsset.client_id == client_id,
+                                                    MediaAsset.kind.in_(["GOC", "ANH"]),
                                                     MediaAsset.status == "READY")
                            .order_by(MediaAsset.id.desc()).limit(60)).all()
 
@@ -548,18 +550,44 @@ def web_item(session: Session, user: User, client_id: int, kind: str, item_id: s
                            .order_by(MediaProject.id.desc())).all()
     for im in data["images"]:
         im["projects"] = [p for p in made if p.target_slot == im["slot"] and p.target_src == im["src"]]
+    data["adding"] = {slot: [p for p in made if p.target_slot == slot and not p.target_src and not p.replaced]
+                      for slot in WEB_SLOTS}
+    data["can_add"] = {slot: can_add(kind, slot, data["images"]) for slot in WEB_SLOTS}
     data["kind"] = kind
     return data
 
 
+WEB_MODES = ("LAM_LAI", "THAY", "THEM")
+
+
+def can_add(kind: str, slot: str, images: list[dict]) -> bool:
+    """Mục nào thêm được ảnh: ảnh đại diện khi đang trống; album sản phẩm thì luôn thêm được."""
+    if slot == "FEATURED":
+        return not any(im["slot"] == "FEATURED" for im in images)
+    return kind == "PRODUCT" and slot == "GALLERY" and any(im["slot"] == "FEATURED" for im in images)
+
+
 def create_from_web(session: Session, user: User, client_id: int, kind: str, item_id: str, slot: str = "",
-                    src: str = "", http=None) -> MediaProject:
-    """Tạo phiếu từ sản phẩm / bài trên web. Có `slot` + `src`: làm lại đúng ảnh đó (tải ảnh cũ về làm ảnh gốc),
-    duyệt xong thay lên đúng chỗ. Không có: làm ảnh mới (đăng mạng xã hội) theo nội dung bài."""
+                    src: str = "", http=None, mode: str = "LAM_LAI", photo: bytes | None = None,
+                    asset_id: int | None = None, ai: bool = False, note: str = "") -> MediaProject:
+    """Tạo phiếu từ sản phẩm / bài trên web.
+
+    - LAM_LAI (có `slot` + `src`): làm lại đúng ảnh đó theo khung thương hiệu (tải ảnh cũ về làm ảnh gốc).
+    - THAY (có `slot` + `src`): thay ảnh cũ bằng ảnh khác: tải lên từ máy, chọn từ Thư viện, hoặc nhờ AI vẽ.
+    - THEM (có `slot`, không `src`): thêm ảnh cho mục đang thiếu (ảnh đại diện) hoặc thêm vào album sản phẩm.
+    Cả ba đều duyệt 2 lớp (nhóm rồi khách) rồi mới đưa lên web, hoàn tác được.
+    Không có `slot`: làm ảnh mới (đăng mạng xã hội) theo nội dung bài, không đụng web.
+    """
+    mode = mode if mode in WEB_MODES else "LAM_LAI"
     data = web_item(session, user, client_id, kind, item_id, http)
     source_type = "SAN_PHAM" if kind == "PRODUCT" else "BAI_WEB"
     target = None
-    if slot:
+    if slot and mode == "THEM":
+        if slot not in WEB_SLOTS or not can_add(kind, slot, data["images"]):
+            raise BusinessError("CANNOT_ADD", f"Không thêm được {WEB_SLOTS.get(slot, 'ảnh').lower()} ở đây "
+                                              "(đã có ảnh thì bấm \"Thay bằng ảnh khác\"). Tải lại trang ảnh.")
+        target = {"src": "", "media_id": None}
+    elif slot:
         target = next((im for im in data["images"] if im["slot"] == slot and im["src"] == src), None)
         if target is None:
             raise BusinessError("WEB_CHANGED", "Ảnh này không còn trên web. Tải lại trang ảnh rồi chọn lại.")
@@ -569,16 +597,35 @@ def create_from_web(session: Session, user: User, client_id: int, kind: str, ite
     if target:
         p.target_kind, p.target_id, p.target_slot = kind, str(item_id), slot
         p.target_src, p.target_media_id = target["src"][:1000], target.get("media_id")
-        p.template = "MEO" if (kind, slot) == ("POST", "FEATURED") else "CHI_LOGO"
         p.sizes = ["VUONG"] if kind == "PRODUCT" else ["NGANG"]
         p.tag = ""
-        try:
-            wp = wordpress_for(session, client_id, http)
-            p.photo1 = save_raw(session, client_id, user.full_name, wp.fetch_image(target["src"]), "ảnh trên web",
-                                f"{WEB_SLOTS[slot]} của {data['name']}"[:200]).file
-        except BusinessError as e:
-            _log(p, user.full_name, "Không tải được ảnh cũ trên web", e.message)
-        _log(p, user.full_name, f"Làm lại {WEB_SLOTS[slot].lower()} của {WEB_KINDS[kind].lower()} trên web")
+        what = f"{WEB_SLOTS[slot].lower()} của {WEB_KINDS[kind].lower()} trên web"
+        if mode == "LAM_LAI":
+            p.template = "MEO" if (kind, slot) == ("POST", "FEATURED") else "CHI_LOGO"
+            try:
+                wp = wordpress_for(session, client_id, http)
+                p.photo1 = save_raw(session, client_id, user.full_name, wp.fetch_image(target["src"]), "ảnh trên web",
+                                    f"{WEB_SLOTS[slot]} của {data['name']}"[:200]).file
+            except BusinessError as e:
+                _log(p, user.full_name, "Không tải được ảnh cũ trên web", e.message)
+            _log(p, user.full_name, f"Làm lại {what}")
+        else:
+            p.template = "GIU_NGUYEN"
+            _log(p, user.full_name, ("Thay " if mode == "THAY" else "Thêm ") + what)
+            if photo:
+                p.photo1 = save_raw(session, client_id, user.full_name, photo, "ảnh tải lên",
+                                    f"{WEB_SLOTS[slot]} của {data['name']}"[:200]).file
+            elif asset_id:
+                p.photo1 = _raw_asset(session, client_id, asset_id).file
+            session.add(p)
+            session.flush()
+            if p.photo1:
+                render_preview(session, p, user.full_name)
+            elif ai:
+                session.commit()
+                from .image_jobs import queue_project
+                queue_project(session, user, p.id, note)
+                return p
     session.add(p)
     session.commit()
     return p
@@ -608,10 +655,14 @@ def replace_on_web(session: Session, user: User, project_id: int, http=None) -> 
     wp = wordpress_for(session, p.client_id, http)
     alt = a.description or p.source_title
     new = wp.upload_media(path_of(a.file).read_bytes(), download_name(a), alt)
-    wp.replace_image(p.target_kind, p.target_id, p.target_slot, p.target_src, p.target_media_id, new)
+    if p.target_src:
+        wp.replace_image(p.target_kind, p.target_id, p.target_slot, p.target_src, p.target_media_id, new)
+    else:
+        wp.add_image(p.target_kind, p.target_id, p.target_slot, new)
     a.wp_media_id = new["id"]
     p.replaced = {"media_id": new["id"], "src": new["src"], "asset_id": a.id, "at": _now(), "by": user.full_name}
-    _log(p, user.full_name, f"Thay {WEB_SLOTS[p.target_slot].lower()} trên web", new["src"])
+    _log(p, user.full_name, f"{'Thay' if p.target_src else 'Thêm'} {WEB_SLOTS[p.target_slot].lower()} trên web",
+         new["src"])
     audit.log(session, user.id, "media.replace_web", p.client_id, project_id=p.id, kind=p.target_kind,
               item=p.target_id, slot=p.target_slot, old=p.target_src, new=new["src"])
     session.commit()
@@ -623,6 +674,14 @@ def undo_replace(session: Session, user: User, project_id: int, http=None) -> Me
     _owner(user)
     if not p.replaced:
         raise BusinessError("NOT_REPLACED", "Ảnh chưa được thay lên web.")
+    if not p.target_src:  # phiếu thêm ảnh: hoàn tác là gỡ ảnh mới ra (ảnh vẫn nằm trong thư viện WordPress)
+        wordpress_for(session, p.client_id, http).remove_image(p.target_kind, p.target_id, p.target_slot,
+                                                               p.replaced["media_id"])
+        _log(p, user.full_name, "Hoàn tác: gỡ ảnh đã thêm khỏi web", p.replaced["src"])
+        audit.log(session, user.id, "media.undo_replace", p.client_id, project_id=p.id)
+        p.replaced = {}
+        session.commit()
+        return p
     if not p.target_media_id and p.target_slot != "INLINE":
         raise BusinessError("NO_OLD", "Không có mã ảnh cũ để đặt lại, sửa tay trong wp-admin.")
     wp = wordpress_for(session, p.client_id, http)

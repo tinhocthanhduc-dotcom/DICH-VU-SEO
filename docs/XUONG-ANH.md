@@ -36,6 +36,17 @@ kèm phiếu đã làm cho từng ảnh.
 3. Phiếu đã duyệt có nút **Thay ảnh lên web** (chỉ tài khoản Chủ): app tải ảnh mới lên thư viện WordPress rồi thay
    đúng chỗ đó, không đụng ảnh khác. Ảnh cũ vẫn nằm trong thư viện WordPress; bấm **Hoàn tác** để đặt lại.
 
+**Thay bằng ảnh khác** (ở mỗi ảnh) và **Thêm ảnh** (ảnh đại diện khi đang trống; album sản phẩm thì luôn thêm được,
+sau khi đã có ảnh đại diện): chọn nguồn ảnh ngay tại chỗ:
+- **Tải ảnh lên từ máy**, hoặc **Chọn từ Thư viện** (tư liệu gốc và thành phẩm đã duyệt): app ghép thử luôn.
+- **Nhờ AI vẽ**: giao Codex trên Z2 vẽ ảnh không chữ (2–5 phút), vẽ xong tự ghép thử.
+- **Chọn ảnh sau**: mở phiếu trống, chọn ảnh ở bước 4.
+
+Phiếu dùng mẫu **Giữ nguyên ảnh** (ảnh đặt vừa khung nền trắng, không logo, không chữ; đổi mẫu khác ở bước 2 nếu muốn).
+Vẫn duyệt 2 lớp (nhóm rồi khách) rồi mới có nút **Thay / Thêm ảnh lên web**. Hoàn tác phiếu thêm ảnh là gỡ ảnh mới ra
+(ảnh vẫn nằm trong thư viện WordPress). Bài viết chỉ thêm được ảnh đại diện; chèn ảnh mới vào giữa bài thì sửa trong
+wp-admin.
+
 Cần: tài khoản WordPress trong "Kết nối web" có quyền quản lý cửa hàng (Quản trị viên hoặc Shop manager) để sửa ảnh
 sản phẩm. Ai đó sửa sản phẩm / bài trên web giữa chừng thì app báo "ảnh cũ không còn", mở lại trang ảnh rồi làm lại.
 

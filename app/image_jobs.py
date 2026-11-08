@@ -15,13 +15,13 @@ from sqlalchemy.orm import Session, object_session
 from . import markdown
 from .content import EDITABLE, _event, get_item
 from .errors import BusinessError
-from .images import TEMPLATES, _back_to_draft, _make, _validate, save_photo
+from .images import NO_TEXT, TEMPLATES, _back_to_draft, _make, _validate, save_photo
 from .models import BrandProfile, ContentItem, ImageJob, User, WorkerHeartbeat
 
 WORKER = "codex-anh-z2"
 STUCK_MINUTES = 30  # đang vẽ quá lâu (Codex chết giữa chừng) thì đưa lại vào hàng chờ
 # Mẫu dùng được ảnh nền vẽ: ảnh Sản phẩm và Trước/Sau phải là ảnh chụp thật, không để AI vẽ.
-DRAWABLE = ("MEO", "UU_DAI")
+DRAWABLE = ("MEO", "UU_DAI", "GIU_NGUYEN")
 _RATIO = {"VUONG": "khổ vuông 1:1", "DOC": "khổ dọc 4:5", "NGANG": "khổ ngang 16:9"}
 
 
@@ -50,8 +50,9 @@ def _prompt(client, title: str, outline: str, job: ImageJob) -> str:
         f"Doanh nghiệp: {client.name}" + (f" ({client.industry})" if client.industry else "")
         + (f", khu vực {', '.join(brand.areas)}" if brand.areas else "") + ".",
         f"Chủ đề bài: {title}",
-        f"Dòng chữ sẽ đặt lên ảnh: {job.headline}",
     ]
+    if job.template not in NO_TEXT and job.headline:
+        parts.append(f"Dòng chữ sẽ đặt lên ảnh: {job.headline}")
     if outline:
         parts.append("Nội dung bài (để vẽ đúng tình huống, đúng loại thiết bị):\n" + outline)
     if brand.colors:
@@ -61,9 +62,10 @@ def _prompt(client, title: str, outline: str, job: ImageJob) -> str:
     parts += [
         "Phong cách ảnh chụp thật, ánh sáng tự nhiên, bối cảnh ở Việt Nam (văn phòng, cửa hàng, nhà ở TP.HCM), "
         "người trong ảnh là người Việt Nam.",
-        "Chủ thể nằm ở nửa trên ảnh; nửa dưới đơn giản, ít chi tiết, để đặt chữ trắng lên.",
+        "Chủ thể nằm ở nửa trên ảnh; nửa dưới đơn giản, ít chi tiết, để đặt chữ trắng lên."
+        if job.template not in NO_TEXT else "Ảnh dùng nguyên khung (không ghép chữ), chủ thể rõ, ở giữa ảnh.",
         "Thiết bị, máy móc vẽ đúng hình dáng thực tế, không bịa chi tiết lạ.",
-        "TUYỆT ĐỐI không có chữ, số, logo, tên hãng hay watermark trong ảnh (chữ sẽ được ghép sau).",
+        "TUYỆT ĐỐI không có chữ, số, logo, tên hãng hay watermark trong ảnh.",
         "Lưu ảnh vào thư mục hiện tại với tên anh-1.png. Không tạo hay sửa file nào khác, không chạy lệnh nào khác.",
     ]
     return "\n".join(parts)
@@ -74,7 +76,7 @@ def queue(session: Session, user: User, item_id: int, template: str, sizes: list
     item = get_item(session, user, item_id)
     if template not in DRAWABLE:
         raise BusinessError("NOT_DRAWABLE", f"Mẫu \"{TEMPLATES.get(template, ('?',))[0]}\" cần ảnh chụp thật. "
-                                            "Nhờ Codex vẽ chỉ dùng cho mẫu Mẹo / bài viết và Ưu đãi.")
+                                            "Nhờ Codex vẽ chỉ dùng cho mẫu Mẹo / bài viết, Ưu đãi và Giữ nguyên ảnh.")
     sizes, headline, subline, tag = _validate(item, template, sizes, headline, subline, tag)
     if any(j.status in ("QUEUED", "RUNNING") for j in item.image_jobs):
         raise BusinessError("ALREADY_QUEUED", "Bài này đang chờ Codex vẽ một ảnh rồi, đợi xong hoặc hủy trước.")
@@ -111,8 +113,8 @@ def queue_project(session: Session, user: User, project_id: int, note: str = "")
     _need_editable(p)
     if p.template not in DRAWABLE:
         raise BusinessError("NOT_DRAWABLE", f"Mẫu \"{TEMPLATES[p.template][0]}\" cần ảnh chụp thật. "
-                                            "Nhờ Codex vẽ chỉ dùng cho mẫu Mẹo / bài viết và Ưu đãi.")
-    if not p.headline or not p.sizes:
+                                            "Nhờ Codex vẽ chỉ dùng cho mẫu Mẹo / bài viết, Ưu đãi và Giữ nguyên ảnh.")
+    if not p.headline and p.template not in NO_TEXT or not p.sizes:
         raise BusinessError("HEADLINE_REQUIRED", "Lưu chữ và cỡ ảnh trước khi nhờ vẽ.")
     if any(j.status in ("QUEUED", "RUNNING") for j in p.image_jobs):
         raise BusinessError("ALREADY_QUEUED", "Phiếu này đang chờ Codex vẽ rồi, đợi xong hoặc hủy trước.")

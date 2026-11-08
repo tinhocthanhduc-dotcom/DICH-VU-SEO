@@ -336,3 +336,104 @@ def test_bai_tren_web_anh_dai_dien_va_anh_trong_bai(browser, db, owner, khach):
     # Làm ảnh mới (mạng xã hội) từ bài, không thay gì trên web.
     r = studio.create_from_web(db, owner, khach.id, "POST", "7", http=http)
     assert not r.target_kind and r.template == "MEO" and not r.photo1
+
+
+def _duyet(db, owner, p):
+    studio.team_approve(db, owner, p.id)
+    studio.approve_on_behalf(db, owner, p.id, "Qua Zalo")
+
+
+def test_them_anh_dai_dien_cho_bai_chua_co_roi_hoan_tac(db, owner, khach):
+    web = FakeWeb()
+    web.post["featured_media"] = 0
+    http = httpx.Client(transport=httpx.MockTransport(web))
+    data = studio.web_item(db, owner, khach.id, "POST", "7", http=http)
+    assert data["can_add"]["FEATURED"] and not data["can_add"]["GALLERY"]
+    p = studio.create_from_web(db, owner, khach.id, "POST", "7", "FEATURED", http=http, mode="THEM",
+                               photo=_jpeg(size=(1200, 800)))
+    assert (p.template, p.sizes, p.target_src, p.target_media_id) == ("GIU_NGUYEN", ["NGANG"], "", None)
+    assert len(studio.previews(p)) == 1  # có ảnh thì ghép thử luôn
+    assert studio.web_item(db, owner, khach.id, "POST", "7", http=http)["adding"]["FEATURED"][0].id == p.id
+    with pytest.raises(BusinessError):  # chưa duyệt thì không đưa lên web
+        studio.replace_on_web(db, owner, p.id, http=http)
+    db.rollback()
+    _duyet(db, owner, p)
+    studio.replace_on_web(db, owner, p.id, http=http)
+    assert web.post["featured_media"] == 901 and "Thêm ảnh đại diện" in p.history[0]["action"]
+    # Đã có ảnh đại diện thì không cho thêm nữa, chỉ thay.
+    with pytest.raises(BusinessError) as e:
+        studio.create_from_web(db, owner, khach.id, "POST", "7", "FEATURED", http=http, mode="THEM")
+    assert e.value.code == "CANNOT_ADD"
+    db.rollback()
+    studio.undo_replace(db, owner, p.id, http=http)
+    assert web.post["featured_media"] == 0 and p.replaced == {}
+
+
+def test_them_anh_album_va_thay_anh_dai_dien_san_pham_bang_anh_thu_vien(db, owner, khach):
+    web = FakeWeb()
+    http = httpx.Client(transport=httpx.MockTransport(web))
+    lib = studio.save_raw(db, khach.id, "x", _jpeg(size=(1000, 1000)), "ảnh", "Máy in mặt bên")
+    db.commit()
+    assert lib in studio.raw_choices(db, khach.id)
+    data = studio.web_item(db, owner, khach.id, "PRODUCT", "5", http=http)
+    assert data["can_add"] == {"FEATURED": False, "GALLERY": True, "INLINE": False}
+    p = studio.create_from_web(db, owner, khach.id, "PRODUCT", "5", "GALLERY", http=http, mode="THEM",
+                               asset_id=lib.id)
+    assert p.photo1 == lib.file and p.sizes == ["VUONG"] and len(studio.previews(p)) == 1
+    _duyet(db, owner, p)
+    studio.replace_on_web(db, owner, p.id, http=http)
+    assert [i["id"] for i in web.product["images"]] == [21, 22, 901]
+    studio.undo_replace(db, owner, p.id, http=http)
+    assert [i["id"] for i in web.product["images"]] == [21, 22]
+
+    # Thay ảnh đại diện bằng ảnh tải lên: không tải ảnh cũ về, không khung thương hiệu.
+    old = studio.web_item(db, owner, khach.id, "PRODUCT", "5", http=http)["images"][0]["src"]
+    q = studio.create_from_web(db, owner, khach.id, "PRODUCT", "5", "FEATURED", old,
+                               http=http, mode="THAY", photo=_jpeg(size=(900, 900)))
+    assert q.template == "GIU_NGUYEN" and q.target_media_id == 21 and len(studio.previews(q)) == 1
+    _duyet(db, owner, q)
+    studio.replace_on_web(db, owner, q.id, http=http)
+    assert [i["id"] for i in web.product["images"]] == [902, 22]
+    studio.undo_replace(db, owner, q.id, http=http)
+    assert [i["id"] for i in web.product["images"]] == [21, 22]
+
+    # Ảnh của khách khác không chọn được.
+    with pytest.raises(BusinessError):
+        studio.create_from_web(db, owner, khach.id, "PRODUCT", "5", "GALLERY", http=http, mode="THEM",
+                               asset_id=999999)
+    db.rollback()
+
+
+def test_thay_anh_bang_ai_ve_khong_chu(db, owner, khach):
+    web = FakeWeb()
+    http = httpx.Client(transport=httpx.MockTransport(web))
+    p = studio.create_from_web(db, owner, khach.id, "POST", "7", "INLINE", "https://tiema.vn/u/trong-bai.jpg",
+                               http=http, mode="THAY", ai=True, note="máy in HP trên bàn")
+    assert p.template == "GIU_NGUYEN" and len(p.image_jobs) == 1
+    jobs = image_jobs.take_jobs(db)
+    assert "máy in HP trên bàn" in jobs[0]["lenh"] and "Dòng chữ sẽ đặt" not in jobs[0]["lenh"]
+    assert "nửa dưới" not in jobs[0]["lenh"]
+
+
+def test_trang_anh_tren_web_co_nut_them_va_thay(browser, db, owner, khach, monkeypatch):
+    web = FakeWeb()
+    web.post["featured_media"] = 0
+    http = httpx.Client(transport=httpx.MockTransport(web))
+    real = studio.wordpress_for
+    monkeypatch.setattr(studio, "wordpress_for", lambda s, cid, h=None: real(s, cid, http))
+    browser.login("tuan")
+    page = f"/xuong-anh/web/POST/7?khach={khach.id}"
+    text = browser.get(page).text
+    assert "Thêm ảnh đại diện" in text and "Thay bằng ảnh khác" in text and "Làm lại ảnh này" in text
+    form = {"client_id": khach.id, "kind": "POST", "item_id": "7", "slot": "FEATURED", "src": "", "mode": "THEM",
+            "nguon": "MAY"}
+    r = browser.submit("/xuong-anh/web/tao", form, page=page,
+                       files={"photo": ("a.jpg", _jpeg(size=(1200, 800)), "image/jpeg")})
+    assert r.status_code == 303, r.text
+    pid = int(r.headers["location"].split("#")[0].rsplit("/", 1)[1])
+    text = browser.get(f"/xuong-anh/{pid}").text
+    assert "Thêm: Ảnh đại diện" in text and "Nhóm duyệt" in text
+    # Bài đã có ảnh đại diện mà vẫn bấm thêm (trang cũ): báo lỗi trên trang ảnh, không tạo phiếu.
+    web.post["featured_media"] = 40
+    r = browser.submit("/xuong-anh/web/tao", form, page=page)
+    assert r.status_code == 400 and "Thay bằng ảnh khác" in r.text
