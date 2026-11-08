@@ -56,6 +56,10 @@ n8n trên Z2 hỏi cổng chỉ đọc `/n8n/viec-cho` (khóa `N8N_KEY`) lúc 8:
 hết kèm link mở từng bài. n8n không duyệt, không đăng. Workflow: `deploy/n8n/nhan-viec-cho-duyet.json`, cài theo
 `docs/N8N-NHAN-VIEC.md`. Code: `app/n8n_api.py`.
 
+**Tự lập lịch tuần**: mỗi khách đặt số bài web mỗi tuần (Sửa thông tin khách). Sáng Thứ 2 n8n gọi `/n8n/lap-lich`,
+app lấp tuần sau từ bài chưa có ngày rồi từ khóa "Đã chọn" (khu vực đầu ưu tiên), rải đều Thứ 2 – Thứ 7, nhắn Zalo
+danh sách. Trang Lịch có nút lập ngay. Code: `app/planner.py`, workflow `deploy/n8n/lap-lich-tuan.json`.
+
 ## Liên kết nội bộ
 
 - Bài web mới: máy viết nhận danh sách tới 8 bài/trang/sản phẩm trên web gần chủ đề, được dặn chèn 2–4 link Markdown

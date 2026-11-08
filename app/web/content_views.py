@@ -9,7 +9,7 @@ from .. import clients as client_svc
 from .. import content as content_svc
 from .. import keywords as keyword_svc
 from .. import internal_links, markdown
-from .. import web_index
+from .. import planner, web_index
 from ..db import get_session
 from ..errors import BusinessError
 from ..web_publish import today_vn
@@ -91,6 +91,17 @@ async def keyword_bulk(request: Request, client_id: int, user: User = Depends(we
 
 
 # ---------- Lịch nội dung ----------
+
+@router.post("/khach-hang/{client_id}/lap-lich-tuan")
+async def plan_next_week(request: Request, client_id: int, user: User = Depends(web_user),
+                         session: Session = Depends(get_session)):
+    await checked_form(request)
+    if not user.is_owner:
+        raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ mới lập lịch tự động.", status=403)
+    week = planner.next_monday(today_vn())
+    planner.plan_week(session, user, client_id, week)
+    return _back(f"/khach-hang/{client_id}/lich?thang={week:%Y-%m}")
+
 
 @router.get("/khach-hang/{client_id}/lich", response_class=HTMLResponse)
 def calendar(request: Request, client_id: int, thang: str = "", user: User = Depends(web_user),

@@ -27,6 +27,9 @@
   <label class="check" style="align-self:end"><input type="hidden" name="auto_write" value="0">
     <input type="checkbox" name="auto_write" value="1" {% if form.auto_write is not defined or form.auto_write in (true, '1', 'on') %}checked{% endif %}>
     Bài mới lên lịch là tự gửi máy viết</label>
+  <label>Tự lập lịch: số bài web mỗi tuần
+    <input name="weekly_posts" type="number" min="0" max="14" value="{{ form.weekly_posts if form.weekly_posts is defined else 0 }}">
+    <span class="muted">0 là tắt. Sáng Thứ 2 máy lấy từ khóa Đã chọn rải vào tuần sau.</span></label>
   <label class="wide">Ghi chú <textarea name="notes" rows="3">{{ form.notes or '' }}</textarea></label>
   <div class="wide actions">
     <button>Lưu</button>

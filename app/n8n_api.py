@@ -14,6 +14,7 @@ from . import dashboard
 from .config import get_settings
 from .db import get_session
 from .errors import BusinessError
+from . import planner
 from .models import ContentItem, User
 from .web_publish import today_vn
 
@@ -44,10 +45,15 @@ def _lines(base: str, title: str, items: list[ContentItem], now: datetime, mark_
     return out
 
 
+def _owner(session: Session) -> User | None:
+    """n8n làm việc dưới tên tài khoản Chủ đầu tiên (thấy mọi khách)."""
+    return session.scalar(select(User).where(User.role == "owner", User.active).order_by(User.id))
+
+
 def summary(session: Session, base: str, now: datetime | None = None) -> dict:
     """Việc chờ người làm của mọi khách (nhìn như tài khoản Chủ), kèm tin Zalo soạn sẵn. Không có việc thì tin rỗng."""
     now = now or datetime.now(timezone.utc)
-    owner = session.scalar(select(User).where(User.role == "owner", User.active).order_by(User.id))
+    owner = _owner(session)
     if owner is None:
         return {"so_viec": 0, "co_tin": False, "tin": ""}
     t = dashboard.build(session, owner, base, today=today_vn(), now=now)
@@ -84,3 +90,31 @@ def summary(session: Session, base: str, now: datetime | None = None) -> dict:
 @router.get("/viec-cho", dependencies=[Depends(n8n_key)])
 def waiting(session: Session = Depends(get_session)):
     return summary(session, get_settings().public_url.rstrip("/"))
+
+
+def plan(session: Session, base: str) -> dict:
+    """Sáng Thứ 2: lập lịch tuần sau cho các khách bật tự lập lịch, kèm tin Zalo báo đã xếp bài nào."""
+    owner = _owner(session)
+    if owner is None:
+        return {"so_bai": 0, "co_tin": False, "tin": ""}
+    results = planner.plan_all(session, owner, today_vn())
+    total = sum(len(r.items) for r in results)
+    blocks = []
+    for r in results:
+        if not r.items and not r.missing:
+            continue
+        lines = [f"{r.client_code} · {r.client_name}: xếp {len(r.items)} bài"]
+        lines += [f"- {i.planned_date:%d/%m} {i.title}: {base}/bai/{i.id}" for i in r.items]
+        if r.missing:
+            lines.append(f"- Thiếu {r.missing} chủ đề: hết từ khóa Đã chọn, anh vào Từ khóa chọn thêm")
+        blocks.append("\n".join(lines))
+    if not blocks:
+        return {"so_bai": 0, "co_tin": False, "tin": ""}
+    week = planner.next_monday(today_vn())
+    head = f"Dịch vụ SEO: đã lập lịch tuần {week:%d/%m}, {total} bài. Máy đang viết, xong sẽ báo chờ duyệt."
+    return {"so_bai": total, "co_tin": True, "tin": "\n\n".join([head] + blocks)[:1900]}
+
+
+@router.post("/lap-lich", dependencies=[Depends(n8n_key)])
+def plan_week(session: Session = Depends(get_session)):
+    return plan(session, get_settings().public_url.rstrip("/"))
