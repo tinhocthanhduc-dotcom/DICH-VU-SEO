@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, object_session
 
-from . import audit, markdown, web_index
+from . import audit, internal_links, markdown, web_index
 from .clients import brand_brief, get_client
 from .errors import BusinessError
 from .models import CHANNELS, WRITERS, Client, ContentEvent, ContentItem, User, WebConnection, WorkerHeartbeat
@@ -154,8 +154,16 @@ def build_prompt(item: ContentItem) -> str:
     if related:
         lines += ["", "BÀI ĐÃ CÓ TRÊN WEB CỦA KHÁCH (gần chủ đề này):"]
         lines += [f"- {m.title}: {m.link}" for m in related]
-        lines += ["- Không viết lặp lại nội dung các bài trên; tìm góc khác, trả lời câu hỏi khác.",
-                  "- Nếu thật sự liên quan, có thể mời đọc thêm 1 bài bằng link Markdown [tên bài](link)."]
+        lines += ["- Không viết lặp lại nội dung các bài trên; tìm góc khác, trả lời câu hỏi khác."]
+    links = internal_links.candidates(session, item.client_id, item.title) \
+        if session is not None and item.channel == "WEB" else []
+    if links:
+        lines += ["", "LIÊN KẾT NỘI BỘ (trang có sẵn trên web của khách, dùng để dẫn link):"]
+        lines += [f"- {m.title} ({m.where.split(' · ')[-1].lower()}): {m.link}" for m in links]
+        lines += ["- Chèn 2–4 link Markdown [chữ mô tả](link) tới các trang trên, đặt ở chỗ thật sự liên quan trong bài.",
+                  "- Chữ gắn link mô tả đúng trang đích (vd. \"nạp mực máy in Brother\"), không dùng \"bấm vào đây\", "
+                  "\"xem thêm\".",
+                  "- CHỈ dùng đúng các link trong danh sách này, không tự nghĩ ra link khác. Mỗi link chỉ dùng một lần."]
     lines += [
         "- Không bịa thông tin, con số, giá, chính sách không có trong phần thương hiệu.",
         "- Tuân thủ tuyệt đối mục \"Tuyệt đối không viết\".",
@@ -336,6 +344,9 @@ def checks(item: ContentItem) -> list[tuple[str, str]]:
         out.append(("ok" if words >= 700 else "warn", f"Độ dài {words} chữ" + ("" if words >= 700 else ", bài web nên từ 700 chữ")))
         n = len(item.meta_description)
         out.append(("ok" if 120 <= n <= 165 else "warn", f"Mô tả Google {n} ký tự (nên 120–165)"))
+        session = object_session(item)
+        if session is not None:
+            out += internal_links.check_body(session, item.client, item.body)
     kw = item.keyword.keyword if item.keyword else ""
     if kw:
         from .clients import plain

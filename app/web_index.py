@@ -28,6 +28,7 @@ MAX_PAGES = 30        # tối đa 30 trang × 100 bài mỗi loại
 
 _TAGS = re.compile(r"<[^>]+>")
 _IMG = re.compile(r"""<img[^>]+?src=["']([^"']+)["']""", re.I)
+_HREF = re.compile(r"""<a\s[^>]*?href=["']([^"'#][^"']*)["']""", re.I)
 _WORD = re.compile(r"[a-z0-9]+")
 STOP = set("""tai o cho va cua voi la cac nhung mot nhu the nao gi khi de duoc co khong bi va hay hoac tu den ve
            tren duoi trong ngoai nay do thi ma nen se dang da rat qua nhat hon cung chi moi uy tin gia re tot
@@ -50,6 +51,16 @@ def _imgs(raw: str) -> list[str]:
             seen.add(u)
             out.append(u[:1000])
     return out[:40]
+
+
+def _hrefs(raw: str) -> list[str]:
+    seen, out = set(), []
+    for u in _HREF.findall(raw or ""):
+        u = html.unescape(u).strip()
+        if u.startswith(("http", "/")) and u not in seen:
+            seen.add(u)
+            out.append(u[:500])
+    return out[:200]
 
 
 def _when(raw) -> datetime | None:
@@ -98,7 +109,7 @@ def _from_wp(kind: str, p: dict) -> dict:
     return {"kind": kind, "wp_id": int(p["id"]), "title": _text(_rendered(p.get("title")))[:500] or f"#{p['id']}",
             "slug": str(p.get("slug", ""))[:300], "link": str(p.get("link", ""))[:1000],
             "excerpt": _text(_rendered(p.get("excerpt")))[:1000], "featured_image": str(featured)[:1000],
-            "gallery": [], "body_images": _imgs(content), "modified_at": _when(p.get("modified_gmt") or p.get("modified"))}
+            "gallery": [], "body_images": _imgs(content), "out_links": _hrefs(content), "modified_at": _when(p.get("modified_gmt") or p.get("modified"))}
 
 
 def _from_store(p: dict) -> dict:
@@ -108,6 +119,7 @@ def _from_store(p: dict) -> dict:
             "slug": str(p.get("slug", ""))[:300], "link": str(p.get("permalink", ""))[:1000],
             "excerpt": _text(p.get("short_description") or p.get("description"))[:1000],
             "featured_image": srcs[0] if srcs else "", "gallery": srcs[1:], "body_images": _imgs(desc),
+            "out_links": _hrefs(desc),
             "modified_at": None}
 
 

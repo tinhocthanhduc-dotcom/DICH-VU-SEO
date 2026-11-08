@@ -4,7 +4,8 @@
 {% set tab = 'web' %}{% include "_client_tabs.jinja" %}
 <div class="head">
   <h1>Bài trên web</h1>
-  <form method="post" action="/khach-hang/{{ client.id }}/tren-web/lay-ve"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Lấy bài từ web</button></form>
+  <div class="actions"><a class="button secondary" href="/khach-hang/{{ client.id }}/lien-ket">Liên kết nội bộ</a>
+  <form method="post" action="/khach-hang/{{ client.id }}/tren-web/lay-ve"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Lấy bài từ web</button></form></div>
 </div>
 {% if message %}<p class="ok">{{ message }}</p>{% endif %}
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
