@@ -12,6 +12,7 @@ from .. import internal_links, markdown
 from .. import web_index
 from ..db import get_session
 from ..errors import BusinessError
+from ..web_publish import today_vn
 from ..models import CHANNELS, CONTENT_STATUSES, WRITERS, KEYWORD_SOURCES, KEYWORD_STATUSES, WEB_KINDS, User, WebConnection
 from . import Page, checked_form, form_data, render, templates, web_user
 
@@ -120,9 +121,10 @@ def _item_page(request, session, user, item_id, **extra):
     item = content_svc.get_item(session, user, item_id)
     base = str(request.base_url).rstrip("/")
     review_url = f"{base}/duyet/{item.review_token}" if item.review_token else ""
+    has_web = session.get(WebConnection, item.client_id) is not None
     return render(request, "content_item.jinja", user, item=item, writer=content_svc.writer_of(item),
-                  checks=content_svc.checks(item), review_url=review_url,
-                  has_web=session.get(WebConnection, item.client_id) is not None,
+                  checks=content_svc.checks(item), review_url=review_url, has_web=has_web,
+                  publish_when=content_svc.publish_when(item, has_web), today=today_vn(),
                   editable=item.status in content_svc.EDITABLE, worker_seen=content_svc.worker_seen(session, content_svc.writer_of(item)),
                   matches=web_index.similar(session, item.client_id, item.title, exclude_item_id=item.id),
                   now=datetime.now(timezone.utc), **extra)
@@ -160,6 +162,7 @@ router.post("/bai/{item_id}/gui-khach")(_guard(lambda s, u, i, f: content_svc.se
 router.post("/bai/{item_id}/duyet-thay")(_guard(lambda s, u, i, f: content_svc.approve_on_behalf(s, u, i, f.get("note", ""))))
 router.post("/bai/{item_id}/ve-nhap")(_guard(lambda s, u, i, f: content_svc.back_to_draft(s, u, i)))
 router.post("/bai/{item_id}/da-dang")(_guard(lambda s, u, i, f: content_svc.mark_published(s, u, i, f.get("note", ""))))
+router.post("/bai/{item_id}/duyet-dang")(_guard(lambda s, u, i, f: content_svc.approve_and_publish(s, u, i)))
 router.post("/bai/{item_id}/len-web")(_guard(lambda s, u, i, f: content_svc.push_to_web(s, u, i)))
 
 

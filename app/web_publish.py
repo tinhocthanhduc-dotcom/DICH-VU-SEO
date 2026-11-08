@@ -1,8 +1,9 @@
-"""Đưa bài lên WordPress của khách ở dạng Bản nháp, qua REST API và mật khẩu ứng dụng (Application Password)."""
+"""Đưa bài đã duyệt lên WordPress của khách (đăng ngay hoặc hẹn ngày), qua REST API và mật khẩu ứng dụng."""
 import base64
 import hashlib
 import html
 import re
+from datetime import date, datetime, timedelta, timezone
 
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
@@ -11,6 +12,13 @@ from .config import get_settings
 from .errors import BusinessError
 
 _TAGS = re.compile(r"<[^>]+>")
+PUBLISH_HOUR = "08:00:00"  # giờ đăng của bài hẹn ngày, theo giờ của web khách
+
+
+def today_vn() -> date:
+    return datetime.now(timezone(timedelta(hours=7))).date()  # giờ Việt Nam, không đổi giờ mùa hè
+
+
 USER_AGENT = "DichVuSEO/1.0 (+https://marketing.quanlythanhduc.com)"
 
 
@@ -64,19 +72,24 @@ class WordPress:
             self._call("POST", f"wp/v2/media/{int(media['id'])}", json={"alt_text": alt})
         return int(media["id"])
 
-    def save_draft(self, post_id: int | None, title: str, html: str, excerpt: str,
-                   featured_media: int | None = None) -> dict:
-        """Tạo mới hoặc ghi đè bài nháp. Không bao giờ đăng công khai: người duyệt bấm Đăng trong wp-admin."""
+    def publish_post(self, post_id: int | None, title: str, html: str, excerpt: str,
+                     featured_media: int | None = None, when: date | None = None) -> dict:
+        """Đăng bài đã có người duyệt trong app: ngày đăng là hôm nay hoặc đã qua thì đăng ngay,
+        ngày trong tương lai thì hẹn giờ (WordPress tự đăng lúc 8:00 ngày đó). Bài đã đăng công khai thì không ghi đè."""
         payload = {"title": title, "content": html, "excerpt": excerpt}
         if featured_media:
             payload["featured_media"] = int(featured_media)
+        if when and when > today_vn():
+            payload.update(status="future", date=f"{when.isoformat()}T{PUBLISH_HOUR}")
+        else:
+            payload["status"] = "publish"
         if post_id:
             current = self._call("GET", f"wp/v2/posts/{int(post_id)}", params={"context": "edit"})
-            if current.get("status") != "draft":
-                raise BusinessError("WEB_ALREADY_LIVE", "Bài trên web không còn là bản nháp (đã đăng hoặc đã xóa), "
-                                                        "không ghi đè. Sửa trực tiếp trong wp-admin.")
+            if current.get("status") not in ("draft", "future", "pending"):
+                raise BusinessError("WEB_ALREADY_LIVE", "Bài trên web đã đăng (hoặc đã xóa), không ghi đè. "
+                                                        "Sửa trực tiếp trong wp-admin.")
             return self._call("POST", f"wp/v2/posts/{int(post_id)}", json=payload)
-        return self._call("POST", "wp/v2/posts", json={**payload, "status": "draft"})
+        return self._call("POST", "wp/v2/posts", json=payload)
 
     def products(self, search: str = "", per_page: int = 30) -> list[dict]:
         """Sản phẩm WooCommerce của khách (tên, mô tả ngắn, ảnh, link). Không lấy giá.

@@ -89,6 +89,22 @@ def queue(session: Session, user: User, item_id: int, template: str, sizes: list
     return job
 
 
+def auto_featured(item: ContentItem) -> ImageJob | None:
+    """Máy vừa viết xong bài web chưa có ảnh: tự nhờ Codex vẽ ảnh đại diện (mẫu Mẹo, cỡ ngang) để lúc anh mở bài
+    duyệt là đã có ảnh. Chữ trên ảnh không qua kiểm tra (vd. lỡ ghi giá) thì bỏ qua, người làm ảnh tay."""
+    if any(j.status in ("QUEUED", "RUNNING") for j in item.image_jobs):
+        return None
+    try:
+        sizes, headline, subline, tag = _validate(item, "MEO", ["NGANG"], item.title, "", TEMPLATES["MEO"][3])
+    except BusinessError:
+        return None
+    job = ImageJob(template="MEO", sizes=sizes, headline=headline, subline=subline, tag=tag, show_phone=True,
+                   note="", status="QUEUED", changed_at=func.now(), created_by="Tự động")
+    item.image_jobs.append(job)
+    _event(item, "Tự động", "Nhờ Codex vẽ ảnh đại diện")
+    return job
+
+
 def _get(session: Session, user: User, job_id: int) -> tuple[ImageJob, ContentItem]:
     job = session.get(ImageJob, job_id)
     if job is None or job.content_id is None:

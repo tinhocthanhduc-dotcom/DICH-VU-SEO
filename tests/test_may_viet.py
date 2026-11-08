@@ -148,7 +148,10 @@ def test_bai_moi_tu_vao_hang_cho_theo_may_cua_khach(api, db, owner):
     api.post(f"/ai/viec/{it.id}/tra-loi", headers=KEY, json={"tra_loi": AI})
     db.expire_all()
     it = db.get(ContentItem, it.id)
-    assert it.status == "DRAFT" and it.events[0].actor == "Claude (Z2)"
+    assert it.status == "DRAFT" and it.events[1].actor == "Claude (Z2)"
+    # Viết xong bài web chưa có ảnh: tự nhờ Codex vẽ ảnh đại diện (Claude không vẽ được).
+    assert it.events[0].action == "Nhờ Codex vẽ ảnh đại diện"
+    assert [(j.template, j.sizes, j.status) for j in it.image_jobs] == [("MEO", ["NGANG"], "QUEUED")]
     assert content.worker_seen(db, "CLAUDE") is not None
 
 

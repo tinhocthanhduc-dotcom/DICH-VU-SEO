@@ -107,8 +107,8 @@ def build(session: Session, user: User, base_url: str, today: date | None = None
             out.waiting.append(Waiting(i, since, days, url, reminder_text(i, url) if url else ""))
         elif i.status == "CHANGES" and i.ai_status is None:
             out.changes.append(i)
-        elif i.status in ("APPROVED", "ON_WEB_DRAFT"):
-            out.to_publish.append(i)
+        elif i.status == "APPROVED" or (i.status == "ON_WEB_DRAFT" and not (i.planned_date and i.planned_date >= today)):
+            out.to_publish.append(i)  # bài đã hẹn ngày trên web thì WordPress tự đăng, không cần nhắc
         if i.status == "IDEA" and i.dup_note and i.ai_status is None:
             out.dup_held.append(i)
         if i.ai_status == "FAILED":

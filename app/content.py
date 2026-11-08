@@ -1,7 +1,8 @@
-"""Bài viết: lịch tháng, máy trên Z2 viết (không tốn API), quét trùng trước khi viết, duyệt hai lớp, đưa lên web ở dạng nháp.
+"""Bài viết: lịch tháng, máy trên Z2 viết (không tốn API), quét trùng trước khi viết, duyệt hai lớp, đăng lên web.
 
 Vòng đời: Ý tưởng → Có nháp → Nhóm đã duyệt → Chờ khách duyệt → (Khách yêu cầu sửa → Có nháp ...) → Đã duyệt
-→ Đã lên nháp web / Đã đăng. Không có đường tắt nào đưa bài chưa duyệt lên web.
+→ Đã lên web, chờ đăng (hẹn ngày) / Đã đăng. Khách nội bộ: Có nháp → Duyệt và đăng (một lần bấm).
+Không có đường tắt nào đưa bài chưa có người duyệt lên web.
 """
 import re
 import secrets
@@ -15,7 +16,7 @@ from . import audit, internal_links, markdown, web_index
 from .clients import brand_brief, get_client
 from .errors import BusinessError
 from .models import CHANNELS, WRITERS, Client, ContentEvent, ContentItem, User, WebConnection, WorkerHeartbeat
-from .web_publish import WordPress, decrypt, encrypt
+from .web_publish import WordPress, decrypt, encrypt, today_vn
 
 EDITABLE = {"IDEA", "DRAFT", "TEAM_OK", "CHANGES"}
 
@@ -315,6 +316,9 @@ def ai_submit(session: Session, item_id: int, text: str) -> ContentItem:
         session.commit()
         raise
     item.ai_status, item.ai_error = None, ""
+    if item.channel == "WEB" and item.client.auto_write and not item.images:
+        from .image_jobs import auto_featured
+        auto_featured(item)
     session.commit()
     return item
 
@@ -506,18 +510,72 @@ def _featured_image(wp: WordPress, item: ContentItem) -> int | None:
 
 
 def push_to_web(session: Session, user: User, item_id: int, http=None) -> ContentItem:
+    """Bài đã duyệt lên web: tới ngày đăng thì đăng ngay, chưa tới thì hẹn ngày (WordPress tự đăng)."""
     item = get_item(session, user, item_id)
     _need(item, "APPROVED", "ON_WEB_DRAFT")
     if item.channel != "WEB":
         raise BusinessError("NOT_WEB", "Chỉ bài web mới đưa lên WordPress. Bài mạng xã hội chép tay rồi bấm \"Đã đăng\".")
     wp = wordpress_for(session, item.client_id, http)
     featured = _featured_image(wp, item)
-    post = wp.save_draft(item.wp_post_id, item.title, markdown.to_html(item.body), item.meta_description, featured)
+    post = wp.publish_post(item.wp_post_id, item.title, markdown.to_html(item.body), item.meta_description, featured,
+                           item.planned_date)
     item.wp_post_id = int(post["id"])
     conn = session.get(WebConnection, item.client_id)
     item.wp_edit_link = f"{conn.wp_url}/wp-admin/post.php?post={item.wp_post_id}&action=edit"
-    item.status = "ON_WEB_DRAFT"
-    _event(item, user.full_name, "Đưa lên web dạng nháp", item.wp_edit_link)
-    audit.log(session, user.id, "content.push_web", item.client_id, content_id=item.id, wp_post_id=item.wp_post_id)
+    link = str(post.get("link") or item.wp_edit_link)
+    status = post.get("status")
+    if status == "publish":
+        item.status = "PUBLISHED"
+        _event(item, user.full_name, "Đăng lên web", link)
+    elif status == "future" and item.planned_date:
+        item.status = "ON_WEB_DRAFT"
+        _event(item, user.full_name, f"Hẹn đăng lên web ngày {item.planned_date:%d/%m/%Y}", link)
+    else:  # web không cho đăng (tài khoản WordPress chỉ có quyền viết nháp): bài nằm chờ, người đăng trong wp-admin
+        item.status = "ON_WEB_DRAFT"
+        _event(item, user.full_name, f"Đưa lên web, web để ở trạng thái \"{status}\"", item.wp_edit_link)
+    audit.log(session, user.id, "content.push_web", item.client_id, content_id=item.id, wp_post_id=item.wp_post_id,
+              wp_status=str(post.get("status", "")))
     session.commit()
     return item
+
+
+def publish_when(item: ContentItem, has_web: bool) -> str:
+    """Câu báo bấm duyệt thì bài lên web lúc nào, hiện cạnh nút."""
+    if item.channel != "WEB" or not has_web:
+        return "bài chuyển sang Đã duyệt, anh chép bài đăng tay."
+    if item.planned_date and item.planned_date > today_vn():
+        return f"bài lên web ngay và hẹn tự đăng lúc 8:00 ngày {item.planned_date:%d/%m/%Y}."
+    return "bài đăng lên web ngay."
+
+
+def approve_and_publish(session: Session, user: User, item_id: int, http=None) -> ContentItem:
+    """Khách nội bộ (Thành Đức): Chủ vừa là nhóm vừa là khách nên một lần bấm thay cho Nhóm duyệt + Khách duyệt,
+    rồi bài web lên luôn (đăng ngay hoặc hẹn ngày). Vẫn là người duyệt bấm, không có đường máy tự đăng."""
+    item = get_item(session, user, item_id)
+    _owner(user)
+    if item.client.package != "NOI_BO":
+        raise BusinessError("NOT_INTERNAL", "Khách ngoài phải qua đủ hai lớp: Nhóm duyệt rồi khách duyệt.")
+    _need(item, "DRAFT", "TEAM_OK")
+    item.status = "APPROVED"
+    item.review_token = None
+    item.ai_status, item.ai_error = None, ""  # đã duyệt bản này thì không để máy ghi đè
+    _event(item, user.full_name, "Duyệt (khách nội bộ)")
+    from .studio import from_content
+    from_content(session, item)
+    session.commit()
+    if item.channel == "WEB" and session.get(WebConnection, item.client_id) is not None:
+        return push_to_web(session, user, item.id, http)
+    return item
+
+
+def mark_live_from_web(session: Session, client_id: int, live_post_ids: set[int]) -> int:
+    """Lấy lại danh sách bài trên web: bài hẹn ngày (hoặc nháp cũ) đã đăng công khai thì tự chuyển Đã đăng."""
+    if not live_post_ids:
+        return 0
+    waiting = session.scalars(select(ContentItem).where(ContentItem.client_id == client_id,
+                                                        ContentItem.status == "ON_WEB_DRAFT",
+                                                        ContentItem.wp_post_id.in_(live_post_ids))).all()
+    for item in waiting:
+        item.status = "PUBLISHED"
+        _event(item, "Web", "Đã đăng trên web (tự cập nhật)")
+    return len(waiting)
