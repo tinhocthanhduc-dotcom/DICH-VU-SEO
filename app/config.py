@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     app_name: str = "Dịch vụ SEO"
     # Khóa cho máy viết trên Z2 hỏi việc (scripts/may_ai.py). Trống thì cổng /ai tắt.
     ai_worker_key: str = ""
+    # Khóa cho n8n trên Z2 lấy tóm tắt việc chờ để nhắn Zalo (app/n8n_api.py). Trống thì cổng /n8n tắt.
+    n8n_key: str = ""
+    # Địa chỉ app mà người mở link trong tin Zalo dùng.
+    public_url: str = "https://marketing.quanlythanhduc.com"
     # Thư mục lưu ảnh tải lên, logo khách và ảnh đã ghép (trên Z2 là ổ dữ liệu Docker "media").
     media_dir: str = "media"
 

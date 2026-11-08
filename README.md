@@ -50,6 +50,12 @@ chờ lên web, bài quá ngày đăng hoặc sắp tới ngày đăng, máy vi�
 phiếu ảnh trong Xưởng đang chờ, hợp đồng sắp hết hạn. Máy Codex/Claude trên Z2 có việc chờ mà quá 15 phút không hỏi
 việc thì hiện cảnh báo đỏ ở đầu trang. Code: `app/dashboard.py`.
 
+## n8n nhắn Zalo việc chờ
+
+n8n trên Z2 hỏi cổng chỉ đọc `/n8n/viec-cho` (khóa `N8N_KEY`) lúc 8:00 và 16:00, có việc chờ thì nhắn Zalo một tin gom
+hết kèm link mở từng bài. n8n không duyệt, không đăng. Workflow: `deploy/n8n/nhan-viec-cho-duyet.json`, cài theo
+`docs/N8N-NHAN-VIEC.md`. Code: `app/n8n_api.py`.
+
 ## Liên kết nội bộ
 
 - Bài web mới: máy viết nhận danh sách tới 8 bài/trang/sản phẩm trên web gần chủ đề, được dặn chèn 2–4 link Markdown
@@ -92,6 +98,7 @@ việc thì hiện cảnh báo đỏ ở đầu trang. Code: `app/dashboard.py`.
 | `docs/CAI-DAT-Z2.md` | Hướng dẫn cài từng bước |
 | `docs/MAY-VIET-BAI.md` | Máy viết bài trên Z2: Codex hoặc Claude |
 | `docs/LAM-ANH.md` | Làm ảnh theo khung thương hiệu |
+| `docs/N8N-NHAN-VIEC.md` | n8n nhắn Zalo việc chờ duyệt |
 
 ## Chạy test
 
