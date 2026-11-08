@@ -38,6 +38,7 @@
     </tr>
     {% endfor %}
   </table></div>
+  {% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
   <div class="actions wrap" style="margin-top:12px">
     <button formaction="/xuong-anh/ghep-loat" class="secondary-btn">Ghép thử các phiếu đã chọn</button>
     {% if user.is_owner %}

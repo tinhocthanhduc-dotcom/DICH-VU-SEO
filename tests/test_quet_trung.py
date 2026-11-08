@@ -137,7 +137,7 @@ def test_trang_bai_tren_web(db, owner, tiem, browser):
     browser.login("tuan")
     page = f"/khach-hang/{tiem.id}/tren-web"
     html = browser.get(page).text
-    assert "Hộp mực TN-2385" in html and "https://tiema.vn/p.jpg" in html and "1 ảnh album" in html
+    assert "Hộp mực TN-2385" in html and "https://tiema.vn/p.jpg" in html and "1 album" in html
     html = browser.get(page + "?q=Nạp mực máy in Brother Bình Tân").text
     assert "Có thể trùng" in html
     # Không có website lẫn kết nối thì báo rõ.

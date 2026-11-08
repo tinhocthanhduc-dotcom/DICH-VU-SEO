@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -66,6 +66,50 @@ async def checked_form(request: Request):
 async def form_data(request: Request) -> dict[str, str]:
     form = await checked_form(request)
     return {k: v for k, v in form.items() if isinstance(v, str)}
+
+
+PER_PAGE = 50
+# Tham số chỉ dùng một lần (thông báo sau khi làm việc), không mang sang khi chuyển trang.
+_ONE_SHOT = {"ok", "them", "link", "trang"}
+
+
+class Page:
+    """Một trang của danh sách dài. Giữ nguyên mọi bộ lọc trên địa chỉ (tab, tìm kiếm...) khi chuyển trang."""
+
+    def __init__(self, request: Request, rows, per_page: int = PER_PAGE):
+        rows = list(rows)
+        self.total = len(rows)
+        self.per_page = per_page
+        self.pages = max(1, -(-self.total // per_page))
+        raw = request.query_params.get("trang", "")
+        self.page = min(max(int(raw) if raw.isdigit() else 1, 1), self.pages)
+        self.start = (self.page - 1) * per_page
+        self.items = rows[self.start:self.start + per_page]
+        self._keep = [(k, v) for k, v in request.query_params.multi_items() if k not in _ONE_SHOT and v != ""]
+
+    def __iter__(self):
+        return iter(self.items)
+
+    def __len__(self):
+        return len(self.items)
+
+    def __bool__(self):
+        return self.total > 0
+
+    def link(self, n: int) -> str:
+        params = self._keep + ([("trang", str(n))] if n > 1 else [])
+        return "?" + urlencode(params) if params else "?"
+
+    def numbers(self) -> list[int | None]:
+        """Số trang để hiện: đầu, cuối, quanh trang hiện tại; None là dấu …"""
+        keep = {1, self.pages} | set(range(self.page - 2, self.page + 3))
+        out, last = [], 0
+        for n in sorted(k for k in keep if 1 <= k <= self.pages):
+            if n - last > 1:
+                out.append(None)
+            out.append(n)
+            last = n
+        return out
 
 
 def render(request: Request, name: str, user: User | None = None, http_status: int = 200, **ctx) -> HTMLResponse:
@@ -132,7 +176,7 @@ def home(request: Request, user: User = Depends(web_user), session: Session = De
 def client_list(request: Request, q: str = "", status: str = "", user: User = Depends(web_user),
                 session: Session = Depends(get_session)):
     rows = client_svc.list_clients(session, user, q, status)
-    return render(request, "clients.jinja", user, rows=rows, q=q, status=status)
+    return render(request, "clients.jinja", user, rows=Page(request, rows), q=q, status=status)
 
 
 @router.get("/khach-hang/moi", response_class=HTMLResponse)

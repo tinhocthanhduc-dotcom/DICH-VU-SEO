@@ -39,18 +39,23 @@
   {% for k, v in WEB_KINDS.items() %}<a href="?loai={{ k }}" class="{{ 'on' if loai == k }}">{{ v }} ({{ counts[k] }})</a>{% endfor %}
 </nav>
 {% if rows %}
-<div class="img-grid web-grid">{% for r in rows %}
-  <figure>
-    {% if r.featured_image %}<a href="{{ r.link }}" target="_blank" rel="noopener"><img src="{{ r.featured_image }}" alt="" loading="lazy" referrerpolicy="no-referrer"></a>
-    {% else %}<div class="no-img">Chưa có ảnh đại diện</div>{% endif %}
-    <figcaption>
-      <span class="tag">{{ WEB_KINDS[r.kind] }}</span> <a href="{{ r.link }}" target="_blank" rel="noopener">{{ r.title }}</a>
-      <div class="muted">{% if r.kind == 'product' %}{{ r.gallery | length }} ảnh album · {% endif %}{{ r.body_images | length }} ảnh trong {{ 'mô tả' if r.kind == 'product' else 'bài' }}{% if r.modified_at %} · sửa {{ r.modified_at | vn_time }}{% endif %}</div>
-      {% set more = (r.gallery + r.body_images)[:6] %}
-      {% if r.kind in ('post', 'product') %}<a href="/xuong-anh/web/{{ 'POST' if r.kind == 'post' else 'PRODUCT' }}/{{ r.wp_id }}?khach={{ client.id }}">Xem và làm lại ảnh</a>{% endif %}
-      {% if more %}<div class="mini-thumbs">{% for u in more %}<a href="{{ u }}" target="_blank" rel="noopener"><img src="{{ u }}" alt="" loading="lazy" referrerpolicy="no-referrer"></a>{% endfor %}</div>{% endif %}
-    </figcaption>
-  </figure>
-{% endfor %}</div>
+<div class="table-wrap">
+<table class="web-list">
+  <thead><tr><th></th><th>Tiêu đề</th><th>Loại</th><th>Ảnh</th><th>Sửa lúc</th><th></th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td>{% if r.featured_image %}<a href="{{ r.featured_image }}" target="_blank" rel="noopener"><img class="thumb" src="{{ r.featured_image }}" alt="" loading="lazy" referrerpolicy="no-referrer"></a>{% else %}<span class="thumb no-img" title="Chưa có ảnh đại diện">—</span>{% endif %}</td>
+      <td><a href="{{ r.link }}" target="_blank" rel="noopener">{{ r.title }}</a></td>
+      <td class="nowrap">{{ WEB_KINDS[r.kind] }}</td>
+      <td class="nowrap muted" title="{% if r.kind == 'product' %}{{ r.gallery | length }} ảnh album, {% endif %}{{ r.body_images | length }} ảnh trong {{ 'mô tả' if r.kind == 'product' else 'bài' }}">{% if not r.featured_image %}<span class="tag tag-ended">thiếu ảnh ĐD</span> {% endif %}{% if r.kind == 'product' %}{{ r.gallery | length }} album · {% endif %}{{ r.body_images | length }} trong {{ 'mô tả' if r.kind == 'product' else 'bài' }}</td>
+      <td class="nowrap muted">{{ r.modified_at | vn_time }}</td>
+      <td class="nowrap">{% if r.kind in ('post', 'product') %}<a href="/xuong-anh/web/{{ 'POST' if r.kind == 'post' else 'PRODUCT' }}/{{ r.wp_id }}?khach={{ client.id }}">Làm lại ảnh</a>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
 {% else %}<p class="muted">Chưa có bài nào. Bấm "Lấy bài từ web".</p>{% endif %}
 {% endblock %}

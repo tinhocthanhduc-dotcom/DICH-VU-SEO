@@ -1,4 +1,6 @@
 """Trang Xưởng ảnh (làm ảnh ngoài bài, theo khách), Thư viện, và trang khách duyệt nhiều ảnh qua một link."""
+from urllib.parse import urlencode
+
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import select
@@ -12,7 +14,7 @@ from ..errors import BusinessError
 from ..images import MAX_UPLOAD
 from ..models import (ASSET_KINDS, ASSET_STATUSES, MEDIA_PURPOSES, MEDIA_SOURCES, MEDIA_STATUSES,
                       WEB_SLOTS, ContentItem, MediaAsset, MediaReview, User, WebConnection)
-from . import checked_form, form_data, render, templates, web_user
+from . import Page, checked_form, form_data, render, templates, web_user
 from .image_views import _file, _image_response
 
 router = APIRouter(include_in_schema=False)
@@ -44,7 +46,7 @@ def studio_list(request: Request, khach: str = "", trang_thai: str = "", link: s
                                               .order_by(MediaReview.id.desc()).limit(10)).all()
                    if any(p.status == "CLIENT_REVIEW" for p in r.projects)]
     base = str(request.base_url).rstrip("/")
-    return render(request, "studio_list.jinja", user, clients=clients, rows=rows, client_id=client_id,
+    return render(request, "studio_list.jinja", user, clients=clients, rows=Page(request, rows, 30), client_id=client_id,
                   status=trang_thai, reviews=reviews, base=base, new_link=link)
 
 
@@ -244,6 +246,16 @@ def media_download(asset_id: int, user: User = Depends(web_user), session: Sessi
 
 # ---------- Thư viện ----------
 
+def _keep_page(form) -> str:
+    """Sửa xong một ảnh thì quay về đúng trang đang xem (và đúng ô tìm kiếm)."""
+    out = ""
+    if str(form.get("trang", "")).isdigit():
+        out += f"&trang={form['trang']}"
+    if form.get("q"):
+        out += "&" + urlencode({"q": form["q"]})
+    return out
+
+
 @router.get("/thu-vien", response_class=HTMLResponse)
 def library(request: Request, khach: str = "", loai: str = "ANH", q: str = "", cu: str = "",
             user: User = Depends(web_user), session: Session = Depends(get_session)):
@@ -252,7 +264,7 @@ def library(request: Request, khach: str = "", loai: str = "ANH", q: str = "", c
     loai = loai if loai in ASSET_KINDS else "ANH"
     rows = studio.library(session, user, client_id, loai, q, cu == "1") if client_id else []
     return render(request, "library.jinja", user, clients=clients, client_id=client_id, loai=loai, q=q,
-                  show_retired=cu == "1", rows=rows)
+                  show_retired=cu == "1", rows=Page(request, rows, 48))
 
 
 @router.post("/thu-vien/tai-len")
@@ -275,7 +287,7 @@ async def library_edit(request: Request, asset_id: int, user: User = Depends(web
     form = await form_data(request)
     a = studio.update_asset(session, user, asset_id, form.get("description", ""), form.get("tags", ""),
                             form.get("expires_on", ""))
-    return _back(f"/thu-vien?khach={a.client_id}&loai={a.kind}#a{a.id}")
+    return _back(f"/thu-vien?khach={a.client_id}&loai={a.kind}{_keep_page(form)}#a{a.id}")
 
 
 @router.post("/thu-vien/{asset_id}/trang-thai")
@@ -283,7 +295,7 @@ async def library_status(request: Request, asset_id: int, user: User = Depends(w
                          session: Session = Depends(get_session)):
     form = await form_data(request)
     a = studio.set_asset_status(session, user, asset_id, form.get("active") == "1")
-    return _back(f"/thu-vien?khach={a.client_id}&loai={a.kind}&cu=1#a{a.id}")
+    return _back(f"/thu-vien?khach={a.client_id}&loai={a.kind}&cu=1{_keep_page(form)}#a{a.id}")
 
 
 # ---------- Khách duyệt nhiều ảnh qua một link ----------

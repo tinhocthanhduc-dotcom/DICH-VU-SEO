@@ -29,7 +29,7 @@
       {% if a.project_id %} · <a href="/xuong-anh/{{ a.project_id }}">phiếu</a>{% endif %}
       <details><summary>Mô tả, nhãn</summary>
         <form method="post" action="/thu-vien/{{ a.id }}/sua">
-          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="trang" value="{{ rows.page }}"><input type="hidden" name="q" value="{{ q }}">
           <label>Mô tả (chữ thay thế, để AI tìm ảnh) <textarea name="description" rows="2" maxlength="500">{{ a.description }}</textarea></label>
           <label>Nhãn, cách nhau dấu phẩy <input name="tags" value="{{ a.tags | join(', ') }}"></label>
           <label>Hết hạn (không bắt buộc) <input type="date" name="expires_on" value="{{ a.expires_on or '' }}"></label>
@@ -38,10 +38,11 @@
       </details>
       <div class="actions">
         <a class="button" href="/media/{{ a.id }}/tai">Tải về</a>
-        <form method="post" action="/thu-vien/{{ a.id }}/trang-thai"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="active" value="{{ '1' if a.status == 'RETIRED' else '0' }}"><button class="link">{{ 'Dùng lại' if a.status == 'RETIRED' else 'Ngừng dùng' }}</button></form>
+        <form method="post" action="/thu-vien/{{ a.id }}/trang-thai"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="trang" value="{{ rows.page }}"><input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="active" value="{{ '1' if a.status == 'RETIRED' else '0' }}"><button class="link">{{ 'Dùng lại' if a.status == 'RETIRED' else 'Ngừng dùng' }}</button></form>
       </div>
     </figcaption>
   </figure>
 {% endfor %}</div>
+{% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
 {% else %}<p class="muted">Chưa có ảnh nào.</p>{% endif %}
 {% endblock %}
