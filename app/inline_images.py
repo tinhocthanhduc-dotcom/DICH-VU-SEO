@@ -261,8 +261,11 @@ def _web_copy(rel: str) -> tuple[bytes, str, str]:
 
 
 def _upload_asset(wp, item: ContentItem, a: MediaAsset, alt: str) -> dict:
+    """Tên file theo alt (Google đọc cả tên file), alt trống thì lấy mô tả ảnh kèm từ khóa bài."""
+    from .alt_seo import featured_alt, seo_filename
     data, ctype, ext = _web_copy(a.file)
-    media = wp.upload_media(data, f"{item.client.code}-thuvien{a.id}.{ext}", alt or a.description, ctype)
+    alt = _clean_alt(alt) or featured_alt(item, a.description)
+    media = wp.upload_media(data, seo_filename(alt, a.id, ext, item.title), alt, ctype)
     a.wp_media_id = media["id"]
     a.used_count = (a.used_count or 0) + 1
     return media
@@ -291,6 +294,7 @@ def web_html(session: Session, wp, item: ContentItem) -> str:
 
 def featured_media(session: Session, wp, item: ContentItem) -> int | None:
     """Mã ảnh đại diện trên WordPress (tải lên nếu chưa có)."""
+    from .alt_seo import featured_alt, seo_filename
     pick = featured(session, item)
     if pick is None:
         return None
@@ -298,10 +302,11 @@ def featured_media(session: Session, wp, item: ContentItem) -> int | None:
     if kind == "thu-vien":
         a = session.get(MediaAsset, pid)
         if a.wp_media_id is None:
-            _upload_asset(wp, item, a, a.description or item.title)
+            _upload_asset(wp, item, a, featured_alt(item, a.description))
         return a.wp_media_id
-    from .images import download_name, path_of
+    from .images import path_of
     img = next(i for i in item.images if i.id == pid)
     if img.wp_media_id is None:
-        img.wp_media_id = wp.upload_image(path_of(img.file).read_bytes(), download_name(img, item), img.headline)
+        alt = featured_alt(item)  # ảnh đại diện: tên bài kèm từ khóa (chữ in trên ảnh thường là câu quảng cáo)
+        img.wp_media_id = wp.upload_image(path_of(img.file).read_bytes(), seo_filename(alt, f"a{img.id}"), alt)
     return img.wp_media_id

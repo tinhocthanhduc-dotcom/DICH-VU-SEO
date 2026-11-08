@@ -42,6 +42,14 @@ Bản đề xuất kiến trúc và lộ trình: https://claude.ai/artifact/1MsW
 - Bài web lên WordPress kèm ảnh đại diện. **Nhờ Codex vẽ ảnh nền**: Codex trên Z2 (gói ChatGPT, không tốn API) vẽ ảnh
   không chữ theo nội dung bài, app tự ghép vào mẫu. Hướng dẫn: `docs/LAM-ANH.md`.
 
+## Alt ảnh chuẩn SEO (máy tự làm)
+
+- Ảnh app đưa lên web có **tên file theo chữ mô tả** (`nap-muc-may-in-tai-binh-tan-a12.jpg`), alt và tiêu đề ảnh theo
+  tên bài kèm từ khóa chính (ảnh đại diện) hoặc alt người ghi (ảnh trong bài).
+- **Ảnh cũ trên web khách**: máy AI trên Z2 mỗi ngày quét thư viện ảnh WordPress của khách đang phục vụ có kết nối web,
+  nhìn từng ảnh thiếu alt / alt là tên file rồi viết alt, app ghi thẳng lên web (không chờ duyệt, không có trang
+  riêng). Alt đang đạt không đụng. Có lưu alt cũ để hoàn tác. Hướng dẫn: `docs/ALT-ANH.md`.
+
 ## Ảnh trong bài và ảnh đại diện
 
 - Trang bài web có mục **Ảnh trong bài và ảnh đại diện**: chọn ảnh trong Thư viện của khách hoặc tải ảnh mới lên
@@ -114,6 +122,7 @@ danh sách. Trang Lịch có nút lập ngay. Code: `app/planner.py`, workflow `
 | `docs/MAY-VIET-BAI.md` | Máy viết bài trên Z2: Codex hoặc Claude |
 | `docs/LAM-ANH.md` | Làm ảnh theo khung thương hiệu |
 | `docs/N8N-NHAN-VIEC.md` | n8n nhắn Zalo việc chờ duyệt |
+| `docs/ALT-ANH.md` | Alt ảnh chuẩn SEO, máy trên Z2 tự sửa |
 
 ## Chạy test
 

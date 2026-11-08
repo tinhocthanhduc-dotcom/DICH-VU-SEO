@@ -175,9 +175,9 @@ def mot_luot(may: str = "codex") -> int:
     return xong
 
 
-def viec_chu_anh(may: str = "codex") -> int:
-    """Việc chữ của Xưởng ảnh: soạn chữ / chọn ảnh (KE_HOACH) hoặc xem ảnh đã ghép để soát lỗi (SOAT)."""
-    viec = call("GET", f"/ai/anh/chu?may={may}")
+def _viec_co_anh(goc: str, may: str, nhan: str) -> int:
+    """Việc hỏi AI kèm (hoặc không kèm) một ảnh: hỏi {goc}?may=, trả lời về {goc}/<mã>/tra-loi hoặc /loi."""
+    viec = call("GET", f"{goc}?may={may}")
     if not viec:
         return 0
     hoi = globals()[MAY[may].__name__]
@@ -185,17 +185,17 @@ def viec_chu_anh(may: str = "codex") -> int:
     thu_muc.mkdir(mode=0o700, exist_ok=True)
     xong = 0
     for v in viec:
-        ten = f"ảnh {v['id']} · {v.get('ten', '')}"
+        ten = f"{nhan} {v['id']} · {v.get('ten', '')}"
         anh = None
         try:
             if v.get("anh_base64"):
-                anh = thu_muc / Path(v.get("ten_file") or f"soat-{v['id']}.jpg").name
+                anh = thu_muc / Path(v.get("ten_file") or f"anh-{v['id']}.jpg").name
                 anh.write_bytes(base64.b64decode(v["anh_base64"]))
             tra_loi = hoi(v["lenh"], thu_muc, anh) if anh else hoi(v["lenh"], thu_muc)
         except Exception as exc:
             log(f"{ten}: không làm được ({exc})")
             try:
-                call("POST", f"/ai/anh/chu/{v['id']}/loi", {"ly_do": str(exc)[:300]})
+                call("POST", f"{goc}/{v['id']}/loi", {"ly_do": str(exc)[:300]})
             except LoiApp as e2:
                 log(f"{ten}: {e2}")
             continue
@@ -203,12 +203,22 @@ def viec_chu_anh(may: str = "codex") -> int:
             if anh is not None:
                 anh.unlink(missing_ok=True)
         try:
-            call("POST", f"/ai/anh/chu/{v['id']}/tra-loi", {"tra_loi": tra_loi})
+            call("POST", f"{goc}/{v['id']}/tra-loi", {"tra_loi": tra_loi})
             log(f"{ten}: xong {v.get('loai', '')}")
             xong += 1
         except LoiApp as exc:
             log(f"{ten}: app không nhận ({exc})")
     return xong
+
+
+def viec_chu_anh(may: str = "codex") -> int:
+    """Việc chữ của Xưởng ảnh: soạn chữ / chọn ảnh (KE_HOACH) hoặc xem ảnh đã ghép để soát lỗi (SOAT)."""
+    return _viec_co_anh("/ai/anh/chu", may, "ảnh")
+
+
+def viec_alt(may: str = "codex") -> int:
+    """Alt ảnh trên web khách: nhìn ảnh, viết alt; app tự ghi lên web."""
+    return _viec_co_anh("/ai/alt/viec", may, "alt")
 
 
 def main(argv=None) -> int:
@@ -225,6 +235,7 @@ def main(argv=None) -> int:
         try:
             mot_luot(may)
             viec_chu_anh(may)
+            viec_alt(may)
             if may == "codex":  # chỉ Codex vẽ được ảnh (image_gen của gói ChatGPT)
                 ve_anh_z2.mot_luot(call, codex_bin(), log)
         except LoiApp as exc:

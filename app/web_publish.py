@@ -141,11 +141,12 @@ class WordPress:
     # ---------- Ảnh đang có trên web: xem và thay ----------
 
     def upload_media(self, data: bytes, filename: str, alt: str = "", content_type: str = "image/jpeg") -> dict:
-        """Tải ảnh vào thư viện WordPress, trả về {id, src}."""
+        """Tải ảnh vào thư viện WordPress, trả về {id, src}. Có alt thì tiêu đề ảnh cũng lấy theo alt (mặc định
+        WordPress đặt tiêu đề là tên file)."""
         media = self._call("POST", "wp/v2/media", content=data, headers={
             "Content-Type": content_type, "Content-Disposition": f'attachment; filename="{filename}"'})
         if alt:
-            self._call("POST", f"wp/v2/media/{int(media['id'])}", json={"alt_text": alt})
+            self._call("POST", f"wp/v2/media/{int(media['id'])}", json={"alt_text": alt, "title": alt})
         return {"id": int(media["id"]), "src": str(media.get("source_url", ""))}
 
     def posts(self, search: str = "", per_page: int = 30) -> list[dict]:
