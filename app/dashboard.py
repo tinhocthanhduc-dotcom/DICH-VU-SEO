@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from . import reports
 from .clients import _visible
 from .models import (WRITERS, Client, ContentEvent, ContentItem, ImageJob, MediaProject, User,
                      WorkerHeartbeat)
@@ -53,6 +54,7 @@ class Today:
     machines: list[Machine] = field(default_factory=list)
     contracts: list[Client] = field(default_factory=list)            # hợp đồng sắp hết hạn
     dup_held: list[ContentItem] = field(default_factory=list)        # có thể trùng nên không tự viết
+    reports_due: list[Client] = field(default_factory=list)          # báo cáo tháng trước chưa gửi khách
 
     @property
     def remind_count(self) -> int:
@@ -63,7 +65,7 @@ class Today:
         """Số việc cần người làm (không tính danh sách sắp tới hạn để tham khảo)."""
         return (len(self.to_review) + len(self.to_send) + self.remind_count + len(self.changes)
                 + len(self.to_publish) + len(self.overdue) + len(self.ai_failed) + len(self.image_failed)
-                + len(self.dup_held) + sum(1 for m in self.machines if m.late))
+                + len(self.dup_held) + len(self.reports_due) + sum(1 for m in self.machines if m.late))
 
 
 def reminder_text(item: ContentItem, url: str) -> str:
@@ -82,6 +84,7 @@ def build(session: Session, user: User, base_url: str, today: date | None = None
     out = Today()
     if not ids:
         return out
+    out.reports_due = reports.unsent_last_month(session, clients, today)
 
     items = list(session.scalars(select(ContentItem).where(ContentItem.client_id.in_(ids),
                                                            ContentItem.status != "PUBLISHED")

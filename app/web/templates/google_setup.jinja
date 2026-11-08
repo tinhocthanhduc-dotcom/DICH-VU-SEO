@@ -1,0 +1,47 @@
+{% extends "base.jinja" %}
+{% block title %}Cài đặt Google{% endblock %}
+{% block content %}
+<h1>Kết nối Google (Search Console + GA4)</h1>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+{% if email %}
+<div class="card">
+  <p>Email tài khoản dịch vụ, thêm vào quyền xem của từng web khách:</p>
+  <input readonly value="{{ email }}" onclick="this.select()">
+  <form method="post" action="/cai-dat/google/thu" class="inline-block">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">Thử kết nối</button>
+  </form>
+  {% if tested %}
+    {% if sites %}<p class="ok">Kết nối được. Search Console đang xem được:</p><ul>{% for s in sites %}<li><code>{{ s }}</code></li>{% endfor %}</ul>
+    {% else %}<p class="ok">Khóa dùng được, nhưng chưa web nào cấp quyền Search Console cho email trên.</p>{% endif %}
+  {% endif %}
+</div>
+{% endif %}
+
+<form method="post" enctype="multipart/form-data" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <h2>{{ 'Thay khóa' if email else 'Tải khóa lên' }}</h2>
+  <label>Tệp khóa .json <input type="file" name="key_file" accept=".json,application/json"></label>
+  <label>hoặc dán nội dung tệp <textarea name="key_text" rows="4" placeholder='{"type": "service_account", ...}'></textarea></label>
+  <button>Lưu khóa</button>
+  <p class="muted">Khóa được mã hóa khi lưu. App chỉ có quyền đọc số liệu, không sửa được gì trên Google.</p>
+</form>
+
+<section class="card">
+  <h2>Làm một lần (miễn phí)</h2>
+  <ol>
+    <li>Vào <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">console.cloud.google.com</a>, tạo dự án tên <code>dich-vu-seo</code>.</li>
+    <li>Vào <b>API và dịch vụ → Thư viện</b>, bật <b>Google Search Console API</b> và <b>Google Analytics Data API</b>.</li>
+    <li>Vào <b>IAM và quản trị → Tài khoản dịch vụ</b>, tạo tài khoản tên <code>bao-cao</code> (không cần cấp vai trò).</li>
+    <li>Bấm vào tài khoản vừa tạo → tab <b>Khóa</b> → <b>Thêm khóa → Tạo khóa mới → JSON</b>. Tệp .json tự tải về, tải lên ở ô trên.</li>
+  </ol>
+  <h2>Mỗi web khách</h2>
+  <ol>
+    <li><b>Search Console</b> → Cài đặt → Người dùng và quyền → Thêm người dùng: dán email ở trên, quyền <b>Bị hạn chế</b>.</li>
+    <li><b>GA4</b> → Quản trị → Quản lý quyền truy cập thuộc tính → Thêm: dán email, vai trò <b>Người xem</b>.
+      Mã thuộc tính ở Quản trị → Chi tiết thuộc tính.</li>
+    <li>Vào tab <b>Báo cáo</b> của khách, điền địa chỉ Search Console và mã GA4.</li>
+  </ol>
+</section>
+{% endblock %}

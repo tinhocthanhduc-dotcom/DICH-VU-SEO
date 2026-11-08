@@ -1,0 +1,98 @@
+{# Phần thân báo cáo, dùng chung cho trang nội bộ và trang khách xem. Cần: report, CHANNELS. #}
+{% set d = report.data %}
+{% macro delta(now, before, lower_better=False) -%}
+  {%- if before -%}
+    {%- set pct = ((now - before) * 100 / before) | round | int -%}
+    {%- set good = (pct < 0) if lower_better else (pct > 0) -%}
+    <small class="{{ 'ok' if good else ('error' if pct != 0 else 'muted') }}">{{ '+' if pct > 0 }}{{ pct }}%</small>
+  {%- elif now -%}<small class="muted">mới</small>{%- endif -%}
+{%- endmacro %}
+{% macro moved(pos, prev) -%}
+  {%- if pos is none -%}<span class="muted">chưa có</span>
+  {%- elif prev is none -%}<span class="ok">mới</span>
+  {%- elif (prev - pos) >= 0.5 -%}<span class="ok">▲ {{ (prev - pos) | round(1) }}</span>
+  {%- elif (pos - prev) >= 0.5 -%}<span class="error">▼ {{ (pos - prev) | round(1) }}</span>
+  {%- else -%}<span class="muted">=</span>{%- endif -%}
+{%- endmacro %}
+
+<p class="muted">Số liệu từ {{ d.range[0] | dmy }} đến {{ d.range[1] | dmy }}{% if d.partial %} (tháng đang chạy){% endif %},
+so với {{ d.prev_range[0] | dmy }} – {{ d.prev_range[1] | dmy }}. Lấy lúc {{ report.fetched_at | vn_time }}.</p>
+
+{% if d.highlights %}
+<div class="card">
+  <h2>Tóm tắt</h2>
+  <ul>{% for h in d.highlights %}<li>{{ h }}</li>{% endfor %}</ul>
+  {% if report.note %}<h2>Nhận xét của nhóm</h2><p class="pre">{{ report.note }}</p>{% endif %}
+</div>
+{% endif %}
+
+{% if d.gsc and d.gsc.error %}<p class="error">Search Console: {{ d.gsc.error }}</p>
+{% elif d.gsc %}{% set g = d.gsc %}
+<div class="card">
+  <h2>Google tìm kiếm (Search Console)</h2>
+  <div class="stats">
+    <div><b>{{ g.cur.clicks | n }}</b><span>lượt bấm vào web</span>{{ delta(g.cur.clicks, g.prev.clicks) }}</div>
+    <div><b>{{ g.cur.impressions | n }}</b><span>lượt hiện trên Google</span>{{ delta(g.cur.impressions, g.prev.impressions) }}</div>
+    <div><b>{{ g.top10 }}</b><span>từ khóa ở trang 1</span>{{ delta(g.top10, g.top10_prev) }}</div>
+    <div><b>{{ g.cur.position }}</b><span>vị trí trung bình</span>{{ delta(g.cur.position, g.prev.position, True) }}</div>
+  </div>
+  {% if g.tracked %}
+  <h3>Từ khóa đang theo dõi</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Từ khóa</th><th class="num">Vị trí</th><th class="num">So tháng trước</th><th class="num">Bấm</th><th class="num">Hiện</th></tr></thead>
+    <tbody>{% for t in g.tracked %}<tr><td>{{ t.keyword }}</td><td class="num">{{ t.position if t.position is not none else '–' }}</td>
+      <td class="num">{{ moved(t.position, t.prev_position) }}</td><td class="num">{{ t.clicks | n }}</td><td class="num">{{ t.impressions | n }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+  {% if g.queries %}
+  <h3>Từ khóa mang khách tới nhiều nhất</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Từ khóa</th><th class="num">Bấm</th><th class="num">Hiện</th><th class="num">Vị trí</th><th class="num">So tháng trước</th></tr></thead>
+    <tbody>{% for q in g.queries %}<tr><td>{{ q.query }}</td><td class="num">{{ q.clicks | n }}</td><td class="num">{{ q.impressions | n }}</td>
+      <td class="num">{{ q.position }}</td><td class="num">{{ moved(q.position, q.prev_position) }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+  {% if g.pages %}
+  <h3>Trang được bấm nhiều nhất</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Trang</th><th class="num">Bấm</th><th class="num">Hiện</th><th class="num">Vị trí</th></tr></thead>
+    <tbody>{% for p in g.pages %}<tr><td class="break"><a href="{{ p.page }}" target="_blank" rel="noopener">{{ p.page }}</a></td><td class="num">{{ p.clicks | n }}</td>
+      <td class="num">{{ p.impressions | n }}</td><td class="num">{{ p.position }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if d.ga4 and d.ga4.error %}<p class="error">Google Analytics: {{ d.ga4.error }}</p>
+{% elif d.ga4 %}{% set a = d.ga4 %}
+<div class="card">
+  <h2>Lượt truy cập web (Google Analytics)</h2>
+  <div class="stats">
+    <div><b>{{ a.cur.sessions | n }}</b><span>lượt truy cập</span>{{ delta(a.cur.sessions, a.prev.sessions) }}</div>
+    <div><b>{{ a.cur.organic | n }}</b><span>lượt từ Google tìm kiếm</span>{{ delta(a.cur.organic, a.prev.organic) }}</div>
+    <div><b>{{ a.cur.key_events | n }}</b><span>lượt liên hệ / chuyển đổi</span>{{ delta(a.cur.key_events, a.prev.key_events) }}</div>
+  </div>
+  {% if a.events %}
+  <h3>Khách liên hệ bằng cách nào</h3>
+  <ul>{% for e in a.events %}<li>{{ e.name }}: <b>{{ e.count | n }}</b></li>{% endfor %}</ul>
+  {% endif %}
+  {% if a.pages %}
+  <h3>Trang khách vào từ Google</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Trang</th><th class="num">Lượt</th><th class="num">Liên hệ</th></tr></thead>
+    <tbody>{% for p in a.pages %}<tr><td class="break">{{ p.page }}</td><td class="num">{{ p.sessions | n }}</td><td class="num">{{ p.key_events | n }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if d.work %}
+<div class="card">
+  <h2>Việc nhóm đã làm trong tháng</h2>
+  {% if d.work.published %}<h3>Bài đã đăng</h3>
+  <ul>{% for w in d.work.published %}<li>{{ w.at }} · {{ w.title }} <span class="muted">({{ CHANNELS.get(w.channel, w.channel) }})</span></li>{% endfor %}</ul>{% endif %}
+  {% if d.work.approved %}<h3>Bài khách đã duyệt</h3>
+  <ul>{% for w in d.work.approved %}<li>{{ w.at }} · {{ w.title }} <span class="muted">({{ CHANNELS.get(w.channel, w.channel) }})</span></li>{% endfor %}</ul>{% endif %}
+  <p>Ảnh thành phẩm làm mới: <b>{{ d.work.images }}</b></p>
+</div>
+{% endif %}
