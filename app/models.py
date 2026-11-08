@@ -342,6 +342,7 @@ class MediaProject(Base):
     target_src: Mapped[str] = mapped_column(String(1000), default="")  # link ảnh cũ trên web
     target_media_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # mã ảnh cũ trong WordPress
     replaced: Mapped[dict] = mapped_column(JSONB, default=dict)        # {media_id, src, at, by} khi đã thay
+    batch: Mapped[str] = mapped_column(String(30), default="", index=True)  # mã lô khi làm hàng loạt
     history: Mapped[list] = mapped_column(JSONB, default=list)     # [{at, actor, action, note}]
     created_by: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

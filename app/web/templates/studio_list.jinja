@@ -1,5 +1,6 @@
 {% extends "base.jinja" %}
 {% block title %}Xưởng ảnh{% endblock %}
+{% block head %}{% if batch and batch.pending %}<meta http-equiv="refresh" content="30">{% endif %}{% endblock %}
 {% block content %}
 <div class="head">
   <h1>Xưởng ảnh</h1>
@@ -13,6 +14,27 @@
   <button>Lọc</button>
 </form>
 
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if batch %}
+<section class="card">
+  <h2>Lô làm hàng loạt {{ batch.label }} <a class="muted" style="font-size:.85rem;font-weight:400" href="/xuong-anh?khach={{ client_id or '' }}">xem mọi phiếu</a></h2>
+  <div class="progress" title="{{ batch.done }}/{{ batch.total }} đã lên web"><span style="width:{{ batch.percent }}%"></span></div>
+  <p>{{ batch.done }}/{{ batch.total }} phiếu đã lên web.
+    {% for k, n in batch.counts.items() %}<span class="tag">{{ BATCH_STAGES[k] }}: {{ n }}</span> {% endfor %}</p>
+  {% if batch.pending %}<p class="muted">AI trên Z2 đang vẽ lần lượt (hàng chờ chung {{ queue }} việc). Trang tự tải lại mỗi 30 giây.</p>{% endif %}
+  <p class="muted">Thứ tự: ảnh ghép xong → tick các phiếu → Nhóm duyệt → gửi link cho khách hoặc Ghi nhận khách đã duyệt → Thay ảnh lên web. Lỡ tay thì Hoàn tác.</p>
+</section>
+{% elif batches %}
+<section class="card">
+  <h2>Lô làm hàng loạt gần đây</h2>
+  <ul class="plain">{% for b in batches %}
+    <li><a href="/xuong-anh?khach={{ b.client.id }}&lo={{ b.batch }}">Lô {{ b.label }} · {{ b.client.code }}</a>
+      <span class="muted">· {{ b.total }} phiếu, {{ b.done }} đã lên web{% if b.pending %}, {{ b.pending }} đang chờ AI vẽ{% endif %}</span></li>
+  {% endfor %}</ul>
+</section>
+{% endif %}
+
 {% if new_link %}
 <div class="card"><p class="ok">Đã tạo link duyệt. Gửi link này cho khách (Zalo, email); khách mở là xem và duyệt từng ảnh, không cần tài khoản.</p>
 <p><input readonly value="{{ base }}/duyet-anh/{{ new_link }}" onclick="this.select()"></p></div>
@@ -25,6 +47,7 @@
 <form method="post" action="/xuong-anh/gui-khach">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="client_id" value="{{ client_id or '' }}">
+  <input type="hidden" name="lo" value="{{ batch.batch if batch else '' }}">
   <div class="table-wrap"><table>
     <tr><th><input type="checkbox" onclick="for (const b of document.querySelectorAll('input[name=ids]')) b.checked = this.checked"></th><th>Ảnh</th><th>Phiếu</th><th>Khách</th><th>Bước</th><th>Cập nhật</th></tr>
     {% for p in rows %}{% set pv = p.assets | selectattr('kind', 'equalto', 'ANH') | list %}
@@ -33,7 +56,8 @@
       <td>{% if pv %}<img src="/media/{{ pv[0].id }}" alt="" loading="lazy" style="width:72px;border-radius:6px">{% else %}<span class="muted">chưa ghép</span>{% endif %}</td>
       <td><a href="/xuong-anh/{{ p.id }}">{{ p.headline or p.source_title }}</a><br><span class="muted">{{ MEDIA_SOURCES[p.source_type] }} · {{ IMAGE_TEMPLATES[p.template][0] }}</span></td>
       <td class="nowrap">{{ p.client.code }}</td>
-      <td><span class="tag st-{{ {'DRAFT':'draft','TEAM_OK':'team_ok','CLIENT_REVIEW':'client_review','CHANGES':'changes','DONE':'approved'}[p.status] }}">{{ MEDIA_STATUSES[p.status] }}</span></td>
+      {% set st = stage(p) %}
+      <td><span class="tag st-{{ {'DRAFT':'draft','TEAM_OK':'team_ok','CLIENT_REVIEW':'client_review','CHANGES':'changes','DONE':'approved','ON_WEB':'approved','FAILED':'changes'}.get(st[0], 'draft') }}">{{ st[1] }}</span>{% if p.target_slot %}<br><span class="muted">{{ WEB_SLOTS[p.target_slot] }} trên web</span>{% endif %}</td>
       <td class="nowrap">{{ p.updated_at | vn_time }}</td>
     </tr>
     {% endfor %}
@@ -46,6 +70,15 @@
     {% if client_id %}<button name="action" value="send">Tạo một link gửi khách duyệt (phiếu Nhóm đã duyệt)</button>{% else %}<span class="muted">Lọc theo một khách để gửi link duyệt gộp.</span>{% endif %}
     {% endif %}
   </div>
+  {% if user.is_owner %}
+  <div class="actions wrap" style="margin-top:8px">
+    <input name="note" maxlength="300" placeholder="Khách duyệt bằng cách nào, vd: Anh Nam duyệt qua Zalo 10/11 (hoặc dặn AI khi vẽ lại)" style="flex:1;min-width:260px">
+    <button name="action" value="client_ok" class="secondary-btn">Ghi nhận khách đã duyệt</button>
+    <button name="action" value="replace">Thay ảnh lên web (phiếu đã duyệt)</button>
+    <button name="action" value="undo" class="secondary-btn" onclick="return confirm('Đặt lại ảnh cũ trên web cho các phiếu đã chọn?')">Hoàn tác ảnh trên web</button>
+    <button name="action" value="redraw" class="secondary-btn">Nhờ AI vẽ lại (phiếu lỗi)</button>
+  </div>
+  {% endif %}
 </form>
 {% else %}
 <p class="muted">Chưa có phiếu nào.</p>

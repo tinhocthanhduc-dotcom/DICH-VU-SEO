@@ -61,6 +61,26 @@ Menu **Thư viện**, chọn khách:
 Ảnh đăng kèm của bài (mục "Ảnh đăng kèm" trong bài) vẫn làm như cũ; bài được khách duyệt thì ảnh của bài cũng tự vào
 Thư viện. Lúc cập nhật, các bài đã duyệt từ trước được chép ảnh sang Thư viện luôn.
 
+## Làm ảnh đại diện hàng loạt
+
+Ở tab **Bài trên web** của khách:
+
+1. Tick các bài viết / sản phẩm cần ảnh (mỗi lô tối đa 20), hoặc bấm **Chọn tất cả bài thiếu ảnh đại diện**
+   (lọc nhanh bằng nút "Chỉ bài thiếu ảnh đại diện").
+2. Chọn nguồn ảnh:
+   - **AI vẽ ảnh mới trên Z2**: bài chưa có ảnh đại diện thì phiếu Thêm, có rồi thì phiếu Thay. Codex trên Z2 vẽ lần
+     lượt (mỗi lượt hỏi việc 2 ảnh), vẽ xong tự ghép thử. Hàng chờ AI chung tối đa 40 việc, đầy thì đợi bớt rồi làm lô sau.
+   - **Làm lại ảnh đại diện đang có**: tải ảnh cũ về, ghép theo mẫu và ghép thử ngay (bài chưa có ảnh thì bỏ qua).
+3. Chọn mẫu (để trống là tự chọn), dặn AI thêm nếu cần, bấm **Làm ảnh cho các bài đã tick**.
+
+Bài đang có phiếu ảnh đại diện dở dang thì bỏ qua để không làm trùng. App chuyển sang trang Xưởng ảnh lọc theo lô,
+có thanh tiến độ (chờ AI vẽ, đang vẽ, lỗi, chờ duyệt, đã lên web), tự tải lại mỗi 30 giây khi AI còn đang vẽ.
+
+Dưới danh sách phiếu, tick nhiều phiếu rồi bấm lần lượt: **Nhóm duyệt** → **Tạo một link gửi khách duyệt** (hoặc
+**Ghi nhận khách đã duyệt**, ghi rõ khách duyệt bằng cách nào) → **Thay ảnh lên web**. Lỡ tay thì **Hoàn tác ảnh trên
+web**. Phiếu AI vẽ lỗi thì **Nhờ AI vẽ lại**. Phiếu nào không hợp bước đó thì app bỏ qua và ghi lý do, không dừng cả lô.
+Các bước duyệt và thay lên web chỉ tài khoản Chủ làm được.
+
 ## Cập nhật trên Z2
 
 Dán **từng dòng một**:

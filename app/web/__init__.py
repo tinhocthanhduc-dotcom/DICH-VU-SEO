@@ -73,7 +73,7 @@ async def form_data(request: Request) -> dict[str, str]:
 
 PER_PAGE = 50
 # Tham số chỉ dùng một lần (thông báo sau khi làm việc), không mang sang khi chuyển trang.
-_ONE_SHOT = {"ok", "them", "link", "trang"}
+_ONE_SHOT = {"ok", "loi", "them", "link", "trang"}
 
 
 class Page:
