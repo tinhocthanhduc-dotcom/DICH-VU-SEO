@@ -3,20 +3,33 @@
 Làm ảnh ngoài bài, theo từng khách. Ảnh duyệt hai lớp (nhóm rồi khách) một lần, xong vào **Thư viện** của khách
 và dùng lại ở bài nào cũng được, không phải duyệt riêng ảnh nữa. Ghép bằng Pillow trên Z2, không tốn phí.
 
-## Làm một phiếu ảnh
+## Làm một phiếu ảnh (máy tự làm, anh chỉ duyệt)
 
-Menu **Xưởng ảnh** → **Làm ảnh mới**:
+Menu **Xưởng ảnh** → **Làm ảnh mới**: chọn khách, nguồn (sản phẩm / bài trên web, bài trong app, chủ đề tự do)
+và **chỗ đăng**. Xong là máy tự làm:
 
-1. **Chọn khách và nguồn**: sản phẩm trên web khách (WooCommerce, cần "Kết nối web"), bài viết trên web, bài viết
-   trong app, hoặc chủ đề tự do.
-   Chọn nhiều sản phẩm thì mỗi sản phẩm một phiếu, ảnh sản phẩm tự tải về làm tư liệu gốc. App không lấy giá.
-2. **Đăng ở đâu**: app gợi ý mẫu và cỡ (Facebook/Zalo: vuông + dọc; Google Business, web: ngang).
-3. **Chốt chữ**: bấm một trong 3 gợi ý rồi sửa. Chữ ghi giá hoặc hứa "... phút" mà hồ sơ khách cấm thì không lưu được.
-4. **Ảnh gốc**: chọn từ tư liệu gốc, tải lên, hoặc (mẫu Mẹo, Ưu đãi) **nhờ Codex vẽ ảnh nền** — vẽ xong tự ghép thử.
-5. **Lưu và ghép thử mọi cỡ**: xem các cỡ cạnh nhau.
-6. Máy tự kiểm (đủ cỡ, màu, logo, hotline, chữ dài, ảnh gốc nhỏ) → **Nhóm duyệt** (tài khoản Chủ).
-7. Ở trang Xưởng ảnh, lọc theo khách, tick các phiếu Nhóm đã duyệt → **Tạo một link gửi khách duyệt**. Khách mở link,
-   duyệt hoặc góp ý từng ảnh. Khách nội bộ hoặc duyệt qua Zalo: bấm **Ghi nhận khách đã duyệt** trên phiếu.
+1. **Chọn mẫu và cỡ theo chỗ đăng**: ảnh đại diện bài web 1200×630, ảnh sản phẩm web 1080×1080, banner web 1920×600,
+   banner giữa trang 1200×400, bài Facebook/Zalo (vuông + dọc), Story/Reels 1080×1920, ảnh bìa Facebook/Zalo OA
+   1640×624, Google Business 1200×900, ảnh bìa YouTube 1280×720. Cần cỡ khác thì gõ rộng × cao ở "Mẫu và kích thước"
+   (mỗi cạnh 300–4000, cạnh dài không quá 5 lần cạnh ngắn).
+2. **Tìm ảnh hợp trong Thư viện** (tư liệu gốc có câu mô tả trùng chủ đề) và **ghép thử ngay**. Sản phẩm thì không
+   lấy ảnh món khác.
+3. **AI trên Z2 soạn chữ** (mẫu có chữ): chọn mẫu, viết chữ lớn / chữ nhỏ / nhãn, chọn ảnh thật trong Thư viện hoặc
+   nhờ Codex vẽ ảnh nền. Máy nào làm theo "Máy viết mặc định" của khách (Claude hoặc Codex, gói tháng, không tốn API).
+   Chữ AI lỡ ghi giá / hứa phút mà khách cấm thì bị bỏ, giữ chữ cũ.
+4. **Ảnh AI vẽ thì AI soát lại** (chữ lạ, máy móc méo, sai chủ đề). Không đạt thì **tự vẽ lại, tối đa 2 lượt**;
+   Codex vẽ hỏng cũng tự thử lại 2 lượt. Vẫn hỏng thì phiếu ghi lỗi để anh quyết.
+5. Trang phiếu tự tải lại khi máy đang làm. Tin Zalo n8n lúc 8:00 / 16:00 có thêm mục **Ảnh chờ anh duyệt**.
+
+Trang phiếu: bên trái là ảnh lớn (bấm tên cỡ để xem từng cỡ) và nút duyệt; bên phải chỉ chỉnh khi cần:
+**Ảnh** (tải lên, chọn Thư viện, AI vẽ), **Chữ trên ảnh** (chỉ hiện với mẫu có chữ), **Mẫu và kích thước**,
+**Đổi chỗ đăng** (bấm là đổi cỡ, mẫu và ghép lại ngay). **AI làm lại** để AI soạn lại chữ hoặc vẽ lại, có ô dặn thêm.
+
+Duyệt:
+- **Khách nội bộ** (gói Nội bộ): một nút **Duyệt và đưa lên web** (phiếu thay / thêm ảnh trên web) hoặc
+  **Duyệt, đưa vào Thư viện** (ảnh mạng xã hội). Ở danh sách phiếu tick nhiều phiếu rồi bấm cùng nút đó.
+- **Khách ngoài**: **Nhóm duyệt** → **Tạo một link gửi khách duyệt** (gộp nhiều phiếu) hoặc **Ghi nhận khách đã duyệt**
+  → **Thay ảnh lên web**.
 
 Sửa chữ hay ảnh sau khi nhóm duyệt thì phiếu quay về Đang làm và phải ghép thử lại. Phiếu đã vào thư viện thì khóa;
 muốn đổi thì bấm **Làm bản mới từ phiếu này** (ảnh cũ trong thư viện giữ nguyên).
@@ -92,4 +105,5 @@ docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
 curl -s http://127.0.0.1:8020/health
 ```
 
-Thấy `{"ok":true}` là xong. Không cần sửa cron: máy Codex trên Z2 nhận luôn việc vẽ ảnh nền cho phiếu Xưởng ảnh.
+Thấy `{"ok":true}` là xong (lệnh `up` tự nâng database lên bản mới). Không cần sửa cron: máy Codex và Claude trên Z2
+(scripts/may_ai.py) tự nhận thêm việc soạn chữ và soát ảnh của Xưởng ảnh, chỉ cần `git pull` là chạy bản mới ở lượt cron sau.

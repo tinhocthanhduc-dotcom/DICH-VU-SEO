@@ -23,7 +23,7 @@
   <p>{{ batch.done }}/{{ batch.total }} phiếu đã lên web.
     {% for k, n in batch.counts.items() %}<span class="tag">{{ BATCH_STAGES[k] }}: {{ n }}</span> {% endfor %}</p>
   {% if batch.pending %}<p class="muted">AI trên Z2 đang vẽ lần lượt (hàng chờ chung {{ queue }} việc). Trang tự tải lại mỗi 30 giây.</p>{% endif %}
-  <p class="muted">Thứ tự: ảnh ghép xong → tick các phiếu → Nhóm duyệt → gửi link cho khách hoặc Ghi nhận khách đã duyệt → Thay ảnh lên web. Lỡ tay thì Hoàn tác.</p>
+  <p class="muted">Khách nội bộ: ảnh ghép xong → tick các phiếu → Duyệt và đưa lên web (một lần bấm). Khách ngoài: Nhóm duyệt → gửi link cho khách hoặc Ghi nhận khách đã duyệt → Thay ảnh lên web. Lỡ tay thì Hoàn tác.</p>
 </section>
 {% elif batches %}
 <section class="card">
@@ -66,6 +66,7 @@
   <div class="actions wrap" style="margin-top:12px">
     <button formaction="/xuong-anh/ghep-loat" class="secondary-btn">Ghép thử các phiếu đã chọn</button>
     {% if user.is_owner %}
+    <button name="action" value="approve_publish">Duyệt và đưa lên web (khách nội bộ)</button>
     <button name="action" value="team_ok" class="secondary-btn">Nhóm duyệt các phiếu đã chọn</button>
     {% if client_id %}<button name="action" value="send">Tạo một link gửi khách duyệt (phiếu Nhóm đã duyệt)</button>{% else %}<span class="muted">Lọc theo một khách để gửi link duyệt gộp.</span>{% endif %}
     {% endif %}

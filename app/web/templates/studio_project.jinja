@@ -1,157 +1,219 @@
 {% extends "base.jinja" %}
 {% block title %}{{ p.headline or p.source_title }}{% endblock %}
+{% block head %}{% if busy %}<meta http-equiv="refresh" content="30">{% endif %}{% endblock %}
+{% macro csrf_field() %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endmacro %}
 {% block content %}
 {% set f = form or {} %}
-<p class="crumb"><a href="/xuong-anh?khach={{ p.client_id }}">Xưởng ảnh</a> › {{ p.client.code }} {{ p.client.name }}</p>
-<div class="head">
-  <h1>{{ p.headline or p.source_title }}</h1>
-  <span class="tag st-{{ {'DRAFT':'draft','TEAM_OK':'team_ok','CLIENT_REVIEW':'client_review','CHANGES':'changes','DONE':'approved'}[p.status] }}">{{ MEDIA_STATUSES[p.status] }}</span>
-</div>
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
-{% if p.status == 'CHANGES' %}<p class="error">Khách yêu cầu sửa: {{ p.client_feedback }}</p>{% endif %}
-
-<section class="card">
-  <h2>1. Nguồn: {{ MEDIA_SOURCES[p.source_type] }}</h2>
-  <p><b>{{ p.source_title }}</b>{% if p.source_url %} · <a href="{{ p.source_url }}" target="_blank" rel="noopener">xem trên web</a>{% endif %}{% if p.source_type == 'BAI_VIET' and p.source_ref %} · <a href="/bai/{{ p.source_ref }}">mở bài</a>{% endif %}</p>
-  {% if p.target_kind %}
-  <div class="two" id="web">
-    {% if p.target_src %}
-    <div><b>{{ 'Thay' if p.template == 'GIU_NGUYEN' else 'Làm lại' }}: {{ WEB_SLOTS[p.target_slot] }}</b><p><img src="{{ p.target_src }}" alt="Ảnh cũ trên web" referrerpolicy="no-referrer" style="max-width:220px;border-radius:6px;border:1px solid var(--line)"></p><p class="muted">Ảnh đang có trên web</p></div>
-    {% else %}
-    <div><b>Thêm: {{ WEB_SLOTS[p.target_slot] }}</b><p class="muted">{{ 'Bài / sản phẩm chưa có ảnh đại diện.' if p.target_slot == 'FEATURED' else 'Ảnh mới sẽ được thêm vào cuối album.' }} Chọn ảnh ở bước 4 rồi ghép thử.</p></div>
-    {% endif %}
-    <div>
-      {% if p.replaced %}
-        <p class="ok">Đã {{ 'thay' if p.target_src else 'thêm' }} lên web lúc {{ p.replaced.at[:16].replace('T', ' ') }} (giờ UTC), người thay: {{ p.replaced.by }}.</p>
-        <p><img src="{{ p.replaced.src }}" alt="Ảnh mới trên web" referrerpolicy="no-referrer" style="max-width:220px;border-radius:6px"></p>
-        {% if user.is_owner %}<form method="post" action="/xuong-anh/{{ p.id }}/hoan-tac-web" onsubmit="return confirm('Hoàn tác trên web?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">{{ 'Hoàn tác: đặt lại ảnh cũ' if p.target_src else 'Hoàn tác: gỡ ảnh đã thêm' }}</button></form>{% endif %}
-      {% elif p.status == 'DONE' and user.is_owner %}
-        {% if p.target_src %}<p>Ảnh mới đã được duyệt. Bấm để thay đúng chỗ này trên web (ảnh cũ vẫn nằm trong thư viện WordPress, hoàn tác được).</p>
-        <form method="post" action="/xuong-anh/{{ p.id }}/thay-len-web" onsubmit="return confirm('Thay ảnh này trên web ngay bây giờ?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Thay ảnh lên web</button></form>
-        {% else %}<p>Ảnh mới đã được duyệt. Bấm để thêm vào đúng chỗ này trên web (hoàn tác được).</p>
-        <form method="post" action="/xuong-anh/{{ p.id }}/thay-len-web" onsubmit="return confirm('Thêm ảnh này lên web ngay bây giờ?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Thêm ảnh lên web</button></form>{% endif %}
-      {% else %}
-        <p class="muted">Duyệt xong (nhóm rồi khách) mới có nút đưa ảnh lên web.</p>
-      {% endif %}
-      <p><a href="/xuong-anh/web/{{ p.target_kind }}/{{ p.target_id }}?khach={{ p.client_id }}">Xem mọi ảnh của {{ 'sản phẩm' if p.target_kind == 'PRODUCT' else 'bài' }} này</a></p>
-    </div>
-  </div>
-  {% endif %}
-  {% if p.source_text %}<details><summary>Nội dung nguồn</summary><p class="pre muted">{{ p.source_text[:1500] }}</p></details>{% endif %}
-</section>
-
-{% if editable %}
-<form method="post" action="/xuong-anh/{{ p.id }}/luu" enctype="multipart/form-data">
-<input type="hidden" name="csrf" value="{{ csrf }}">
-<section class="card grid">
-  <h2 class="wide">2. Đăng ở đâu, mẫu và cỡ</h2>
-  <label>Đăng ở đâu
-    <select name="purpose">{% for k, v in MEDIA_PURPOSES.items() %}<option value="{{ k }}" {% if (f.purpose or p.purpose) == k %}selected{% endif %}>{{ v[0] }}</option>{% endfor %}</select>
-  </label>
-  <label>Mẫu
-    <select name="template">{% for k, v in IMAGE_TEMPLATES.items() %}<option value="{{ k }}" {% if (f.template or p.template) == k %}selected{% endif %}>{{ v[0] }}: {{ v[1] }}</option>{% endfor %}</select>
-  </label>
-  <div class="wide">Cỡ ảnh
-    {% for k, v in IMAGE_SIZES.items() %}<label class="check"><input type="checkbox" name="sizes" value="{{ k }}" {% if k in (f.sizes or p.sizes) %}checked{% endif %}> {{ v[0] }}</label>{% endfor %}
-  </div>
-</section>
-
-<section class="card grid">
-  <h2 class="wide">3. Chốt chữ trước khi ghép</h2>
-  <div class="wide">
-    <p class="muted">Gợi ý từ nguồn và hồ sơ thương hiệu, bấm để điền rồi sửa tiếp:</p>
-    <div class="actions wrap">{% for h, s in suggestions %}
-      <button type="button" class="secondary-btn" onclick="this.form.headline.value={{ h | tojson | forceescape }};this.form.subline.value={{ s | tojson | forceescape }}">{{ h[:40] }}{% if s %} / {{ s[:40] }}{% endif %}</button>
-    {% endfor %}</div>
-  </div>
-  <label class="wide">Dòng chữ lớn (nên dưới 70 ký tự) <input name="headline" maxlength="200" value="{{ f.headline or p.headline }}" oninput="this.nextElementSibling.textContent=this.value.length+' ký tự'"><span class="muted">{{ (f.headline or p.headline) | length }} ký tự</span></label>
-  <label class="wide">Dòng chữ nhỏ <input name="subline" maxlength="300" value="{{ f.subline if f else p.subline }}"></label>
-  <label>Nhãn nhỏ <input name="tag" maxlength="60" value="{{ f.tag if f else p.tag }}" placeholder="Ví dụ: Mẹo hay, Ưu đãi tháng 12"></label>
-  <label class="check">{% if p.client.phone %}<input type="checkbox" name="show_phone" value="1" {% if p.show_phone %}checked{% endif %}> Ghi "Gọi {{ p.client.phone }}" trên ảnh{% else %}<span class="muted">Khách chưa có số điện thoại nên ảnh không ghi hotline.</span>{% endif %}</label>
-  <p class="wide muted">Chữ ghi giá hoặc hứa "... phút" mà hồ sơ khách cấm thì app không cho lưu.</p>
-</section>
-
-<section class="card grid">
-  <h2 class="wide">4. Ảnh gốc</h2>
-  {% for slot, label in [('photo1', 'Ảnh 1 (sản phẩm, ảnh trước khi sửa, ảnh minh họa)'), ('photo2', 'Ảnh 2 (chỉ mẫu Trước và sau)')] %}
-  {% set current = p[slot] %}
+{% set has_text = p.template not in IMAGE_NO_TEXT %}
+{% set internal = p.client.package == 'NOI_BO' %}
+<p class="crumb"><a href="/xuong-anh?khach={{ p.client_id }}">Xưởng ảnh</a> › {{ p.client.code }} {{ p.client.name }}{% if p.batch %} › <a href="/xuong-anh?khach={{ p.client_id }}&lo={{ p.batch }}">lô {{ p.batch[:12] }}</a>{% endif %}</p>
+<div class="head studio-head">
   <div>
-    <b>{{ label }}</b>
-    {% set cur = raw | selectattr('file', 'equalto', current) | list %}
-    {% if cur %}<p><img src="/media/{{ cur[0].id }}" alt="" style="max-width:160px;border-radius:6px"></p>{% elif current %}<p class="muted">Đang dùng ảnh đã tải.</p>{% else %}<p class="muted">Chưa có ảnh.</p>{% endif %}
-    <label>Chọn từ Thư viện của khách (tư liệu gốc, thành phẩm đã duyệt)
-      <select name="{{ slot }}_asset"><option value="">Giữ như hiện tại</option><option value="none">Bỏ ảnh</option>{% for a in raw %}<option value="{{ a.id }}">#{{ a.id }} {{ '[thành phẩm] ' if a.kind == 'ANH' }}{{ (a.headline or a.description)[:60] }}</option>{% endfor %}</select>
-    </label>
-    <label>Hoặc tải ảnh lên <input type="file" name="{{ slot }}" accept="image/jpeg,image/png,image/webp"></label>
+    <h1>{{ p.headline if (has_text and p.headline) else p.source_title }}</h1>
+    <p class="muted sub">{{ MEDIA_PURPOSES[p.purpose][0] if p.purpose in MEDIA_PURPOSES else '' }} · {{ IMAGE_TEMPLATES[p.template][0] }} · {{ p.sizes | map('size_label') | join(', ') }}</p>
   </div>
-  {% endfor %}
-  {% if p.template in IMAGE_DRAWABLE %}
-  <label class="wide">Dặn Codex khi vẽ ảnh nền (không bắt buộc) <input name="note" maxlength="300" placeholder="Ví dụ: văn phòng nhỏ, máy in laser trắng đen, có người đang lấy giấy"></label>
-  {% endif %}
-</section>
-
-<section class="card">
-  <h2>5. Ghép thử</h2>
-  <div class="actions wrap">
-    <button name="action" value="preview">Lưu và ghép thử mọi cỡ</button>
-    {% if p.template in IMAGE_DRAWABLE %}<button name="action" value="codex" class="secondary-btn">Lưu và nhờ Codex vẽ ảnh nền rồi ghép</button>{% endif %}
-    <button name="action" value="save" class="link">Chỉ lưu</button>
-  </div>
-</section>
-</form>
-{% endif %}
-
-{% for j in p.image_jobs %}
-<div class="job {{ 'error' if j.status == 'FAILED' }}">
-  {% if j.status == 'FAILED' %}Codex không vẽ được ảnh: {{ j.error }}
-  {% else %}<meta http-equiv="refresh" content="30"><b>{{ 'Đang chờ Codex nhận việc vẽ…' if j.status == 'QUEUED' else 'Codex đang vẽ ảnh nền…' }}</b> Trang tự tải lại, thường mất 2–5 phút.{% endif %}
-  <form method="post" action="/xuong-anh/viec-anh/{{ j.id }}/huy" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">{{ 'Bỏ' if j.status == 'FAILED' else 'Hủy' }}</button></form>
+  <span class="tag st-{{ {'DRAFT':'draft','TEAM_OK':'team_ok','CLIENT_REVIEW':'client_review','CHANGES':'changes','DONE':'approved'}[p.status] }}">{{ 'Đã lên web' if p.replaced else MEDIA_STATUSES[p.status] }}</span>
 </div>
-{% endfor %}
-{% set wnote = project_worker_note(p) %}{% if wnote %}<p class="error">{{ wnote }}</p>{% endif %}
+{% if error %}<p class="error alert">{{ error }}</p>{% endif %}
+{% if p.status == 'CHANGES' %}<p class="error alert">Khách yêu cầu sửa: {{ p.client_feedback }}</p>{% endif %}
 
-<section class="card" id="ket-qua">
-  <h2>{{ '6. Máy tự kiểm và duyệt' if p.status != 'DONE' else 'Ảnh đã vào thư viện' }}</h2>
-  {% if previews %}
-  <div class="img-grid">{% for a in previews %}
-    <figure><a href="/media/{{ a.id }}" target="_blank" rel="noopener"><img src="/media/{{ a.id }}" alt="{{ a.headline }}" loading="lazy"></a>
-      <figcaption>{{ IMAGE_SIZES[a.size][0].split(' (')[0] }} · {{ ASSET_STATUSES[a.status] }}
-        {% if a.status != 'DRAFT' %}<div class="actions"><a class="button" href="/media/{{ a.id }}/tai">Tải về để đăng</a></div>{% endif %}
-      </figcaption></figure>
-  {% endfor %}</div>
-  {% endif %}
-  {% if p.status != 'DONE' %}
-  <ul class="checks">{% for kind, msg in checks %}<li class="{{ kind }}">{{ '✓' if kind == 'ok' else '!' }} {{ msg }}</li>{% endfor %}</ul>
-  {% endif %}
+<div class="studio">
+  {# ---------- Bên trái: ảnh xem trước + duyệt ---------- #}
+  <section class="card stage" id="ket-qua">
+    {% if previews %}
+      <div class="stage-view">
+        {% for a in previews %}
+        <a href="/media/{{ a.id }}" target="_blank" rel="noopener" class="stage-img{% if loop.first %} on{% endif %}" data-size="{{ a.size }}">
+          <img src="/media/{{ a.id }}" alt="{{ a.headline or p.source_title }}"></a>
+        {% endfor %}
+      </div>
+      {% if previews | length > 1 %}
+      <div class="size-tabs" role="tablist">{% for a in previews %}
+        <button type="button" class="chip{% if loop.first %} on{% endif %}" onclick="studioShow(this, '{{ a.size }}')">{{ size_name(a.size) }}</button>
+      {% endfor %}</div>
+      {% else %}<p class="muted center">{{ size_name(previews[0].size) }}</p>{% endif %}
+    {% else %}
+      <div class="stage-empty">
+        {% if busy %}<div class="spinner"></div><b>{{ busy }}…</b><span class="muted">Trang tự tải lại, thường 2–5 phút.</span>
+        {% elif p.template in IMAGE_NO_TEXT or IMAGE_TEMPLATES[p.template][2] %}<b>Chưa có ảnh</b><span class="muted">Chọn ảnh ở khung "Ảnh" bên cạnh hoặc bảo AI vẽ.</span>
+        {% else %}<b>Chưa ghép thử</b>{% endif %}
+      </div>
+    {% endif %}
 
-  <div class="actions wrap">
-  {% if p.status == 'DRAFT' and user.is_owner %}
-    {% if ready %}<form method="post" action="/xuong-anh/{{ p.id }}/nhom-duyet"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Nhóm duyệt</button></form>
-    {% else %}<span class="muted">Ghép thử đủ các cỡ rồi mới Nhóm duyệt.</span>{% endif %}
-  {% elif p.status == 'TEAM_OK' and user.is_owner %}
-    <form method="post" action="/xuong-anh/{{ p.id }}/gui-khach"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Tạo link gửi khách duyệt phiếu này</button></form>
-    <a href="/xuong-anh?khach={{ p.client_id }}&trang_thai=TEAM_OK">Hoặc gộp nhiều phiếu vào một link</a>
-  {% elif p.status == 'CLIENT_REVIEW' %}
-    <p class="muted">Đang chờ khách duyệt qua link ở trang <a href="/xuong-anh?khach={{ p.client_id }}">Xưởng ảnh</a>.</p>
-  {% endif %}
-  {% if p.status in ('TEAM_OK', 'CLIENT_REVIEW') and user.is_owner %}
-    <form method="post" action="/xuong-anh/{{ p.id }}/duyet-thay" class="filters">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input name="note" placeholder="{{ 'Khách nội bộ, có thể để trống' if p.client.package == 'NOI_BO' else 'Khách duyệt cách nào, ví dụ: qua Zalo 10/12' }}">
-      <button class="secondary-btn">Ghi nhận khách đã duyệt</button>
+    {% if busy and previews %}<p class="busy-line"><span class="spinner sm"></span> {{ busy }}… (trang tự tải lại)</p>{% endif %}
+    {% set wnote = project_worker_note(p) %}{% if wnote %}<p class="error">{{ wnote }}</p>{% endif %}
+    {% for j in p.image_jobs if j.status == 'FAILED' %}<p class="error">Codex không vẽ được: {{ j.error }}
+      <form method="post" action="/xuong-anh/viec-anh/{{ j.id }}/huy" class="inline">{{ csrf_field() }}<button class="link">Bỏ</button></form></p>{% endfor %}
+
+    {% if p.status != 'DONE' %}
+      {% set problems = checks | selectattr(0, 'equalto', 'warn') | list %}
+      {% if problems %}<ul class="checks">{% for kind, msg in problems %}<li class="warn">! {{ msg }}</li>{% endfor %}</ul>
+      {% elif previews %}<p class="ok">✓ Máy kiểm đạt ({{ checks | length }} mục){% if p.qc and p.qc.ok %}, AI đã soát ảnh{% endif %}.</p>{% endif %}
+    {% endif %}
+
+    {# Nút chính #}
+    <div class="primary-bar">
+    {% if user.is_owner %}
+      {% if p.status in ('DRAFT', 'TEAM_OK', 'CHANGES') and internal %}
+        <form method="post" action="/xuong-anh/{{ p.id }}/duyet-dang">{{ csrf_field() }}
+          <button class="big" {% if not ready %}disabled title="Chưa có ảnh ghép đủ cỡ"{% endif %}>{{ 'Duyệt và đưa lên web' if p.target_kind else 'Duyệt, đưa vào Thư viện' }}</button></form>
+      {% elif p.status == 'DRAFT' %}
+        <form method="post" action="/xuong-anh/{{ p.id }}/nhom-duyet">{{ csrf_field() }}<button class="big" {% if not ready %}disabled{% endif %}>Nhóm duyệt</button></form>
+      {% elif p.status == 'TEAM_OK' %}
+        <form method="post" action="/xuong-anh/{{ p.id }}/gui-khach">{{ csrf_field() }}<button class="big">Tạo link gửi khách duyệt</button></form>
+        <a href="/xuong-anh?khach={{ p.client_id }}&trang_thai=TEAM_OK">Gộp nhiều phiếu vào một link</a>
+      {% elif p.status == 'CLIENT_REVIEW' %}
+        <span class="muted">Đang chờ khách duyệt qua link.</span>
+      {% elif p.status == 'DONE' and p.target_kind and not p.replaced %}
+        <form method="post" action="/xuong-anh/{{ p.id }}/thay-len-web" onsubmit="return confirm('Đưa ảnh này lên web ngay bây giờ?')">{{ csrf_field() }}<button class="big">Đưa ảnh lên web</button></form>
+      {% endif %}
+      {% if p.status in ('DRAFT', 'TEAM_OK', 'CHANGES') %}
+        <details class="redo"><summary class="button secondary">AI làm lại</summary>
+          <form method="post" action="/xuong-anh/{{ p.id }}/ai-lam-lai" class="redo-form">{{ csrf_field() }}
+            <input name="note" maxlength="300" placeholder="{{ 'Dặn thêm (không bắt buộc), vd: nhấn mạnh có mặt trong ngày' if has_text else 'Dặn khi vẽ, vd: văn phòng nhỏ, máy in laser trắng' }}">
+            <button>{{ 'Soạn lại chữ và chọn ảnh' if has_text else 'Vẽ lại ảnh' }}</button>
+            {% if has_text and p.template in IMAGE_DRAWABLE %}<button name="note_prefix" value="vẽ" class="secondary-btn">Chỉ vẽ lại ảnh nền</button>{% endif %}
+          </form>
+        </details>
+      {% endif %}
+    {% endif %}
+    {% if p.status in ('TEAM_OK', 'CLIENT_REVIEW') and user.is_owner and not internal %}
+      <form method="post" action="/xuong-anh/{{ p.id }}/duyet-thay" class="filters">{{ csrf_field() }}
+        <input name="note" placeholder="Khách duyệt cách nào, ví dụ: qua Zalo 10/12"><button class="secondary-btn">Ghi nhận khách đã duyệt</button></form>
+    {% endif %}
+    </div>
+
+    {% if p.status == 'DONE' %}
+    <div class="actions wrap">
+      {% for a in previews if a.status != 'DRAFT' %}<a class="button secondary" href="/media/{{ a.id }}/tai">Tải {{ size_name(a.size) }}</a>{% endfor %}
+    </div>
+    {% endif %}
+
+    {% if p.target_kind %}
+    <div class="web-target" id="web">
+      <div><span class="muted">{{ 'Ảnh cũ trên web' if p.target_src else 'Đang trống trên web' }}</span>
+        {% if p.target_src %}<img src="{{ p.target_src }}" alt="Ảnh cũ trên web" referrerpolicy="no-referrer">{% else %}<div class="no-img">{{ WEB_SLOTS[p.target_slot] }}</div>{% endif %}</div>
+      <div><span class="muted">{% if p.replaced %}Đã {{ 'thay' if p.target_src else 'thêm' }} lên web, {{ p.replaced.by }}{% else %}Sẽ {{ 'thay' if p.target_src else 'thêm' }}: {{ WEB_SLOTS[p.target_slot] | lower }}{% endif %}</span>
+        {% if p.replaced %}<img src="{{ p.replaced.src }}" alt="Ảnh mới trên web" referrerpolicy="no-referrer">
+          {% if user.is_owner %}<form method="post" action="/xuong-anh/{{ p.id }}/hoan-tac-web" onsubmit="return confirm('Hoàn tác trên web?')">{{ csrf_field() }}<button class="link">{{ 'Hoàn tác: đặt lại ảnh cũ' if p.target_src else 'Hoàn tác: gỡ ảnh đã thêm' }}</button></form>{% endif %}
+        {% elif previews %}<img src="/media/{{ previews[0].id }}" alt="Ảnh mới">{% endif %}
+      </div>
+      <p class="wide"><a href="/xuong-anh/web/{{ p.target_kind }}/{{ p.target_id }}?khach={{ p.client_id }}">Mọi ảnh của {{ 'sản phẩm' if p.target_kind == 'PRODUCT' else 'bài' }} này</a>{% if p.source_url %} · <a href="{{ p.source_url }}" target="_blank" rel="noopener">xem trên web</a>{% endif %}</p>
+    </div>
+    {% endif %}
+  </section>
+
+  {# ---------- Bên phải: chỉnh khi cần ---------- #}
+  <aside class="panel">
+  {% if editable %}
+    <section class="card">
+      <h2>Ảnh</h2>
+      {% set cur = raw | selectattr('file', 'equalto', p.photo1) | list %}
+      <div class="photo-now">
+        {% if cur %}<img src="/media/{{ cur[0].id }}" alt="">{% elif p.photo1 %}<span class="muted">Đang dùng ảnh đã tải.</span>{% else %}<span class="muted">Chưa có ảnh{% if p.template in ('MEO', 'UU_DAI') %} (nền màu thương hiệu){% endif %}.</span>{% endif %}
+      </div>
+      <form method="post" action="/xuong-anh/{{ p.id }}/luu" enctype="multipart/form-data" class="photo-form">{{ csrf_field() }}
+        <input type="hidden" name="action" value="preview">
+        <label class="file-pick">Tải ảnh từ máy <input type="file" name="photo1" accept="image/jpeg,image/png,image/webp" onchange="this.form.submit()"></label>
+        {% if raw %}
+        <details><summary>Chọn từ Thư viện ({{ raw | length }})</summary>
+          <div class="thumb-pick">{% for a in raw %}
+            <button name="photo1_asset" value="{{ a.id }}" title="#{{ a.id }} {{ a.description or a.headline }}" {% if a.file == p.photo1 %}class="on"{% endif %}><img src="/media/{{ a.id }}" alt="" loading="lazy"></button>
+          {% endfor %}</div>
+        </details>
+        {% endif %}
+        {% if p.photo1 %}<button name="photo1_asset" value="none" class="link">Bỏ ảnh</button>{% endif %}
+      </form>
+      {% if p.template in IMAGE_DRAWABLE %}
+      <form method="post" action="/xuong-anh/{{ p.id }}/ai-lam-lai" class="filters draw-form">{{ csrf_field() }}
+        <input type="hidden" name="note_prefix" value="vẽ">
+        <input name="note" maxlength="300" placeholder="Dặn AI vẽ (không bắt buộc)"><button class="secondary-btn">AI vẽ ảnh</button></form>
+      {% endif %}
+      {% if p.template == 'TRUOC_SAU' %}
+      <form method="post" action="/xuong-anh/{{ p.id }}/luu" enctype="multipart/form-data">{{ csrf_field() }}
+        <input type="hidden" name="action" value="preview">
+        <label>Ảnh 2 (sau khi sửa) <input type="file" name="photo2" accept="image/jpeg,image/png,image/webp" onchange="this.form.submit()"></label>
+      </form>
+      {% endif %}
+    </section>
+
+    <form method="post" action="/xuong-anh/{{ p.id }}/luu" enctype="multipart/form-data">{{ csrf_field() }}
+    {% if has_text %}
+    <section class="card">
+      <h2>Chữ trên ảnh</h2>
+      <label>Chữ lớn <input name="headline" maxlength="200" value="{{ f.headline or p.headline }}" oninput="this.nextElementSibling.textContent=this.value.length+' ký tự'"><small class="muted">{{ (f.headline or p.headline) | length }} ký tự (nên dưới 70)</small></label>
+      <label>Chữ nhỏ <input name="subline" maxlength="300" value="{{ f.subline if f else p.subline }}"></label>
+      <div class="two tight">
+        <label>Nhãn <input name="tag" maxlength="60" value="{{ f.tag if f else p.tag }}" placeholder="Mẹo hay, Ưu đãi…"></label>
+        <label class="check phone">{% if p.client.phone %}<input type="checkbox" name="show_phone" value="1" {% if p.show_phone %}checked{% endif %}> Ghi hotline {{ p.client.phone }}{% else %}<span class="muted">Khách chưa có số điện thoại.</span>{% endif %}</label>
+      </div>
+      <details><summary>Gợi ý nhanh</summary>
+        <div class="actions wrap">{% for h, s in suggestions %}
+          <button type="button" class="chip" onclick="this.form.headline.value={{ h | tojson | forceescape }};this.form.subline.value={{ s | tojson | forceescape }}">{{ h[:36] }}{% if s %} / {{ s[:36] }}{% endif %}</button>
+        {% endfor %}</div>
+      </details>
+    </section>
+    {% else %}
+      <input type="hidden" name="headline" value="{{ p.headline }}"><input type="hidden" name="subline" value="{{ p.subline }}"><input type="hidden" name="tag" value="{{ p.tag }}">
+      {% if p.show_phone %}<input type="hidden" name="show_phone" value="1">{% endif %}
+    {% endif %}
+
+    <section class="card">
+      <details {% if f.sizes or f.custom_w %}open{% endif %}>
+        <summary><b>Mẫu và kích thước</b> <span class="muted">{{ IMAGE_TEMPLATES[p.template][0] }} · {{ p.sizes | length }} cỡ</span></summary>
+        <label>Mẫu
+          <select name="template">{% for k, v in IMAGE_TEMPLATES.items() %}<option value="{{ k }}" {% if (f.template or p.template) == k %}selected{% endif %}>{{ v[0] }}</option>{% endfor %}</select>
+        </label>
+        <p class="muted small">{{ IMAGE_TEMPLATES[p.template][1] }}</p>
+        {% set chosen = f.sizes or p.sizes %}
+        {% for group, keys in SIZE_GROUPS.items() %}
+        <div class="size-group"><span class="muted small">{{ group }}</span>
+          {% for k in keys %}<label class="check"><input type="checkbox" name="sizes" value="{{ k }}" {% if k in chosen %}checked{% endif %}> {{ size_name(k) }}</label>{% endfor %}
+        </div>
+        {% endfor %}
+        {% for k in chosen if k not in IMAGE_SIZES %}<label class="check"><input type="checkbox" name="sizes" value="{{ k }}" checked> {{ size_name(k) }}</label>{% endfor %}
+        <div class="custom-size"><span class="muted small">Kích thước khác (điểm ảnh)</span>
+          <div class="filters"><input name="custom_w" inputmode="numeric" placeholder="Rộng, vd 1600" value="{{ f.custom_w or '' }}"><span>×</span><input name="custom_h" inputmode="numeric" placeholder="Cao, vd 900" value="{{ f.custom_h or '' }}"></div>
+        </div>
+      </details>
+      <div class="actions wrap save-bar">
+        <button name="action" value="preview">Lưu và ghép lại</button>
+      </div>
+    </section>
     </form>
-  {% endif %}
-  </div>
-  <div class="actions wrap">
-    {% if p.status in ('TEAM_OK', 'CLIENT_REVIEW', 'CHANGES') %}<form method="post" action="/xuong-anh/{{ p.id }}/ve-dang-lam"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Đưa về đang làm để sửa</button></form>{% endif %}
-    {% if p.status == 'DONE' %}<form method="post" action="/xuong-anh/{{ p.id }}/ban-moi"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">Làm bản mới từ phiếu này</button></form>
-    <a href="/thu-vien?khach={{ p.client_id }}">Xem trong Thư viện</a>{% endif %}
-    {% if p.status != 'DONE' %}<form method="post" action="/xuong-anh/{{ p.id }}/xoa" onsubmit="return confirm('Xóa phiếu này?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Xóa phiếu</button></form>{% endif %}
-  </div>
-</section>
 
-<section class="card">
-  <h2>Lịch sử</h2>
-  <ul class="plain history">{% for h in p.history %}<li><b>{{ h.actor }}</b>: {{ h.action }}{% if h.note %} · <span class="muted">{{ h.note }}</span>{% endif %}</li>{% endfor %}</ul>
-</section>
+    <section class="card">
+      <h2>Đổi chỗ đăng</h2>
+      <p class="muted small">Bấm là app đổi cỡ và mẫu cho hợp chỗ đó rồi ghép lại ngay.</p>
+      <form method="post" action="/xuong-anh/{{ p.id }}/cho-dang" class="purpose-chips">{{ csrf_field() }}
+        {% for k, v in MEDIA_PURPOSES.items() %}<button name="purpose" value="{{ k }}" class="chip{% if p.purpose == k %} on{% endif %}" title="{{ v[1] | map('size_label') | join(', ') }}">{{ v[0] }}</button>{% endfor %}
+      </form>
+    </section>
+  {% endif %}
+
+    <section class="card">
+      <details><summary><b>Nguồn</b> <span class="muted">{{ MEDIA_SOURCES[p.source_type] }}</span></summary>
+        <p><b>{{ p.source_title }}</b>{% if p.source_url %} · <a href="{{ p.source_url }}" target="_blank" rel="noopener">xem trên web</a>{% endif %}{% if p.source_type == 'BAI_VIET' and p.source_ref %} · <a href="/bai/{{ p.source_ref }}">mở bài</a>{% endif %}</p>
+        {% if p.source_text %}<p class="pre muted small">{{ p.source_text[:1200] }}</p>{% endif %}
+      </details>
+      <details><summary><b>Lịch sử</b> <span class="muted">{{ p.history | length }} bước</span></summary>
+        <ul class="plain history">{% for h in p.history %}<li><b>{{ h.actor }}</b>: {{ h.action }}{% if h.note %} · <span class="muted">{{ h.note }}</span>{% endif %}</li>{% endfor %}</ul>
+      </details>
+      {% if checks %}<details><summary><b>Máy kiểm</b> <span class="muted">{{ checks | selectattr(0, 'equalto', 'ok') | list | length }}/{{ checks | length }} đạt</span></summary>
+        <ul class="checks">{% for kind, msg in checks %}<li class="{{ kind }}">{{ '✓' if kind == 'ok' else '!' }} {{ msg }}</li>{% endfor %}</ul></details>{% endif %}
+      <div class="actions wrap small-actions">
+        {% if p.ai_status in ('QUEUED', 'RUNNING', 'FAILED') %}<form method="post" action="/xuong-anh/{{ p.id }}/huy-ai">{{ csrf_field() }}<button class="link">{{ 'Bỏ lỗi AI' if p.ai_status == 'FAILED' else 'Hủy việc AI đang chờ' }}</button></form>{% endif %}
+        {% if p.status in ('TEAM_OK', 'CLIENT_REVIEW', 'CHANGES') %}<form method="post" action="/xuong-anh/{{ p.id }}/ve-dang-lam">{{ csrf_field() }}<button class="link">Đưa về đang làm để sửa</button></form>{% endif %}
+        {% if p.status == 'DONE' %}<form method="post" action="/xuong-anh/{{ p.id }}/ban-moi">{{ csrf_field() }}<button class="link">Làm bản mới từ phiếu này</button></form><a href="/thu-vien?khach={{ p.client_id }}">Xem trong Thư viện</a>{% endif %}
+        {% if p.status != 'DONE' %}<form method="post" action="/xuong-anh/{{ p.id }}/xoa" onsubmit="return confirm('Xóa phiếu này?')">{{ csrf_field() }}<button class="link danger">Xóa phiếu</button></form>{% endif %}
+      </div>
+    </section>
+  </aside>
+</div>
+<script>
+function studioShow(btn, size) {
+  for (const b of btn.parentNode.children) b.classList.toggle('on', b === btn);
+  for (const a of document.querySelectorAll('.stage-img')) a.classList.toggle('on', a.dataset.size === size);
+}
+</script>
 {% endblock %}

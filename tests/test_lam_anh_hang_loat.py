@@ -113,11 +113,14 @@ def test_ve_loi_thi_ve_lai_ca_lo(db, owner, khach):
     _, made, _ = studio.create_batch_from_web(db, owner, khach.id, [("post", "8")], "AI", "MEO", http=http)
     p = made[0]
     assert p.template == "MEO" and p.headline == "Sửa máy in tại Tân Phú"
-    job = image_jobs.take_jobs(db)[0]
-    image_jobs.fail(db, job["id"], "Codex hết lượt")
-    db.expire_all()
-    p = db.get(MediaProject, p.id)
-    assert studio.stage(p)[0] == "FAILED"
+    # Codex vẽ hỏng thì máy tự thử lại 2 lượt, lượt thứ 3 mới báo lỗi cho người.
+    for lan in range(3):
+        job = image_jobs.take_jobs(db)[0]
+        image_jobs.fail(db, job["id"], "Codex hết lượt")
+        db.expire_all()
+        p = db.get(MediaProject, p.id)
+        assert studio.stage(p)[0] == ("QUEUED" if lan < 2 else "FAILED")
+    assert p.ai_tries == 2
     assert studio.batch_action(db, owner, "redraw", [p.id], "tông xanh") == (1, [])
     db.expire_all()
     p = db.get(MediaProject, p.id)

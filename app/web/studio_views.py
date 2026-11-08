@@ -9,9 +9,10 @@ from sqlalchemy.orm import Session
 from .. import clients as client_svc
 from .. import image_jobs as job_svc
 from .. import studio
+from .. import studio_auto
 from ..db import get_session
 from ..errors import BusinessError
-from ..images import MAX_UPLOAD
+from ..images import MAX_UPLOAD, NO_TEXT, size_name
 from ..models import (ASSET_KINDS, ASSET_STATUSES, MEDIA_PURPOSES, MEDIA_SOURCES, MEDIA_STATUSES,
                       WEB_SLOTS, ContentItem, MediaAsset, MediaReview, User, WebConnection)
 from . import Page, checked_form, form_data, render, templates, web_user
@@ -22,7 +23,9 @@ templates.env.globals.update(WEB_SLOTS=WEB_SLOTS, MEDIA_SOURCES=MEDIA_SOURCES, M
                              MEDIA_STATUSES=MEDIA_STATUSES, ASSET_KINDS=ASSET_KINDS, ASSET_STATUSES=ASSET_STATUSES,
                              project_worker_note=job_svc.project_worker_note, BATCH_SOURCES=studio.BATCH_SOURCES,
                              BATCH_TEMPLATES=studio.BATCH_TEMPLATES, BATCH_MAX=studio.BATCH_MAX,
-                             BATCH_STAGES=studio.BATCH_STAGES, BATCH_ACTIONS=studio.BATCH_ACTIONS)
+                             BATCH_STAGES=studio.BATCH_STAGES, BATCH_ACTIONS=studio.BATCH_ACTIONS,
+                             IMAGE_NO_TEXT=NO_TEXT, studio_busy=studio_auto.busy)
+templates.env.filters["size_label"] = size_name
 
 
 def _back(url: str) -> RedirectResponse:
@@ -225,7 +228,7 @@ def _project_page(request, session, user, project_id, http_status=200, **extra):
     return render(request, "studio_project.jinja", user, http_status=http_status, p=p,
                   suggestions=studio.suggestions(p), checks=studio.checks(p), previews=studio.previews(p),
                   raw=studio.raw_choices(session, p.client_id), editable=p.status in studio.EDITABLE,
-                  ready=studio.ready_to_send(p), **extra)
+                  ready=studio.ready_to_send(p), busy=studio_auto.busy(p), **extra)
 
 
 @router.get("/xuong-anh/{project_id}", response_class=HTMLResponse)
@@ -239,14 +242,22 @@ async def studio_save(request: Request, project_id: int, user: User = Depends(we
                       session: Session = Depends(get_session)):
     form = await checked_form(request)
     fields = {k: v for k, v in form.items() if isinstance(v, str)}
-    fields["sizes"] = [str(s) for s in form.getlist("sizes")]
-    fields["show_phone"] = "1" if fields.get("show_phone") == "1" else ""
+    if "sizes" in form or "template" in form:  # form chính (chữ, mẫu, cỡ); form đổi ảnh thì giữ nguyên các mục này
+        fields["sizes"] = [str(s) for s in form.getlist("sizes")]
+        fields["show_phone"] = "1" if fields.get("show_phone") == "1" else ""
+    else:
+        fields.pop("show_phone", None)
     try:
         studio.update_project(session, user, project_id, fields, await _file(form, "photo1"),
                               await _file(form, "photo2"))
         action = fields.get("action", "")
         if action == "preview":
-            studio.preview(session, user, project_id)
+            try:
+                studio.preview(session, user, project_id)
+            except BusinessError as e:
+                if e.code != "PHOTO_REQUIRED":  # mẫu cần ảnh mà chưa có: lưu được, chọn ảnh rồi mới ghép
+                    raise
+                session.rollback()
         elif action == "codex":
             job_svc.queue_project(session, user, project_id, fields.get("note", ""))
     except BusinessError as e:
@@ -272,6 +283,14 @@ def _step(fn):
     return handler
 
 
+router.post("/xuong-anh/{project_id}/duyet-dang")(
+    _step(lambda s, u, i, f: studio_auto.approve_publish(s, u, i) and f"/xuong-anh/{i}"))
+router.post("/xuong-anh/{project_id}/cho-dang")(
+    _step(lambda s, u, i, f: studio.set_purpose(s, u, i, f.get("purpose", "")) and f"/xuong-anh/{i}#ket-qua"))
+router.post("/xuong-anh/{project_id}/ai-lam-lai")(
+    _step(lambda s, u, i, f: studio_auto.ask_again(s, u, i, f.get("note", ""), f.get("note_prefix") == "vẽ")
+          and f"/xuong-anh/{i}#ket-qua"))
+router.post("/xuong-anh/{project_id}/huy-ai")(_step(lambda s, u, i, f: studio_auto.cancel_ai(s, u, i)))
 router.post("/xuong-anh/{project_id}/nhom-duyet")(_step(lambda s, u, i, f: studio.team_approve(s, u, i)))
 router.post("/xuong-anh/{project_id}/ve-dang-lam")(_step(lambda s, u, i, f: studio.back_to_draft(s, u, i)))
 router.post("/xuong-anh/{project_id}/duyet-thay")(

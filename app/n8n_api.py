@@ -45,6 +45,24 @@ def _lines(base: str, title: str, items: list[ContentItem], now: datetime, mark_
     return out
 
 
+def images_waiting(session: Session, owner: User) -> list:
+    from .studio_auto import waiting_review
+    return waiting_review(session, owner)
+
+
+def _image_lines(base: str, session: Session, owner: User) -> list[str]:
+    """Phiếu Xưởng ảnh máy đã làm xong, chờ anh xem và bấm duyệt."""
+    rows = images_waiting(session, owner)
+    if not rows:
+        return []
+    out = [f"Ảnh chờ anh duyệt ({len(rows)}):"]
+    for p in rows[:MAX_LINES]:
+        out.append(f"- {p.client.code} · {p.headline or p.source_title}: {base}/xuong-anh/{p.id}")
+    if len(rows) > MAX_LINES:
+        out.append(f"- và {len(rows) - MAX_LINES} ảnh khác: {base}/xuong-anh?trang_thai=DRAFT")
+    return out
+
+
 def _owner(session: Session) -> User | None:
     """n8n làm việc dưới tên tài khoản Chủ đầu tiên (thấy mọi khách)."""
     return session.scalar(select(User).where(User.role == "owner", User.active).order_by(User.id))
@@ -64,6 +82,7 @@ def summary(session: Session, base: str, now: datetime | None = None) -> dict:
         _lines(base, "Có thể trùng, máy chưa viết", t.dup_held, now),
         _lines(base, "Máy viết bị lỗi", t.ai_failed, now),
         _lines(base, "Quá ngày đăng mà chưa duyệt xong", t.overdue, now),
+        _image_lines(base, session, owner),
     ]
     extra = []
     if t.to_send:
@@ -82,9 +101,10 @@ def summary(session: Session, base: str, now: datetime | None = None) -> dict:
     blocks = [b for b in blocks if b]
     if not blocks:
         return {"so_viec": 0, "co_tin": False, "tin": ""}
-    head = f"Dịch vụ SEO: {t.total} việc đang chờ"
+    total = t.total + len(images_waiting(session, owner))
+    head = f"Dịch vụ SEO: {total} việc đang chờ"
     text = "\n\n".join([head] + ["\n".join(b) for b in blocks] + [f"Mở app: {base}/"])
-    return {"so_viec": t.total, "co_tin": True, "tin": text[:1900]}
+    return {"so_viec": total, "co_tin": True, "tin": text[:1900]}
 
 
 @router.get("/viec-cho", dependencies=[Depends(n8n_key)])

@@ -1,13 +1,12 @@
 """Xưởng ảnh và Thư viện: làm ảnh ngoài bài, theo từng khách, duyệt một lần rồi dùng lại.
 
-Quy trình một phiếu (mỗi bước chốt trước khi sang bước đắt hơn, để ít phải sửa):
-1. Chọn khách và nguồn (sản phẩm trên web khách, bài viết có sẵn, chủ đề tự do) → app kéo sẵn tên, mô tả, ảnh.
-2. Chọn mục đích đăng → app gợi ý mẫu và cỡ.
-3. Chốt chữ: app gợi ý 3 phương án từ nguồn + hồ sơ thương hiệu; chặn ghi giá/hứa phút nếu khách cấm.
-4. Chọn ảnh gốc: tư liệu gốc trong Thư viện, tải lên, hoặc nhờ Codex vẽ nền (mẫu Mẹo, Ưu đãi).
-5. Ghép thử mọi cỡ cùng lúc.
-6. Máy tự kiểm rồi Nhóm duyệt → gửi khách một link gộp nhiều phiếu.
-7. Khách duyệt thì ảnh vào Thư viện (Sẵn dùng), dùng lại ở bài khác không phải duyệt riêng ảnh nữa.
+Quy trình một phiếu (Đợt A: máy làm hết phần lặp lại, xem studio_auto.py):
+1. Chọn khách, nguồn (sản phẩm / bài trên web, bài trong app, chủ đề tự do) và chỗ đăng → app chọn mẫu, cỡ.
+2. Máy tự làm: tìm ảnh hợp trong Thư viện, ghép thử ngay; AI trên Z2 soạn chữ, chọn ảnh hoặc nhờ Codex vẽ;
+   ảnh AI vẽ thì AI soát lại, lỗi thì tự vẽ lại (tối đa 2 lượt).
+3. Người xem ảnh: được thì bấm một nút (khách nội bộ: Duyệt và đưa lên web), chưa được thì đổi ảnh, sửa chữ,
+   đổi mẫu / cỡ (cỡ có sẵn theo chỗ đăng hoặc tùy chỉnh) hoặc bảo AI làm lại.
+4. Khách ngoài: Nhóm duyệt → gửi khách một link gộp nhiều phiếu. Khách duyệt thì ảnh vào Thư viện (Sẵn dùng).
 """
 import re
 import secrets
@@ -20,7 +19,8 @@ from . import audit, markdown
 from .clients import get_client, plain
 from .content import get_item, wordpress_for
 from .errors import BusinessError
-from .images import NO_TEXT, SIZES, TEMPLATES, _clean, _design, _load, _remove, _save, check_text, save_photo
+from .images import (NO_TEXT, TEMPLATES, _clean, _design, _load, _remove, _save, check_text, custom_size, save_photo,
+                     size_dims, size_name)
 from .image_render import render
 from .models import (MEDIA_PURPOSES, MEDIA_SOURCES, MEDIA_STATUSES, WEB_SLOTS, BrandProfile, ContentItem, MediaAsset,
                      MediaProject, MediaReview, User)
@@ -54,10 +54,9 @@ def _first_sentence(text: str, limit: int = 110) -> str:
     return first
 
 
-def _default_template(source_type: str, title: str) -> str:
-    if source_type == "SAN_PHAM":
-        return "SAN_PHAM"
-    return "UU_DAI" if "ưu đãi" in title.lower() or "khuyến mãi" in title.lower() else "MEO"
+def _default_template(source_type: str, title: str, purpose: str = "FACEBOOK") -> str:
+    from .studio_auto import default_template
+    return default_template(source_type, title, purpose)
 
 
 # ---------- Bước 1–2: tạo phiếu ----------
@@ -78,17 +77,18 @@ def _new(client_id: int, actor: str, source_type: str, title: str, text: str = "
     if not title:
         raise BusinessError("TITLE_REQUIRED", "Cần tên sản phẩm hoặc chủ đề.")
     purpose = purpose if purpose in MEDIA_PURPOSES else "FACEBOOK"
+    template = _default_template(source_type, title, purpose)
     p = MediaProject(client_id=client_id, source_type=source_type, source_ref=(ref or "")[:60], source_title=title,
                      source_text=(text or "").strip()[:5000], source_url=(url or "")[:500], purpose=purpose,
-                     template=_default_template(source_type, title), sizes=list(MEDIA_PURPOSES[purpose][1]),
-                     tag=TEMPLATES[_default_template(source_type, title)][3], show_phone=True, status="DRAFT",
-                     history=[], created_by=actor)
+                     template=template, sizes=list(MEDIA_PURPOSES[purpose][1]), tag=TEMPLATES[template][3],
+                     show_phone=True, status="DRAFT", history=[], created_by=actor, qc={}, ai_tries=0)
     _log(p, actor, f"Tạo phiếu từ {MEDIA_SOURCES[source_type].lower()}")
     return p
 
 
 def create_project(session: Session, user: User, client_id: int, source_type: str, title: str = "", text: str = "",
-                   content_id: int | None = None, purpose: str = "FACEBOOK") -> MediaProject:
+                   content_id: int | None = None, purpose: str = "FACEBOOK", auto: bool = True) -> MediaProject:
+    """Tạo phiếu rồi để máy tự làm (auto): chọn ảnh, ghép thử, giao AI soạn chữ. auto=False: chỉ tạo phiếu trống."""
     client = get_client(session, user, client_id)
     ref = ""
     if source_type == "BAI_VIET":
@@ -103,6 +103,9 @@ def create_project(session: Session, user: User, client_id: int, source_type: st
     p = _new(client.id, user.full_name, source_type, title, text, ref, purpose=purpose)
     p.headline, p.subline = suggestions(p, client)[0]
     session.add(p)
+    if auto:
+        from .studio_auto import autoplan
+        autoplan(session, p)
     session.commit()
     return p
 
@@ -113,8 +116,8 @@ def products(session: Session, user: User, client_id: int, search: str = "", htt
 
 
 def create_from_products(session: Session, user: User, client_id: int, chosen: list[dict], purpose: str = "FACEBOOK",
-                         http=None) -> list[MediaProject]:
-    """Làm hàng loạt: mỗi sản phẩm một phiếu, cùng mẫu và cỡ; ảnh sản phẩm tải về làm tư liệu gốc."""
+                         http=None, auto: bool = True) -> list[MediaProject]:
+    """Làm hàng loạt: mỗi sản phẩm một phiếu, cùng mẫu và cỡ; ảnh sản phẩm tải về làm tư liệu gốc, máy tự làm tiếp."""
     client = get_client(session, user, client_id)
     if not chosen:
         raise BusinessError("NOTHING_CHOSEN", "Chọn ít nhất một sản phẩm.")
@@ -138,6 +141,9 @@ def create_from_products(session: Session, user: User, client_id: int, chosen: l
             except BusinessError as e:
                 _log(p, user.full_name, "Không tải được ảnh sản phẩm", e.message)
         session.add(p)
+        if auto:
+            from .studio_auto import autoplan
+            autoplan(session, p)
         made.append(p)
     session.commit()
     return made
@@ -214,9 +220,13 @@ def update_project(session: Session, user: User, project_id: int, form: dict[str
     template = form.get("template", p.template)
     if template not in TEMPLATES:
         raise BusinessError("BAD_TEMPLATE", "Chọn mẫu ảnh.")
-    sizes = [s for s in dict.fromkeys(form.get("sizes", p.sizes) or []) if s in SIZES]
+    sizes = [s for s in dict.fromkeys(form.get("sizes", p.sizes) or []) if size_dims(s)]
+    if str(form.get("custom_w", "")).strip() or str(form.get("custom_h", "")).strip():
+        sizes = list(dict.fromkeys(sizes + [custom_size(form.get("custom_w", ""), form.get("custom_h", ""))]))
     if not sizes:
         raise BusinessError("BAD_SIZE", "Chọn ít nhất một cỡ ảnh.")
+    if len(sizes) > 6:
+        raise BusinessError("BAD_SIZE", "Mỗi phiếu tối đa 6 cỡ ảnh.")
     headline = _clean(form.get("headline", p.headline), 200)
     subline, tag = _clean(form.get("subline", p.subline), 300), _clean(form.get("tag", p.tag), 60)
     if not headline and template not in NO_TEXT:
@@ -225,6 +235,7 @@ def update_project(session: Session, user: User, project_id: int, form: dict[str
     purpose = form.get("purpose", p.purpose)
     p.purpose = purpose if purpose in MEDIA_PURPOSES else p.purpose
     p.template, p.sizes, p.headline, p.subline, p.tag = template, sizes, headline, subline, tag
+    old_photo = p.photo1
     p.show_phone = form.get("show_phone", "1" if p.show_phone else "") == "1"
     for slot, data in (("photo1", photo1), ("photo2", photo2)):
         pick = form.get(f"{slot}_asset", "")
@@ -234,7 +245,21 @@ def update_project(session: Session, user: User, project_id: int, form: dict[str
             setattr(p, slot, "")
         elif pick.isdigit():
             setattr(p, slot, _raw_asset(session, p.client_id, int(pick)).file)
+    if p.photo1 != old_photo:
+        p.qc = {}
     _back_to_draft(session, p, user.full_name, "Sửa chữ / ảnh")
+    session.commit()
+    return p
+
+
+def set_purpose(session: Session, user: User, project_id: int, purpose: str) -> MediaProject:
+    """Bấm một chỗ đăng (ảnh đại diện, banner, story…): đổi cỡ và mẫu theo gợi ý rồi ghép lại ngay."""
+    from .studio_auto import _try_render, apply_purpose
+    p = get_project(session, user, project_id)
+    _need_editable(p)
+    apply_purpose(p, purpose)
+    _back_to_draft(session, p, user.full_name, f"Đổi chỗ đăng: {MEDIA_PURPOSES[purpose][0]}")
+    _try_render(session, p, user.full_name)
     session.commit()
     return p
 
@@ -274,29 +299,8 @@ def previews(p: MediaProject) -> list[MediaAsset]:
 # ---------- Bước 6: máy tự kiểm ----------
 
 def checks(p: MediaProject) -> list[tuple[str, str]]:
-    out: list[tuple[str, str]] = []
-    brand = p.client.brand or BrandProfile()
-    done = {a.size for a in previews(p)}
-    if not done:
-        out.append(("warn", "Chưa ghép thử"))
-    elif set(p.sizes) - done:
-        out.append(("warn", "Thiếu bản ghép thử của cỡ: " + ", ".join(SIZES[s][0].split(" (")[0]
-                                                                      for s in p.sizes if s not in done)))
-    else:
-        out.append(("ok", f"Đã ghép thử đủ {len(done)} cỡ"))
-    out.append(("ok", "Có màu thương hiệu") if brand.colors else
-               ("warn", "Khách chưa có màu thương hiệu, đang dùng màu mặc định"))
-    out.append(("ok", "Có logo") if brand.logo_file else ("warn", "Khách chưa có logo, ảnh chỉ ghi tên"))
-    if p.show_phone:
-        out.append(("ok", f"Hotline {p.client.phone}") if p.client.phone else
-                   ("warn", "Bật hotline nhưng khách chưa có số điện thoại"))
-    if len(p.headline) > HEADLINE_SOFT:
-        out.append(("warn", f"Chữ lớn dài {len(p.headline)} ký tự, nên dưới {HEADLINE_SOFT} để đọc rõ trên điện thoại"))
-    for slot in ("photo1", "photo2"):
-        im = _load(getattr(p, slot))
-        if im is not None and min(im.size) < MIN_PHOTO:
-            out.append(("warn", f"Ảnh gốc {slot[-1]} nhỏ ({im.size[0]}×{im.size[1]}), ảnh ghép có thể bị mờ"))
-    return out
+    from .studio_auto import checks_for
+    return checks_for(p)
 
 
 def ready_to_send(p: MediaProject) -> bool:
@@ -346,7 +350,7 @@ def _finish(p: MediaProject, actor: str, action: str, note: str = "") -> None:
     for a in previews(p):
         if a.status == "DRAFT":
             a.status, a.description = "READY", desc
-            a.tags = tags + [SIZES[a.size][0].split(" (")[0]]
+            a.tags = tags + [size_name(a.size)]
     _log(p, actor, action, note)
 
 
@@ -523,7 +527,7 @@ def from_content(session: Session, item: ContentItem) -> None:
                                size=im.size, file=im.file, headline=im.headline,
                                description=_clean(f"{im.headline}. {im.subline}" if im.subline else im.headline, 500),
                                tags=[f"Từ bài: {item.title[:70]}", TEMPLATES.get(im.template, ("",))[0],
-                                     SIZES.get(im.size, ("",))[0].split(" (")[0]],
+                                     size_name(im.size)],
                                status="READY", wp_media_id=im.wp_media_id, created_by=im.created_by))
 
 
@@ -594,7 +598,7 @@ def create_from_web(session: Session, user: User, client_id: int, kind: str, ite
         if target is None:
             raise BusinessError("WEB_CHANGED", "Ảnh này không còn trên web. Tải lại trang ảnh rồi chọn lại.")
     p = _new(client_id, user.full_name, source_type, data["name"], data["text"], str(item_id), data["url"],
-             "WEB" if kind == "POST" else "FACEBOOK")
+             ("WEB" if kind == "POST" else "SAN_PHAM") if slot else "FACEBOOK")
     p.headline, p.subline = suggestions(p, get_client(session, user, client_id))[0]
     p.batch = batch[:30]
     if target:
@@ -614,6 +618,10 @@ def create_from_web(session: Session, user: User, client_id: int, kind: str, ite
             _log(p, user.full_name, f"Làm lại {what}")
             if template in TEMPLATES:
                 p.template = template
+            if not batch:
+                session.add(p)
+                from .studio_auto import autoplan
+                autoplan(session, p)
         else:
             p.template = template if template in TEMPLATES else "GIU_NGUYEN"
             _log(p, user.full_name, ("Thay " if mode == "THAY" else "Thêm ") + what)
@@ -632,6 +640,9 @@ def create_from_web(session: Session, user: User, client_id: int, kind: str, ite
                 queue_project(session, user, p.id, note)
                 return p
     session.add(p)
+    if not target:  # làm ảnh mạng xã hội từ bài / sản phẩm trên web: máy tự làm như phiếu thường
+        from .studio_auto import autoplan
+        autoplan(session, p)
     session.commit()
     return p
 
@@ -853,6 +864,7 @@ def recent_batches(rows: list[MediaProject], limit: int = 5) -> list[dict]:
 
 
 BATCH_ACTIONS = {
+    "approve_publish": "Duyệt và đưa lên web (khách nội bộ)",
     "team_ok": "Nhóm duyệt",
     "client_ok": "Ghi nhận khách đã duyệt",
     "replace": "Thay ảnh lên web",
@@ -890,7 +902,10 @@ def batch_action(session: Session, user: User, action: str, project_ids: list[in
     done, skipped = 0, []
     for pid in ids:
         try:
-            if action == "team_ok":
+            if action == "approve_publish":
+                from .studio_auto import approve_publish
+                approve_publish(session, user, pid, http)
+            elif action == "team_ok":
                 team_approve(session, user, pid)
             elif action == "client_ok":
                 approve_on_behalf(session, user, pid, note)

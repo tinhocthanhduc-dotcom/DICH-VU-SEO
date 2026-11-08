@@ -33,11 +33,61 @@ TEMPLATES = {
                    "thay hoặc thêm ảnh trên web bằng ảnh có sẵn", 1, ""),
 }
 NO_TEXT = {"CHI_LOGO", "GIU_NGUYEN"}  # mẫu không có chữ: không bắt buộc dòng chữ lớn
+# Cỡ có sẵn theo chỗ đăng: mã (tối đa 10 ký tự) → (tên, rộng, cao). Cỡ tùy chỉnh lưu dạng "1600x900".
 SIZES = {
-    "VUONG": ("Vuông 1080×1080 (Facebook, Zalo)", 1080, 1080),
-    "DOC": ("Dọc 1080×1350 (Facebook, Instagram)", 1080, 1350),
-    "NGANG": ("Ngang 1200×630 (ảnh đại diện bài web, Google Business)", 1200, 630),
+    "NGANG": ("Ảnh đại diện bài web", 1200, 630),
+    "VUONG": ("Vuông (Facebook, Zalo, sản phẩm web)", 1080, 1080),
+    "DOC": ("Dọc (Facebook, Instagram)", 1080, 1350),
+    "STORY": ("Story / Reels (Facebook, Zalo, TikTok)", 1080, 1920),
+    "BANNER": ("Banner web trang chủ", 1920, 600),
+    "BANNER_NHO": ("Banner giữa trang / cuối bài", 1200, 400),
+    "BIA_FB": ("Ảnh bìa Facebook / Zalo OA", 1640, 624),
+    "GBP": ("Bài đăng Google Business", 1200, 900),
+    "YOUTUBE": ("Ảnh bìa video YouTube", 1280, 720),
 }
+SIZE_GROUPS = {
+    "Web": ["NGANG", "VUONG", "BANNER", "BANNER_NHO"],
+    "Mạng xã hội": ["DOC", "STORY", "BIA_FB"],
+    "Google, video": ["GBP", "YOUTUBE"],
+}
+CUSTOM_MIN, CUSTOM_MAX, CUSTOM_RATIO = 300, 4000, 5  # cỡ tùy chỉnh: mỗi cạnh 300–4000 px, dài gấp tối đa 5 lần rộng
+_CUSTOM = re.compile(r"^(\d{3,4})x(\d{3,4})$")
+
+
+def size_dims(key: str) -> tuple[int, int] | None:
+    """(rộng, cao) của một cỡ có sẵn hoặc cỡ tùy chỉnh "RỘNGxCAO"; sai thì None."""
+    if key in SIZES:
+        return SIZES[key][1], SIZES[key][2]
+    m = _CUSTOM.match(key or "")
+    if not m:
+        return None
+    w, h = int(m.group(1)), int(m.group(2))
+    if not (CUSTOM_MIN <= w <= CUSTOM_MAX and CUSTOM_MIN <= h <= CUSTOM_MAX) or max(w, h) > CUSTOM_RATIO * min(w, h):
+        return None
+    return w, h
+
+
+def size_name(key: str) -> str:
+    """Tên ngắn để hiện: "Ảnh đại diện bài web 1200×630", "Tùy chỉnh 1600×900"."""
+    dims = size_dims(key)
+    if dims is None:
+        return key or ""
+    return f"{SIZES[key][0] if key in SIZES else 'Tùy chỉnh'} {dims[0]}×{dims[1]}"
+
+
+def custom_size(width, height) -> str:
+    """Cỡ tùy chỉnh anh gõ vào → mã "RỘNGxCAO", báo lỗi dễ hiểu nếu ngoài giới hạn."""
+    try:
+        w, h = int(str(width).strip()), int(str(height).strip())
+    except ValueError:
+        raise BusinessError("BAD_SIZE", "Cỡ tùy chỉnh: gõ số điểm ảnh, ví dụ rộng 1600, cao 900.")
+    key = f"{w}x{h}"
+    if size_dims(key) is None:
+        raise BusinessError("BAD_SIZE", f"Cỡ tùy chỉnh mỗi cạnh từ {CUSTOM_MIN} đến {CUSTOM_MAX} điểm ảnh, "
+                                        f"cạnh dài không quá {CUSTOM_RATIO} lần cạnh ngắn.")
+    return key
+
+
 APPROVED = {"APPROVED", "ON_WEB_DRAFT", "PUBLISHED"}
 MAX_UPLOAD = 15 * 1024 * 1024
 Image.MAX_IMAGE_PIXELS = 50_000_000  # chặn ảnh "bom" làm tràn RAM máy chủ
@@ -162,7 +212,7 @@ def _design(item: ContentItem, template: str, size: str, headline: str, subline:
             photo1: str, photo2: str) -> Design:
     client = item.client
     brand = client.brand or BrandProfile()
-    _, w, h = SIZES[size]
+    w, h = size_dims(size)
     return Design(template=template, width=w, height=h, headline=headline, subline=subline, tag=tag,
                   phone=client.phone if show_phone else "", brand_name=client.name, colors=list(brand.colors or []),
                   logo=_load(brand.logo_file), photo1=_load(photo1), photo2=_load(photo2))
@@ -174,7 +224,7 @@ def _validate(item: ContentItem, template: str, sizes: list[str], headline: str,
         raise BusinessError("LOCKED", "Bài đang chờ khách hoặc đã duyệt. Bấm \"Đưa về nháp\" rồi mới sửa ảnh.")
     if template not in TEMPLATES:
         raise BusinessError("BAD_TEMPLATE", "Chọn mẫu ảnh.")
-    sizes = [s for s in dict.fromkeys(sizes) if s in SIZES]
+    sizes = [s for s in dict.fromkeys(sizes) if size_dims(s)]
     if not sizes:
         raise BusinessError("BAD_SIZE", "Chọn ít nhất một cỡ ảnh.")
     headline = _clean(headline, 200)
