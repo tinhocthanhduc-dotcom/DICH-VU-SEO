@@ -105,3 +105,10 @@ code { background: var(--bg); padding: 1px 4px; border-radius: 4px; }
 .stats small { font-size: .85rem; font-weight: 600; }
 h3 { font-size: 1rem; margin: 1em 0 .4em; }
 td.break { word-break: break-all; }
+.pager { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; margin: 12px 0; }
+.pager a, .pager span.on, .pager span.off { padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.pager a:hover { text-decoration: none; border-color: var(--primary); }
+.pager span.on { background: var(--primary); border-color: var(--primary); color: var(--primary-text); font-weight: 600; }
+.pager span.off { opacity: .4; }
+.pager .gap { padding: 0 4px; }
+.pager .muted { margin-left: 8px; }

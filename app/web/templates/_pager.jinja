@@ -1,0 +1,9 @@
+{# Thanh chuyển trang. Dùng: {% with pg=rows %}{% include "_pager.jinja" %}{% endwith %} #}
+{% if pg.pages > 1 %}
+<nav class="pager" aria-label="Chuyển trang">
+  {% if pg.page > 1 %}<a href="{{ pg.link(pg.page - 1) }}">‹ Trước</a>{% else %}<span class="off">‹ Trước</span>{% endif %}
+  {% for n in pg.numbers() %}{% if n is none %}<span class="gap">…</span>{% elif n == pg.page %}<span class="on">{{ n }}</span>{% else %}<a href="{{ pg.link(n) }}">{{ n }}</a>{% endif %}{% endfor %}
+  {% if pg.page < pg.pages %}<a href="{{ pg.link(pg.page + 1) }}">Sau ›</a>{% else %}<span class="off">Sau ›</span>{% endif %}
+  <span class="muted">{{ pg.start + 1 }}–{{ pg.start + pg | length }} / {{ pg.total }}</span>
+</nav>
+{% endif %}

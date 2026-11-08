@@ -58,8 +58,9 @@
     </tbody>
   </table>
   </div>
+  {% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
 </form>
-<p class="muted">{{ rows | length }} từ khóa. Bấm "Xem Google" để xem ai đang đứng đầu trước khi chọn.</p>
+<p class="muted">{{ rows.total }} từ khóa. Bấm "Xem Google" để xem ai đang đứng đầu trước khi chọn.</p>
 {% else %}
 <p class="muted">Chưa có từ khóa. Nhập vài từ gốc ở trên để lấy gợi ý.</p>
 {% endif %}

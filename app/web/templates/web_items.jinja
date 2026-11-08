@@ -52,5 +52,6 @@
     </figcaption>
   </figure>
 {% endfor %}</div>
+{% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
 {% else %}<p class="muted">Chưa có bài nào. Bấm "Lấy bài từ web".</p>{% endif %}
 {% endblock %}

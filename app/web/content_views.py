@@ -13,7 +13,7 @@ from .. import web_index
 from ..db import get_session
 from ..errors import BusinessError
 from ..models import CHANNELS, CONTENT_STATUSES, WRITERS, KEYWORD_SOURCES, KEYWORD_STATUSES, WEB_KINDS, User, WebConnection
-from . import checked_form, form_data, render, templates, web_user
+from . import Page, checked_form, form_data, render, templates, web_user
 
 router = APIRouter(include_in_schema=False)
 templates.env.globals.update(WEB_KINDS=WEB_KINDS, WRITERS=WRITERS, CHANNELS=CHANNELS, CONTENT_STATUSES=CONTENT_STATUSES, KEYWORD_STATUSES=KEYWORD_STATUSES,
@@ -32,7 +32,7 @@ def _keyword_page(request, session, user, client_id, status="", area="", **extra
     client = client_svc.get_client(session, user, client_id)
     rows = keyword_svc.list_keywords(session, user, client_id, status, area)
     areas = sorted({k.area for k in keyword_svc.list_keywords(session, user, client_id) if k.area})
-    return render(request, "keywords.jinja", user, client=client, rows=rows, status=status, area=area, areas=areas,
+    return render(request, "keywords.jinja", user, client=client, rows=Page(request, rows), status=status, area=area, areas=areas,
                   **extra)
 
 
@@ -101,7 +101,7 @@ def calendar(request: Request, client_id: int, thang: str = "", user: User = Dep
     counts = {}
     for it in planned:
         counts[it.status] = counts.get(it.status, 0) + 1
-    return render(request, "calendar.jinja", user, client=client, first=first, planned=planned, unplanned=unplanned,
+    return render(request, "calendar.jinja", user, client=client, first=first, planned=planned, unplanned=Page(request, unplanned),
                   prev_m=prev_m, next_m=next_m, counts=counts, today=date.today())
 
 
@@ -200,7 +200,7 @@ def web_items_page(request: Request, client_id: int, loai: str = "", q: str = ""
     if loai in WEB_KINDS:
         rows = [r for r in rows if r.kind == loai]
     matches = web_index.similar(session, client.id, q, min_score=0.15, limit=10) if q.strip() else None
-    return render(request, "web_items.jinja", user, client=client, rows=rows, counts=counts, loai=loai, q=q,
+    return render(request, "web_items.jinja", user, client=client, rows=Page(request, rows, 48), counts=counts, loai=loai, q=q,
                   matches=matches, has_conn=session.get(WebConnection, client.id) is not None, message=ok or None)
 
 
@@ -214,7 +214,7 @@ async def web_items_sync(request: Request, client_id: int, user: User = Depends(
         if e.status != 400:
             raise
         client, rows = web_index.items(session, user, client_id)
-        return render(request, "web_items.jinja", user, http_status=400, client=client, rows=rows,
+        return render(request, "web_items.jinja", user, http_status=400, client=client, rows=Page(request, rows, 48),
                       counts={k: sum(1 for r in rows if r.kind == k) for k in WEB_KINDS}, loai="", q="",
                       matches=None, has_conn=session.get(WebConnection, client.id) is not None, error=e.message)
     text = ", ".join(f"{n} {WEB_KINDS[k].lower()}" for k, n in counts.items())

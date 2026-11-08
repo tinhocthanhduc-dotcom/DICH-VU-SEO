@@ -38,5 +38,6 @@
 {% if unplanned %}
 <h2 style="margin-top:24px">Chưa xếp ngày</h2>
 {{ rows_table(unplanned) }}
+{% with pg=unplanned %}{% include "_pager.jinja" %}{% endwith %}
 {% endif %}
 {% endblock %}

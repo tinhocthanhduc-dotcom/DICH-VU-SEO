@@ -31,6 +31,7 @@
   </tbody>
 </table>
 </div>
+{% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
 {% else %}
 <p class="muted">Chưa có khách hàng nào{% if q or status %} khớp bộ lọc{% endif %}.</p>
 {% endif %}
