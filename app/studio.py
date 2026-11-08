@@ -12,8 +12,8 @@ import re
 import secrets
 from datetime import date, datetime, timezone
 
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import event, func, select
+from sqlalchemy.orm import Session, object_session
 
 from . import audit, markdown
 from .clients import get_client, plain
@@ -294,7 +294,15 @@ def _cut_later(p: MediaProject) -> None:
     if p.template not in CUT_TEMPLATES or not cutout.slow() or cutout.state(p.photo1) != "new":
         return
     pid, rel = p.id, p.photo1
-    cutout.warm(rel, lambda: _rerender_after_cut(pid, rel))
+
+    def start(*_):
+        if cutout.state(rel) == "new":
+            cutout.warm(rel, lambda: _rerender_after_cut(pid, rel))
+    session = object_session(p)
+    if session is None:
+        start()
+    else:  # chờ phiếu lưu xong mới tách, kẻo bản ghép lại chạy trước bản ghép thử của chính lượt này
+        event.listen(session, "after_commit", start, once=True)
 
 
 def _rerender_after_cut(project_id: int, rel: str) -> None:
