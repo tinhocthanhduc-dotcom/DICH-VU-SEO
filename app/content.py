@@ -146,6 +146,8 @@ def build_prompt(item: ContentItem) -> str:
             "- Dùng từ khóa chính tự nhiên trong tiêu đề, đoạn đầu và 1–2 tiêu đề phụ. Không nhồi từ khóa.",
             "- Chia mục bằng tiêu đề phụ (## ...), có danh sách gạch đầu dòng khi liệt kê, đoạn văn ngắn.",
             "- Cuối bài có lời mời liên hệ theo thông tin thương hiệu.",
+            "- Đánh dấu 1–2 chỗ nên có ảnh minh họa bằng một dòng riêng dạng [ẢNH: mô tả ngắn ảnh nên có], "
+            "đặt ngay dưới tiêu đề phụ liên quan. Không tự chèn ảnh hay link ảnh; người duyệt sẽ chọn ảnh thật.",
         ]
     else:
         lines += ["- Câu ngắn, dễ đọc trên điện thoại, 1–3 biểu tượng cảm xúc là đủ, kết bằng lời mời liên hệ."]
@@ -351,6 +353,13 @@ def checks(item: ContentItem) -> list[tuple[str, str]]:
         session = object_session(item)
         if session is not None:
             out += internal_links.check_body(session, item.client, item.body)
+        pics, slots = markdown.image_refs(item.body), markdown.image_slots(item.body)
+        if pics:
+            out.append(("ok", f"Có {len(pics)} ảnh trong bài"))
+        if slots:
+            out.append(("warn", f"Còn {len(slots)} chỗ máy gợi ý chèn ảnh chưa có ảnh (đăng mà không chèn thì tự bỏ)"))
+        if any(not alt for _, alt in pics):
+            out.append(("warn", "Có ảnh trong bài chưa có chữ mô tả (alt)"))
     kw = item.keyword.keyword if item.keyword else ""
     if kw:
         from .clients import plain
@@ -498,17 +507,6 @@ def wordpress_for(session: Session, client_id: int, http=None) -> WordPress:
     return WordPress(conn.wp_url, conn.wp_user, decrypt(conn.wp_password_enc), client=http)
 
 
-def _featured_image(wp: WordPress, item: ContentItem) -> int | None:
-    """Ảnh đại diện bài web: ưu tiên ảnh cỡ ngang. Mỗi ảnh chỉ tải lên WordPress một lần."""
-    if not item.images:
-        return None
-    from .images import download_name, path_of
-    img = next((i for i in item.images if i.size == "NGANG"), item.images[0])
-    if img.wp_media_id is None:
-        img.wp_media_id = wp.upload_image(path_of(img.file).read_bytes(), download_name(img, item), img.headline)
-    return img.wp_media_id
-
-
 def push_to_web(session: Session, user: User, item_id: int, http=None) -> ContentItem:
     """Bài đã duyệt lên web: tới ngày đăng thì đăng ngay, chưa tới thì hẹn ngày (WordPress tự đăng)."""
     item = get_item(session, user, item_id)
@@ -516,8 +514,9 @@ def push_to_web(session: Session, user: User, item_id: int, http=None) -> Conten
     if item.channel != "WEB":
         raise BusinessError("NOT_WEB", "Chỉ bài web mới đưa lên WordPress. Bài mạng xã hội chép tay rồi bấm \"Đã đăng\".")
     wp = wordpress_for(session, item.client_id, http)
-    featured = _featured_image(wp, item)
-    post = wp.publish_post(item.wp_post_id, item.title, markdown.to_html(item.body), item.meta_description, featured,
+    from .inline_images import featured_media, web_html
+    featured = featured_media(session, wp, item)
+    post = wp.publish_post(item.wp_post_id, item.title, web_html(session, wp, item), item.meta_description, featured,
                            item.planned_date)
     item.wp_post_id = int(post["id"])
     conn = session.get(WebConnection, item.client_id)

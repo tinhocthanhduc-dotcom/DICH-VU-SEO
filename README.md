@@ -42,6 +42,17 @@ Bản đề xuất kiến trúc và lộ trình: https://claude.ai/artifact/1MsW
 - Bài web lên WordPress kèm ảnh đại diện. **Nhờ Codex vẽ ảnh nền**: Codex trên Z2 (gói ChatGPT, không tốn API) vẽ ảnh
   không chữ theo nội dung bài, app tự ghép vào mẫu. Hướng dẫn: `docs/LAM-ANH.md`.
 
+## Ảnh trong bài và ảnh đại diện
+
+- Trang bài web có mục **Ảnh trong bài và ảnh đại diện**: chọn ảnh trong Thư viện của khách hoặc tải ảnh mới lên
+  (tự vào Thư viện dạng tư liệu gốc), ghi chữ mô tả (alt), chọn vị trí rồi bấm **Chèn vào bài** hoặc
+  **Làm ảnh đại diện**. Ảnh đăng kèm cũng có nút Làm ảnh đại diện; không chọn thì app tự lấy ảnh cỡ ngang như cũ.
+- Máy viết đánh dấu 1–2 chỗ nên có ảnh bằng dòng `[ẢNH: mô tả]`. "Để app gợi ý" ưu tiên các chỗ đó, không có thì
+  chọn mục có chữ gần mô tả ảnh (không tốn API). Chỗ gợi ý chưa có ảnh thì khi đăng tự bỏ.
+- Chưa có ảnh hợp thì bấm tạo phiếu Xưởng ảnh từ bài; ảnh duyệt xong vào Thư viện để chèn.
+- Chèn/bỏ ảnh, đổi ảnh đại diện là sửa bài: bài phải duyệt lại. Lúc đăng, app tải ảnh lên WordPress (cạnh dài tối đa
+  1600 px, mỗi ảnh một lần). Code: `app/inline_images.py`.
+
 ## Việc hôm nay (trang chủ)
 
 Mở app là vào trang **Việc hôm nay**, gom việc đang chờ của các khách mình được xem: bài chờ duyệt, chờ gửi khách,

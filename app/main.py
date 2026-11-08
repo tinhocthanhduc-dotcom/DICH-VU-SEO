@@ -13,6 +13,8 @@ from .web import content_views  # noqa: E402
 app.include_router(content_views.router)
 from .web import image_views  # noqa: E402
 app.include_router(image_views.router)
+from .web import inline_views  # noqa: E402
+app.include_router(inline_views.router)
 from .web import studio_views  # noqa: E402
 app.include_router(studio_views.router)
 from .web import report_views  # noqa: E402

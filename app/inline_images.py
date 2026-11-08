@@ -1,0 +1,307 @@
+"""Ảnh trong nội dung bài web và chọn ảnh đại diện.
+
+Ảnh chèn vào bài là một dòng riêng ![chữ mô tả](thu-vien:<mã>) trỏ tới ảnh trong Thư viện của khách (ảnh thành phẩm
+đã duyệt hoặc tư liệu gốc; ảnh tải lên ở trang bài cũng vào Thư viện dạng tư liệu gốc). Máy viết có thể để dòng
+[ẢNH: mô tả] ở chỗ nên có ảnh; app dùng các chỗ đó làm gợi ý vị trí. Chèn, bỏ ảnh hay đổi ảnh đại diện đều là sửa bài:
+bài nhóm đã duyệt quay về Có nháp, bài đang chờ khách hoặc đã duyệt thì phải "Đưa về nháp" trước.
+Lúc đăng, app tải từng ảnh lên thư viện ảnh WordPress (mỗi ảnh một lần) rồi thay bằng link ảnh trên web.
+"""
+import io
+import re
+
+from PIL import Image
+from sqlalchemy.orm import Session
+
+from . import markdown
+from .clients import plain
+from .content import EDITABLE, get_item
+from .errors import BusinessError
+from .models import ContentImage, ContentItem, MediaAsset, User
+
+AUTO = "goi-y"
+MAX_SIDE = 1600  # ảnh trong bài lên web: cạnh dài tối đa, đủ nét mà không nặng trang
+
+
+# ---------- Vị trí chèn ----------
+
+def _headings(lines: list[str]) -> list[tuple[int, str]]:
+    return [(i, m.group(1).strip("# ")) for i, x in enumerate(lines) if (m := re.match(r"^#{1,4}\s+(.*)$", x.strip()))]
+
+
+def _slots(lines: list[str]) -> list[tuple[int, str]]:
+    return [(i, m.group(1).strip()) for i, x in enumerate(lines) if (m := markdown.SLOT_LINE.match(x.strip()))]
+
+
+def _intro_end(lines: list[str]) -> int | None:
+    """Dòng trống ngay sau đoạn mở đầu (đoạn chữ đầu tiên trước tiêu đề phụ đầu tiên)."""
+    for i, x in enumerate(lines):
+        t = x.strip()
+        if not t:
+            continue
+        if re.match(r"^#{1,4}\s", t):
+            return None
+        j = i
+        while j < len(lines) and lines[j].strip():
+            j += 1
+        return j
+    return None
+
+
+def positions(body: str) -> list[tuple[str, str]]:
+    """Các chỗ chèn được: [(mã, tên hiện cho người chọn)]."""
+    lines = (body or "").split("\n")
+    out = [(AUTO, "Để app gợi ý chỗ hợp nhất")]
+    out += [(f"o{n}", f"Chỗ máy viết gợi ý {n + 1}: {d[:70]}") for n, (_, d) in enumerate(_slots(lines))]
+    out.append(("dau", "Đầu bài"))
+    if _intro_end(lines) is not None:
+        out.append(("mo-dau", "Sau đoạn mở đầu"))
+    out += [(f"h{n}", f"Trước mục: {t[:70]}") for n, (_, t) in enumerate(_headings(lines))]
+    out.append(("cuoi", "Cuối bài"))
+    return out
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"\w+", plain(text or "")) if len(w) > 2}
+
+
+def suggest(body: str, about: str) -> str:
+    """Gợi ý chỗ chèn (không dùng AI trả phí): ưu tiên chỗ máy viết đã đánh dấu, rồi tới mục có chữ gần với mô tả ảnh."""
+    lines = (body or "").split("\n")
+    want = _words(about)
+
+    def best(rows, prefix):
+        scored = [(len(want & _words(t)), -n) for n, (_, t) in enumerate(rows)]
+        score, neg = max(scored)
+        return score, f"{prefix}{-neg}"
+
+    slots = _slots(lines)
+    if slots:
+        return best(slots, "o")[1]
+    heads = _headings(lines)
+    if heads:
+        score, key = best(heads, "h")
+        if score > 0:
+            return key
+        if len(heads) >= 2:
+            return "h1"  # đọc hết mục đầu rồi mới gặp ảnh
+    return "mo-dau" if _intro_end(lines) is not None else "cuoi"
+
+
+def _insert_at(body: str, key: str, line: str) -> str:
+    lines = (body or "").split("\n")
+    if key.startswith("o") and key[1:].isdigit():
+        slots = _slots(lines)
+        n = int(key[1:])
+        if n >= len(slots):
+            raise BusinessError("BAD_POSITION", "Chỗ gợi ý này không còn trong bài, chọn lại vị trí.")
+        lines[slots[n][0]] = line  # thay đúng dòng [ẢNH: ...]
+        return "\n".join(lines)
+    if key == "dau":
+        at = 0
+    elif key == "mo-dau" and _intro_end(lines) is not None:
+        at = _intro_end(lines)
+    elif key.startswith("h") and key[1:].isdigit() and int(key[1:]) < len(_headings(lines)):
+        at = _headings(lines)[int(key[1:])][0]
+    elif key == "cuoi":
+        at = len(lines)
+    else:
+        raise BusinessError("BAD_POSITION", "Chọn vị trí chèn ảnh.")
+    lines[at:at] = ["", line, ""]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+# ---------- Chèn, bỏ ảnh, chọn ảnh đại diện ----------
+
+def _clean_alt(text: str) -> str:
+    return " ".join(re.sub(r"[\[\]()]", " ", text or "").split())[:200]
+
+
+def _editable(item: ContentItem) -> None:
+    if item.status not in EDITABLE:
+        raise BusinessError("LOCKED", "Bài đang chờ khách hoặc đã duyệt. Bấm \"Đưa về nháp\" rồi mới sửa ảnh.")
+
+
+def _changed(item: ContentItem, actor: str, action: str) -> None:
+    from .images import _back_to_draft
+    _back_to_draft(item, actor, action)
+
+
+def _asset(session: Session, item: ContentItem, asset_id: int | None) -> MediaAsset:
+    a = session.get(MediaAsset, asset_id) if asset_id else None
+    if a is None or a.client_id != item.client_id or a.status != "READY" or a.kind not in ("ANH", "GOC"):
+        raise BusinessError("NOT_FOUND", "Không thấy ảnh này trong Thư viện của khách (hoặc ảnh chưa duyệt / ngừng dùng).")
+    return a
+
+
+def _picked(session: Session, user: User, item: ContentItem, asset_id: int | None, upload: bytes | None,
+            alt: str) -> MediaAsset:
+    if upload:
+        from .studio import save_raw
+        a = save_raw(session, item.client_id, user.full_name, upload, "ảnh", _clean_alt(alt) or item.title)
+        a.tags = [f"Tải lên ở bài: {item.title[:60]}"]
+        session.flush()
+        return a
+    if not asset_id:
+        raise BusinessError("NO_IMAGE", "Chọn một ảnh trong Thư viện hoặc tải ảnh lên.")
+    return _asset(session, item, asset_id)
+
+
+def insert(session: Session, user: User, item_id: int, asset_id: int | None = None, upload: bytes | None = None,
+           alt: str = "", position: str = AUTO) -> ContentItem:
+    """Chèn một ảnh vào giữa bài, có chữ mô tả (alt) để Google hiểu ảnh."""
+    item = get_item(session, user, item_id)
+    _editable(item)
+    if item.channel != "WEB":
+        raise BusinessError("NOT_WEB", "Chỉ bài web mới chèn ảnh vào giữa bài. Bài mạng xã hội dùng mục Ảnh đăng kèm.")
+    if not (item.body or "").strip():
+        raise BusinessError("BODY_REQUIRED", "Bài chưa có nội dung. Chờ máy viết xong rồi chèn ảnh.")
+    if position != AUTO and position not in dict(positions(item.body)):
+        raise BusinessError("BAD_POSITION", "Chọn vị trí chèn ảnh.")
+    a = _picked(session, user, item, asset_id, upload, alt)
+    alt = _clean_alt(alt) or _clean_alt(a.description or a.headline)
+    if not alt:
+        raise BusinessError("ALT_REQUIRED", "Cần chữ mô tả ảnh (alt), ví dụ: \"Thợ thay trục từ máy in Brother tại văn phòng\".")
+    if position == AUTO:
+        position = suggest(item.body, " ".join([alt, a.description, *a.tags]))
+    where = dict(positions(item.body)).get(position, "")
+    item.body = _insert_at(item.body, position, f"![{alt}](thu-vien:{a.id})")
+    _changed(item, user.full_name, f"Chèn ảnh vào bài ({where.split(':')[0].lower()})")
+    session.commit()
+    return item
+
+
+def remove(session: Session, user: User, item_id: int, asset_id: int) -> ContentItem:
+    item = get_item(session, user, item_id)
+    _editable(item)
+    lines = [x for x in (item.body or "").split("\n")
+             if not ((m := markdown.IMG_LINE.match(x.strip())) and int(m.group(2)) == asset_id)]
+    item.body = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    _changed(item, user.full_name, "Bỏ ảnh khỏi bài")
+    session.commit()
+    return item
+
+
+def set_featured(session: Session, user: User, item_id: int, ref: str = "", asset_id: int | None = None,
+                 upload: bytes | None = None, alt: str = "") -> ContentItem:
+    """Chọn ảnh đại diện: một ảnh đăng kèm (ref "anh:<mã>"), một ảnh Thư viện (asset_id), ảnh tải lên, hoặc
+    ref rỗng để app tự chọn như cũ (ảnh đăng kèm cỡ ngang)."""
+    item = get_item(session, user, item_id)
+    _editable(item)
+    if upload or asset_id:
+        a = _picked(session, user, item, asset_id, upload, alt)
+        ref, what = f"thu-vien:{a.id}", "ảnh Thư viện"
+    elif ref.startswith("anh:") and ref[4:].isdigit():
+        im = session.get(ContentImage, int(ref[4:]))
+        if im is None or im.content_id != item.id:
+            raise BusinessError("NOT_FOUND", "Không thấy ảnh đăng kèm này.")
+        what = "ảnh đăng kèm"
+    elif not ref:
+        what = "app tự chọn"
+    else:
+        raise BusinessError("NO_IMAGE", "Chọn ảnh làm ảnh đại diện.")
+    item.featured_ref = ref
+    _changed(item, user.full_name, f"Đổi ảnh đại diện ({what})")
+    session.commit()
+    return item
+
+
+def featured(session: Session, item: ContentItem) -> tuple[str, int, bool] | None:
+    """Ảnh sẽ làm ảnh đại diện khi đăng: (loại "anh" | "thu-vien", mã, người chọn?). None nếu bài chưa có ảnh nào."""
+    ref = item.featured_ref or ""
+    if ref.startswith("thu-vien:"):
+        a = session.get(MediaAsset, int(ref[9:]))
+        if a is not None and a.client_id == item.client_id and a.status != "DRAFT":
+            return "thu-vien", a.id, True
+    if ref.startswith("anh:"):
+        im = next((i for i in item.images if i.id == int(ref[4:])), None)
+        if im is not None:
+            return "anh", im.id, True
+    if item.images:
+        im = next((i for i in item.images if i.size == "NGANG"), item.images[0])
+        return "anh", im.id, False
+    return None
+
+
+# ---------- Trang bài ----------
+
+def panel(session: Session, item: ContentItem) -> dict:
+    from .studio import raw_choices
+    refs = markdown.image_refs(item.body)
+    assets = {a.id: a for a in session.query(MediaAsset).filter(MediaAsset.id.in_([r[0] for r in refs]))} if refs else {}
+    return {
+        "positions": positions(item.body),
+        "choices": raw_choices(session, item.client_id),
+        "in_body": [(aid, alt, assets.get(aid)) for aid, alt in refs],
+        "featured": featured(session, item),
+    }
+
+
+def body_asset_ok(session: Session, item: ContentItem, asset_id: int) -> MediaAsset | None:
+    """Ảnh được xem qua link duyệt của khách: chỉ ảnh đang nằm trong bài hoặc là ảnh đại diện của bài."""
+    if asset_id not in [r[0] for r in markdown.image_refs(item.body)] and item.featured_ref != f"thu-vien:{asset_id}":
+        return None
+    a = session.get(MediaAsset, asset_id)
+    return a if a is not None and a.client_id == item.client_id else None
+
+
+# ---------- Lúc đăng lên WordPress ----------
+
+def _web_copy(rel: str) -> tuple[bytes, str, str]:
+    """Bản nhẹ để đưa lên web: cạnh dài tối đa MAX_SIDE; ảnh có nền trong suốt giữ PNG, còn lại JPEG."""
+    from .images import path_of
+    img = Image.open(path_of(rel))
+    img.load()
+    img.thumbnail((MAX_SIDE, MAX_SIDE), Image.LANCZOS)
+    buf = io.BytesIO()
+    if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+        img.convert("RGBA").save(buf, "PNG", optimize=True)
+        return buf.getvalue(), "image/png", "png"
+    img.convert("RGB").save(buf, "JPEG", quality=85, optimize=True, progressive=True)
+    return buf.getvalue(), "image/jpeg", "jpg"
+
+
+def _upload_asset(wp, item: ContentItem, a: MediaAsset, alt: str) -> dict:
+    data, ctype, ext = _web_copy(a.file)
+    media = wp.upload_media(data, f"{item.client.code}-thuvien{a.id}.{ext}", alt or a.description, ctype)
+    a.wp_media_id = media["id"]
+    a.used_count = (a.used_count or 0) + 1
+    return media
+
+
+def web_html(session: Session, wp, item: ContentItem) -> str:
+    """HTML bài để đăng: ảnh trong bài đổi thành ảnh trên web khách, chỗ gợi ý chưa có ảnh thì bỏ."""
+    alts = dict(markdown.image_refs(item.body))
+    cache: dict[int, str] = {}
+
+    def src(asset_id: int) -> str | None:
+        if asset_id in cache:
+            return cache[asset_id]
+        a = session.get(MediaAsset, asset_id)
+        if a is None or a.client_id != item.client_id or a.status == "DRAFT":
+            cache[asset_id] = ""
+            return None
+        url = wp.media_url(a.wp_media_id) if a.wp_media_id else ""
+        if not url:
+            url = _upload_asset(wp, item, a, alts.get(asset_id, ""))["src"]
+        cache[asset_id] = url
+        return url or None
+
+    return markdown.to_html(item.body, img_src=src)
+
+
+def featured_media(session: Session, wp, item: ContentItem) -> int | None:
+    """Mã ảnh đại diện trên WordPress (tải lên nếu chưa có)."""
+    pick = featured(session, item)
+    if pick is None:
+        return None
+    kind, pid, _ = pick
+    if kind == "thu-vien":
+        a = session.get(MediaAsset, pid)
+        if a.wp_media_id is None:
+            _upload_asset(wp, item, a, a.description or item.title)
+        return a.wp_media_id
+    from .images import download_name, path_of
+    img = next(i for i in item.images if i.id == pid)
+    if img.wp_media_id is None:
+        img.wp_media_id = wp.upload_image(path_of(img.file).read_bytes(), download_name(img, item), img.headline)
+    return img.wp_media_id

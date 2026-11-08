@@ -12,7 +12,8 @@
   {% else %}
     <h1>{{ item.title }}</h1>
     {% if item.meta_description %}<p class="muted">{{ item.meta_description }}</p>{% endif %}
-    <article class="card preview">{{ item.body | md | safe }}</article>
+    {% if item.featured_ref.startswith('thu-vien:') %}<p><img class="review-featured" src="/duyet/{{ token }}/thu-vien/{{ item.featured_ref[9:] }}" alt="Ảnh đại diện"></p>{% endif %}
+    <article class="card preview">{{ item.body | md("/duyet/" ~ token ~ "/thu-vien/", false) | safe }}</article>
     {% if item.images %}
     <div class="card"><h2>Ảnh đăng kèm</h2>
       <div class="img-grid">{% for im in item.images %}<figure><a href="/duyet/{{ token }}/anh/{{ im.id }}" target="_blank" rel="noopener"><img src="/duyet/{{ token }}/anh/{{ im.id }}" alt="{{ im.headline }}" loading="lazy"></a></figure>{% endfor %}</div>

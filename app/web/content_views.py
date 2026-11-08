@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from .. import clients as client_svc
 from .. import content as content_svc
 from .. import keywords as keyword_svc
-from .. import internal_links, markdown
+from .. import inline_images, internal_links, markdown
 from .. import planner, web_index
 from ..db import get_session
 from ..errors import BusinessError
@@ -19,7 +19,14 @@ from . import Page, checked_form, form_data, render, templates, web_user
 router = APIRouter(include_in_schema=False)
 templates.env.globals.update(WEB_KINDS=WEB_KINDS, WRITERS=WRITERS, CHANNELS=CHANNELS, CONTENT_STATUSES=CONTENT_STATUSES, KEYWORD_STATUSES=KEYWORD_STATUSES,
                              KEYWORD_SOURCES=KEYWORD_SOURCES, search_link=keyword_svc.search_link)
-templates.env.filters["md"] = markdown.to_html
+
+
+def _md(body: str, img_base: str = "/media/", slots: bool = True) -> str:
+    """Xem trước bài trong app: ảnh trong bài lấy từ Thư viện, chỗ máy gợi ý chèn ảnh hiện thành ô gạch."""
+    return markdown.to_html(body, img_src=lambda i: f"{img_base}{i}", slots=slots)
+
+
+templates.env.filters["md"] = _md
 templates.env.filters["plain_text"] = markdown.to_text
 
 
@@ -138,6 +145,7 @@ def _item_page(request, session, user, item_id, **extra):
                   publish_when=content_svc.publish_when(item, has_web), today=today_vn(),
                   editable=item.status in content_svc.EDITABLE, worker_seen=content_svc.worker_seen(session, content_svc.writer_of(item)),
                   matches=web_index.similar(session, item.client_id, item.title, exclude_item_id=item.id),
+                  inline=inline_images.panel(session, item),
                   now=datetime.now(timezone.utc), **extra)
 
 
