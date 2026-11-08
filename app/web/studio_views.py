@@ -24,7 +24,8 @@ templates.env.globals.update(WEB_SLOTS=WEB_SLOTS, MEDIA_SOURCES=MEDIA_SOURCES, M
                              project_worker_note=job_svc.project_worker_note, BATCH_SOURCES=studio.BATCH_SOURCES,
                              BATCH_TEMPLATES=studio.BATCH_TEMPLATES, BATCH_MAX=studio.BATCH_MAX,
                              BATCH_STAGES=studio.BATCH_STAGES, BATCH_ACTIONS=studio.BATCH_ACTIONS,
-                             IMAGE_NO_TEXT=NO_TEXT, IMAGE_CUT=CUT_TEMPLATES, studio_busy=studio_auto.busy)
+                             IMAGE_NO_TEXT=NO_TEXT, IMAGE_CUT=CUT_TEMPLATES, studio_busy=studio_auto.busy,
+                             asset_downloadable=studio.can_download)
 templates.env.filters["size_label"] = size_name
 templates.env.filters["size_short"] = size_short
 LIBRARY_PER_PAGE = 24  # 4 cột × 6 hàng trên máy tính

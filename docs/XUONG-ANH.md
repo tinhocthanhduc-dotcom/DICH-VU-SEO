@@ -108,6 +108,34 @@ AI không bao giờ vẽ lại sản phẩm. Phiếu làm từ sản phẩm luô
 - AI soạn chữ không được đổi ảnh sản phẩm sang ảnh khác trong Thư viện. Khi soát, AI kiểm tra thêm sản phẩm có bị cắt
   cụt, méo hay sai màu không.
 
+## Sửa ảnh trực tiếp (trình sửa ảnh)
+
+Nút **Sửa ảnh** ở mỗi thẻ trong Thư viện, link **Sửa tay** dưới ảnh ghép của phiếu và **Sửa ảnh này** ở khung Ảnh của
+phiếu mở trình sửa ảnh ngay trên trình duyệt (Fabric.js, miễn phí, để sẵn trong app, không gọi mạng ngoài):
+
+- Thanh trên: chọn, kéo khung nhìn (hoặc giữ phím cách), phóng to, thu nhỏ, vừa màn hình, cắt, xoay 90°, lật ngang,
+  căn giữa, hoàn tác (Ctrl+Z), làm lại (Ctrl+Y). Chọn một lớp thì xoay/lật lớp đó, không chọn gì thì cả ảnh.
+- Cột trái: **Cắt ảnh** (tự do hoặc theo tỷ lệ chỗ đăng), **Văn bản** (font Be Vietnam Pro, màu thương hiệu, viền,
+  nền chữ; chữ dài tự thu cho vừa khung), **Tẩy** (tô màu nền lên vết bẩn, chữ cũ), **Màu sắc** (sáng, tương phản,
+  độ rực, trắng đen), **Layer** (ẩn/hiện, lên/xuống, xóa, thêm ảnh từ máy, thêm logo khách), **AI sửa ảnh**
+  (tách nền và tự làm đẹp, chạy trên Z2, không tốn phí).
+- Cột phải **Thuộc tính**: cỡ khung (gõ số hoặc chọn cỡ theo chỗ đăng), màu nền; khi chọn một lớp: rộng, cao, góc
+  xoay, độ rõ, căn giữa, vừa khung, phủ kín.
+- Thanh dưới: giữ **Ảnh gốc** để so, **Layer**, **Lịch sử** (bấm một bước để quay về bước đó, xem các bản đã lưu),
+  **QC** (máy kiểm: khung nhỏ dưới 800 px, chữ tràn khung, chữ quá nhỏ, ảnh phóng to quá mức).
+
+Lưu luôn thành **bản mới**, ảnh cũ giữ nguyên (bản mới nhớ sửa từ ảnh nào, sửa gì):
+
+| Mở từ | Lưu xong |
+|---|---|
+| Ảnh gốc của phiếu đang làm | Phiếu dùng bản mới và ghép lại ngay |
+| Ảnh ghép của phiếu đang làm | Phiếu chuyển sang mẫu Giữ nguyên ảnh đúng cỡ đó, dùng bản đã sửa |
+| Ảnh thành phẩm trong Thư viện | Tạo phiếu mới (Giữ nguyên ảnh) để duyệt |
+| Tư liệu gốc | Thêm bản mới vào Tư liệu gốc, hoặc bấm "Lưu và làm phiếu duyệt" |
+
+Ảnh sửa tay có thể đã thêm chữ nên **không tải thẳng về đăng**: phải qua phiếu và được duyệt như mọi ảnh khác.
+Muốn vẽ nền AI phía sau sản phẩm thì lưu ảnh rồi dùng mẫu "Sản phẩm trên nền AI" trong phiếu (Codex vẽ trên Z2).
+
 ## Cập nhật trên Z2
 
 Dán **từng dòng một**:

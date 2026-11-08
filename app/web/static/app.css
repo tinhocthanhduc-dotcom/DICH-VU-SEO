@@ -227,3 +227,75 @@ button.link.danger { color: var(--error); }
 .lib-edit form { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .lib-edit label { font-size: .8rem; }
 .lib-edit textarea, .lib-edit input { font-size: .82rem; padding: 6px 8px; }
+
+/* ---------- Trình sửa ảnh (/sua-anh) ---------- */
+main:has(.ed) { max-width: 1440px; }
+.ed h1 { margin: 0; font-size: 1.3rem; }
+.ed h1 .sub { font-size: .9rem; font-weight: 400; }
+.ed h2 { font-size: 1rem; }
+.ed h3 { font-size: .9rem; margin: 14px 0 6px; }
+.ed-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.ed-head .crumb { margin: 0; }
+.ed-save { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.ed-where { max-width: 280px; text-align: right; }
+.ed .ic { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.ed-bar { display: flex; gap: 2px; align-items: center; flex-wrap: wrap; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 4px 6px; margin-bottom: 10px; }
+.ed-bar button { background: none; color: var(--text); padding: 7px; border-radius: 7px; line-height: 0; }
+.ed-bar button:hover:not(:disabled), .ed-tools button:hover { background: var(--bg); }
+.ed-bar button.on { background: var(--primary); color: var(--primary-text); }
+.ed-bar button:disabled { opacity: .35; cursor: default; }
+.ed-bar .sep { width: 1px; height: 22px; background: var(--line); margin: 0 6px; }
+.ed-body { display: grid; grid-template-columns: 92px minmax(0, 1fr) 280px; gap: 12px; align-items: start; }
+.ed-tools { display: flex; flex-direction: column; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 4px; }
+.ed-tools > b { font-size: .85rem; text-align: center; margin-bottom: 4px; }
+.ed-tools button { display: flex; flex-direction: column; align-items: center; gap: 3px; background: none; color: var(--text); padding: 8px 2px; font-size: .75rem; font-weight: 500; border-radius: 8px; }
+.ed-tools button.on { background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); }
+.ed-stage { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px; min-width: 0; }
+.ed-wrap { position: relative; height: min(70vh, 720px); min-height: 320px; border-radius: 8px; overflow: hidden;
+  background: repeating-conic-gradient(#d9dde3 0% 25%, #eef0f3 0% 50%) 50% / 20px 20px; }
+.ed-wrap .canvas-container { position: absolute !important; inset: 0; }
+.ed-compare { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: rgba(0,0,0,.6); z-index: 5; }
+.ed-busy { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: rgba(255,255,255,.75); z-index: 6; text-align: center; padding: 16px; color: #1d2330; }
+.ed-busy[hidden], .ed-compare[hidden] { display: none; }
+.ed-dims { text-align: center; font-size: .82rem; margin: 6px 0 0; }
+.ed-side { display: flex; flex-direction: column; gap: 12px; }
+.ed-panel, .ed-props { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.ed-panel > button, .ed-panel > .actions { margin-bottom: 6px; }
+.ed-panel label, .ed-props label { font-size: .85rem; margin-bottom: 8px; }
+.ed-panel input, .ed-panel select, .ed-panel textarea, .ed-props input, .ed-props select { padding: 6px 8px; }
+.ed input[type=color] { padding: 2px; height: 34px; min-width: 44px; }
+.ed input[type=range] { padding: 0; border: 0; background: none; }
+.ed label.check { display: flex; gap: 6px; align-items: center; }
+.ed label.check input { width: auto; margin: 0; }
+.ed-row { display: flex; gap: 8px; align-items: flex-end; }
+.ed-row > * { flex: 1 1 0; min-width: 0; }
+.ed .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 10px; }
+.chip.danger { color: var(--error); }
+.swatches { display: flex; gap: 6px; margin: 2px 0 10px; flex-wrap: wrap; }
+.swatch { width: 24px; height: 24px; padding: 0; border-radius: 6px; border: 1px solid var(--line); }
+.ed-layers, .ed-steps, .ed-versions { list-style: none; margin: 0 0 10px; padding: 0; max-height: 280px; overflow: auto; }
+.ed-layers li { display: flex; gap: 4px; align-items: center; padding: 4px 6px; border-radius: 6px; }
+.ed-layers li.on, .ed-steps li.on, .ed-versions li.on { background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.ed-layers li > button.link { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85rem; }
+.ed-layers .mini { background: none; color: var(--text); padding: 2px 6px; font-size: .8rem; border-radius: 5px; }
+.ed-layers .mini:hover { background: var(--bg); }
+.ed-layers .mini.off { opacity: .35; }
+.ed-steps li { padding: 3px 6px; border-radius: 6px; font-size: .85rem; }
+.ed-steps li.undone { color: var(--muted); text-decoration: line-through; }
+.ed-versions li { display: flex; gap: 8px; align-items: center; padding: 4px; border-radius: 6px; font-size: .82rem; }
+.ed-versions img { width: 48px; height: 48px; object-fit: cover; border-radius: 4px; border: 1px solid var(--line); }
+.ed-foot { display: flex; gap: 8px; align-items: center; margin-top: 10px; font-size: .88rem; color: var(--muted); }
+.ed-foot .grow { flex: 1; }
+.ed-foot button.link { font-size: .88rem; }
+.qc { padding: 4px 12px; border-radius: 99px; font-size: .85rem; }
+.qc.ok { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+.qc.warn { background: #fef0c7; color: #93370d; }
+@media (max-width: 1000px) {
+  .ed-body { grid-template-columns: minmax(0, 1fr); }
+  .ed-tools { flex-direction: row; overflow-x: auto; padding: 4px; }
+  .ed-tools > b { display: none; }
+  .ed-tools button { flex: 0 0 72px; padding: 6px 2px; }
+  .ed-wrap { height: 56vh; }
+  .ed-where { text-align: left; max-width: none; }
+  .ed-save { justify-content: flex-start; }
+}

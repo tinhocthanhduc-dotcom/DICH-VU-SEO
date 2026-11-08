@@ -32,6 +32,8 @@
         <button type="button" class="chip{% if loop.first %} on{% endif %}" onclick="studioShow(this, '{{ a.size }}')">{{ size_name(a.size) }}</button>
       {% endfor %}</div>
       {% else %}<p class="muted center">{{ size_name(previews[0].size) }}</p>{% endif %}
+      <p class="center small edit-links">Sửa tay (cắt, chữ, tẩy, tách nền):
+        {% for a in previews %}<a href="/sua-anh/{{ a.id }}{% if editable %}?phieu={{ p.id }}{% endif %}">{{ a.size | size_short if previews | length > 1 else 'mở trình sửa ảnh' }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
     {% else %}
       <div class="stage-empty">
         {% if busy %}<div class="spinner"></div><b>{{ busy }}…</b><span class="muted">Trang tự tải lại, thường 2–5 phút.</span>
@@ -111,7 +113,7 @@
       {% set cur = raw | selectattr('file', 'equalto', p.photo1) | list %}
       {% if p.template in IMAGE_CUT %}<p class="muted small">Ảnh sản phẩm thật, máy tự tách nền và đặt bóng. AI không vẽ lại sản phẩm.</p>{% endif %}
       <div class="photo-now">
-        {% if cur %}<img src="/media/{{ cur[0].id }}" alt="">{% elif p.photo1 %}<span class="muted">Đang dùng ảnh đã tải.</span>{% else %}<span class="muted">Chưa có ảnh{% if p.template in ('MEO', 'UU_DAI') %} (nền màu thương hiệu){% endif %}.</span>{% endif %}
+        {% if cur %}<img src="/media/{{ cur[0].id }}" alt=""><a class="small" href="/sua-anh/{{ cur[0].id }}?phieu={{ p.id }}">Sửa ảnh này</a>{% elif p.photo1 %}<span class="muted">Đang dùng ảnh đã tải.</span>{% else %}<span class="muted">Chưa có ảnh{% if p.template in ('MEO', 'UU_DAI') %} (nền màu thương hiệu){% endif %}.</span>{% endif %}
       </div>
       <form method="post" action="/xuong-anh/{{ p.id }}/luu" enctype="multipart/form-data" class="photo-form">{{ csrf_field() }}
         <input type="hidden" name="action" value="preview">

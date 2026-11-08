@@ -540,6 +540,8 @@ def upload_raw(session: Session, user: User, client_id: int, files: list[bytes],
 
 
 def can_download(a: MediaAsset) -> bool:
+    if a.kind == "GOC" and a.parent_id:  # ảnh đã sửa tay (có thể thêm chữ): phải qua phiếu duyệt mới tải về đăng
+        return False
     return a.kind == "GOC" or a.status in ("READY", "RETIRED")
 
 
