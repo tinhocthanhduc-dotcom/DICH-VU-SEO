@@ -46,6 +46,14 @@ chờ lên web, bài quá ngày đăng hoặc sắp tới ngày đăng, máy vi�
 phiếu ảnh trong Xưởng đang chờ, hợp đồng sắp hết hạn. Máy Codex/Claude trên Z2 có việc chờ mà quá 15 phút không hỏi
 việc thì hiện cảnh báo đỏ ở đầu trang. Code: `app/dashboard.py`.
 
+## Liên kết nội bộ
+
+- Bài web mới: máy viết nhận danh sách tới 8 bài/trang/sản phẩm trên web gần chủ đề, được dặn chèn 2–4 link Markdown
+  và chỉ dùng đúng các link đó. Kiểm tra nhanh trước khi duyệt báo số link nội bộ (dưới 2 thì nhắc) và link trỏ tới
+  trang không có trên web.
+- **Bài trên web → Liên kết nội bộ**: mỗi bài/trang/sản phẩm có bao nhiêu link ra, bao nhiêu bài trỏ tới; lọc bài
+  **mồ côi** (chưa ai trỏ tới) và bài chưa dẫn link nào, kèm gợi ý nên nối với bài nào. Code: `app/internal_links.py`.
+
 ## Báo cáo tháng (Search Console + GA4)
 
 - Một khóa **tài khoản dịch vụ Google** (miễn phí, chỉ đọc) dùng chung mọi khách, tải lên ở **Cài đặt Google**.

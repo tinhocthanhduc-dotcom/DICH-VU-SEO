@@ -1,0 +1,40 @@
+{% extends "base.jinja" %}
+{% block title %}Liên kết nội bộ · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'web' %}{% include "_client_tabs.jinja" %}
+<div class="head">
+  <h1>Liên kết nội bộ</h1>
+  <a class="button secondary" href="/khach-hang/{{ client.id }}/tren-web">← Bài trên web</a>
+</div>
+<p class="muted">Link giữa các bài, trang, sản phẩm trên {{ host or 'web khách' }}. Bài <b>mồ côi</b> là chưa có bài nào khác trỏ tới:
+  Google khó tìm và ít coi trọng. Mỗi bài viết nên dẫn 2–4 link sang bài/sản phẩm liên quan.
+  Số liệu theo lần <a href="/khach-hang/{{ client.id }}/tren-web">Lấy bài từ web</a> gần nhất{% if client.web_synced_at %} ({{ client.web_synced_at | vn_time }}){% endif %}.
+  Bài mới máy viết sẽ tự chèn link theo danh sách này.</p>
+
+{% if not total %}
+<p class="warn-box card">Chưa có dữ liệu. Bấm <a href="/khach-hang/{{ client.id }}/tren-web">Lấy bài từ web</a> trước.</p>
+{% else %}
+<nav class="tabs">
+  <a href="?" class="{{ 'on' if not loc }}">Tất cả ({{ total }})</a>
+  <a href="?loc=mo-coi" class="{{ 'on' if loc == 'mo-coi' }}">Mồ côi ({{ orphans }})</a>
+  <a href="?loc=chua-link" class="{{ 'on' if loc == 'chua-link' }}">Bài chưa dẫn link nào ({{ no_out }})</a>
+</nav>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Tiêu đề</th><th>Loại</th><th class="num">Link ra</th><th class="num">Được trỏ tới</th><th>Gợi ý nối với</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td><a href="{{ r.item.link }}" target="_blank" rel="noopener">{{ r.item.title }}</a></td>
+      <td class="nowrap">{{ WEB_KINDS[r.item.kind] }}</td>
+      <td class="num">{% if r.out == 0 and r.item.kind != 'product' %}<span class="error">0</span>{% else %}{{ r.out }}{% endif %}</td>
+      <td class="num">{% if r.orphan %}<span class="tag tag-ended">Mồ côi</span>{% else %}<span title="{{ r.inbound | map(attribute='title') | join(', ') }}">{{ r.inbound | length }}</span>{% endif %}</td>
+      <td>{% if r.suggest %}<ul class="plain">{% for m in r.suggest %}<li><a href="{{ m.link }}" target="_blank" rel="noopener">{{ m.title }}</a></li>{% endfor %}</ul>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="muted">Cách sửa bài cũ: mở bài trong wp-admin, chèn link tới bài "Gợi ý nối với" ở đoạn liên quan; với bài mồ côi thì mở bài gợi ý và chèn link trỏ về nó. Sửa xong bấm Lấy bài từ web để cập nhật số.</p>
+{% endif %}
+{% endblock %}

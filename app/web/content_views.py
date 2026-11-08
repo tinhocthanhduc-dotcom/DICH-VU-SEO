@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from .. import clients as client_svc
 from .. import content as content_svc
 from .. import keywords as keyword_svc
-from .. import markdown
+from .. import internal_links, markdown
 from .. import web_index
 from ..db import get_session
 from ..errors import BusinessError
@@ -219,6 +219,21 @@ async def web_items_sync(request: Request, client_id: int, user: User = Depends(
                       matches=None, has_conn=session.get(WebConnection, client.id) is not None, error=e.message)
     text = ", ".join(f"{n} {WEB_KINDS[k].lower()}" for k, n in counts.items())
     return _back(f"/khach-hang/{client_id}/tren-web?ok=Đã lấy về {text}.")
+
+
+@router.get("/khach-hang/{client_id}/lien-ket", response_class=HTMLResponse)
+def internal_links_page(request: Request, client_id: int, loc: str = "", user: User = Depends(web_user),
+                        session: Session = Depends(get_session)):
+    client, host, rows = internal_links.overview(session, user, client_id)
+    total = len(rows)
+    no_out = sum(1 for r in rows if r.out == 0 and r.item.kind != "product")
+    orphans = sum(1 for r in rows if r.orphan)
+    if loc == "mo-coi":
+        rows = [r for r in rows if r.orphan]
+    elif loc == "chua-link":
+        rows = [r for r in rows if r.out == 0 and r.item.kind != "product"]
+    return render(request, "internal_links.jinja", user, client=client, host=host, rows=rows, loc=loc, total=total,
+                  no_out=no_out, orphans=orphans)
 
 
 # ---------- Khách duyệt bài (không cần đăng nhập) ----------

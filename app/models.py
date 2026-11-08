@@ -218,6 +218,7 @@ class WebItem(Base):
     featured_image: Mapped[str] = mapped_column(String(1000), default="")   # ảnh đại diện
     gallery: Mapped[list[str]] = mapped_column(JSONB, default=list)          # ảnh album sản phẩm
     body_images: Mapped[list[str]] = mapped_column(JSONB, default=list)      # ảnh trong nội dung / mô tả
+    out_links: Mapped[list[str]] = mapped_column(JSONB, default=list)        # link trong nội dung (đếm link nội bộ)
     modified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
