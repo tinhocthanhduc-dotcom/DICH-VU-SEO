@@ -35,10 +35,12 @@
         <span>#{{ a.id }}</span>
         {% if a.size %}<span title="{{ a.size | size_label }}">{{ a.size | size_short }}</span>{% endif %}
         {% if retired %}<span class="pill off">{{ ASSET_STATUSES[a.status] }}</span>{% endif %}
+        {% if a.parent_id %}<span class="pill" title="{{ a.edit_note }}">Sửa từ #{{ a.parent_id }}</span>{% endif %}
         {% if a.expires_on %}<span class="pill warn" title="Hết hạn">HH {{ a.expires_on.strftime('%d/%m/%y') }}</span>{% endif %}
       </div>
       <div class="lib-actions">
-        <a class="button small" href="/media/{{ a.id }}/tai">Tải về</a>
+        {% if asset_downloadable(a) %}<a class="button small" href="/media/{{ a.id }}/tai">Tải về</a>{% endif %}
+        <a class="button small secondary" href="/sua-anh/{{ a.id }}" title="Cắt, xoay, thêm chữ, tách nền… lưu thành bản mới">Sửa ảnh</a>
         {% if a.project_id %}<a class="small-link" href="/xuong-anh/{{ a.project_id }}" title="Mở phiếu làm ảnh này">Phiếu</a>{% endif %}
         <form method="post" action="/thu-vien/{{ a.id }}/trang-thai"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="trang" value="{{ rows.page }}"><input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="active" value="{{ '1' if retired else '0' }}"><button class="link small-link">{{ 'Dùng lại' if retired else 'Ngừng dùng' }}</button></form>
       </div>

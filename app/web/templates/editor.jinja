@@ -1,0 +1,238 @@
+{% extends "base.jinja" %}
+{% block title %}Sửa ảnh #{{ asset.id }}{% endblock %}
+{% block head %}
+<style>
+@font-face { font-family: "Be Vietnam Pro"; font-weight: 400; src: url("/font/regular.ttf") format("truetype"); font-display: swap; }
+@font-face { font-family: "Be Vietnam Pro"; font-weight: 700; src: url("/font/bold.ttf") format("truetype"); font-display: swap; }
+@font-face { font-family: "Be Vietnam Pro"; font-weight: 800; src: url("/font/extrabold.ttf") format("truetype"); font-display: swap; }
+</style>
+{% endblock %}
+{% macro icon(name) %}<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">{{ {
+  'select': '<path d="M4 3l7 17 2.5-7.5L21 10z"/>',
+  'hand': '<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12M11 11.5v-8a1.5 1.5 0 0 1 3 0V12M14 6.5a1.5 1.5 0 0 1 3 0V12M17 8.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-2c-2.5 0-3.8-1-5.4-2.9L3.4 14.6a1.6 1.6 0 0 1 2.5-2L8 15"/>',
+  'zin': '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M11 8v6M8 11h6"/>',
+  'zout': '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M8 11h6"/>',
+  'fit': '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  'crop': '<path d="M6 2v14a2 2 0 0 0 2 2h14M18 22V8a2 2 0 0 0-2-2H2"/>',
+  'rotate': '<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>',
+  'flip': '<path d="M12 3v18M8 7l-5 5 5 5V7zM16 7l5 5-5 5V7z"/>',
+  'align': '<path d="M3 6h18M7 12h10M3 18h18"/>',
+  'undo': '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  'redo': '<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
+  'text': '<path d="M4 7V4h16v3M9 20h6M12 4v16"/>',
+  'eraser': '<path d="M7 21L3 17l10-10 7 7-7 7H7zM21 21H7M9 11l7 7"/>',
+  'color': '<circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2a10 10 0 0 0 0 20c.9 0 1.7-.8 1.7-1.7 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.8-1.7 1.7-1.7h2A5.6 5.6 0 0 0 22 11c0-5-4.5-9-10-9z"/>',
+  'layers': '<path d="M12 2l10 5-10 5L2 7l10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>',
+  'ai': '<path d="M15 4V2M15 16v-2M8 9h2M20 9h2M17.8 11.8l1.4 1.4M17.8 6.2l1.4-1.4M3 21l9-9M12.2 6.2l-1.4-1.4"/>',
+}[name] | safe }}</svg>{% endmacro %}
+{% block content %}
+{% set back = ('/xuong-anh/' ~ project.id) if project else ('/thu-vien?khach=' ~ asset.client_id ~ '&loai=' ~ asset.kind ~ '#a' ~ asset.id) %}
+<div class="ed" id="ed">
+  <div class="ed-head">
+    <div>
+      <p class="crumb"><a href="{{ back }}">{{ 'Phiếu #' ~ project.id if project else 'Thư viện' }}</a> › Sửa ảnh #{{ asset.id }}</p>
+      <h1>Sửa ảnh <span class="muted sub">{{ asset.headline or asset.description or '' }}</span></h1>
+    </div>
+    <div class="ed-save">
+      <span class="muted small ed-where">{{ {
+        'PHOTO': 'Lưu xong: phiếu dùng ảnh này và ghép lại.',
+        'PREVIEW': 'Lưu xong: phiếu dùng đúng ảnh này (mẫu Giữ nguyên ảnh), chờ duyệt.',
+        'NEW': 'Lưu xong: tạo phiếu mới để duyệt, ảnh cũ giữ nguyên.',
+        'GOC': 'Lưu xong: thêm bản mới vào Tư liệu gốc, ảnh cũ giữ nguyên.'}[role] }}</span>
+      <a class="button secondary" href="{{ back }}">Thoát</a>
+      {% if role == 'GOC' %}<button type="button" class="secondary-btn" data-save="phieu">Lưu và làm phiếu duyệt</button>{% endif %}
+      <button type="button" class="big" data-save="goc">Lưu bản mới</button>
+    </div>
+  </div>
+  <p class="error alert" id="ed-error" hidden></p>
+
+  <div class="ed-bar" role="toolbar" aria-label="Công cụ nhanh">
+    <button type="button" data-mode="select" class="on" title="Chọn (V)">{{ icon('select') }}</button>
+    <button type="button" data-mode="pan" title="Kéo khung nhìn (giữ phím cách)">{{ icon('hand') }}</button>
+    <span class="sep"></span>
+    <button type="button" data-act="zin" title="Phóng to">{{ icon('zin') }}</button>
+    <button type="button" data-act="zout" title="Thu nhỏ">{{ icon('zout') }}</button>
+    <button type="button" data-act="fit" title="Vừa màn hình">{{ icon('fit') }}</button>
+    <span class="sep"></span>
+    <button type="button" data-tool="crop" title="Cắt ảnh (C)">{{ icon('crop') }}</button>
+    <button type="button" data-act="rotate" title="Xoay 90° (lớp đang chọn, không chọn thì cả ảnh)">{{ icon('rotate') }}</button>
+    <button type="button" data-act="flip" title="Lật ngang (lớp đang chọn, không chọn thì cả ảnh)">{{ icon('flip') }}</button>
+    <button type="button" data-act="center" title="Căn giữa lớp đang chọn">{{ icon('align') }}</button>
+    <span class="sep"></span>
+    <button type="button" data-act="undo" title="Hoàn tác (Ctrl+Z)" disabled>{{ icon('undo') }}</button>
+    <button type="button" data-act="redo" title="Làm lại (Ctrl+Y)" disabled>{{ icon('redo') }}</button>
+  </div>
+
+  <div class="ed-body">
+    <nav class="ed-tools" aria-label="Công cụ">
+      <b>Công cụ</b>
+      <button type="button" data-tool="crop">{{ icon('crop') }}<span>Cắt ảnh</span></button>
+      <button type="button" data-tool="text">{{ icon('text') }}<span>Văn bản</span></button>
+      <button type="button" data-tool="erase">{{ icon('eraser') }}<span>Tẩy</span></button>
+      <button type="button" data-tool="color">{{ icon('color') }}<span>Màu sắc</span></button>
+      <button type="button" data-tool="layers">{{ icon('layers') }}<span>Layer</span></button>
+      <button type="button" data-tool="ai">{{ icon('ai') }}<span>AI sửa ảnh</span></button>
+    </nav>
+
+    <div class="ed-stage">
+      <div class="ed-wrap" id="ed-wrap">
+        <canvas id="ed-canvas"></canvas>
+        <img class="ed-compare" id="ed-compare" src="/media/{{ asset.id }}" alt="Ảnh gốc" hidden>
+        <div class="ed-busy" id="ed-busy" hidden><span class="spinner"></span><b></b></div>
+      </div>
+      <p class="ed-dims muted" id="ed-dims">Đang mở ảnh…</p>
+    </div>
+
+    <aside class="ed-side">
+      {# Bảng của công cụ đang chọn ở cột trái #}
+      <section class="ed-panel" data-panel="crop" hidden>
+        <h2>Cắt ảnh</h2>
+        <p class="muted small">Kéo khung xanh để chọn phần giữ lại. Chọn tỷ lệ theo chỗ đăng cho nhanh.</p>
+        <div class="chips" id="crop-ratios">
+          <button type="button" class="chip on" data-ratio="">Tự do</button>
+          <button type="button" class="chip" data-ratio="1">1:1</button>
+          <button type="button" class="chip" data-ratio="0.8">4:5</button>
+          <button type="button" class="chip" data-ratio="1.905">Web 1200×630</button>
+          <button type="button" class="chip" data-ratio="1.778">16:9</button>
+          <button type="button" class="chip" data-ratio="0.5625">Story 9:16</button>
+        </div>
+        <div class="actions"><button type="button" id="crop-apply">Cắt</button><button type="button" class="link" id="crop-cancel">Hủy</button></div>
+      </section>
+
+      <section class="ed-panel" data-panel="text" hidden>
+        <h2>Văn bản</h2>
+        <button type="button" id="text-add">+ Thêm chữ</button>
+        <div id="text-props" hidden>
+          <label>Nội dung <textarea id="t-content" rows="2"></textarea></label>
+          <div class="ed-row">
+            <label>Cỡ chữ <input type="number" id="t-size" min="8" max="600"></label>
+            <label>Độ đậm <select id="t-weight"><option value="400">Thường</option><option value="700">Đậm</option><option value="800">Rất đậm</option></select></label>
+          </div>
+          <div class="ed-row">
+            <label>Màu chữ <input type="color" id="t-fill"></label>
+            <label>Viền <input type="color" id="t-stroke"></label>
+            <label>Dày viền <input type="number" id="t-stroke-w" min="0" max="40" value="0"></label>
+          </div>
+          <div class="ed-row">
+            <label class="check"><input type="checkbox" id="t-bg-on"> Nền chữ</label>
+            <input type="color" id="t-bg" value="#ffffff" aria-label="Màu nền chữ">
+            <select id="t-align" aria-label="Căn chữ"><option value="left">Căn trái</option><option value="center">Căn giữa</option><option value="right">Căn phải</option></select>
+          </div>
+          <div class="swatches" data-target="t-fill"></div>
+        </div>
+        <p class="muted small">Bấm đúp vào chữ trên ảnh để gõ thẳng. Chữ ghi giá hoặc hứa số phút vẫn bị máy chặn ở bước duyệt phiếu.</p>
+      </section>
+
+      <section class="ed-panel" data-panel="erase" hidden>
+        <h2>Tẩy</h2>
+        <p class="muted small">Tô lên chỗ cần xóa (vết bẩn, chữ cũ, số điện thoại lạ). Nét tẩy là một lớp riêng, xóa lớp đó là hiện lại.</p>
+        <label>Cỡ cọ <input type="range" id="e-size" min="4" max="200" value="40"></label>
+        <label class="check"><input type="checkbox" id="e-bg" checked> Tô bằng màu nền khung</label>
+        <label>Màu khác <input type="color" id="e-color" value="#ffffff"></label>
+        <div class="swatches" data-target="e-color"></div>
+        <button type="button" class="secondary-btn" id="e-done">Xong, về chọn</button>
+      </section>
+
+      <section class="ed-panel" data-panel="color" hidden>
+        <h2>Màu sắc</h2>
+        <p class="muted small" id="c-target">Áp cho lớp ảnh đang chọn (không chọn thì ảnh chính).</p>
+        <label>Sáng <input type="range" id="c-bright" min="-50" max="50" value="0"></label>
+        <label>Tương phản <input type="range" id="c-contrast" min="-50" max="50" value="0"></label>
+        <label>Độ rực màu <input type="range" id="c-sat" min="-100" max="100" value="0"></label>
+        <label class="check"><input type="checkbox" id="c-gray"> Trắng đen</label>
+        <button type="button" class="link" id="c-reset">Đặt lại màu</button>
+      </section>
+
+      <section class="ed-panel" data-panel="layers" hidden>
+        <h2>Layer</h2>
+        <ol class="ed-layers" id="layers"></ol>
+        <div class="actions wrap">
+          <label class="file-pick">+ Ảnh từ máy <input type="file" id="add-image" accept="image/jpeg,image/png,image/webp"></label>
+          {% if has_logo %}<button type="button" class="secondary-btn" id="add-logo">+ Logo khách</button>{% endif %}
+        </div>
+      </section>
+
+      <section class="ed-panel" data-panel="ai" hidden>
+        <h2>AI sửa ảnh</h2>
+        <p class="muted small">Chạy trên máy chủ Z2, không tốn phí. Áp cho lớp ảnh đang chọn (không chọn thì ảnh chính).</p>
+        <button type="button" data-ai="tach-nen">Tách nền</button>
+        <p class="muted small">Bỏ nền, giữ đúng sản phẩm thật. Sau đó đổi màu nền khung ở cột Thuộc tính.</p>
+        <button type="button" class="secondary-btn" data-ai="lam-dep">Tự làm đẹp</button>
+        <p class="muted small">Cân sáng tối, tăng màu nhẹ, làm nét.</p>
+        <p class="muted small">Cần nền AI vẽ phía sau sản phẩm: lưu ảnh rồi dùng mẫu “Sản phẩm trên nền AI” trong phiếu Xưởng ảnh.</p>
+      </section>
+
+      <section class="ed-panel" data-panel="history" hidden>
+        <h2>Lịch sử</h2>
+        <ol class="ed-steps" id="steps"></ol>
+        {% if versions | length > 1 %}
+        <h3>Các bản đã lưu</h3>
+        <ol class="ed-versions">{% for v in versions %}
+          <li{% if v.id == asset.id %} class="on"{% endif %}><a href="/sua-anh/{{ v.id }}{% if project %}?phieu={{ project.id }}{% endif %}"><img src="/media/{{ v.id }}" alt="" loading="lazy"></a>
+            <span>#{{ v.id }} {{ v.edit_note or 'Ảnh gốc' }}<br><span class="muted small">{{ v.created_by }}{% if v.created_at %} · {{ v.created_at.strftime('%d/%m %H:%M') }}{% endif %}</span></span></li>
+        {% endfor %}</ol>
+        <p class="muted small">Bản cũ không bị ghi đè. Muốn quay lại thì mở bản cũ rồi lưu, hoặc chọn bản cũ làm ảnh trong phiếu.</p>
+        {% endif %}
+      </section>
+
+      <section class="ed-panel" data-panel="qc" hidden>
+        <h2>Máy kiểm</h2>
+        <ul class="checks" id="qc-list"></ul>
+      </section>
+
+      {# Thuộc tính: luôn hiện #}
+      <section class="ed-props">
+        <h2>Thuộc tính</h2>
+        <div id="p-doc">
+          <p class="muted small">Khung ảnh (cỡ ảnh khi lưu)</p>
+          <div class="ed-row">
+            <label>Chiều rộng <input type="number" id="d-w" min="100" max="4000"></label>
+            <label>Chiều cao <input type="number" id="d-h" min="100" max="4000"></label>
+          </div>
+          <label>Cỡ theo chỗ đăng <select id="d-size"><option value="">Chọn cỡ…</option>{% for s in sizes %}<option value="{{ s.w }}x{{ s.h }}">{{ s.name }} {{ s.w }}×{{ s.h }}</option>{% endfor %}</select></label>
+          <label>Nền <input type="color" id="d-bg" value="#ffffff"></label>
+          <div class="swatches" data-target="d-bg"></div>
+        </div>
+        <div id="p-obj" hidden>
+          <p class="muted small" id="o-name">Lớp đang chọn</p>
+          <div class="ed-row">
+            <label>Chiều rộng <input type="number" id="o-w" min="1"></label>
+            <label>Chiều cao <input type="number" id="o-h" min="1"></label>
+          </div>
+          <div class="ed-row">
+            <label>Góc xoay <input type="number" id="o-angle" min="-360" max="360"></label>
+            <label>Độ rõ % <input type="number" id="o-opacity" min="5" max="100"></label>
+          </div>
+          <div class="chips">
+            <button type="button" class="chip" data-act="center-h">Giữa ngang</button>
+            <button type="button" class="chip" data-act="center-v">Giữa dọc</button>
+            <button type="button" class="chip" data-act="contain">Vừa khung</button>
+            <button type="button" class="chip" data-act="cover">Phủ kín</button>
+          </div>
+          <div class="chips">
+            <button type="button" class="chip" data-act="up">Lên lớp</button>
+            <button type="button" class="chip" data-act="down">Xuống lớp</button>
+            <button type="button" class="chip" data-act="dup">Nhân bản</button>
+            <button type="button" class="chip danger" data-act="delete">Xóa lớp</button>
+          </div>
+        </div>
+        <label>Tỷ lệ xem (%) <input type="number" id="z-pct" min="5" max="800"></label>
+      </section>
+    </aside>
+  </div>
+
+  <div class="ed-foot">
+    <button type="button" class="link" id="hold-original" title="Giữ chuột để so với ảnh gốc">Ảnh gốc</button>
+    <span>·</span><button type="button" class="link" data-tool="layers" id="foot-layers">Layer</button>
+    <span>·</span><button type="button" class="link" data-tool="history">Lịch sử</button>
+    <span class="grow"></span>
+    <button type="button" class="qc" id="qc" data-tool="qc">QC</button>
+  </div>
+</div>
+<script type="application/json" id="ed-data">{{ {
+  'src': '/media/' ~ asset.id, 'save': '/sua-anh/' ~ asset.id ~ '/luu', 'csrf': csrf,
+  'phieu': project.id if project else '', 'colors': colors, 'logo': ('/khach-hang/' ~ asset.client_id ~ '/logo') if has_logo else '',
+  'maxUpload': max_upload, 'minSide': 800 } | tojson }}</script>
+<script src="/static/vendor/fabric-5.3.0.min.js"></script>
+<script src="/static/editor.js?v={{ js_version }}"></script>
+{% endblock %}

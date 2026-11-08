@@ -391,6 +391,10 @@ class MediaAsset(Base):
     expires_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     wp_media_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     used_count: Mapped[int] = mapped_column(Integer, default=0)
+    # Trình sửa ảnh: bản này sửa từ ảnh nào, sửa gì (cắt, xoay, chữ, tách nền…)
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("media_assets.id", ondelete="SET NULL"), nullable=True,
+                                                  index=True)
+    edit_note: Mapped[str] = mapped_column(String(300), default="")
     created_by: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

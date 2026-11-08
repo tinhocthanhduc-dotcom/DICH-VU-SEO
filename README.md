@@ -52,6 +52,10 @@ Bản đề xuất kiến trúc và lộ trình: https://claude.ai/artifact/1MsW
 - Chưa có ảnh hợp thì bấm tạo phiếu Xưởng ảnh từ bài; ảnh duyệt xong vào Thư viện để chèn.
 - Chèn/bỏ ảnh, đổi ảnh đại diện là sửa bài: bài phải duyệt lại. Lúc đăng, app tải ảnh lên WordPress (cạnh dài tối đa
   1600 px, mỗi ảnh một lần). Code: `app/inline_images.py`.
+- **Trình sửa ảnh** (`/sua-anh/{mã ảnh}`, nút Sửa ảnh ở Thư viện và phiếu Xưởng ảnh): cắt, xoay, lật, chữ, tẩy,
+  màu, layer, hoàn tác/làm lại, AI tách nền và làm đẹp trên Z2. Lưu thành bản mới, ảnh cũ giữ nguyên; ảnh sửa tay
+  phải qua phiếu duyệt mới tải về đăng. Fabric.js 5.3 để sẵn trong `app/web/static/vendor` (giấy phép MIT).
+  Code: `app/editor.py`, `app/web/static/editor.js`. Hướng dẫn: `docs/XUONG-ANH.md`.
 
 ## Việc hôm nay (trang chủ)
 
