@@ -167,6 +167,8 @@ def sync_client(session: Session, user: User | None, client_id: int, http=None, 
         if gone:
             session.execute(delete(WebItem).where(WebItem.client_id == client.id, WebItem.kind == kind,
                                                   WebItem.wp_id.in_(gone)))
+    from .content import mark_live_from_web
+    mark_live_from_web(session, client.id, {r["wp_id"] for r in found.get("post", [])})
     client.web_synced_at, client.web_sync_error = now, ""
     counts = {k: len(v) for k, v in found.items()}
     if user is not None:

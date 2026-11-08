@@ -123,7 +123,7 @@ CONTENT_STATUSES = {
     "CLIENT_REVIEW": "Chờ khách duyệt",
     "CHANGES": "Khách yêu cầu sửa",
     "APPROVED": "Đã duyệt",
-    "ON_WEB_DRAFT": "Đã lên nháp web",
+    "ON_WEB_DRAFT": "Đã lên web, chờ đăng",
     "PUBLISHED": "Đã đăng",
 }
 

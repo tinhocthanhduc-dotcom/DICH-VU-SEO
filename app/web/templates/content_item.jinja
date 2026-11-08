@@ -34,9 +34,16 @@
     <p>{% if item.ai_status in ('QUEUED', 'RUNNING') %}Máy trên Z2 đang viết, xong sẽ hiện ở đây để anh/chị đọc và duyệt.{% else %}Chọn máy rồi bấm "Viết bài" ở mục Máy viết bên dưới.{% endif %}</p>
   {% elif item.status in ('DRAFT', 'CHANGES') %}
     {% if item.status == 'CHANGES' %}<p class="error">Khách yêu cầu sửa: {{ item.client_feedback }}</p>{% endif %}
+    {% if item.client.package == 'NOI_BO' %}
+    <p>Đọc lại bài và ảnh, sửa nếu cần.{% if user.is_owner %} Ổn thì bấm Duyệt và đăng: {{ publish_when }}{% else %} Chủ sẽ duyệt.{% endif %}</p>
+    {% if user.is_owner and item.status == 'DRAFT' %}
+    <form method="post" action="/bai/{{ item.id }}/duyet-dang"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Duyệt và đăng</button></form>
+    {% endif %}
+    {% else %}
     <p>Đọc lại bài, sửa nếu cần.{% if user.is_owner %} Ổn thì bấm Nhóm duyệt.{% else %} Chủ sẽ duyệt.{% endif %}</p>
     {% if user.is_owner and item.status == 'DRAFT' %}
     <form method="post" action="/bai/{{ item.id }}/nhom-duyet"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Nhóm duyệt</button></form>
+    {% endif %}
     {% endif %}
   {% elif item.status == 'TEAM_OK' and user.is_owner %}
     <div class="actions wrap">
@@ -59,9 +66,10 @@
     {% endif %}
   {% elif item.status in ('APPROVED', 'ON_WEB_DRAFT') %}
     {% if item.channel == 'WEB' %}
-      {% if item.wp_edit_link %}<p>Bài đã nằm trên web ở dạng nháp: <a href="{{ item.wp_edit_link }}" target="_blank" rel="noopener">mở trong wp-admin</a>, xem lại rồi bấm Đăng ở đó.</p>{% endif %}
+      {% if item.status == 'ON_WEB_DRAFT' and item.wp_edit_link %}<p>Bài đã nằm trên web, {% if item.planned_date and item.planned_date > today %}hẹn tự đăng lúc 8:00 ngày {{ item.planned_date.strftime('%d/%m/%Y') }}{% else %}chưa đăng công khai{% endif %}: <a href="{{ item.wp_edit_link }}" target="_blank" rel="noopener">mở trong wp-admin</a>.</p>{% endif %}
       {% if has_web %}
-      <form method="post" action="/bai/{{ item.id }}/len-web"><input type="hidden" name="csrf" value="{{ csrf }}"><button>{{ 'Cập nhật bản nháp trên web' if item.wp_post_id else 'Đưa lên web dạng nháp' }}</button></form>
+      <form method="post" action="/bai/{{ item.id }}/len-web"><input type="hidden" name="csrf" value="{{ csrf }}"><button>{{ 'Đăng lại lên web' if item.wp_post_id else 'Đăng lên web' }}</button></form>
+      <p class="muted">{{ publish_when | capitalize }}</p>
       {% else %}<p class="muted">Chưa có kết nối web. <a href="/khach-hang/{{ item.client_id }}/ket-noi">Nhập kết nối</a> hoặc chép bài đăng tay.</p>{% endif %}
     {% else %}
       <p>Chép bài ở mục "Bản để chép" rồi đăng lên {{ CHANNELS[item.channel] }}.</p>
@@ -72,7 +80,7 @@
       <button class="secondary-btn">Đánh dấu đã đăng</button>
     </form>
   {% elif item.status == 'PUBLISHED' %}
-    <p class="ok">Bài đã đăng.</p>
+    <p class="ok">Bài đã đăng.{% if item.wp_edit_link %} <a href="{{ item.wp_edit_link }}" target="_blank" rel="noopener">Mở trong wp-admin</a>{% endif %}</p>
   {% endif %}
   {% if item.status in ('TEAM_OK', 'CLIENT_REVIEW', 'APPROVED', 'ON_WEB_DRAFT') %}
   <form method="post" action="/bai/{{ item.id }}/ve-nhap" class="inline-block"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Đưa về nháp để sửa</button></form>

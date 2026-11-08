@@ -92,7 +92,8 @@ def _wp_transport(log, live=False):
         assert req.headers["Authorization"].startswith("Basic ")
         if req.method == "GET":
             return httpx.Response(200, json={"id": 77, "status": "publish" if live else "draft"})
-        return httpx.Response(201, json={"id": 77, "status": "draft"})
+        sent = json.loads(req.content or b"{}")
+        return httpx.Response(201, json={"id": 77, "status": sent.get("status", "draft"), "link": "https://tiema.vn/bai-77"})
     return httpx.Client(transport=httpx.MockTransport(handler))
 
 
@@ -140,14 +141,15 @@ def test_vong_duyet_hai_lop_va_len_web(browser, owner, client_tiem, db):
     assert "abcd" not in conn.wp_password_enc
     log = []
     item = content.push_to_web(db, owner, item.id, http=_wp_transport(log))
+    # Ngày đăng 05/12/2026 còn ở phía trước: hẹn ngày, WordPress tự đăng lúc 8:00.
     assert item.status == "ON_WEB_DRAFT" and item.wp_post_id == 77
     method, path, body = log[0]
-    assert (method, path, body["status"]) == ("POST", "/wp-json/wp/v2/posts", "draft")
+    assert (method, path, body["status"], body["date"]) == ("POST", "/wp-json/wp/v2/posts", "future", "2026-12-05T08:00:00")
     assert "<h2>Khi nào cần nạp mực</h2>" in body["content"]
-    # Đẩy lại thì ghi đè đúng bài nháp cũ.
+    # Đăng lại thì ghi đè đúng bài đang hẹn.
     content.push_to_web(db, owner, item.id, http=_wp_transport(log))
-    assert log[-1][1] == "/wp-json/wp/v2/posts/77" and "status" not in log[-1][2]
-    # Bài trên web đã đăng thì không ghi đè.
+    assert log[-1][1] == "/wp-json/wp/v2/posts/77" and log[-1][2]["status"] == "future"
+    # Bài trên web đã đăng công khai thì không ghi đè.
     with pytest.raises(BusinessError) as e:
         content.push_to_web(db, owner, item.id, http=_wp_transport([], live=True))
     assert e.value.code == "WEB_ALREADY_LIVE"

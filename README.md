@@ -25,8 +25,12 @@ Bản đề xuất kiến trúc và lộ trình: https://claude.ai/artifact/1MsW
   hứa số phút. Cài: `docs/MAY-VIET-BAI.md`.
 - **Duyệt hai lớp**: Chủ duyệt (Nhóm duyệt), rồi khách duyệt qua link không cần tài khoản, hoặc Chủ ghi nhận khách
   đã duyệt qua Zalo (bắt buộc ghi rõ). Sửa bài sau khi duyệt thì phải đưa về nháp, link cũ hết hiệu lực.
-- **Lên web**: chỉ bài Đã duyệt mới đưa lên WordPress của khách, luôn ở dạng **bản nháp**; người bấm Đăng trong
-  wp-admin. Mật khẩu ứng dụng WordPress lưu mã hóa.
+- **Lên web**: chỉ bài Đã duyệt mới lên WordPress của khách. Bấm **Đăng lên web**: tới ngày đăng trong lịch thì đăng
+  ngay, chưa tới thì hẹn ngày (WordPress tự đăng lúc 8:00). Bài hẹn ngày đã lên công khai thì lần lấy lại "Bài trên web"
+  tự chuyển Đã đăng, không cần bấm. Mật khẩu ứng dụng WordPress lưu mã hóa.
+- **Khách nội bộ** (gói Nội bộ, vd. Thành Đức): Chủ vừa là nhóm vừa là khách nên chỉ một nút **Duyệt và đăng** thay cho
+  Nhóm duyệt + Khách duyệt + Đăng. Khách ngoài vẫn đủ hai lớp.
+- Máy viết xong bài web chưa có ảnh (khách bật Tự viết) thì tự nhờ Codex vẽ ảnh đại diện mẫu Mẹo, cỡ ngang.
 
 ## Ảnh (giai đoạn 2)
 
