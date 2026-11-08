@@ -12,7 +12,7 @@ from .. import studio
 from .. import studio_auto
 from ..db import get_session
 from ..errors import BusinessError
-from ..images import CUT_TEMPLATES, MAX_UPLOAD, NO_TEXT, size_name
+from ..images import CUT_TEMPLATES, MAX_UPLOAD, NO_TEXT, size_name, size_short
 from ..models import (ASSET_KINDS, ASSET_STATUSES, MEDIA_PURPOSES, MEDIA_SOURCES, MEDIA_STATUSES,
                       WEB_SLOTS, ContentItem, MediaAsset, MediaReview, User, WebConnection)
 from . import Page, checked_form, form_data, render, templates, web_user
@@ -26,6 +26,8 @@ templates.env.globals.update(WEB_SLOTS=WEB_SLOTS, MEDIA_SOURCES=MEDIA_SOURCES, M
                              BATCH_STAGES=studio.BATCH_STAGES, BATCH_ACTIONS=studio.BATCH_ACTIONS,
                              IMAGE_NO_TEXT=NO_TEXT, IMAGE_CUT=CUT_TEMPLATES, studio_busy=studio_auto.busy)
 templates.env.filters["size_label"] = size_name
+templates.env.filters["size_short"] = size_short
+LIBRARY_PER_PAGE = 24  # 4 cột × 6 hàng trên máy tính
 
 
 def _back(url: str) -> RedirectResponse:
@@ -351,7 +353,7 @@ def library(request: Request, khach: str = "", loai: str = "ANH", q: str = "", c
     loai = loai if loai in ASSET_KINDS else "ANH"
     rows = studio.library(session, user, client_id, loai, q, cu == "1") if client_id else []
     return render(request, "library.jinja", user, clients=clients, client_id=client_id, loai=loai, q=q,
-                  show_retired=cu == "1", rows=Page(request, rows, 48))
+                  show_retired=cu == "1", rows=Page(request, rows, LIBRARY_PER_PAGE))
 
 
 @router.post("/thu-vien/tai-len")
