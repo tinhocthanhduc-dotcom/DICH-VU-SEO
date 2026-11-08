@@ -32,6 +32,8 @@ class Design:
     logo: Image.Image | None = None
     photo1: Image.Image | None = None
     photo2: Image.Image | None = None
+    cutout: Image.Image | None = None      # ảnh 1 đã tách nền (RGBA), có thì mẫu sản phẩm dùng thay ảnh nguyên
+    background: Image.Image | None = None  # nền AI vẽ cho mẫu Sản phẩm trên nền AI
 
 
 # ---------- Màu ----------
@@ -206,6 +208,17 @@ def _phone_text(d: Design) -> str:
 
 # ---------- Các mẫu ----------
 
+def _product(canvas: Image.Image, d: Design, x: float, y: float, w: float, h: float, align: str = "center") -> None:
+    """Sản phẩm vào khung: bản tách nền (có bóng mềm) nếu có, không thì ảnh nguyên trên nền trắng."""
+    from .cutout import place
+    if w < 4 or h < 4:
+        return
+    if d.cutout is not None:
+        place(canvas, d.cutout, (round(x), round(y), round(x + w), round(y + h)), align)
+    elif d.photo1 is not None:
+        canvas.paste(contain(d.photo1, w, h), (round(x), round(y)))
+
+
 def _san_pham(d: Design, canvas: Image.Image, draw, primary, accent):
     """Sản phẩm: ảnh sản phẩm trên nền trắng, dải màu chính có tên sản phẩm và hotline."""
     W, H, s = d.width, d.height, min(d.width, d.height) / 1080
@@ -213,8 +226,7 @@ def _san_pham(d: Design, canvas: Image.Image, draw, primary, accent):
     wide = W / H > 1.3
     if wide:
         panel_x = round(W * 0.56)
-        if d.photo1 is not None:
-            canvas.paste(contain(d.photo1, panel_x - pad * 2, H - pad * 2), (pad, pad))
+        _product(canvas, d, pad, pad, panel_x - pad * 2, H - pad * 2)
         draw.rectangle((panel_x, 0, W, H), fill=primary)
         fg = text_on(primary)
         lw, lh = _logo(canvas, draw, d, panel_x + pad, pad, 96 * s, W - panel_x - pad * 2)
@@ -239,8 +251,8 @@ def _san_pham(d: Design, canvas: Image.Image, draw, primary, accent):
     if d.tag:
         pill(draw, d.tag, W - pad, pad + (lh - round(30 * s) * 1.25 - 24 * s) / 2, round(30 * s), accent,
              align_right=True)
-    if d.photo1 is not None:
-        canvas.paste(contain(d.photo1, W - pad * 2, H - band_h - top - pad), (pad, top))
+    _product(canvas, d, pad, top, W - pad * 2, H - band_h - top - pad, "bottom")
+    draw = ImageDraw.Draw(canvas)
     draw.rectangle((0, H - band_h, W, H), fill=primary)
     fg = text_on(primary)
     y0 = H - band_h + round(40 * s)
@@ -376,9 +388,12 @@ def _chi_logo(d: Design, canvas: Image.Image, draw, primary, accent):
     """Ảnh cho web (ảnh đại diện, album, ảnh trong bài): ảnh gốc giữa nền trắng, logo nhỏ ở góc, không có chữ."""
     W, H, s = d.width, d.height, min(d.width, d.height) / 1080
     pad = round(40 * s)
-    if d.photo1 is not None:
-        canvas.paste(contain(d.photo1, W - pad * 2, H - pad * 2), (pad, pad))
     lh = round(min(W, H) * 0.11)
+    if d.cutout is not None:  # sản phẩm đã tách nền: căn giữa, cắt sát, chừa góc logo
+        _product(canvas, d, pad + lh * 0.3, pad, W - pad * 2 - lh * 0.6, H - pad * 2 - lh * 0.4)
+        draw = ImageDraw.Draw(canvas)
+    elif d.photo1 is not None:
+        canvas.paste(contain(d.photo1, W - pad * 2, H - pad * 2), (pad, pad))
     _logo(canvas, draw, d, pad, H - pad - lh, lh, W * 0.32)
 
 
@@ -388,7 +403,83 @@ def _giu_nguyen(d: Design, canvas: Image.Image, draw, primary, accent):
         canvas.paste(contain(d.photo1, d.width, d.height), (0, 0))
 
 
-LAYOUTS = {"CHI_LOGO": _chi_logo, "GIU_NGUYEN": _giu_nguyen, "SAN_PHAM": _san_pham, "TRUOC_SAU": _truoc_sau, "MEO": _meo, "UU_DAI": _uu_dai}
+def _sp_nen(d: Design, canvas: Image.Image, draw, primary, accent):
+    """Sản phẩm thật (tách nền) đặt lên nền AI vẽ: banner, bìa, bài mạng xã hội. AI không vẽ sản phẩm.
+
+    Ngang: chữ bên trái trên lớp màu chính mờ dần, sản phẩm bên phải. Vuông / dọc: chữ trên, sản phẩm dưới.
+    """
+    W, H, s = d.width, d.height, min(d.width, d.height) / 1080
+    pad = round(56 * s)
+    wide = W / H > 1.3
+    if d.background is not None:
+        canvas.paste(cover(d.background, W, H), (0, 0))
+    else:
+        canvas.paste(_mix(primary, WHITE, 0.15) + (255,), (0, 0, W, H))
+        draw.ellipse((W * 0.45, -H * 0.3, W * 1.4, H * 1.1), fill=_mix(primary, WHITE, 0.3))
+    if wide:
+        text_w = W * (0.5 if W / H < 2.4 else 0.42)
+        shade = Image.new("L", (W, 1))
+        for xx in range(W):
+            shade.putpixel((xx, 0), round(235 * max(0.0, 1 - xx / (text_w * 1.25)) ** 0.8))
+        layer = Image.new("RGBA", (W, H), primary + (0,))
+        layer.putalpha(shade.resize((W, H)))
+        canvas.alpha_composite(layer)
+        _product(canvas, d, text_w + pad * 0.5, H * 0.16, W - text_w - pad * 1.5, H * 0.76, "bottom")
+        draw = ImageDraw.Draw(canvas)
+        fg = text_on(primary)
+        lw, lh = _logo(canvas, draw, d, pad, pad, 96 * s, text_w * 0.6)
+        y = pad + lh + round(24 * s)
+        foot = round(100 * s) if d.phone else 0
+        if d.tag:
+            _, th = pill(draw, d.tag, pad, y, round(30 * s), accent)
+            y += th + round(18 * s)
+        sub_h = round(110 * s) if d.subline else 0
+        head = fit(draw, d.headline, "ExtraBold", text_w - pad * 1.5, H - y - foot - sub_h - pad, round(84 * s),
+                   round(32 * s), spacing=1.15)
+        y = draw_block(draw, head, pad, y, fg)
+        if d.subline:
+            sub = fit(draw, d.subline, "Regular", text_w - pad * 1.5, sub_h - round(12 * s), round(38 * s), round(22 * s))
+            draw_block(draw, sub, pad, y + round(12 * s), fg)
+        if d.phone:
+            pill(draw, _phone_text(d), pad, H - pad - round(64 * s), round(36 * s), accent)
+        return
+    top_h = round(H * (0.34 if H > W * 1.2 else 0.38))
+    canvas.alpha_composite(_top_shade(W, round(top_h * 1.25), primary))
+    draw = ImageDraw.Draw(canvas)
+    fg = text_on(primary)
+    lw, lh = _logo(canvas, draw, d, pad, pad, 96 * s, W * 0.4)
+    if d.tag:
+        pill(draw, d.tag, W - pad, pad + (lh - round(30 * s) * 1.25 - 24 * s) / 2, round(30 * s), accent,
+             align_right=True)
+    y = pad + lh + round(20 * s)
+    head = fit(draw, d.headline, "ExtraBold", W - pad * 2, top_h - y + pad * 0.2 - (round(70 * s) if d.subline else 0),
+               round(84 * s), round(34 * s), spacing=1.15)
+    y = draw_block(draw, head, pad, y, fg)
+    if d.subline:
+        sub = fit(draw, d.subline, "Regular", W - pad * 2, round(64 * s), round(36 * s), round(22 * s))
+        y = draw_block(draw, sub, pad, y + round(8 * s), fg)
+    foot = round(100 * s) if d.phone else 0
+    _product(canvas, d, pad, max(y, top_h) + round(20 * s), W - pad * 2, H - max(y, top_h) - pad - foot - round(20 * s),
+             "bottom")
+    draw = ImageDraw.Draw(canvas)
+    if d.phone:
+        pill(draw, _phone_text(d), pad, H - pad - round(64 * s), round(36 * s), accent)
+
+
+def _top_shade(w: int, h: int, color) -> Image.Image:
+    """Lớp màu đậm ở trên, nhạt dần xuống: chữ trắng đọc được trên nền ảnh."""
+    mask = Image.new("L", (1, h))
+    for yy in range(h):
+        mask.putpixel((0, yy), round(235 * (1 - yy / h) ** 1.1))
+    layer = Image.new("RGBA", (w, h), color + (0,))
+    layer.putalpha(mask.resize((w, h)))
+    out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    out.alpha_composite(layer)
+    return out
+
+
+LAYOUTS = {"CHI_LOGO": _chi_logo, "GIU_NGUYEN": _giu_nguyen, "SAN_PHAM": _san_pham, "TRUOC_SAU": _truoc_sau, "MEO": _meo, "UU_DAI": _uu_dai,
+           "SP_NEN": _sp_nen}
 
 
 def render(d: Design) -> Image.Image:
