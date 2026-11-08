@@ -105,6 +105,80 @@
 </section>
 {% endif %}
 
+{% if item.channel == 'WEB' and (item.body or inline.featured) %}
+{% set ft = inline.featured %}
+<section class="card" id="anh-trong-bai">
+  <h2>Ảnh trong bài và ảnh đại diện</h2>
+  {% if inline_error %}<p class="error">{{ inline_error }}</p>{% endif %}
+  <div class="featured-now">
+    {% if ft %}
+      <img src="{{ ('/anh/' if ft[0] == 'anh' else '/media/') ~ ft[1] }}" alt="Ảnh đại diện">
+      <div><b>Ảnh đại diện khi đăng</b>
+        <p class="muted">{{ 'Anh/chị đã chọn ảnh này.' if ft[2] else 'App tự chọn (ảnh đăng kèm cỡ ngang). Muốn ảnh khác thì bấm "Làm ảnh đại diện" ở ảnh đó.' }}</p>
+        {% if ft[2] and editable %}<form method="post" action="/bai/{{ item.id }}/dai-dien"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ref" value=""><button class="link">Để app tự chọn</button></form>{% endif %}
+      </div>
+    {% else %}
+      <div><b>Chưa có ảnh đại diện.</b> <span class="muted">Chọn ảnh ở dưới rồi bấm "Làm ảnh đại diện", hoặc tạo ảnh ở mục Ảnh đăng kèm.</span></div>
+    {% endif %}
+  </div>
+
+  {% if inline.in_body %}
+  <h3>Ảnh đang nằm trong bài ({{ inline.in_body | length }})</h3>
+  <div class="img-grid small">
+    {% for aid, alt, a in inline.in_body %}
+    <figure>
+      {% if a %}<img src="/media/{{ aid }}" alt="{{ alt }}" loading="lazy">{% else %}<div class="img-slot">Ảnh {{ aid }} không còn trong Thư viện</div>{% endif %}
+      <figcaption>{{ alt or '(chưa có chữ mô tả)' }}
+        {% if editable %}<div class="actions wrap">
+          {% if a and not (ft and ft[0] == 'thu-vien' and ft[1] == aid) %}<form method="post" action="/bai/{{ item.id }}/chen-anh"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="asset_id" value="{{ aid }}"><button class="link" name="action" value="dai-dien">Làm ảnh đại diện</button></form>{% endif %}
+          <form method="post" action="/bai/{{ item.id }}/bo-anh"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="asset_id" value="{{ aid }}"><button class="link">Bỏ khỏi bài</button></form>
+        </div>{% endif %}
+      </figcaption>
+    </figure>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if editable and item.body %}
+  {% set f = inline_form or {} %}
+  <form method="post" action="/bai/{{ item.id }}/chen-anh" enctype="multipart/form-data" class="grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="wide">
+      <b>1. Chọn ảnh</b>
+      {% if inline.choices %}
+      <div class="pick-grid">
+        {% for a in inline.choices %}
+        <label title="{{ a.description }}"><input type="radio" name="asset_id" value="{{ a.id }}" {% if f.asset_id == a.id|string %}checked{% endif %}>
+          <img src="/media/{{ a.id }}" alt="{{ a.description }}" loading="lazy"><span>{{ (a.headline or a.description)[:40] }}</span></label>
+        {% endfor %}
+      </div>
+      <p class="muted">Ảnh trong <a href="/thu-vien?khach={{ item.client_id }}">Thư viện</a> của khách (ảnh đã duyệt và tư liệu gốc).</p>
+      {% else %}<p class="muted">Thư viện của khách chưa có ảnh sẵn dùng.</p>{% endif %}
+    </div>
+    <label class="wide">Hoặc tải ảnh mới lên (ảnh thật chụp ở cửa hàng, ảnh sản phẩm; tự vào Thư viện)
+      <input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
+    <label class="wide"><b>2. Chữ mô tả ảnh (alt)</b>, để Google hiểu ảnh; để trống thì lấy mô tả trong Thư viện
+      <input name="alt" maxlength="200" value="{{ f.alt or '' }}" placeholder="Ví dụ: Thợ Thành Đức thay trục từ máy in Brother tại văn phòng Bình Tân"></label>
+    <label class="wide"><b>3. Vị trí trong bài</b>
+      <select name="position">{% for k, v in inline.positions %}<option value="{{ k }}" {% if (f.position or 'goi-y') == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+    <div class="wide actions wrap">
+      <button name="action" value="chen">Chèn vào bài</button>
+      <button name="action" value="dai-dien" class="secondary-btn">Làm ảnh đại diện</button>
+    </div>
+    <p class="wide muted">"Để app gợi ý": ưu tiên chỗ máy viết đánh dấu [ẢNH: ...] trong bài, không có thì chọn mục có chữ gần với mô tả ảnh.
+      Chèn ảnh là sửa bài nên bài quay lại chờ duyệt; bài nào cũng phải có người duyệt mới lên web.</p>
+  </form>
+  <form method="post" action="/xuong-anh/moi" class="inline-block">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="client_id" value="{{ item.client_id }}"><input type="hidden" name="source_type" value="BAI_VIET">
+    <input type="hidden" name="content_id" value="{{ item.id }}"><input type="hidden" name="purpose" value="WEB">
+    <button class="link">Chưa có ảnh hợp? Tạo phiếu Xưởng ảnh từ bài này</button>
+  </form>
+  <span class="muted">Ảnh làm xong và duyệt ở Xưởng sẽ vào Thư viện, hiện ở danh sách trên để chèn.</span>
+  {% elif not editable %}<p class="muted">Muốn đổi ảnh trong bài thì bấm "Đưa về nháp để sửa" ở trên.</p>{% endif %}
+</section>
+{% endif %}
+
 <section class="card" id="anh">
   <h2>Ảnh đăng kèm</h2>
   {% if image_error %}<p class="error">{{ image_error }}</p>{% endif %}
@@ -115,7 +189,9 @@
       <a href="/anh/{{ im.id }}" target="_blank" rel="noopener"><img src="/anh/{{ im.id }}" alt="{{ im.headline }}" loading="lazy"></a>
       <figcaption>
         <b>{{ IMAGE_TEMPLATES[im.template][0] }}</b> · {{ size_name(im.size) }}
+        {% if inline.featured and inline.featured[0] == 'anh' and inline.featured[1] == im.id and item.channel == 'WEB' %}<span class="tag">Ảnh đại diện</span>{% endif %}
         <div class="actions wrap">
+          {% if editable and item.channel == 'WEB' and not (inline.featured and inline.featured[0] == 'anh' and inline.featured[1] == im.id and inline.featured[2]) %}<form method="post" action="/bai/{{ item.id }}/dai-dien"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ref" value="anh:{{ im.id }}"><button class="link">Làm ảnh đại diện</button></form>{% endif %}
           {% if can_download(item) %}<a class="button" href="/anh/{{ im.id }}/tai">Tải về để đăng</a>{% endif %}
           {% if editable %}<form method="post" action="/anh/{{ im.id }}/xoa"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Xóa</button></form>{% endif %}
         </div>

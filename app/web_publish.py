@@ -66,11 +66,14 @@ class WordPress:
 
     def upload_image(self, data: bytes, filename: str, alt: str = "") -> int:
         """Tải ảnh vào thư viện ảnh WordPress, trả về mã ảnh để đặt làm ảnh đại diện bài."""
-        media = self._call("POST", "wp/v2/media", content=data, headers={
-            "Content-Type": "image/jpeg", "Content-Disposition": f'attachment; filename="{filename}"'})
-        if alt:
-            self._call("POST", f"wp/v2/media/{int(media['id'])}", json={"alt_text": alt})
-        return int(media["id"])
+        return self.upload_media(data, filename, alt)["id"]
+
+    def media_url(self, media_id: int) -> str:
+        """Link ảnh đã có trong thư viện ảnh WordPress; ảnh đã bị xóa trên web thì trả về chuỗi rỗng."""
+        try:
+            return str(self._call("GET", f"wp/v2/media/{int(media_id)}").get("source_url") or "")
+        except BusinessError:
+            return ""
 
     def publish_post(self, post_id: int | None, title: str, html: str, excerpt: str,
                      featured_media: int | None = None, when: date | None = None) -> dict:
@@ -137,10 +140,10 @@ class WordPress:
 
     # ---------- Ảnh đang có trên web: xem và thay ----------
 
-    def upload_media(self, data: bytes, filename: str, alt: str = "") -> dict:
+    def upload_media(self, data: bytes, filename: str, alt: str = "", content_type: str = "image/jpeg") -> dict:
         """Tải ảnh vào thư viện WordPress, trả về {id, src}."""
         media = self._call("POST", "wp/v2/media", content=data, headers={
-            "Content-Type": "image/jpeg", "Content-Disposition": f'attachment; filename="{filename}"'})
+            "Content-Type": content_type, "Content-Disposition": f'attachment; filename="{filename}"'})
         if alt:
             self._call("POST", f"wp/v2/media/{int(media['id'])}", json={"alt_text": alt})
         return {"id": int(media["id"]), "src": str(media.get("source_url", ""))}

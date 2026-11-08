@@ -158,6 +158,8 @@ class ContentItem(Base):
     client_feedback: Mapped[str] = mapped_column(Text, default="")
     wp_post_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     wp_edit_link: Mapped[str] = mapped_column(String(500), default="")
+    # Ảnh đại diện người chọn: "anh:<mã ảnh đăng kèm>" hoặc "thu-vien:<mã ảnh Thư viện>"; trống = app tự chọn.
+    featured_ref: Mapped[str] = mapped_column(String(30), default="")
     # Nhờ Codex trên Z2 viết: QUEUED (chờ), RUNNING (đang viết), FAILED (lỗi), trống là không có việc.
     ai_status: Mapped[str | None] = mapped_column(String(10), nullable=True)
     ai_writer: Mapped[str | None] = mapped_column(String(10), nullable=True)  # trống: theo máy mặc định của khách

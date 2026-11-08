@@ -186,3 +186,17 @@ small.muted, .small { font-size: .82rem; }
 .purpose-chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .small-actions { gap: 12px; margin-top: 10px; }
 button.link.danger { color: var(--error); }
+
+/* Ảnh trong bài và ảnh đại diện */
+.preview figure { margin: 1em 0; }
+.preview figure img, .review-featured { max-width: 100%; height: auto; border-radius: 8px; display: block; }
+.img-slot { border: 2px dashed var(--line); border-radius: 8px; padding: 12px; margin: 1em 0; color: var(--muted); font-size: .92rem; }
+.featured-now { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px; }
+.featured-now img { width: 160px; height: auto; border-radius: 8px; border: 1px solid var(--line); flex-shrink: 0; }
+.img-grid.small { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; max-height: 360px; overflow-y: auto; margin: 6px 0; }
+.pick-grid label { display: flex; flex-direction: column; gap: 4px; font-size: .8rem; cursor: pointer; border: 2px solid transparent; border-radius: 8px; padding: 4px; }
+.pick-grid label:has(input:checked) { border-color: var(--primary, #1a73e8); }
+.pick-grid input { margin: 0; }
+.pick-grid img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; }
+@media (max-width: 600px) { .featured-now { flex-direction: column; } .featured-now img { width: 100%; } }
