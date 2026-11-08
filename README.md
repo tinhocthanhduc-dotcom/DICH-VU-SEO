@@ -38,6 +38,14 @@ Bản đề xuất kiến trúc và lộ trình: https://claude.ai/artifact/1MsW
 - Bài web lên WordPress kèm ảnh đại diện. **Nhờ Codex vẽ ảnh nền**: Codex trên Z2 (gói ChatGPT, không tốn API) vẽ ảnh
   không chữ theo nội dung bài, app tự ghép vào mẫu. Hướng dẫn: `docs/LAM-ANH.md`.
 
+## Việc hôm nay (trang chủ)
+
+Mở app là vào trang **Việc hôm nay**, gom việc đang chờ của các khách mình được xem: bài chờ duyệt, chờ gửi khách,
+khách chưa duyệt (quá 3 ngày thì có tin nhắc Zalo soạn sẵn kèm link duyệt, bấm Chép tin), khách yêu cầu sửa,
+chờ lên web, bài quá ngày đăng hoặc sắp tới ngày đăng, máy viết/vẽ bị lỗi, bài có thể trùng chưa tự viết,
+phiếu ảnh trong Xưởng đang chờ, hợp đồng sắp hết hạn. Máy Codex/Claude trên Z2 có việc chờ mà quá 15 phút không hỏi
+việc thì hiện cảnh báo đỏ ở đầu trang. Code: `app/dashboard.py`.
+
 ## Sắp làm
 
 1. Báo cáo tháng từ Search Console và GA4, cổng cho khách xem báo cáo.

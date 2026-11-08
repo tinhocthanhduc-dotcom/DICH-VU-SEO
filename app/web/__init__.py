@@ -1,4 +1,5 @@
 """Giao diện web: đăng nhập, khách hàng, hồ sơ thương hiệu, tài khoản."""
+from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from urllib.parse import quote
@@ -11,11 +12,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import clients as client_svc
+from .. import dashboard
 from .. import users as user_svc
 from ..config import get_settings
 from ..db import get_session
 from ..errors import BusinessError
-from ..models import CLIENT_STATUSES, PACKAGES, ROLES, WRITERS, User
+from ..models import (CHANNELS, CLIENT_STATUSES, CONTENT_STATUSES, MEDIA_STATUSES, PACKAGES, ROLES, WRITERS,
+                      User)
 from ..security import csrf_ok, csrf_token, issue_token, user_from_token, verify_password
 
 HERE = Path(__file__).parent
@@ -82,7 +85,7 @@ async def web_error_page(request: Request, exc: BusinessError) -> HTMLResponse:
 
 
 def _safe_next(nxt: str | None) -> str:
-    return nxt if nxt and nxt.startswith("/") and not nxt.startswith("//") else "/khach-hang"
+    return nxt if nxt and nxt.startswith("/") and not nxt.startswith("//") else "/"
 
 
 # ---------- Đăng nhập ----------
@@ -114,9 +117,12 @@ async def logout(request: Request, user: User = Depends(web_user)):
     return resp
 
 
-@router.get("/")
-def home(user: User = Depends(web_user)):
-    return RedirectResponse("/khach-hang", status_code=303)
+@router.get("/", response_class=HTMLResponse)
+def home(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    """Việc hôm nay: mọi việc đang chờ người làm của các khách mình được xem."""
+    t = dashboard.build(session, user, str(request.base_url).rstrip("/"))
+    return render(request, "today.jinja", user, t=t, now=datetime.now(timezone.utc), CONTENT_STATUSES=CONTENT_STATUSES,
+                  CHANNELS=CHANNELS, MEDIA_STATUSES=MEDIA_STATUSES, remind_after=dashboard.REMIND_AFTER_DAYS)
 
 
 # ---------- Khách hàng ----------
