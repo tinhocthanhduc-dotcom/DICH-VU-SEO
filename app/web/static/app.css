@@ -123,3 +123,7 @@ td.break { word-break: break-all; }
   .web-list .c-hide { display: none; }
   .web-list col.c-act { width: 90px; }
 }
+.web-list col.c-chk { width: 30px; }
+.batch-panel label { display: flex; flex-direction: column; gap: 4px; font-size: .9rem; }
+.progress { height: 10px; background: var(--bg); border-radius: 5px; overflow: hidden; margin: 6px 0; }
+.progress > span { display: block; height: 100%; background: var(--ok); }

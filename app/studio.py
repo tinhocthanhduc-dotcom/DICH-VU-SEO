@@ -569,7 +569,8 @@ def can_add(kind: str, slot: str, images: list[dict]) -> bool:
 
 def create_from_web(session: Session, user: User, client_id: int, kind: str, item_id: str, slot: str = "",
                     src: str = "", http=None, mode: str = "LAM_LAI", photo: bytes | None = None,
-                    asset_id: int | None = None, ai: bool = False, note: str = "") -> MediaProject:
+                    asset_id: int | None = None, ai: bool = False, note: str = "", template: str = "",
+                    batch: str = "", data: dict | None = None) -> MediaProject:
     """Tạo phiếu từ sản phẩm / bài trên web.
 
     - LAM_LAI (có `slot` + `src`): làm lại đúng ảnh đó theo khung thương hiệu (tải ảnh cũ về làm ảnh gốc).
@@ -577,9 +578,10 @@ def create_from_web(session: Session, user: User, client_id: int, kind: str, ite
     - THEM (có `slot`, không `src`): thêm ảnh cho mục đang thiếu (ảnh đại diện) hoặc thêm vào album sản phẩm.
     Cả ba đều duyệt 2 lớp (nhóm rồi khách) rồi mới đưa lên web, hoàn tác được.
     Không có `slot`: làm ảnh mới (đăng mạng xã hội) theo nội dung bài, không đụng web.
+    `template` đổi mẫu mặc định, `batch` là mã lô khi làm hàng loạt, `data` là web_item() đã lấy sẵn.
     """
     mode = mode if mode in WEB_MODES else "LAM_LAI"
-    data = web_item(session, user, client_id, kind, item_id, http)
+    data = data or web_item(session, user, client_id, kind, item_id, http)
     source_type = "SAN_PHAM" if kind == "PRODUCT" else "BAI_WEB"
     target = None
     if slot and mode == "THEM":
@@ -594,6 +596,7 @@ def create_from_web(session: Session, user: User, client_id: int, kind: str, ite
     p = _new(client_id, user.full_name, source_type, data["name"], data["text"], str(item_id), data["url"],
              "WEB" if kind == "POST" else "FACEBOOK")
     p.headline, p.subline = suggestions(p, get_client(session, user, client_id))[0]
+    p.batch = batch[:30]
     if target:
         p.target_kind, p.target_id, p.target_slot = kind, str(item_id), slot
         p.target_src, p.target_media_id = target["src"][:1000], target.get("media_id")
@@ -609,8 +612,10 @@ def create_from_web(session: Session, user: User, client_id: int, kind: str, ite
             except BusinessError as e:
                 _log(p, user.full_name, "Không tải được ảnh cũ trên web", e.message)
             _log(p, user.full_name, f"Làm lại {what}")
+            if template in TEMPLATES:
+                p.template = template
         else:
-            p.template = "GIU_NGUYEN"
+            p.template = template if template in TEMPLATES else "GIU_NGUYEN"
             _log(p, user.full_name, ("Thay " if mode == "THAY" else "Thêm ") + what)
             if photo:
                 p.photo1 = save_raw(session, client_id, user.full_name, photo, "ảnh tải lên",
@@ -692,3 +697,213 @@ def undo_replace(session: Session, user: User, project_id: int, http=None) -> Me
     p.replaced = {}
     session.commit()
     return p
+
+
+# ---------- Làm hàng loạt ảnh đại diện cho bài / sản phẩm trên web ----------
+
+BATCH_MAX = 20    # mỗi lô tối đa chừng này bài: tạo phiếu cần gọi web khách từng bài, để lâu quá trình duyệt dễ nghẽn
+QUEUE_MAX = 40    # hàng chờ AI vẽ trên Z2 (mọi khách) quá chừng này thì không nhận lô mới: Codex vẽ ~1–2 ảnh mỗi lượt
+BATCH_SOURCES = {"AI": "AI vẽ ảnh mới trên Z2", "LAM_LAI": "Làm lại ảnh đại diện đang có"}
+BATCH_TEMPLATES = {"AI": ("", "GIU_NGUYEN", "MEO", "UU_DAI"), "LAM_LAI": ("", "CHI_LOGO", "MEO", "SAN_PHAM", "GIU_NGUYEN")}
+_WEB_KIND = {"post": "POST", "product": "PRODUCT", "POST": "POST", "PRODUCT": "PRODUCT"}
+
+
+def new_batch() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%d%H%M") + "-" + secrets.token_hex(2)
+
+
+def queue_size(session: Session) -> int:
+    from .models import ImageJob
+    return session.scalar(select(func.count()).select_from(ImageJob)
+                          .where(ImageJob.status.in_(["QUEUED", "RUNNING"]))) or 0
+
+
+def _open_featured(data: dict) -> MediaProject | None:
+    """Phiếu ảnh đại diện còn dang dở của bài (chưa duyệt xong, hoặc duyệt rồi mà chưa đưa lên web)."""
+    made = [p for im in data["images"] if im["slot"] == "FEATURED" for p in im["projects"]]
+    made += data["adding"]["FEATURED"]
+    return next((p for p in made if p.status != "DONE" or not p.replaced), None)
+
+
+def create_batch_from_web(session: Session, user: User, client_id: int, picks: list[tuple[str, str]], source: str,
+                          template: str = "", note: str = "", http=None) -> tuple[str, list[MediaProject], list[str]]:
+    """Tick nhiều bài / sản phẩm, bấm một lần: mỗi bài một phiếu ảnh đại diện, cùng một mã lô.
+
+    - AI: bài chưa có ảnh đại diện thì phiếu Thêm, có rồi thì phiếu Thay; AI trên Z2 vẽ lần lượt, vẽ xong tự ghép thử.
+    - LAM_LAI: tải ảnh đại diện đang có về, ghép lại theo mẫu và ghép thử luôn (bài chưa có ảnh thì bỏ qua).
+    Bài đang có phiếu ảnh đại diện dở dang thì bỏ qua để không làm trùng. Trả về (mã lô, phiếu đã tạo, lý do bỏ qua).
+    """
+    client = get_client(session, user, client_id)
+    if source not in BATCH_SOURCES:
+        raise BusinessError("BAD_SOURCE", "Chọn nguồn ảnh: AI vẽ mới hoặc làm lại ảnh đang có.")
+    if template not in BATCH_TEMPLATES[source]:
+        raise BusinessError("BAD_TEMPLATE", "Mẫu này không dùng được với nguồn ảnh đã chọn.")
+    picks = list(dict.fromkeys((_WEB_KIND.get(k, ""), str(i)) for k, i in picks))
+    picks = [(k, i) for k, i in picks if k and i.isdigit()]
+    if not picks:
+        raise BusinessError("NOTHING_CHOSEN", "Tick chọn ít nhất một bài viết hoặc sản phẩm.")
+    if len(picks) > BATCH_MAX:
+        raise BusinessError("TOO_MANY", f"Mỗi lô tối đa {BATCH_MAX} bài để Z2 không bị nghẽn. Bỏ bớt rồi làm lô sau.")
+    if source == "AI" and queue_size(session) + len(picks) > QUEUE_MAX:
+        raise BusinessError("QUEUE_FULL", f"Hàng chờ AI vẽ đang có {queue_size(session)} việc (tối đa {QUEUE_MAX}). "
+                                          "Đợi Z2 vẽ bớt rồi làm lô tiếp, hoặc chọn ít bài hơn.")
+    batch, made, skipped = new_batch(), [], []
+    for kind, item_id in picks:
+        name = f"{WEB_KINDS[kind]} #{item_id}"
+        try:
+            data = web_item(session, user, client.id, kind, item_id, http)
+            name = data["name"] or name
+            busy = _open_featured(data)
+            if busy is not None:
+                skipped.append(f"{name}: đã có phiếu #{busy.id} đang làm")
+                continue
+            featured = next((im for im in data["images"] if im["slot"] == "FEATURED"), None)
+            if source == "LAM_LAI":
+                if featured is None:
+                    skipped.append(f"{name}: chưa có ảnh đại diện để làm lại")
+                    continue
+                p = create_from_web(session, user, client.id, kind, item_id, "FEATURED", featured["src"], http,
+                                    "LAM_LAI", template=template, batch=batch, data=data)
+                if p.photo1:
+                    try:
+                        render_preview(session, p, user.full_name)
+                        session.commit()
+                    except BusinessError as e:  # phiếu vẫn giữ, mở ra sửa chữ / ảnh rồi ghép lại
+                        session.rollback()
+                        _log(p, user.full_name, "Chưa ghép thử được", e.message)
+                        session.commit()
+            else:
+                p = create_from_web(session, user, client.id, kind, item_id, "FEATURED",
+                                    featured["src"] if featured else "", http, "THAY" if featured else "THEM",
+                                    ai=True, note=note, template=template or "GIU_NGUYEN", batch=batch, data=data)
+            made.append(p)
+        except BusinessError as e:
+            if e.status == 403:
+                raise
+            session.rollback()
+            skipped.append(f"{name}: {e.message}")
+    if made:
+        audit.log(session, user.id, "media.batch_web", client.id, batch=batch, source=source,
+                  projects=[p.id for p in made])
+        session.commit()
+    return batch, made, skipped
+
+
+def picks_missing_featured(session: Session, user: User, client_id: int, kind: str = "") -> tuple[list, int]:
+    """"Chọn tất cả bài thiếu ảnh đại diện": lấy BATCH_MAX bài đầu theo danh sách Bài trên web, kèm tổng số còn thiếu."""
+    from .models import WebItem
+    client = get_client(session, user, client_id)
+    kinds = [kind] if kind in ("post", "product") else ["post", "product"]
+    rows = session.scalars(select(WebItem).where(WebItem.client_id == client.id, WebItem.kind.in_(kinds),
+                                                 WebItem.featured_image == "")
+                           .order_by(WebItem.kind, WebItem.modified_at.desc().nulls_last(), WebItem.id)).all()
+    return [(r.kind, str(r.wp_id)) for r in rows[:BATCH_MAX]], len(rows)
+
+
+def stage(p: MediaProject) -> tuple[str, str]:
+    """Bước hiện tại của phiếu để xem tiến độ lô: (mã, chữ). Việc AI vẽ đứng trước bước duyệt."""
+    jobs = {j.status for j in p.image_jobs}
+    if "RUNNING" in jobs:
+        return "RUNNING", "AI đang vẽ"
+    if "QUEUED" in jobs:
+        return "QUEUED", "Chờ AI vẽ"
+    if "FAILED" in jobs:
+        return "FAILED", "AI vẽ lỗi"
+    if p.replaced:
+        return "ON_WEB", "Đã lên web"
+    if p.status == "DRAFT" and not previews(p):
+        return "NO_PREVIEW", "Chưa có ảnh"
+    return p.status, MEDIA_STATUSES[p.status]
+
+
+BATCH_STAGES = {"QUEUED": "Chờ AI vẽ", "RUNNING": "AI đang vẽ", "FAILED": "AI vẽ lỗi", "NO_PREVIEW": "Chưa có ảnh",
+                **MEDIA_STATUSES, "ON_WEB": "Đã lên web"}
+
+
+def batch_progress(rows: list[MediaProject]) -> dict:
+    counts: dict[str, int] = {}
+    for p in rows:
+        k = stage(p)[0]
+        counts[k] = counts.get(k, 0) + 1
+    done = counts.get("ON_WEB", 0)
+    return {"total": len(rows), "counts": {k: counts[k] for k in BATCH_STAGES if k in counts},
+            "pending": counts.get("QUEUED", 0) + counts.get("RUNNING", 0), "done": done,
+            "percent": round(100 * done / len(rows)) if rows else 0}
+
+
+def batch_label(batch: str) -> str:
+    """"202611081142-ab12" → "08/11 18:42" (giờ Việt Nam)."""
+    try:
+        at = datetime.strptime(batch[:12], "%Y%m%d%H%M").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return batch
+    from datetime import timedelta
+    return (at + timedelta(hours=7)).strftime("%d/%m %H:%M")
+
+
+def recent_batches(rows: list[MediaProject], limit: int = 5) -> list[dict]:
+    """Các lô trong danh sách phiếu đang xem, lô mới trước, kèm tiến độ."""
+    groups: dict[str, list[MediaProject]] = {}
+    for p in rows:
+        if p.batch:
+            groups.setdefault(p.batch, []).append(p)
+    out = [{"batch": b, "label": batch_label(b), "client": ps[0].client, **batch_progress(ps)}
+           for b, ps in sorted(groups.items(), reverse=True)]
+    return out[:limit]
+
+
+BATCH_ACTIONS = {
+    "team_ok": "Nhóm duyệt",
+    "client_ok": "Ghi nhận khách đã duyệt",
+    "replace": "Thay ảnh lên web",
+    "undo": "Hoàn tác ảnh trên web",
+    "redraw": "Nhờ AI vẽ lại",
+}
+
+
+def _redraw(session: Session, user: User, project_id: int, note: str) -> None:
+    from .image_jobs import queue_project
+    p = get_project(session, user, project_id)
+    failed = [j for j in p.image_jobs if j.status == "FAILED"]
+    if not failed and (previews(p) or p.template not in ("GIU_NGUYEN", "MEO", "UU_DAI")):
+        raise BusinessError("NOT_FAILED", "phiếu không có việc AI vẽ lỗi")
+    for j in failed:
+        p.image_jobs.remove(j)
+        session.delete(j)
+    _drop_previews(session, p)
+    session.flush()
+    queue_project(session, user, project_id, note)
+
+
+def batch_action(session: Session, user: User, action: str, project_ids: list[int], note: str = "",
+                 http=None) -> tuple[int, list[str]]:
+    """Làm một bước cho nhiều phiếu: phiếu nào không hợp bước đó thì bỏ qua, ghi lý do. Trả về (số làm được, lý do bỏ)."""
+    if action not in BATCH_ACTIONS:
+        raise BusinessError("BAD_ACTION", "Không rõ bước cần làm.")
+    _owner(user)
+    ids = list(dict.fromkeys(i for i in project_ids if isinstance(i, int)))
+    if not ids:
+        raise BusinessError("NOTHING_CHOSEN", "Tick chọn ít nhất một phiếu.")
+    if action == "redraw" and queue_size(session) + len(ids) > QUEUE_MAX:
+        raise BusinessError("QUEUE_FULL", f"Hàng chờ AI vẽ đang có {queue_size(session)} việc (tối đa {QUEUE_MAX}). "
+                                          "Đợi Z2 vẽ bớt rồi làm tiếp.")
+    done, skipped = 0, []
+    for pid in ids:
+        try:
+            if action == "team_ok":
+                team_approve(session, user, pid)
+            elif action == "client_ok":
+                approve_on_behalf(session, user, pid, note)
+            elif action == "replace":
+                replace_on_web(session, user, pid, http)
+            elif action == "undo":
+                undo_replace(session, user, pid, http)
+            else:
+                _redraw(session, user, pid, note)
+            done += 1
+        except BusinessError as e:
+            if e.status == 403:
+                raise
+            session.rollback()
+            skipped.append(f"#{pid}: {e.message}")
+    return done, skipped

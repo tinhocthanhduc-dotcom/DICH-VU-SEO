@@ -20,7 +20,9 @@ from .image_views import _file, _image_response
 router = APIRouter(include_in_schema=False)
 templates.env.globals.update(WEB_SLOTS=WEB_SLOTS, MEDIA_SOURCES=MEDIA_SOURCES, MEDIA_PURPOSES=MEDIA_PURPOSES,
                              MEDIA_STATUSES=MEDIA_STATUSES, ASSET_KINDS=ASSET_KINDS, ASSET_STATUSES=ASSET_STATUSES,
-                             project_worker_note=job_svc.project_worker_note)
+                             project_worker_note=job_svc.project_worker_note, BATCH_SOURCES=studio.BATCH_SOURCES,
+                             BATCH_TEMPLATES=studio.BATCH_TEMPLATES, BATCH_MAX=studio.BATCH_MAX,
+                             BATCH_STAGES=studio.BATCH_STAGES, BATCH_ACTIONS=studio.BATCH_ACTIONS)
 
 
 def _back(url: str) -> RedirectResponse:
@@ -34,11 +36,16 @@ def _int(value) -> int | None:
 # ---------- Danh sách phiếu, tạo phiếu ----------
 
 @router.get("/xuong-anh", response_class=HTMLResponse)
-def studio_list(request: Request, khach: str = "", trang_thai: str = "", link: str = "",
-                user: User = Depends(web_user), session: Session = Depends(get_session)):
+def studio_list(request: Request, khach: str = "", trang_thai: str = "", link: str = "", lo: str = "", ok: str = "",
+                loi: str = "", user: User = Depends(web_user), session: Session = Depends(get_session)):
     clients = client_svc.list_clients(session, user)
     client_id = _int(khach)
     rows = studio.list_projects(session, user, client_id, trang_thai if trang_thai in MEDIA_STATUSES else "")
+    batches = studio.recent_batches(rows)
+    batch = None
+    if lo:
+        rows = [p for p in rows if p.batch == lo]
+        batch = {"batch": lo, "label": studio.batch_label(lo), **studio.batch_progress(rows)}
     reviews = []
     if client_id:
         client_svc.get_client(session, user, client_id)
@@ -47,7 +54,9 @@ def studio_list(request: Request, khach: str = "", trang_thai: str = "", link: s
                    if any(p.status == "CLIENT_REVIEW" for p in r.projects)]
     base = str(request.base_url).rstrip("/")
     return render(request, "studio_list.jinja", user, clients=clients, rows=Page(request, rows, 30), client_id=client_id,
-                  status=trang_thai, reviews=reviews, base=base, new_link=link)
+                  status=trang_thai, reviews=reviews, base=base, new_link=link, batch=batch, batches=batches,
+                  stage=studio.stage, message=ok, error=loi,
+                  QUEUE_MAX=studio.QUEUE_MAX, queue=studio.queue_size(session))
 
 
 @router.get("/xuong-anh/moi", response_class=HTMLResponse)
@@ -114,22 +123,63 @@ async def studio_batch_preview(request: Request, user: User = Depends(web_user),
     return _back(f"/xuong-anh?khach={client_id}")
 
 
+def _summary(what: str, done: int, skipped: list[str]) -> str:
+    text = f"{what}: xong {done} phiếu."
+    if skipped:
+        text += f" Bỏ qua {len(skipped)}: " + "; ".join(skipped[:8]) + (" …" if len(skipped) > 8 else "")
+    return text[:1500]
+
+
 @router.post("/xuong-anh/gui-khach")
 async def studio_send(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    """Các nút dưới danh sách phiếu: duyệt, ghi nhận khách duyệt, thay / hoàn tác trên web, vẽ lại, gửi link khách."""
     form = await checked_form(request)
     client_id = _int(form.get("client_id")) or 0
-    if form.get("action") == "team_ok":
-        for pid in form.getlist("ids"):
-            if str(pid).isdigit():
-                try:
-                    studio.team_approve(session, user, int(pid))
-                except BusinessError as e:
-                    if e.status != 400:
-                        raise
-                    session.rollback()
-        return _back(f"/xuong-anh?khach={client_id}")
-    review = studio.send_to_client(session, user, client_id, [int(x) for x in form.getlist("ids") if str(x).isdigit()])
-    return _back(f"/xuong-anh?khach={client_id}&link={review.token}")
+    ids = [int(x) for x in form.getlist("ids") if str(x).isdigit()]
+    keep = {"khach": client_id or "", "lo": str(form.get("lo", ""))}
+    action = str(form.get("action", "send"))
+    if action in studio.BATCH_ACTIONS:
+        try:
+            done, skipped = studio.batch_action(session, user, action, ids, str(form.get("note", "")))
+        except BusinessError as e:
+            if e.status != 400:
+                raise
+            session.rollback()
+            return _back("/xuong-anh?" + urlencode(keep | {"loi": e.message}))
+        return _back("/xuong-anh?" + urlencode(keep | {"ok": _summary(studio.BATCH_ACTIONS[action], done, skipped)}))
+    review = studio.send_to_client(session, user, client_id, ids)
+    return _back("/xuong-anh?" + urlencode(keep | {"link": review.token}))
+
+
+@router.post("/xuong-anh/hang-loat")
+async def studio_batch_web(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    """Từ danh sách Bài trên web: tick nhiều bài (hoặc tất cả bài thiếu ảnh đại diện), tạo một lô phiếu."""
+    form = await checked_form(request)
+    client_id = _int(form.get("client_id")) or 0
+    back = f"/khach-hang/{client_id}/tren-web?"
+    keep = {k: str(form.get(k, "")) for k in ("loai", "thieu") if form.get(k)}
+    more = 0
+    try:
+        if form.get("tat_ca_thieu"):
+            picks, total = studio.picks_missing_featured(session, user, client_id, str(form.get("loai", "")))
+            more = total - len(picks)
+        else:
+            picks = [tuple(str(v).split(":", 1)) for v in form.getlist("ids") if ":" in str(v)]
+        batch, made, skipped = studio.create_batch_from_web(session, user, client_id, picks, str(form.get("nguon", "")),
+                                                            str(form.get("mau", "")), str(form.get("note", "")))
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _back(back + urlencode(keep | {"loi": e.message}))
+    text = f"Đã tạo lô {len(made)} phiếu ({studio.BATCH_SOURCES[str(form.get('nguon'))].lower()})."
+    if skipped:
+        text += f" Bỏ qua {len(skipped)}: " + "; ".join(skipped[:8]) + (" …" if len(skipped) > 8 else "")
+    if more > 0:
+        text += f" Còn {more} bài thiếu ảnh đại diện, làm ở lô sau."
+    if not made:
+        return _back(back + urlencode(keep | {"loi": text[:1500]}))
+    return _back("/xuong-anh?" + urlencode({"khach": client_id, "lo": batch, "ok": text[:1500]}))
 
 
 # ---------- Ảnh đang có trên web ----------

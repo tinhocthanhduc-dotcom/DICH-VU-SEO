@@ -36,17 +36,25 @@
 {% endif %}
 
 <nav class="tabs">
-  <a href="?" class="{{ 'on' if not loai }}">Tất cả ({{ counts.values() | sum }})</a>
-  {% for k, v in counts.items() %}<a href="?loai={{ k }}" class="{{ 'on' if loai == k }}">{{ WEB_KINDS[k] }} ({{ v }})</a>{% endfor %}
+  <a href="?{{ 'thieu=1' if thieu }}" class="{{ 'on' if not loai }}">Tất cả ({{ counts.values() | sum }})</a>
+  {% for k, v in counts.items() %}<a href="?loai={{ k }}{{ '&thieu=1' if thieu }}" class="{{ 'on' if loai == k }}">{{ WEB_KINDS[k] }} ({{ v }})</a>{% endfor %}
+  {% if thieu %}<a href="?{{ 'loai=' ~ loai if loai }}" class="on">Chỉ bài thiếu ảnh đại diện ({{ missing }}) ✕</a>
+  {% else %}<a href="?thieu=1{{ '&loai=' ~ loai if loai }}">Chỉ bài thiếu ảnh đại diện ({{ missing or 0 }})</a>{% endif %}
 </nav>
 {% if rows %}
+<form method="post" action="/xuong-anh/hang-loat" id="lam-hang-loat">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="client_id" value="{{ client.id }}">
+{% if loai %}<input type="hidden" name="loai" value="{{ loai }}">{% endif %}
+{% if thieu %}<input type="hidden" name="thieu" value="1">{% endif %}
 <div class="table-wrap">
 <table class="web-list">
-  <colgroup><col class="c-img"><col><col class="c-kind"><col class="c-pics"><col class="c-date"><col class="c-act"></colgroup>
-  <thead><tr><th></th><th>Tiêu đề</th><th class="c-hide">Loại</th><th class="c-hide">Ảnh</th><th class="c-hide">Sửa lúc</th><th></th></tr></thead>
+  <colgroup><col class="c-chk"><col class="c-img"><col><col class="c-kind"><col class="c-pics"><col class="c-date"><col class="c-act"></colgroup>
+  <thead><tr><th><input type="checkbox" title="Chọn cả trang" onclick="for (const b of document.querySelectorAll('#lam-hang-loat input[name=ids]')) b.checked = this.checked"></th><th></th><th>Tiêu đề</th><th class="c-hide">Loại</th><th class="c-hide">Ảnh</th><th class="c-hide">Sửa lúc</th><th></th></tr></thead>
   <tbody>
   {% for r in rows %}
     <tr>
+      <td>{% if r.kind in ('post', 'product') %}<input type="checkbox" name="ids" value="{{ r.kind }}:{{ r.wp_id }}">{% endif %}</td>
       <td>{% if r.featured_image %}<a href="{{ r.featured_image }}" target="_blank" rel="noopener"><img class="thumb" width="28" height="28" style="width:28px;height:28px;object-fit:cover" src="{{ r.featured_image }}" alt="" loading="lazy" referrerpolicy="no-referrer"></a>{% else %}<span class="thumb no-img" title="Chưa có ảnh đại diện">—</span>{% endif %}</td>
       <td title="{{ r.title }}"><a href="{{ r.link }}" target="_blank" rel="noopener">{{ r.title }}</a></td>
       <td class="c-hide">{{ WEB_KINDS[r.kind] }}</td>
@@ -59,5 +67,27 @@
 </table>
 </div>
 {% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
+<section class="card batch-panel">
+  <h2>Làm ảnh đại diện hàng loạt</h2>
+  <p class="muted">Tick các bài / sản phẩm ở trên (mỗi lô tối đa {{ BATCH_MAX }}), hoặc bấm chọn tất cả bài thiếu ảnh đại diện.
+    Mỗi bài thành một phiếu trong Xưởng ảnh, cùng một lô để xem tiến độ. AI trên Z2 vẽ lần lượt, vẽ xong tự ghép thử.
+    Ảnh vẫn duyệt 2 lớp (nhóm rồi khách) rồi mới thay lên web, và hoàn tác được.</p>
+  <div class="filters wrap">
+    <label>Nguồn ảnh
+      <select name="nguon">{% for k, v in BATCH_SOURCES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+    <label>Mẫu
+      <select name="mau">
+        <option value="">Tự chọn (AI: giữ nguyên ảnh; làm lại: bài viết mẫu Mẹo, sản phẩm mẫu Chỉ logo)</option>
+        {% for k in ['GIU_NGUYEN', 'MEO', 'UU_DAI', 'CHI_LOGO', 'SAN_PHAM'] %}<option value="{{ k }}">{{ IMAGE_TEMPLATES[k][0] }}{% if k not in BATCH_TEMPLATES['LAM_LAI'] %} (chỉ AI vẽ){% elif k not in BATCH_TEMPLATES['AI'] %} (chỉ làm lại){% endif %}</option>{% endfor %}
+      </select></label>
+    <label style="flex:1">Dặn AI thêm (không bắt buộc)
+      <input name="note" maxlength="300" placeholder="vd: máy in văn phòng, tông sáng"></label>
+  </div>
+  <div class="actions wrap" style="margin-top:10px">
+    <button>Làm ảnh cho các bài đã tick</button>
+    {% if missing %}<button name="tat_ca_thieu" value="1" class="secondary-btn">Chọn tất cả {{ missing }} bài thiếu ảnh đại diện{% if missing > BATCH_MAX %} ({{ BATCH_MAX }} bài đầu){% endif %}</button>{% endif %}
+  </div>
+</section>
+</form>
 {% else %}<p class="muted">Chưa có bài nào. Bấm "Lấy bài từ web".</p>{% endif %}
 {% endblock %}
