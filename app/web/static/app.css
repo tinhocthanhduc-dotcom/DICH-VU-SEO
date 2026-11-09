@@ -300,6 +300,17 @@ main:has(.ed) { max-width: 1440px; }
   .ed-save { justify-content: flex-start; }
 }
 
+/* Trang tổng quan khách */
+.ov-steps li { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.ov-steps li:last-child { border-bottom: 0; }
+.ov-steps li > div { flex: 1 1 auto; min-width: 0; }
+.ov-mark { flex: 0 0 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; background: var(--line); }
+.ov-steps li.done .ov-mark { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+.ov-steps li.need .ov-mark { background: color-mix(in srgb, var(--error) 16%, transparent); color: var(--error); }
+.ov-steps .button { flex: 0 0 auto; }
+h3.ov-group { font-size: 1rem; margin: 14px 0 4px; }
+.tag.ov-who-me { background: #fef0c7; color: #93370d; }
+@media (max-width: 600px) { .ov-steps li { flex-wrap: wrap; } .ov-steps .button { margin-left: 38px; } }
 /* ---------- Ảnh của sản phẩm / bài trên web (/xuong-anh/web/…) + hộp chọn ảnh ---------- */
 main:has(.wi) { max-width: 1320px; }
 .wi-intro { margin-top: 0; }

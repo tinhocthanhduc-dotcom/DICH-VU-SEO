@@ -7,6 +7,58 @@
   {% if user.is_owner %}<a class="button secondary" href="/khach-hang/{{ client.id }}/sua">Sửa thông tin</a>{% endif %}
 </div>
 
+{% set miss = ov.setup_missing %}
+<section class="card{{ ' warn-box' if miss }}" id="thiet-lap">
+  <h2>Thiết lập {% if miss %}<span class="error">· còn thiếu {{ miss | length }} mục bắt buộc</span>{% else %}<span class="ok">· đủ để chạy</span>{% endif %}</h2>
+  <ul class="plain ov-steps">
+  {% for s in ov.setup %}
+    <li class="{{ 'done' if s.done else ('need' if s.required else 'opt') }}">
+      <span class="ov-mark">{{ '✓' if s.done else ('!' if s.required else '○') }}</span>
+      <div><b>{{ s.label }}</b>{% if not s.required %} <span class="muted">(nên có)</span>{% endif %}
+        <div class="muted">{{ s.detail }}</div></div>
+      {% if not s.done %}<a class="button {{ '' if s.required else 'secondary' }}" href="{{ s.url }}">{{ s.action }}</a>{% endif %}
+    </li>
+  {% endfor %}
+  </ul>
+</section>
+
+<section class="card" id="dang-cho">
+  <div class="head">
+    <h2>Đang chờ {% if ov.waiting_total %}({{ ov.waiting_total }}){% endif %}</h2>
+    <a class="button secondary" href="/khach-hang/{{ client.id }}/lich">Mở lịch nội dung</a>
+  </div>
+  {% if ov.groups %}
+  {% for g in ov.groups %}
+    <h3 class="ov-group">{{ g.label }} ({{ g.n }}) <span class="tag ov-who-{{ 'me' if g.who == 'anh' else 'other' }}">{{ 'Việc của mình' if g.who == 'anh' else ('Chờ khách' if g.who == 'khách' else 'Máy tự làm') }}</span></h3>
+    {% if g.url %}
+      <p><a href="{{ g.url }}">Mở {{ g.n }} phiếu ảnh để duyệt</a></p>
+    {% else %}
+    <ul class="plain">
+      {% for it, step in g.items[:5] %}
+      <li><a href="/bai/{{ it.id }}">{{ it.title }}</a>
+        <span class="muted">· {{ CHANNELS[it.channel] }}{% if it.planned_date %} · ngày đăng {{ it.planned_date.strftime('%d/%m') }}{% endif %}</span>
+        <div class="muted">→ {{ step }}</div></li>
+      {% endfor %}
+      {% if g.items | length > 5 %}<li class="muted">và {{ g.items | length - 5 }} bài khác trong <a href="/khach-hang/{{ client.id }}/lich">Lịch nội dung</a></li>{% endif %}
+    </ul>
+    {% endif %}
+  {% endfor %}
+  {% else %}
+  <p class="muted">Không có bài nào đang chờ.{% if not miss %} Thêm bài ở <a href="/khach-hang/{{ client.id }}/lich">Lịch nội dung</a> hoặc chọn thêm <a href="/khach-hang/{{ client.id }}/tu-khoa">từ khóa</a>.{% endif %}</p>
+  {% endif %}
+</section>
+
+{% set m = ov.month %}
+<section class="card" id="thang-nay">
+  <h2>Tháng {{ m.first.strftime('%m/%Y') }}</h2>
+  <dl class="info">
+    <dt>Đã đăng hoặc đã hẹn</dt><dd>{{ m.published }}{% if m.target %} / {{ m.target }} bài mục tiêu{% endif %}</dd>
+    <dt>Bài web đã xếp lịch</dt><dd>{{ m.planned }}{% if m.missing %} · <span class="error">còn thiếu {{ m.missing }} bài so với {{ client.weekly_posts }} bài/tuần</span>{% elif m.target %} · <span class="ok">đủ theo mục tiêu</span>{% endif %}</dd>
+    {% if not m.target %}<dt>Mục tiêu</dt><dd class="muted">Chưa đặt số bài mỗi tuần nên chưa tính được còn thiếu bao nhiêu.</dd>{% endif %}
+    <dt>Báo cáo tháng trước</dt><dd>{% if m.report_due %}<a class="error" href="/khach-hang/{{ client.id }}/bao-cao">Chưa gửi khách, mở để gửi</a>{% elif client.gsc_site or client.ga4_property %}<span class="ok">Đã gửi hoặc chưa tới hạn</span>{% else %}<span class="muted">Chưa nối số liệu Google</span>{% endif %}</dd>
+  </dl>
+</section>
+
 <section class="card">
   <h2>Thông tin</h2>
   <dl class="info">

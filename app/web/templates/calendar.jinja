@@ -35,7 +35,7 @@
 {% macro rows_table(items) %}
 <div class="table-wrap">
 <table>
-  <thead><tr><th>Ngày</th><th>Bài</th><th>Kênh</th><th>Trạng thái</th></tr></thead>
+  <thead><tr><th>Ngày</th><th>Bài</th><th>Kênh</th><th>Trạng thái</th><th>Việc tiếp theo</th></tr></thead>
   <tbody>
   {% for it in items %}
     <tr>
@@ -43,6 +43,7 @@
       <td><a href="/bai/{{ it.id }}">{{ it.title }}</a>{% if it.keyword %}<div class="muted">Từ khóa: {{ it.keyword.keyword }}</div>{% endif %}</td>
       <td>{{ CHANNELS[it.channel] }}</td>
       <td><span class="tag st-{{ it.status | lower }}">{{ CONTENT_STATUSES[it.status] }}</span></td>
+      <td class="muted">{{ steps.get(it.id, '') }}</td>
     </tr>
   {% endfor %}
   </tbody>

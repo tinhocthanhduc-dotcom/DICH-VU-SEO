@@ -9,7 +9,7 @@ from .. import clients as client_svc
 from .. import content as content_svc
 from .. import keywords as keyword_svc
 from .. import inline_images, internal_links, markdown
-from .. import planner, web_index
+from .. import overview, planner, web_index
 from ..db import get_session
 from ..errors import BusinessError
 from ..web_publish import today_vn
@@ -120,8 +120,11 @@ def calendar(request: Request, client_id: int, thang: str = "", user: User = Dep
     counts = {}
     for it in planned:
         counts[it.status] = counts.get(it.status, 0) + 1
+    today = today_vn()
+    sent = overview.sent_dates(session, list(planned) + list(unplanned))
+    steps = {i.id: overview.next_step(i, today, sent.get(i.id)) for i in list(planned) + list(unplanned)}
     return render(request, "calendar.jinja", user, client=client, first=first, planned=planned, unplanned=Page(request, unplanned),
-                  prev_m=prev_m, next_m=next_m, counts=counts, today=date.today(),
+                  prev_m=prev_m, next_m=next_m, counts=counts, today=today, steps=steps,
                   keywords=keyword_svc.choices(session, client.id))
 
 
