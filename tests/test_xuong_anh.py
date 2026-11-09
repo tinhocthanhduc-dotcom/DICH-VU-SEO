@@ -438,3 +438,31 @@ def test_trang_anh_tren_web_co_nut_them_va_thay(browser, db, owner, khach, monke
     web.post["featured_media"] = 40
     r = browser.submit("/xuong-anh/web/tao", form, page=page)
     assert r.status_code == 400 and "Thay bằng ảnh khác" in r.text
+
+
+def test_hop_chon_thu_vien_bo_trung_uu_tien_cung_san_pham(browser, db, owner, khach, monkeypatch):
+    web = FakeWeb()
+    http = httpx.Client(transport=httpx.MockTransport(web))
+    real = studio.wordpress_for
+    monkeypatch.setattr(studio, "wordpress_for", lambda s, cid, h=None: real(s, cid, http))
+    khac = studio.save_raw(db, khach.id, "x", _jpeg(color=(10, 120, 10)), "ảnh", "Cửa hàng Bình Tân")
+    db.commit()
+    # Bấm "Làm lại ảnh này" 3 lần trên cùng một ảnh: Thư viện chỉ giữ 1 ảnh gốc, không lưu trùng.
+    made = [studio.create_from_web(db, owner, khach.id, "PRODUCT", "5", "FEATURED", "https://tiema.vn/u/dai-dien.jpg",
+                                   http=http) for _ in range(3)]
+    db.commit()
+    assert len({p.photo1 for p in made}) == 1
+    # Ảnh trùng lưu từ trước (cùng file) vẫn chỉ hiện 1 lần, ảnh của sản phẩm này lên đầu.
+    dup = studio.save_raw(db, khach.id, "x", _jpeg(color=(10, 120, 10)), "ảnh", "Cửa hàng Bình Tân")
+    db.commit()
+    rows = studio.pick_choices(db, khach.id, "PRODUCT", "5", "Máy in Brother HL-L2321D")
+    ids = [r["a"].id for r in rows]
+    assert rows[0]["same"] and rows[0]["a"].file == made[0].photo1
+    assert (khac.id in ids) != (dup.id in ids) and next(r for r in rows if not r["same"])["dups"] == 1
+
+    browser.login("tuan")
+    text = browser.get(f"/xuong-anh/web/PRODUCT/5?khach={khach.id}").text
+    assert 'id="pick"' in text and "Chọn từ Thư viện" in text and "Của sản phẩm này" in text
+    assert f'/media/{rows[0]["a"].id}/nho' in text and "Tải ảnh lên từ máy" in text and "Nhờ AI vẽ" in text
+    r = browser.get(f'/media/{rows[0]["a"].id}/nho')
+    assert r.status_code == 200 and max(Image.open(io.BytesIO(r.content)).size) <= images.THUMB_SIDE

@@ -50,8 +50,13 @@ kèm phiếu đã làm cho từng ảnh.
    đúng chỗ đó, không đụng ảnh khác. Ảnh cũ vẫn nằm trong thư viện WordPress; bấm **Hoàn tác** để đặt lại.
 
 **Thay bằng ảnh khác** (ở mỗi ảnh) và **Thêm ảnh** (ảnh đại diện khi đang trống; album sản phẩm thì luôn thêm được,
-sau khi đã có ảnh đại diện): chọn nguồn ảnh ngay tại chỗ:
-- **Tải ảnh lên từ máy**, hoặc **Chọn từ Thư viện** (tư liệu gốc và thành phẩm đã duyệt): app ghép thử luôn.
+sau khi đã có ảnh đại diện): mở hộp chọn ảnh rộng gần cả màn hình, có 4 thẻ:
+- **Chọn từ Thư viện** (tư liệu gốc và thành phẩm đã duyệt): lưới ảnh to, ô tìm (gõ không dấu cũng được), lọc
+  **Của sản phẩm này** (ảnh từ phiếu của chính sản phẩm / bài, hoặc mang tên nó; mặc định khi có) / Tất cả / Tư liệu
+  gốc / Thành phẩm, mỗi trang 24 ảnh. Ảnh trùng (cùng một file lưu nhiều lần) chỉ hiện 1, ghi "gộp n bản". Bấm ảnh để
+  chọn (bấm đúp là tạo phiếu luôn). Lưới dùng ảnh thu nhỏ `/media/<id>/nho` (480px, làm một lần, để cạnh ảnh gốc).
+  Bấm "Làm lại ảnh này" nhiều lần không còn lưu thêm bản trùng vào Thư viện.
+- **Tải ảnh lên từ máy** (bấm hoặc kéo thả, xem trước ảnh): app ghép thử luôn.
 - **Nhờ AI vẽ**: giao Codex trên Z2 vẽ ảnh không chữ (2–5 phút), vẽ xong tự ghép thử.
 - **Chọn ảnh sau**: mở phiếu trống, chọn ảnh ở bước 4.
 

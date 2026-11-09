@@ -8,8 +8,10 @@ Quy trình một phiếu (Đợt A: máy làm hết phần lặp lại, xem stud
    đổi mẫu / cỡ (cỡ có sẵn theo chỗ đăng hoặc tùy chỉnh) hoặc bảo AI làm lại.
 4. Khách ngoài: Nhóm duyệt → gửi khách một link gộp nhiều phiếu. Khách duyệt thì ảnh vào Thư viện (Sẵn dùng).
 """
+import hashlib
 import re
 import secrets
+from collections import Counter
 from datetime import date, datetime, timezone
 
 from sqlalchemy import event, func, select
@@ -19,8 +21,8 @@ from . import audit, markdown
 from .clients import get_client, plain
 from .content import get_item, wordpress_for
 from .errors import BusinessError
-from .images import (NO_TEXT, TEMPLATES, _clean, _design, _load, _remove, _save, check_text, custom_size, save_photo,
-                     size_dims, size_name)
+from .images import (NO_TEXT, TEMPLATES, _clean, _design, _load, _remove, _save, check_text, custom_size, path_of,
+                     save_photo, size_dims, size_name)
 from .image_render import render
 from .image_specs import parse_specs, specs_from_product
 from .models import (MEDIA_PURPOSES, MEDIA_SOURCES, MEDIA_STATUSES, WEB_SLOTS, BrandProfile, ContentItem, MediaAsset,
@@ -206,8 +208,27 @@ def _raw_asset(session: Session, client_id: int, asset_id: int) -> MediaAsset:
     return a
 
 
-def save_raw(session: Session, client_id: int, actor: str, data: bytes, label: str, title: str = "") -> MediaAsset:
+def _same_file(a: str, b: str) -> bool:
+    try:
+        pa, pb = path_of(a), path_of(b)
+        return pa.stat().st_size == pb.stat().st_size and pa.read_bytes() == pb.read_bytes()
+    except (OSError, BusinessError):
+        return False
+
+
+def save_raw(session: Session, client_id: int, actor: str, data: bytes, label: str, title: str = "",
+             reuse: bool = False) -> MediaAsset:
+    """Lưu ảnh gốc vào Thư viện. `reuse`: ảnh y hệt đã có (vd. bấm "Làm lại ảnh này" nhiều lần) thì dùng lại."""
     rel = save_photo(client_id, data, label)
+    if reuse:
+        with session.no_autoflush:
+            olds = session.scalars(select(MediaAsset).where(
+                MediaAsset.client_id == client_id, MediaAsset.kind == "GOC", MediaAsset.status == "READY",
+                MediaAsset.parent_id.is_(None)).order_by(MediaAsset.id.desc()).limit(300)).all()
+        for old in olds:
+            if _same_file(old.file, rel):
+                _remove(rel)
+                return old
     a = MediaAsset(client_id=client_id, kind="GOC", file=rel, headline=title[:200],
                    description=(title or "Ảnh chụp tải lên")[:500], tags=[], status="READY", created_by=actor)
     session.add(a)
@@ -510,6 +531,65 @@ def raw_choices(session: Session, client_id: int) -> list[MediaAsset]:
                            .order_by(MediaAsset.id.desc()).limit(60)).all()
 
 
+PICK_LIMIT = 600
+
+
+def _head_tail(rel: str) -> bytes:
+    try:
+        with open(path_of(rel), "rb") as f:
+            head = f.read(8192)
+            f.seek(max(f.seek(0, 2) - 8192, 0))
+            return hashlib.sha1(head + f.read(8192)).digest()
+    except (OSError, BusinessError):
+        return rel.encode()
+
+
+def pick_choices(session: Session, client_id: int, kind: str = "", item_id: str = "",
+                 name: str = "") -> list[dict]:
+    """Ảnh cho hộp chọn Thư viện ở trang ảnh trên web.
+
+    Bỏ ảnh trùng (cùng một file ảnh lưu nhiều lần: cùng dung lượng và cùng đầu, đuôi file), ảnh của chính sản phẩm / bài này
+    lên đầu: ảnh từ phiếu làm cho nó, hoặc tên nó có trong tiêu đề, mô tả ảnh. Mỗi dòng {a, same, dups, size}.
+    """
+    rows = session.scalars(select(MediaAsset).where(MediaAsset.client_id == client_id,
+                                                    MediaAsset.kind.in_(["GOC", "ANH"]),
+                                                    MediaAsset.status == "READY")
+                           .order_by(MediaAsset.id.desc()).limit(PICK_LIMIT)).all()
+    mine = set()
+    if item_id:
+        mine = set(session.scalars(select(MediaProject.id).where(
+            MediaProject.client_id == client_id,
+            ((MediaProject.target_kind == kind) & (MediaProject.target_id == str(item_id)))
+            | ((MediaProject.source_ref == str(item_id))
+               & (MediaProject.source_type == ("SAN_PHAM" if kind == "PRODUCT" else "BAI_WEB"))))))
+    needle = plain(name or "").strip()
+    out, seen = [], {}
+    for a in rows:
+        try:
+            nbytes = path_of(a.file).stat().st_size
+        except (OSError, BusinessError):
+            continue  # file ảnh không còn trên máy chủ
+        same = bool(a.project_id in mine or (needle and len(needle) >= 6
+                                             and needle in plain(f"{a.headline} {a.description}")))
+        out.append({"a": a, "same": same, "dups": 0, "key": nbytes})
+    sizes = Counter(r["key"] for r in out)
+    for r in out:  # cùng dung lượng: so thêm đầu + đuôi file cho chắc (chỉ đọc 16 KB mỗi ảnh)
+        if sizes[r["key"]] > 1:
+            r["key"] = (r["key"], _head_tail(r["a"].file))
+    out.sort(key=lambda r: (not r["same"], -r["a"].id))
+    kept = []
+    for r in out:
+        first = seen.get(r["key"])
+        if first is not None:
+            first["dups"] += 1
+            first["same"] = first["same"] or r["same"]
+            continue
+        seen[r["key"]] = r
+        kept.append(r)
+    kept.sort(key=lambda r: (not r["same"], -r["a"].id))
+    return kept
+
+
 def get_asset(session: Session, user: User, asset_id: int) -> MediaAsset:
     a = session.get(MediaAsset, asset_id)
     if a is None:
@@ -663,7 +743,7 @@ def create_from_web(session: Session, user: User, client_id: int, kind: str, ite
             try:
                 wp = wordpress_for(session, client_id, http)
                 p.photo1 = save_raw(session, client_id, user.full_name, wp.fetch_image(target["src"]), "ảnh trên web",
-                                    f"{WEB_SLOTS[slot]} của {data['name']}"[:200]).file
+                                    f"{WEB_SLOTS[slot]} của {data['name']}"[:200], reuse=True).file
             except BusinessError as e:
                 _log(p, user.full_name, "Không tải được ảnh cũ trên web", e.message)
             _log(p, user.full_name, f"Làm lại {what}")

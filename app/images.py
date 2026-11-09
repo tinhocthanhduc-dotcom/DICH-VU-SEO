@@ -164,6 +164,31 @@ def save_photo(client_id: int, data: bytes, label: str = "ảnh") -> str:
     return _save(img, client_id, "goc")
 
 
+THUMB_SIDE = 480
+
+
+def thumb(rel: str) -> str:
+    """Ảnh thu nhỏ (cạnh dài 480px) để hiện lưới chọn ảnh cho nhanh; làm một lần rồi để sẵn cạnh ảnh gốc."""
+    small = rel.rsplit(".", 1)[0] + "-nho.jpg"
+    p = path_of(small)
+    if p.exists():
+        return small
+    src = path_of(rel)
+    if not src.exists():
+        return rel
+    try:
+        with Image.open(src) as im:
+            im.draft("RGB", (THUMB_SIDE * 2, THUMB_SIDE * 2))
+            im = im.convert("RGBA")
+            im.thumbnail((THUMB_SIDE, THUMB_SIDE), Image.LANCZOS)
+            bg = Image.new("RGB", im.size, (255, 255, 255))
+            bg.paste(im, mask=im)
+            bg.save(p, "JPEG", quality=82, optimize=True)
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return rel
+    return small
+
+
 def _load(rel: str) -> Image.Image | None:
     if not rel:
         return None

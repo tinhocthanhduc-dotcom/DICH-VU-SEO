@@ -5,75 +5,228 @@
   <input type="hidden" name="kind" value="{{ item.kind }}"><input type="hidden" name="item_id" value="{{ item.id }}">
   <input type="hidden" name="slot" value="{{ slot }}"><input type="hidden" name="src" value="{{ src }}">
 {% endmacro %}
-{% macro pick(slot, src, mode, label) %}
-<details class="pick">
-  <summary class="button {{ 'secondary-btn' if mode == 'THAY' }}">{{ label }}</summary>
-  <form method="post" action="/xuong-anh/web/tao" enctype="multipart/form-data" class="pick-form">
-    {{ hidden(slot, src) }}<input type="hidden" name="mode" value="{{ mode }}">
-    <label class="check"><input type="radio" name="nguon" value="MAY" checked> Tải ảnh lên từ máy</label>
-    <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" onchange="this.form.nguon.value='MAY'">
-    <label class="check"><input type="radio" name="nguon" value="THU_VIEN"> Chọn từ Thư viện</label>
-    {% if lib %}<div class="lib-pick">{% for a in lib[:40] %}
-      <label title="#{{ a.id }} {{ (a.headline or a.description)[:80] }}"><input type="radio" name="asset_id" value="{{ a.id }}" onchange="this.form.nguon.value='THU_VIEN'"><img src="/media/{{ a.id }}" alt="" loading="lazy"></label>
-    {% endfor %}</div>{% else %}<p class="muted">Thư viện của khách chưa có ảnh.</p>{% endif %}
-    <label class="check"><input type="radio" name="nguon" value="AI"> Nhờ AI vẽ (Codex trên Z2, 2–5 phút)</label>
-    <input name="note" maxlength="300" placeholder="Dặn AI vẽ gì, ví dụ: máy in HP trắng trên bàn văn phòng" oninput="this.form.nguon.value='AI'">
-    <label class="check"><input type="radio" name="nguon" value=""> Chọn ảnh sau, ở trang phiếu</label>
-    <button>Tạo phiếu</button>
-    <p class="muted">Ảnh đặt vừa khung, không thêm chữ. Duyệt xong (nhóm rồi khách) mới đưa lên web, hoàn tác được.</p>
-  </form>
-</details>
+{% macro opener(slot, src, mode, label, title, cls='') %}
+  <button type="button" class="pk-open {{ cls }}" data-slot="{{ slot }}" data-src="{{ src }}" data-mode="{{ mode }}"
+          data-title="{{ title }}">{{ label }}</button>
 {% endmacro %}
 {% block content %}
-<style>
-  .pick { display: inline-block; margin-top: .4rem; }
-  .pick > summary { list-style: none; cursor: pointer; display: inline-block; }
-  .pick > summary::-webkit-details-marker { display: none; }
-  .pick-form { display: grid; gap: .35rem; margin-top: .5rem; padding: .75rem; border: 1px solid var(--line); border-radius: 8px; max-width: 420px; background: #fff; }
-  .lib-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; max-height: 220px; overflow: auto; }
-  .lib-pick label { position: relative; display: block; }
-  .lib-pick input { position: absolute; top: 4px; left: 4px; }
-  .lib-pick img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; border: 1px solid var(--line); }
-  .web-actions { display: flex; flex-wrap: wrap; gap: .4rem; align-items: flex-start; }
-</style>
+<div class="wi">
 <p class="crumb"><a href="/xuong-anh?khach={{ client.id }}">Xưởng ảnh</a> › {{ client.code }} {{ client.name }} › {{ WEB_KINDS[item.kind] }} trên web</p>
 <div class="head">
   <h1>{{ item.name }}</h1>
   {% if item.url %}<a class="button secondary" href="{{ item.url }}" target="_blank" rel="noopener">Mở trên web</a>{% endif %}
 </div>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
-<p class="muted">Mọi ảnh của {{ WEB_KINDS[item.kind] | lower }} này trên web. "Làm lại ảnh này": ghép ảnh cũ theo khung thương hiệu. "Thay bằng ảnh khác" và "Thêm ảnh": lấy ảnh từ máy, từ Thư viện, hoặc nhờ AI vẽ. Duyệt xong (nhóm rồi khách) mới đưa lên đúng chỗ, hoàn tác được.</p>
+<p class="muted wi-intro"><b>Làm lại ảnh này</b>: ghép ảnh cũ vào khung thương hiệu. <b>Thay bằng ảnh khác</b> / <b>Thêm ảnh</b>: chọn ảnh trong Thư viện, tải ảnh từ máy, hoặc nhờ AI vẽ. Duyệt xong (nhóm rồi khách) mới đưa lên đúng chỗ, hoàn tác được.</p>
 
 {% for slot, label in WEB_SLOTS.items() %}
 {% set imgs = item.images | selectattr('slot', 'equalto', slot) | list %}
 {% if imgs or slot != 'GALLERY' or item.kind == 'PRODUCT' %}
-<section class="card">
-  <h2>{{ label }} <span class="muted">({{ imgs | length }})</span></h2>
+{% set add_label = 'Thêm ảnh đại diện' if slot == 'FEATURED' else 'Thêm ảnh vào album' %}
+<section class="card wi-slot">
+  <div class="wi-slot-head">
+    <h2>{{ label }} <span class="muted">({{ imgs | length }})</span></h2>
+    {% if item.can_add[slot] %}{{ opener(slot, '', 'THEM', '+ ' ~ add_label, add_label) }}{% endif %}
+  </div>
   {% if imgs %}
-  <div class="img-grid">{% for im in imgs %}
-    <figure>
-      <a href="{{ im.src }}" target="_blank" rel="noopener"><img src="{{ im.src }}" alt="{{ im.alt }}" loading="lazy" referrerpolicy="no-referrer"></a>
+  <div class="wi-grid">{% for im in imgs %}
+    <figure class="wi-card">
+      <a class="wi-thumb" href="{{ im.src }}" target="_blank" rel="noopener" title="Xem ảnh lớn"><img src="{{ im.src }}" alt="{{ im.alt }}" loading="lazy" referrerpolicy="no-referrer"></a>
       <figcaption>
-        {% if im.alt %}<span class="muted">{{ im.alt[:80] }}</span><br>{% endif %}
+        {% if im.alt %}<div class="wi-alt" title="{{ im.alt }}">{{ im.alt }}</div>{% endif %}
         {% for p in im.projects[:3] %}
-          <a href="/xuong-anh/{{ p.id }}">Phiếu #{{ p.id }}</a>: {{ 'Đã thay lên web' if p.replaced else MEDIA_STATUSES[p.status] }}<br>
+          <div class="wi-job"><a href="/xuong-anh/{{ p.id }}">Phiếu #{{ p.id }}</a> <span class="pill">{{ 'Đã thay lên web' if p.replaced else MEDIA_STATUSES[p.status] }}</span></div>
         {% endfor %}
-        <div class="web-actions">
+        <div class="wi-actions">
           <form method="post" action="/xuong-anh/web/tao">{{ hidden(slot, im.src) }}<button class="secondary-btn">Làm lại ảnh này</button></form>
-          {{ pick(slot, im.src, 'THAY', 'Thay bằng ảnh khác') }}
+          {{ opener(slot, im.src, 'THAY', 'Thay bằng ảnh khác', 'Thay ' ~ label | lower) }}
         </div>
       </figcaption>
     </figure>
   {% endfor %}</div>
   {% else %}<p class="muted">Chưa có ảnh.</p>{% endif %}
   {% for p in item.adding[slot] %}
-    <p><a href="/xuong-anh/{{ p.id }}">Phiếu #{{ p.id }}</a> thêm {{ label | lower }}: {{ MEDIA_STATUSES[p.status] }}</p>
+    <p class="wi-job"><a href="/xuong-anh/{{ p.id }}">Phiếu #{{ p.id }}</a> thêm {{ label | lower }}: <span class="pill">{{ MEDIA_STATUSES[p.status] }}</span></p>
   {% endfor %}
-  {% if item.can_add[slot] %}
-    {{ pick(slot, '', 'THEM', 'Thêm ảnh đại diện' if slot == 'FEATURED' else 'Thêm ảnh vào album') }}
-  {% elif slot == 'GALLERY' and not imgs %}<p class="muted">Thêm ảnh đại diện trước rồi mới thêm ảnh album.</p>
-  {% endif %}
+  {% if not item.can_add[slot] and slot == 'GALLERY' and not imgs %}<p class="muted">Thêm ảnh đại diện trước rồi mới thêm ảnh album.</p>{% endif %}
 </section>
 {% endif %}
 {% endfor %}
+</div>
+
+<dialog id="pick" class="pk" aria-labelledby="pk-title">
+<form method="post" action="/xuong-anh/web/tao" enctype="multipart/form-data" id="pk-form">
+  {{ hidden('', '') }}<input type="hidden" name="mode" value="THAY"><input type="hidden" name="asset_id" value="">
+  <header class="pk-head">
+    <img id="pk-old" alt="" referrerpolicy="no-referrer" hidden>
+    <div class="pk-head-text">
+      <h2 id="pk-title">Chọn ảnh</h2>
+      <p class="muted">{{ item.name }} · ảnh đặt vừa khung, không thêm chữ.</p>
+    </div>
+    <button type="button" class="pk-close" aria-label="Đóng">×</button>
+  </header>
+  <div class="pk-tabs" role="tablist">
+    <label><input type="radio" name="nguon" value="THU_VIEN" {% if lib %}checked{% endif %}><span>Chọn từ Thư viện <small>{{ lib | length }}</small></span></label>
+    <label><input type="radio" name="nguon" value="MAY" {% if not lib %}checked{% endif %}><span>Tải ảnh lên từ máy</span></label>
+    <label><input type="radio" name="nguon" value="AI"><span>Nhờ AI vẽ</span></label>
+    <label><input type="radio" name="nguon" value=""><span>Chọn ảnh sau</span></label>
+  </div>
+  <div class="pk-body">
+    <section class="pk-pane" data-pane="THU_VIEN">
+      {% if lib %}
+      <div class="pk-tools">
+        <input type="search" id="pk-q" placeholder="Tìm theo tên máy, mô tả, nhãn…" aria-label="Tìm ảnh">
+        <div class="pk-chips" role="group" aria-label="Lọc ảnh">
+          {% if lib_same %}<button type="button" data-f="same" class="on">Của {{ WEB_KINDS[item.kind] | lower }} này <small>{{ lib_same }}</small></button>{% endif %}
+          <button type="button" data-f="all" {% if not lib_same %}class="on"{% endif %}>Tất cả <small>{{ lib | length }}</small></button>
+          <button type="button" data-f="GOC">Tư liệu gốc</button>
+          <button type="button" data-f="ANH">Thành phẩm</button>
+        </div>
+      </div>
+      <div class="pk-grid" id="pk-grid">{% for r in lib %}{% set a = r.a %}
+        <button type="button" class="pk-item" data-id="{{ a.id }}" data-kind="{{ a.kind }}" data-same="{{ 1 if r.same else 0 }}"
+                data-text="{{ a.id }} {{ a.headline }} {{ a.description }} {{ a.tags | join(' ') }}" title="{{ a.headline or a.description }}">
+          <span class="pk-img"><img data-src="/media/{{ a.id }}/nho" alt=""></span>
+          <span class="pk-cap">{{ a.headline or a.description or 'Ảnh #' ~ a.id }}</span>
+          <span class="pk-meta">#{{ a.id }} · {{ 'Gốc' if a.kind == 'GOC' else 'Thành phẩm' }}{% if a.size %} · {{ a.size | size_short }}{% endif %}{% if r.dups %} · <span title="Cùng một ảnh lưu nhiều lần, chỉ hiện 1">gộp {{ r.dups + 1 }} bản</span>{% endif %}</span>
+        </button>
+      {% endfor %}</div>
+      <p class="muted pk-empty" id="pk-empty" hidden>Không có ảnh nào khớp. Thử bỏ bớt chữ tìm, hoặc bấm “Tất cả”.</p>
+      <div class="pk-pager"><button type="button" class="secondary-btn small" id="pk-prev">‹ Trước</button><span id="pk-page" class="muted"></span><button type="button" class="secondary-btn small" id="pk-next">Sau ›</button></div>
+      {% else %}
+      <p class="muted">Thư viện của khách chưa có ảnh. Tải ảnh lên từ máy, hoặc vào <a href="/thu-vien?khach={{ client.id }}&loai=GOC">Thư viện</a> để thêm tư liệu gốc.</p>
+      {% endif %}
+    </section>
+    <section class="pk-pane" data-pane="MAY">
+      <label class="pk-drop" id="pk-drop">
+        <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" id="pk-file">
+        <img id="pk-file-img" alt="" hidden>
+        <span id="pk-file-text"><b>Bấm để chọn ảnh</b> hoặc kéo thả ảnh vào đây<br><small class="muted">JPG, PNG, WebP · tối đa 15 MB</small></span>
+      </label>
+    </section>
+    <section class="pk-pane" data-pane="AI">
+      <label>Dặn AI vẽ gì (không bắt buộc) <textarea name="note" rows="4" maxlength="300" placeholder="Ví dụ: máy in HP trắng trên bàn văn phòng sáng sủa"></textarea></label>
+      <p class="muted">Codex trên Z2 vẽ, mất 2–5 phút. Vẽ xong ảnh hiện ở trang phiếu để nhóm duyệt.</p>
+    </section>
+    <section class="pk-pane" data-pane="">
+      <p class="muted">Tạo phiếu trống, rồi chọn hoặc tải ảnh ở trang phiếu.</p>
+    </section>
+  </div>
+  <footer class="pk-foot">
+    <span class="pk-chosen" id="pk-chosen"></span>
+    <button type="button" class="secondary-btn pk-close">Hủy</button>
+    <button id="pk-go">Tạo phiếu</button>
+  </footer>
+</form>
+</dialog>
+
+<script>
+(function () {
+  var dlg = document.getElementById('pick'), form = document.getElementById('pk-form');
+  if (!dlg || !form) return;
+  var PER = 24, page = 1, filter = 'all', q = '';
+  var grid = document.getElementById('pk-grid');
+  var items = grid ? Array.prototype.slice.call(grid.querySelectorAll('.pk-item')) : [];
+  var chosen = document.getElementById('pk-chosen'), qBox = document.getElementById('pk-q');
+  var fold = function (s) { return (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[đĐ]/g, 'd').toLowerCase(); };
+  items.forEach(function (b) { b._text = fold(b.dataset.text); });
+  var on = document.querySelector('.pk-chips .on');
+  if (on) filter = on.dataset.f;
+
+  function pane() {
+    var v = form.querySelector('input[name=nguon]:checked'); v = v ? v.value : '';
+    dlg.querySelectorAll('.pk-pane').forEach(function (p) { p.hidden = p.dataset.pane !== v; });
+    note();
+  }
+  function note(msg) {
+    var v = form.nguon.value;
+    if (msg) { chosen.textContent = msg; chosen.className = 'pk-chosen error'; return; }
+    chosen.className = 'pk-chosen';
+    if (v === 'THU_VIEN') chosen.textContent = form.asset_id.value ? 'Đã chọn ảnh #' + form.asset_id.value : 'Bấm vào một ảnh để chọn';
+    else if (v === 'MAY') chosen.textContent = form.photo.files.length ? form.photo.files[0].name : 'Chưa chọn ảnh';
+    else chosen.textContent = '';
+  }
+  function show() {
+    if (!grid) return;
+    var list = items.filter(function (b) {
+      if (filter === 'same' && b.dataset.same !== '1') return false;
+      if ((filter === 'GOC' || filter === 'ANH') && b.dataset.kind !== filter) return false;
+      return !q || q.split(/\s+/).every(function (w) { return b._text.indexOf(w) >= 0; });
+    });
+    var pages = Math.max(1, Math.ceil(list.length / PER));
+    page = Math.min(Math.max(1, page), pages);
+    items.forEach(function (b) { b.hidden = true; });
+    list.slice((page - 1) * PER, page * PER).forEach(function (b) {
+      b.hidden = false;
+      var img = b.querySelector('img');
+      if (!img.getAttribute('src')) img.src = img.dataset.src;
+    });
+    document.getElementById('pk-empty').hidden = list.length > 0;
+    document.getElementById('pk-page').textContent = list.length + ' ảnh' + (pages > 1 ? ' · trang ' + page + '/' + pages : '');
+    document.getElementById('pk-prev').disabled = page <= 1;
+    document.getElementById('pk-next').disabled = page >= pages;
+  }
+  function pick(b) {
+    items.forEach(function (x) { x.classList.toggle('sel', x === b); x.setAttribute('aria-pressed', x === b); });
+    form.asset_id.value = b ? b.dataset.id : '';
+    note();
+  }
+
+  document.querySelectorAll('.pk-open').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      form.slot.value = btn.dataset.slot; form.src.value = btn.dataset.src; form.mode.value = btn.dataset.mode;
+      document.getElementById('pk-title').textContent = btn.dataset.title;
+      var old = document.getElementById('pk-old');
+      old.hidden = !btn.dataset.src; if (btn.dataset.src) old.src = btn.dataset.src;
+      pick(null); page = 1; show(); pane();
+      dlg.showModal();
+      if (qBox && form.nguon.value === 'THU_VIEN') qBox.focus();
+    });
+  });
+  dlg.querySelectorAll('.pk-close').forEach(function (b) { b.addEventListener('click', function () { dlg.close(); }); });
+  dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close(); });
+  form.querySelectorAll('input[name=nguon]').forEach(function (r) { r.addEventListener('change', pane); });
+  items.forEach(function (b) {
+    b.addEventListener('click', function () { pick(b); });
+    b.addEventListener('dblclick', function () { pick(b); form.requestSubmit(); });
+  });
+  dlg.querySelectorAll('.pk-chips button').forEach(function (c) {
+    c.addEventListener('click', function () {
+      dlg.querySelectorAll('.pk-chips button').forEach(function (x) { x.classList.toggle('on', x === c); });
+      filter = c.dataset.f; page = 1; show();
+    });
+  });
+  if (qBox) {
+    qBox.addEventListener('input', function () { q = fold(qBox.value.trim()); page = 1; show(); });
+    qBox.addEventListener('keydown', function (e) { if (e.key === 'Enter') e.preventDefault(); });
+  }
+  if (grid) {
+    document.getElementById('pk-prev').addEventListener('click', function () { page--; show(); });
+    document.getElementById('pk-next').addEventListener('click', function () { page++; show(); });
+  }
+
+  var file = document.getElementById('pk-file'), drop = document.getElementById('pk-drop');
+  var fimg = document.getElementById('pk-file-img');
+  file.addEventListener('change', function () {
+    var f = file.files[0];
+    fimg.hidden = !f; if (f) fimg.src = URL.createObjectURL(f);
+    document.getElementById('pk-file-text').hidden = !!f;
+    note();
+  });
+  ['dragenter', 'dragover'].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.add('over'); }); });
+  ['dragleave', 'drop'].forEach(function (t) { drop.addEventListener(t, function () { drop.classList.remove('over'); }); });
+  drop.addEventListener('drop', function (e) {
+    e.preventDefault();
+    if (e.dataTransfer.files.length) { file.files = e.dataTransfer.files; file.dispatchEvent(new Event('change')); }
+  });
+
+  form.addEventListener('submit', function (e) {
+    var v = form.nguon.value;
+    if (v === 'THU_VIEN' && !form.asset_id.value) { e.preventDefault(); note('Chọn một ảnh trong Thư viện trước.'); }
+    else if (v === 'MAY' && !file.files.length) { e.preventDefault(); note('Chọn ảnh trên máy trước.'); }
+    else document.getElementById('pk-go').disabled = true;
+  });
+  show(); pane();
+})();
+</script>
 {% endblock %}
