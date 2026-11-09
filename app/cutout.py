@@ -12,7 +12,7 @@ import os
 from collections import deque
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageEnhance, ImageFilter, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageOps
 
 log = logging.getLogger(__name__)
 MODEL = "isnet-general-use"
@@ -82,6 +82,21 @@ def main_region(mask: Image.Image, side: int = 200, keep: float = 0.04) -> Image
     return ImageChops.multiply(mask, out)
 
 
+def fill_holes(alpha: Image.Image, side: int = 400) -> Image.Image:
+    """Lấp lỗ bên trong sản phẩm: máy in trắng chụp nền trắng thì mặt máy trắng bị coi là nền, thủng lỗ, nhìn bị
+    lóa. Phần nào không thông ra mép ảnh thì là thân sản phẩm."""
+    w, h = alpha.size
+    k = min(1.0, side / max(w, h))
+    nw, nh = max(1, round(w * k)), max(1, round(h * k))
+    small = alpha.resize((nw, nh), Image.Resampling.BOX).point(lambda v: 255 if v >= 24 else 0)
+    pad = Image.new("L", (nw + 2, nh + 2), 0)
+    pad.paste(small, (1, 1))
+    ImageDraw.floodfill(pad, (0, 0), 128)
+    inside = pad.crop((1, 1, nw + 1, nh + 1)).point(lambda v: 0 if v == 128 else 255)
+    inside = inside.filter(ImageFilter.MinFilter(3)).resize((w, h), Image.Resampling.BILINEAR)
+    return ImageChops.lighter(alpha, inside)
+
+
 def white_border(im: Image.Image, level: int = 242, share: float = 0.85) -> bool:
     """Viền ảnh phần lớn là trắng (ảnh chụp trên nền trắng / đã tách nền)."""
     small = im.convert("L").resize((64, 64))
@@ -101,7 +116,7 @@ def _on_white(im: Image.Image) -> Image.Image | None:
     rgb = im.convert("RGB")
     if not white_border(rgb):
         return None
-    mask = main_region(_not_white(rgb)).filter(ImageFilter.GaussianBlur(1.2))
+    mask = fill_holes(main_region(_not_white(rgb))).filter(ImageFilter.GaussianBlur(0.8))
     out = rgb.convert("RGBA")
     out.putalpha(mask)
     return out
@@ -113,6 +128,8 @@ def cut(im: Image.Image) -> Image.Image | None:
     rgba = _rembg(im)
     if rgba is not None:
         alpha = main_region(rgba.getchannel("A").point(lambda v: 0 if v < 24 else v))
+        if white_border(im.convert("RGB")):  # nền trắng: lấp lỗ trên thân máy trắng (mô hình hay khoét nhầm)
+            alpha = fill_holes(alpha)
         rgba.putalpha(alpha)
     else:
         rgba = _on_white(im)
@@ -131,14 +148,18 @@ def cut(im: Image.Image) -> Image.Image | None:
 _pool = None
 
 
+CUT_VERSION = 2  # tăng khi đổi cách tách để ảnh đã tách theo cách cũ được tách lại (2: lấp lỗ thân máy trắng)
+
+
 def _paths(rel: str):
     from .images import path_of
     try:
         src = path_of(rel)
     except Exception:
         return None
-    return src, src.with_name(src.stem + "-tach.png"), src.with_name(src.stem + "-tach.none"), \
-        src.with_name(src.stem + "-tach.lam")
+    tag = f"-tach{CUT_VERSION}"
+    return src, src.with_name(src.stem + tag + ".png"), src.with_name(src.stem + tag + ".none"), \
+        src.with_name(src.stem + tag + ".lam")
 
 
 def state(rel: str) -> str:
@@ -235,6 +256,11 @@ def place(canvas: Image.Image, product: Image.Image, box: tuple[int, int, int, i
     x0, y0, x1, y1 = box
     w, h = max(1, x1 - x0), max(1, y1 - y0)
     sp = ImageOps.contain(product, (w, h), Image.Resampling.LANCZOS)
+    if sp.width > product.width * 1.05:  # ảnh gốc nhỏ phải phóng to: làm nét lại cho đỡ mờ
+        a = sp.getchannel("A")
+        sp = sp.convert("RGB").filter(ImageFilter.UnsharpMask(radius=max(1.0, sp.width / product.width), percent=80,
+                                                               threshold=2))
+        sp.putalpha(a)
     x = x0 + (w - sp.width) // 2
     y = y1 - sp.height if align == "bottom" else y0 + (h - sp.height) // 2
     blur = max(6, sp.height // 18)

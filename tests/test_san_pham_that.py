@@ -55,7 +55,7 @@ def test_tach_nen_anh_nen_trang_va_luu_dung_lai(db, noi_bo):
     rel = images.save_photo(noi_bo.id, _bytes(_product()), "ảnh")
     assert cutout.state(rel) == "new"
     assert cutout.cutout_for(rel) is not None and cutout.state(rel) == "done"
-    assert images.path_of(rel).with_name(images.path_of(rel).stem + "-tach.png").exists()
+    assert images.path_of(rel).with_name(images.path_of(rel).stem + f"-tach{cutout.CUT_VERSION}.png").exists()
     bad = images.save_photo(noi_bo.id, _bytes(_product(bg=(120, 90, 60))), "ảnh")
     assert cutout.cutout_for(bad) is None and cutout.state(bad) == "none"  # nhớ là không tách được, khỏi thử lại
 

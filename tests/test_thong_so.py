@@ -120,3 +120,31 @@ def test_phieu_thong_so_tu_san_pham_tren_web(browser, db, owner, noi_bo):
     assert r.status_code == 303
     db.expire_all()
     assert studio.get_project(db, owner, p.id).specs == [["64 MB", "Bộ nhớ"]]
+
+
+def test_may_trang_nen_trang_khong_bi_thung():
+    """Máy in trắng chụp nền trắng: mặt máy trắng không được coi là nền (thủng lỗ làm ảnh bị lóa)."""
+    from PIL import ImageDraw
+
+    from app import cutout
+    im = Image.new("RGB", (450, 450), (255, 255, 255))
+    d = ImageDraw.Draw(im)
+    d.rectangle((80, 120, 370, 380), fill=(250, 250, 250), outline=(60, 60, 60), width=4)
+    d.rectangle((100, 140, 350, 180), fill=(40, 40, 40))
+    out = cutout.cut(im)
+    assert out.getpixel((out.width // 2, out.height // 2 + 60))[3] == 255
+
+
+def test_lay_anh_goc_thay_anh_thu_nho():
+    from app.web_publish import WordPress, full_size_url
+    assert full_size_url("https://thanhduc.vn/wp-content/uploads/2024/05/hp-450x450.jpg") == \
+        "https://thanhduc.vn/wp-content/uploads/2024/05/hp.jpg"
+    assert full_size_url("https://thanhduc.vn/a-450x450.jpg") == "https://thanhduc.vn/a-450x450.jpg"
+    seen = []
+
+    def handler(req: httpx.Request):
+        seen.append(req.url.path)
+        return httpx.Response(200, content=b"goc") if req.url.path.endswith("/hp.jpg") else httpx.Response(404)
+    wp = WordPress("https://thanhduc.vn", "admin", "x", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert wp.fetch_image("https://thanhduc.vn/wp-content/uploads/hp-450x450.jpg") == b"goc"
+    assert seen == ["/wp-content/uploads/hp.jpg"]
