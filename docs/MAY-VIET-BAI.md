@@ -79,3 +79,13 @@ Dán **từng dòng một**. Đã cài Codex theo bản hướng dẫn cũ thì 
   cron, ví dụ `SEO_CLAUDE_BIN=/home/tuan/.local/bin/claude python3 ...`.
 - Trang bài báo "Lần trước ... không viết được": thường do hết lượt gói hoặc phiên đăng nhập hết hạn (chạy lại
   `codex login` hoặc `claude`). Chọn máy còn lại trên trang bài rồi bấm Viết lại.
+
+## Tự chèn ảnh giữa bài và gắn từ khóa
+
+- Máy viết xong bài web, app tự thay mỗi chỗ `[ẢNH: mô tả]` bằng một ảnh trong Thư viện của khách nếu mô tả ảnh
+  khớp (chung ít nhất 2 chữ và khoảng 40% chữ của chỗ gợi ý; mỗi ảnh dùng một lần trong bài). Chỗ không có ảnh hợp
+  thì để trống cho người chọn. Không tốn AI, chỉ so chữ.
+- Thư viện có thêm ảnh sau đó: trên trang bài bấm **Tự chèn ảnh Thư viện vào … chỗ gợi ý**.
+- Bài vẫn phải có người duyệt; chèn ảnh tự động không đổi bước duyệt.
+- **Thêm bài** ở Lịch nội dung có ô chọn từ khóa (để trống chủ đề thì lấy từ khóa làm chủ đề). Bài đã có thì gắn
+  hoặc đổi từ khóa ở mục **Kế hoạch**. Từ khóa đang "Mới" được gắn vào bài thì chuyển sang "Đã chọn".

@@ -139,6 +139,13 @@
   </div>
   {% endif %}
 
+  {% if editable and item.body and inline.slots %}
+  <form method="post" action="/bai/{{ item.id }}/tu-chen-anh" class="inline-block">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="secondary-btn">Tự chèn ảnh Thư viện vào {{ inline.slots }} chỗ gợi ý</button>
+  </form>
+  <span class="muted">Máy viết xong đã tự chèn ảnh khớp; chỗ còn trống là chưa có ảnh hợp. Thư viện có ảnh mới thì bấm lại.</span>
+  {% endif %}
   {% if editable and item.body %}
   {% set f = inline_form or {} %}
   <form method="post" action="/bai/{{ item.id }}/chen-anh" enctype="multipart/form-data" class="grid">
@@ -299,6 +306,10 @@
     <label class="wide">Chủ đề / tiêu đề <input name="title" value="{{ item.title }}" {{ '' if editable else 'readonly' }}></label>
     <label>Kênh <select name="channel" {{ '' if editable else 'disabled' }}>{% for k, v in CHANNELS.items() %}<option value="{{ k }}" {% if item.channel == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
     {% if not editable %}<input type="hidden" name="channel" value="{{ item.channel }}">{% endif %}
+    <label>Từ khóa <select name="keyword_id">
+      <option value="">Chưa gắn</option>
+      {% for k in keywords %}<option value="{{ k.id }}" {% if item.keyword_id == k.id %}selected{% endif %}>{{ k.keyword }}{% if k.status == 'NEW' %} (mới){% endif %}</option>{% endfor %}
+    </select></label>
     <label>Ngày dự kiến <input type="date" name="planned_date" value="{{ item.planned_date.isoformat() if item.planned_date else '' }}"></label>
     <label class="wide">Yêu cầu thêm khi viết <textarea name="request_note" rows="2" placeholder="Ví dụ: nhắc ưu đãi tháng 12, viết cho văn phòng">{{ item.request_note }}</textarea></label>
     <div class="wide actions"><button>Lưu kế hoạch</button></div>

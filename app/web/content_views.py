@@ -121,7 +121,8 @@ def calendar(request: Request, client_id: int, thang: str = "", user: User = Dep
     for it in planned:
         counts[it.status] = counts.get(it.status, 0) + 1
     return render(request, "calendar.jinja", user, client=client, first=first, planned=planned, unplanned=Page(request, unplanned),
-                  prev_m=prev_m, next_m=next_m, counts=counts, today=date.today())
+                  prev_m=prev_m, next_m=next_m, counts=counts, today=date.today(),
+                  keywords=keyword_svc.choices(session, client.id))
 
 
 @router.post("/khach-hang/{client_id}/lich/them")
@@ -129,7 +130,8 @@ async def calendar_add(request: Request, client_id: int, user: User = Depends(we
                        session: Session = Depends(get_session)):
     form = await form_data(request)
     item = content_svc.create_item(session, user, client_id, form.get("title", ""), form.get("channel", "WEB"),
-                                   form.get("planned_date", ""), request_note=form.get("request_note", ""))
+                                   form.get("planned_date", ""), keyword_id=form.get("keyword_id") or None,
+                                   request_note=form.get("request_note", ""))
     return _back(f"/bai/{item.id}")
 
 
@@ -146,6 +148,7 @@ def _item_page(request, session, user, item_id, **extra):
                   editable=item.status in content_svc.EDITABLE, worker_seen=content_svc.worker_seen(session, content_svc.writer_of(item)),
                   matches=web_index.similar(session, item.client_id, item.title, exclude_item_id=item.id),
                   inline=inline_images.panel(session, item),
+                  keywords=keyword_svc.choices(session, item.client_id, item.keyword_id),
                   now=datetime.now(timezone.utc), **extra)
 
 
@@ -170,7 +173,8 @@ def _guard(fn):
 
 
 router.post("/bai/{item_id}/ke-hoach")(_guard(lambda s, u, i, f: content_svc.update_plan(
-    s, u, i, f.get("title", ""), f.get("channel", "WEB"), f.get("planned_date", ""), f.get("request_note", ""))))
+    s, u, i, f.get("title", ""), f.get("channel", "WEB"), f.get("planned_date", ""), f.get("request_note", ""),
+    f.get("keyword_id"))))
 
 router.post("/bai/{item_id}/noi-dung")(_guard(lambda s, u, i, f: content_svc.set_body(
     s, u, i, title=f.get("title", ""), meta=f.get("meta_description", ""), body=f.get("body", ""))))

@@ -100,6 +100,16 @@ def list_keywords(session: Session, user: User, client_id: int, status: str = ""
     return list(session.scalars(stmt.order_by(Keyword.status, Keyword.area, Keyword.keyword)))
 
 
+def choices(session: Session, client_id: int, keep_id: int | None = None) -> list[Keyword]:
+    """Từ khóa chọn được để gắn vào bài: Đã chọn trước, rồi Mới; bỏ qua thì không hiện (trừ từ khóa bài đang gắn)."""
+    stmt = select(Keyword).where(Keyword.client_id == client_id)
+    if keep_id:
+        stmt = stmt.where((Keyword.status != "SKIPPED") | (Keyword.id == keep_id))
+    else:
+        stmt = stmt.where(Keyword.status != "SKIPPED")
+    return list(session.scalars(stmt.order_by(Keyword.status, Keyword.keyword)))
+
+
 def get_keyword(session: Session, user: User, client_id: int, keyword_id: int) -> Keyword:
     client = get_client(session, user, client_id)
     kw = session.get(Keyword, keyword_id)

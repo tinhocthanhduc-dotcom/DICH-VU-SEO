@@ -170,6 +170,77 @@ def insert(session: Session, user: User, item_id: int, asset_id: int | None = No
     return item
 
 
+# ---------- Tự chèn ảnh Thư viện vào chỗ máy viết gợi ý ----------
+
+# Chữ chung chung, có mặt ở gần như mọi mô tả: không tính khi so ảnh với chỗ gợi ý.
+_COMMON = {"anh", "hinh", "minh", "hoa", "dang", "cua", "cho", "voi", "tai", "cac", "nhung", "mot", "nay", "kia",
+           "duoc", "trong", "ngoai", "hien", "the", "khi", "thanh", "duc"}
+_OWN_TAGS = ("Từ bài:", "Tải lên ở bài:")  # thẻ theo tên bài cũ: không nói ảnh có gì
+
+
+def _key_words(text: str) -> set[str]:
+    return _words(text) - _COMMON
+
+
+def _asset_words(a: MediaAsset) -> set[str]:
+    tags = [t for t in (a.tags or []) if not str(t).startswith(_OWN_TAGS)]
+    return _key_words(" ".join([a.description or "", a.headline or "", *tags]))
+
+
+def match_slot(about: str, assets: list[MediaAsset]) -> MediaAsset | None:
+    """Ảnh Thư viện khớp nhất với một chỗ [ẢNH: mô tả]: phải chung ít nhất 2 chữ và khoảng 40% chữ của mô tả,
+    không thì để trống cho người chọn (thà thiếu ảnh còn hơn ảnh sai nội dung)."""
+    want = _key_words(about)
+    if len(want) < 2:
+        return None
+    need = max(2, round(len(want) * 0.4))
+    best, best_score = None, 0
+    for a in assets:
+        score = len(want & _asset_words(a))
+        if score >= need and score > best_score:
+            best, best_score = a, score
+    return best
+
+
+def auto_fill(session: Session, item: ContentItem) -> int:
+    """Thay các dòng [ẢNH: mô tả] bằng ảnh Thư viện khớp (mỗi ảnh dùng một lần trong bài). Không lưu, không đổi bước
+    duyệt: người gọi tự ghi lịch sử và commit. Trả về số ảnh đã chèn; chỗ không có ảnh khớp thì giữ nguyên."""
+    if item.channel != "WEB" or not (item.body or "").strip():
+        return 0
+    lines = item.body.split("\n")
+    slots = _slots(lines)
+    if not slots:
+        return 0
+    from .studio import raw_choices
+    used = {aid for aid, _ in markdown.image_refs(item.body)}
+    pool = [a for a in raw_choices(session, item.client_id) if a.id not in used]
+    n = 0
+    for i, about in slots:
+        a = match_slot(about, pool)
+        if a is None:
+            continue
+        alt = _clean_alt(a.description or a.headline) or _clean_alt(about)
+        lines[i] = f"![{alt}](thu-vien:{a.id})"
+        pool.remove(a)
+        n += 1
+    if n:
+        item.body = "\n".join(lines)
+    return n
+
+
+def fill_now(session: Session, user: User, item_id: int) -> int:
+    """Nút "Tự chèn ảnh Thư viện vào chỗ gợi ý" (vd. Thư viện vừa có thêm ảnh sau khi máy viết xong)."""
+    item = get_item(session, user, item_id)
+    _editable(item)
+    n = auto_fill(session, item)
+    if not n:
+        raise BusinessError("NO_MATCH", "Chưa có ảnh nào trong Thư viện khớp với các chỗ gợi ý. Chọn ảnh tay ở dưới "
+                                        "hoặc tạo phiếu Xưởng ảnh từ bài này.")
+    _changed(item, user.full_name, f"Tự chèn {n} ảnh Thư viện vào chỗ gợi ý")
+    session.commit()
+    return n
+
+
 def remove(session: Session, user: User, item_id: int, asset_id: int) -> ContentItem:
     item = get_item(session, user, item_id)
     _editable(item)
@@ -233,6 +304,7 @@ def panel(session: Session, item: ContentItem) -> dict:
         "choices": raw_choices(session, item.client_id),
         "in_body": [(aid, alt, assets.get(aid)) for aid, alt in refs],
         "featured": featured(session, item),
+        "slots": len(markdown.image_slots(item.body)),
     }
 
 
