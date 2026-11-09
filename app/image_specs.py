@@ -295,7 +295,7 @@ def short_brand(name: str) -> str:
     while changed:
         changed = False
         for p in GENERIC_PREFIX:
-            if rest.lower().startswith(p + " ") and len(rest) > len(p) + 1:
+            if rest.lower().startswith(p + " ") and len(rest[len(p):].split()) >= 2:  # còn ít nhất 2 chữ
                 rest, changed = rest[len(p):].strip(), True
     return rest
 
