@@ -13,6 +13,15 @@ from .errors import BusinessError
 from .image_specs import html_lines, specs_from_product, specs_text
 
 _TAGS = re.compile(r"<[^>]+>")
+_THUMB = re.compile(r"-(\d{2,4})x(\d{2,4})(\.(?:jpe?g|png|webp))$", re.I)
+
+
+def full_size_url(url: str) -> str:
+    """https://web/wp-content/uploads/a-450x450.jpg → https://web/wp-content/uploads/a.jpg (ảnh gốc WordPress)."""
+    base, _, query = (url or "").partition("?")
+    if "/wp-content/uploads/" not in base:
+        return url
+    return _THUMB.sub(r"\3", base) + (f"?{query}" if query else "")
 PUBLISH_HOUR = "08:00:00"  # giờ đăng của bài hẹn ngày, theo giờ của web khách
 
 
@@ -125,7 +134,17 @@ class WordPress:
         return [p for p in out if p["id"] and p["name"]]
 
     def fetch_image(self, url: str, limit: int = 15 * 1024 * 1024) -> bytes:
-        """Tải ảnh sản phẩm (chỉ https, có giới hạn dung lượng)."""
+        """Tải ảnh sản phẩm (chỉ https, có giới hạn dung lượng). Link là ảnh thu nhỏ của WordPress (-450x450.jpg)
+        thì thử lấy ảnh gốc trước cho nét, không được mới lấy ảnh nhỏ."""
+        full = full_size_url(url)
+        if full != url:
+            try:
+                return self._fetch_image(full, limit)
+            except BusinessError:
+                pass
+        return self._fetch_image(url, limit)
+
+    def _fetch_image(self, url: str, limit: int) -> bytes:
         if not url.startswith("https://"):
             raise BusinessError("BAD_IMAGE_URL", "Ảnh sản phẩm phải là link https.")
         try:
