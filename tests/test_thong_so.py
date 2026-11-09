@@ -220,3 +220,10 @@ def test_anh_nen_trang_giu_nguyen_khong_tach(db, owner, noi_bo):
         maker = ""
     d = images._design(P(), "THONG_SO", "VUONG", "HP M42625dn", "", "", True, rel, "")
     assert d.cutout is None and d.photo1 is not None and render(d).size == (1080, 1080)
+
+
+def test_ten_ngan_tu_ten_thuong_hieu():
+    from app.image_specs import short_brand
+    assert short_brand("Tin Học Thành Đức") == "Thành Đức"
+    assert short_brand("Công ty TNHH Thương mại Dịch vụ Tin Học Thành Đức") == "Thành Đức"
+    assert short_brand("Tiệm A") == "Tiệm A"

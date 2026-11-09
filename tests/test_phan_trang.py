@@ -62,3 +62,17 @@ def test_an_muc_trang(db, owner, tiem, browser):
     assert "Nạp mực Bình Tân" in html and "Giỏ hàng" not in html
     assert "Tất cả (1)" in html and "?loai=page" not in html
     assert "Giỏ hàng" not in browser.get(page + "?loai=page").text
+
+
+def test_tim_bai_theo_ten(db, owner, tiem, browser):
+    db.add(WebItem(client_id=tiem.id, kind="product", wp_id=1, title="Máy in a3 HP MFP M42625dn + khay ADF", slug="may-in-a3-hp-m42625dn"))
+    db.add(WebItem(client_id=tiem.id, kind="product", wp_id=2, title="Máy in HP 108w", slug="may-in-hp-108w"))
+    db.add(WebItem(client_id=tiem.id, kind="post", wp_id=3, title="Nạp mực Bình Tân", slug="nap-muc-binh-tan"))
+    db.commit()
+    browser.login("tuan")
+    page = f"/khach-hang/{tiem.id}/tren-web"
+    html = browser.get(page + "?tim=m42625").text
+    assert "M42625dn" in html and "HP 108w" not in html and "Nạp mực Bình Tân" not in html
+    assert 'href="?loai=product&amp;tim=m42625"' in html
+    html = browser.get(page + "?tim=nap muc").text
+    assert "Nạp mực Bình Tân" in html and "M42625dn" not in html

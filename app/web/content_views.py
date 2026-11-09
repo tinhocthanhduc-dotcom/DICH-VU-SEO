@@ -229,18 +229,22 @@ def _listed(rows):
 
 @router.get("/khach-hang/{client_id}/tren-web", response_class=HTMLResponse)
 def web_items_page(request: Request, client_id: int, loai: str = "", q: str = "", ok: str = "", loi: str = "",
-                   thieu: str = "", user: User = Depends(web_user), session: Session = Depends(get_session)):
+                   thieu: str = "", tim: str = "", user: User = Depends(web_user), session: Session = Depends(get_session)):
     client, rows = web_index.items(session, user, client_id)
     rows, counts = _listed(rows)
     if loai in LIST_KINDS:
         rows = [r for r in rows if r.kind == loai]
+    if tim.strip():  # lọc theo tên: mọi chữ gõ vào đều phải có trong tiêu đề hoặc đường dẫn (bỏ dấu, không phân biệt hoa)
+        from ..clients import plain
+        need = plain(tim).split()
+        rows = [r for r in rows if all(w in plain(f"{r.title} {r.slug.replace('-', ' ')}") for w in need)]
     missing = sum(1 for r in rows if not r.featured_image)
     if thieu == "1":
         rows = [r for r in rows if not r.featured_image]
     matches = web_index.similar(session, client.id, q, min_score=0.15, limit=10) if q.strip() else None
     return render(request, "web_items.jinja", user, client=client, rows=Page(request, rows), counts=counts, loai=loai, q=q,
                   matches=matches, has_conn=session.get(WebConnection, client.id) is not None, message=ok or None,
-                  error=loi or None, thieu=thieu == "1", missing=missing)
+                  error=loi or None, thieu=thieu == "1", missing=missing, tim=tim)
 
 
 @router.post("/khach-hang/{client_id}/tren-web/lay-ve")

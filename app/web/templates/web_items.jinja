@@ -36,11 +36,16 @@
 {% endif %}
 
 <nav class="tabs">
-  <a href="?{{ 'thieu=1' if thieu }}" class="{{ 'on' if not loai }}">Tất cả ({{ counts.values() | sum }})</a>
-  {% for k, v in counts.items() %}<a href="?loai={{ k }}{{ '&thieu=1' if thieu }}" class="{{ 'on' if loai == k }}">{{ WEB_KINDS[k] }} ({{ v }})</a>{% endfor %}
+  <a href="?{{ 'thieu=1&' if thieu }}{{ 'tim=' ~ (tim | urlencode) if tim }}" class="{{ 'on' if not loai }}">Tất cả ({{ counts.values() | sum }})</a>
+  {% for k, v in counts.items() %}<a href="?loai={{ k }}{{ '&thieu=1' if thieu }}{{ '&tim=' ~ (tim | urlencode) if tim }}" class="{{ 'on' if loai == k }}">{{ WEB_KINDS[k] }} ({{ v }})</a>{% endfor %}
   {% if thieu %}<a href="?{{ 'loai=' ~ loai if loai }}" class="on">Chỉ bài thiếu ảnh đại diện ({{ missing }}) ✕</a>
   {% else %}<a href="?thieu=1{{ '&loai=' ~ loai if loai }}">Chỉ bài thiếu ảnh đại diện ({{ missing or 0 }})</a>{% endif %}
 </nav>
+<form method="get" class="filters" id="tim-bai">
+  {% if loai %}<input type="hidden" name="loai" value="{{ loai }}">{% endif %}{% if thieu %}<input type="hidden" name="thieu" value="1">{% endif %}
+  <input name="tim" value="{{ tim or '' }}" placeholder="Tìm bài, sản phẩm theo tên, vd: M42625" style="flex:1">
+  <button class="secondary-btn">Tìm</button>{% if tim %} <a href="?{{ 'loai=' ~ loai if loai }}">Bỏ lọc</a>{% endif %}
+</form>
 {% if rows %}
 <form method="post" action="/xuong-anh/hang-loat" id="lam-hang-loat">
 <input type="hidden" name="csrf" value="{{ csrf }}">
