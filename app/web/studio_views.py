@@ -10,6 +10,7 @@ from .. import clients as client_svc
 from .. import image_jobs as job_svc
 from .. import studio
 from .. import studio_auto
+from ..images import size_dims
 from ..db import get_session
 from ..errors import BusinessError
 from ..image_specs import maker_of, specs_text
@@ -233,7 +234,8 @@ def _project_page(request, session, user, project_id, http_status=200, **extra):
     return render(request, "studio_project.jinja", user, http_status=http_status, p=p,
                   suggestions=studio.suggestions(p), checks=studio.checks(p), previews=studio.previews(p),
                   raw=studio.raw_choices(session, p.client_id), editable=p.status in studio.EDITABLE,
-                  ready=studio.ready_to_send(p), busy=studio_auto.busy(p), **extra)
+                  ready=studio.ready_to_send(p), busy=studio_auto.busy(p),
+                  frame_dims=size_dims(p.sizes[0]) if p.sizes else (1080, 1080), **extra)
 
 
 @router.get("/xuong-anh/{project_id}", response_class=HTMLResponse)
