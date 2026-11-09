@@ -76,6 +76,11 @@ Menu **Thư viện**, chọn khách:
   hạn (ảnh ưu đãi theo mùa). Không dùng nữa thì **Ngừng dùng**.
 - **Tư liệu gốc**: ảnh chụp thật chưa chỉnh (tải lên nhiều ảnh một lần), chỉ dùng để làm ảnh trong Xưởng.
 
+**Chọn nhiều ảnh**: tick ô vuông góc trên ảnh (giữ Shift để chọn cả dãy, hoặc "Chọn cả trang", mỗi lần tối đa 200 ảnh)
+rồi bấm trên thanh thao tác: **Tải về (.zip)** (chỉ ảnh tải về được), **Ngừng dùng**, **Dùng lại** (khi đang hiện cả
+ảnh ngừng dùng), **Xóa hẳn** (chỉ tài khoản Chủ, có hỏi lại, không hoàn tác). Xóa hẳn chỉ xóa ảnh không dùng ở đâu;
+ảnh đang nằm trong bài, đã lên web, là ảnh gốc của phiếu hoặc đang chờ thay lên web thì chỉ chuyển Ngừng dùng và báo lý do.
+
 Ảnh đăng kèm của bài (mục "Ảnh đăng kèm" trong bài) vẫn làm như cũ; bài được khách duyệt thì ảnh của bài cũng tự vào
 Thư viện. Lúc cập nhật, các bài đã duyệt từ trước được chép ảnh sang Thư viện luôn.
 

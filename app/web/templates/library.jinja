@@ -20,7 +20,22 @@
 </form>
 {% endif %}
 
+{% if ok %}<p class="ok">{{ ok }}</p>{% endif %}
+{% if loi %}<p class="error">{{ loi }}</p>{% endif %}
 {% if rows %}
+<form method="post" action="/thu-vien/hang-loat" id="lib-bulk" class="lib-bulk">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="client_id" value="{{ client_id }}">
+  <input type="hidden" name="loai" value="{{ loai }}"><input type="hidden" name="q" value="{{ q }}">
+  <input type="hidden" name="cu" value="{{ '1' if show_retired else '' }}"><input type="hidden" name="trang" value="{{ rows.page }}">
+  <label class="check lib-all"><input type="checkbox" id="lib-all"> Chọn cả trang</label>
+  <span class="lib-count" id="lib-count">Bấm ô vuông trên ảnh để chọn nhiều (giữ Shift để chọn một dãy)</span>
+  <span class="lib-bulk-btns">
+    <button name="action" value="TAI" class="small secondary-btn" data-need>Tải về (.zip)</button>
+    <button name="action" value="NGUNG" class="small secondary-btn" data-need>Ngừng dùng</button>
+    {% if show_retired %}<button name="action" value="DUNG_LAI" class="small secondary-btn" data-need>Dùng lại</button>{% endif %}
+    {% if user.is_owner %}<button name="action" value="XOA" class="small danger-btn" data-need data-confirm>Xóa hẳn</button>{% endif %}
+  </span>
+</form>
 <div class="lib-head">
   <span class="muted">{{ rows.total }} ảnh{% if rows.pages > 1 %} · trang {{ rows.page }}/{{ rows.pages }}{% endif %}</span>
   {% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
@@ -28,6 +43,7 @@
 <div class="lib-grid">{% for a in rows %}
   {% set retired = a.status == 'RETIRED' %}
   <figure id="a{{ a.id }}" class="lib-card{% if retired %} retired{% endif %}">
+    <label class="lib-tick" title="Chọn ảnh này"><input type="checkbox" name="ids" value="{{ a.id }}" form="lib-bulk"></label>
     <a class="lib-thumb" href="/media/{{ a.id }}" target="_blank" rel="noopener" title="Xem ảnh gốc"><img src="/media/{{ a.id }}" alt="{{ a.description }}" loading="lazy"></a>
     <figcaption>
       <div class="lib-title" title="{{ a.headline or a.description }}">{{ a.headline or a.description or 'Ảnh #' ~ a.id }}</div>
@@ -57,5 +73,39 @@
   </figure>
 {% endfor %}</div>
 {% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
+<script>
+(function () {
+  var form = document.getElementById('lib-bulk');
+  var boxes = Array.prototype.slice.call(document.querySelectorAll('input[name=ids][form=lib-bulk]'));
+  var all = document.getElementById('lib-all'), count = document.getElementById('lib-count'), last = null;
+  var hint = count.textContent;
+  function sync() {
+    var n = boxes.filter(function (b) { return b.checked; }).length;
+    boxes.forEach(function (b) { b.closest('.lib-card').classList.toggle('picked', b.checked); });
+    count.textContent = n ? 'Đã chọn ' + n + ' ảnh' : hint;
+    form.classList.toggle('on', n > 0);
+    all.checked = n > 0 && n === boxes.length; all.indeterminate = n > 0 && n < boxes.length;
+    form.querySelectorAll('[data-need]').forEach(function (b) { b.disabled = !n; });
+  }
+  boxes.forEach(function (b, i) {
+    b.addEventListener('click', function (e) {
+      if (e.shiftKey && last !== null) {
+        var lo = Math.min(last, i), hi = Math.max(last, i);
+        for (var k = lo; k <= hi; k++) boxes[k].checked = b.checked;
+      }
+      last = i; sync();
+    });
+  });
+  all.addEventListener('change', function () { boxes.forEach(function (b) { b.checked = all.checked; }); sync(); });
+  form.addEventListener('submit', function (e) {
+    var btn = e.submitter;
+    if (btn && btn.hasAttribute('data-confirm')) {
+      var n = boxes.filter(function (b) { return b.checked; }).length;
+      if (!confirm('Xóa hẳn ' + n + ' ảnh khỏi Thư viện? Không hoàn tác được.\nẢnh đang dùng (trong bài, đã lên web, ảnh gốc của phiếu) sẽ chỉ chuyển sang Ngừng dùng.')) e.preventDefault();
+    }
+  });
+  sync();
+})();
+</script>
 {% else %}<p class="muted">{% if q %}Không có ảnh nào khớp “{{ q }}”.{% else %}Chưa có ảnh nào.{% endif %}</p>{% endif %}
 {% endblock %}
