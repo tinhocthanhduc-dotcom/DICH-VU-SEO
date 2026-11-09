@@ -9,7 +9,7 @@ from .. import clients as client_svc
 from .. import content as content_svc
 from .. import keywords as keyword_svc
 from .. import inline_images, internal_links, markdown
-from .. import overview, planner, web_index
+from .. import opportunities, overview, planner, web_index
 from ..db import get_session
 from ..errors import BusinessError
 from ..web_publish import today_vn
@@ -310,3 +310,49 @@ async def review_submit(request: Request, token: str, session: Session = Depends
         return render(request, "review.jinja", None, http_status=400, item=item, token=token, error=e.message,
                       form=form)
     return render(request, "review.jinja", None, item=item, token=token, done=True)
+
+
+# ---------- Việc tối ưu từ Search Console ----------
+
+def _to_overview(client_id: int, ok: str = "", loi: str = "") -> RedirectResponse:
+    from urllib.parse import urlencode
+    q = urlencode({k: v for k, v in (("ok", ok), ("loi", loi)) if v})
+    return _back(f"/khach-hang/{client_id}{'?' + q if q else ''}#toi-uu")
+
+
+@router.post("/khach-hang/{client_id}/toi-uu/quet")
+async def opportunities_scan(request: Request, client_id: int, user: User = Depends(web_user),
+                             session: Session = Depends(get_session)):
+    await form_data(request)
+    try:
+        n = opportunities.scan_now(session, user, client_id)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        return _to_overview(client_id, loi=e.message)
+    return _to_overview(client_id, ok=f"Đã quét số liệu Google 28 ngày, có {n} gợi ý mới.")
+
+
+@router.post("/toi-uu/{opp_id}/tao")
+async def opportunity_create(request: Request, opp_id: int, user: User = Depends(web_user),
+                             session: Session = Depends(get_session)):
+    await form_data(request)
+    from ..models import SeoOpportunity
+    o = session.get(SeoOpportunity, opp_id)
+    client_id = o.client_id if o else 0
+    try:
+        item = opportunities.create_update(session, user, opp_id)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _to_overview(client_id, loi=e.message)
+    return _back(f"/bai/{item.id}")
+
+
+@router.post("/toi-uu/{opp_id}/bo-qua")
+async def opportunity_skip(request: Request, opp_id: int, user: User = Depends(web_user),
+                           session: Session = Depends(get_session)):
+    await form_data(request)
+    o = opportunities.skip(session, user, opp_id)
+    return _to_overview(o.client_id)

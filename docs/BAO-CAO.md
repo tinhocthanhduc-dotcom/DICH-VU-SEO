@@ -38,3 +38,13 @@ rồi đánh dấu là sự kiện chính. Cần nhờ thì báo nhóm làm giú
 - Từ ngày 1–5 mở tab Báo cáo sẽ mặc định xem tháng trước.
 - Từ khóa theo dõi là từ khóa có trạng thái **Đã chọn** trong tab Từ khóa.
 - Bấm Lấy lại số liệu ghi đè số cũ, giữ nhận xét và link khách.
+
+## Nên tối ưu (gợi ý từ Search Console)
+
+Khách đã nhập Search Console thì sáng Thứ 2 (cùng lúc n8n lập lịch) app tự xem số liệu 28 ngày gần nhất và đưa ra gợi ý ở trang **Tổng quan** của khách, mục **Nên tối ưu**, và ở **Việc hôm nay**. Chủ có nút "Quét số liệu Google ngay".
+
+- **Sát trang 1**: từ khóa ở vị trí 8–20, hiện từ 20 lần: bổ sung bài thường lên trang 1 nhanh hơn viết bài mới.
+- **Hiện nhiều, ít bấm**: đã ở top 5, hiện từ 100 lần mà dưới 2% người bấm: viết lại tiêu đề và mô tả.
+- **Gần như không hiện**: bài app đăng hơn 30 ngày mà hiện dưới 10 lần.
+
+Bấm **Tạo bài cập nhật**: app lấy chữ bài cũ trên web, tạo một bài trong Lịch (ngày hôm nay) để máy viết lại theo gợi ý. Bài vẫn qua duyệt như thường; duyệt xong app **thay nội dung bài cũ** (giữ đường dẫn, không tạo bài mới). WordPress lưu bản cũ trong Bản sửa đổi (Revisions) nên khôi phục được. Trang không khớp bài/trang nào trong tab "Bài trên web" (trang chủ, danh mục, sản phẩm) thì sửa tay trong wp-admin. Bấm **Bỏ qua** thì gợi ý đó không nhắc lại.

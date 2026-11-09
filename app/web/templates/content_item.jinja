@@ -7,6 +7,7 @@
   <span class="tag st-{{ item.status | lower }}">{{ CONTENT_STATUSES[item.status] }}</span>
 </div>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if item.update_ref %}<p class="card muted">Đây là <b>bài cập nhật</b> cho bài cũ đang có trên web{% set old = item.request_note.rsplit('Bài cũ: ', 1)[-1].strip() %}{% if old.startswith('http') %}: <a href="{{ old }}" target="_blank" rel="noopener">{{ old }}</a>{% endif %}. Duyệt xong app thay nội dung bài cũ, giữ đường dẫn; bản cũ khôi phục được trong wp-admin (Bản sửa đổi).</p>{% endif %}
 
 {% set dups = matches | selectattr("is_dup") | list %}
 {% if editable and (item.dup_note or dups) and item.ai_status not in ('QUEUED', 'RUNNING') and not item.body %}

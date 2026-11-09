@@ -56,7 +56,8 @@ def _keyword_of(session: Session, client_id: int, keyword_id) -> Keyword | None:
 
 
 def create_item(session: Session, user: User, client_id: int, title: str, channel: str = "WEB",
-                planned_date: str = "", keyword_id: int | None = None, request_note: str = "") -> ContentItem:
+                planned_date: str = "", keyword_id: int | None = None, request_note: str = "",
+                update_ref: str = "", update_source: str = "") -> ContentItem:
     client = get_client(session, user, client_id)
     kw = _keyword_of(session, client.id, keyword_id)
     title = " ".join((title or "").split())
@@ -67,13 +68,15 @@ def create_item(session: Session, user: User, client_id: int, title: str, channe
     if channel not in CHANNELS:
         raise BusinessError("BAD_CHANNEL", "Kênh không hợp lệ.")
     item = ContentItem(client_id=client.id, title=title[:300], channel=channel, planned_date=_parse_date(planned_date),
-                       keyword_id=kw.id if kw else None, request_note=(request_note or "").strip())
+                       keyword_id=kw.id if kw else None, request_note=(request_note or "").strip(),
+                       update_ref=update_ref, update_source=update_source)
     if kw is not None and kw.status == "NEW":
         kw.status = "CHOSEN"
-    _event(item, user.full_name, "Tạo ý tưởng")
+    _event(item, user.full_name, "Tạo bài cập nhật bài cũ trên web" if update_ref else "Tạo ý tưởng")
     # Quét trùng với bài đang có trên web khách và bài trong app trước khi cho máy viết.
     web_index.sync_if_stale(session, client)
-    dups = [m for m in web_index.similar(session, client.id, item.title) if m.is_dup]
+    # Bài cập nhật cố ý trùng với bài cũ nên không quét trùng.
+    dups = [] if update_ref else [m for m in web_index.similar(session, client.id, item.title) if m.is_dup]
     if dups:
         item.dup_note = "\n".join(f"{m.title} ({m.where})" for m in dups)[:2000]
         _event(item, "Quét trùng", "Có thể trùng, chưa cho máy viết", item.dup_note)
@@ -160,6 +163,11 @@ def build_prompt(item: ContentItem) -> str:
     ]
     if item.request_note:
         lines.append(f"- Yêu cầu thêm: {item.request_note}")
+    if item.update_ref:
+        lines += ["", "ĐÂY LÀ BÀI CẬP NHẬT một bài đang có trên web (bản mới sẽ thay nội dung bài cũ, giữ nguyên đường dẫn):",
+                  "- Giữ những ý đúng và hữu ích của bài cũ, sửa chỗ lỗi thời, bổ sung phần còn thiếu theo yêu cầu thêm ở trên.",
+                  "- Viết lại thành một bài hoàn chỉnh, không ghi kiểu \"bài đã được cập nhật\".",
+                  "", "BÀI CŨ ĐANG CÓ TRÊN WEB:", item.update_source or "(không lấy được chữ bài cũ)", ""]
     if item.status == "CHANGES" and item.client_feedback and item.body:
         lines += ["", "ĐÂY LÀ BẢN SỬA. Khách đã đọc bản dưới đây và góp ý:", item.client_feedback,
                   "Giữ những phần khách không nhắc tới, sửa đúng theo góp ý.", "", "BẢN KHÁCH ĐÃ ĐỌC:",
@@ -178,6 +186,9 @@ def build_prompt(item: ContentItem) -> str:
     session = object_session(item)
     related = web_index.similar(session, item.client_id, item.title, exclude_item_id=item.id, web_only=True) \
         if session is not None else []
+    if item.update_ref:  # chính bài đang được cập nhật không tính là "bài khác đã có"
+        old = item.request_note.rsplit("Bài cũ: ", 1)[-1].strip().rstrip("/")
+        related = [m for m in related if m.link.rstrip("/") != old]
     if related:
         lines += ["", "BÀI ĐÃ CÓ TRÊN WEB CỦA KHÁCH (gần chủ đề này):"]
         lines += [f"- {m.title}: {m.link}" for m in related]
@@ -570,8 +581,14 @@ def push_to_web(session: Session, user: User, item_id: int, http=None) -> Conten
         wp = wordpress_for(session, item.client_id, http)
         from .inline_images import featured_media, web_html
         featured = featured_media(session, wp, item)
-        post = wp.publish_post(item.wp_post_id, item.title, web_html(session, wp, item), item.meta_description, featured,
-                               item.planned_date)
+        if item.update_ref:  # bài cập nhật: thay nội dung bài cũ đang đăng, giữ đường dẫn
+            kind, wp_id = item.update_ref.split(":")
+            post = wp.update_live(kind, int(wp_id), item.title, web_html(session, wp, item), item.meta_description,
+                                  featured)
+            post["status"] = "updated"
+        else:
+            post = wp.publish_post(item.wp_post_id, item.title, web_html(session, wp, item), item.meta_description,
+                                   featured, item.planned_date)
     except BusinessError as e:
         # Ghi lại lỗi vào lịch sử bài để lần sau mở bài vẫn thấy vì sao chưa đăng được (trang lỗi chỉ hiện một lần).
         session.rollback()
@@ -584,7 +601,10 @@ def push_to_web(session: Session, user: User, item_id: int, http=None) -> Conten
     item.wp_edit_link = f"{conn.wp_url}/wp-admin/post.php?post={item.wp_post_id}&action=edit"
     link = str(post.get("link") or item.wp_edit_link)
     status = post.get("status")
-    if status == "publish":
+    if status == "updated":
+        item.status = "PUBLISHED"
+        _event(item, user.full_name, "Cập nhật bài cũ trên web", link)
+    elif status == "publish":
         item.status = "PUBLISHED"
         _event(item, user.full_name, "Đăng lên web", link)
     elif status == "future" and item.planned_date:
@@ -603,6 +623,8 @@ def publish_when(item: ContentItem, has_web: bool) -> str:
     """Câu báo bấm duyệt thì bài lên web lúc nào, hiện cạnh nút."""
     if item.channel != "WEB" or not has_web:
         return "bài chuyển sang Đã duyệt, anh chép bài đăng tay."
+    if item.update_ref:
+        return "bản này thay ngay nội dung bài cũ trên web (giữ đường dẫn; bản cũ vẫn khôi phục được trong wp-admin)."
     if item.planned_date and item.planned_date > today_vn():
         return f"bài lên web ngay và hẹn tự đăng lúc 8:00 ngày {item.planned_date:%d/%m/%Y}."
     return "bài đăng lên web ngay."
