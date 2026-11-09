@@ -255,7 +255,8 @@ def brand_edit(request: Request, client_id: int, user: User = Depends(web_user),
     form = {} if b is None else {
         "description": b.description, "services": b.services, "areas": "\n".join(b.areas or []),
         "customers": b.customers, "voice": b.voice, "selling_points": b.selling_points, "forbidden": b.forbidden,
-        "colors": "\n".join(b.colors or []), "font": b.font, "logo_url": b.logo_url}
+        "colors": "\n".join(b.colors or []), "font": b.font, "logo_url": b.logo_url,
+        "short_name": b.short_name, "tagline": b.tagline}
     return render(request, "brand_form.jinja", user, client=client, form=form)
 
 

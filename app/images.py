@@ -182,10 +182,25 @@ def _remove(rel: str) -> None:
 
 # ---------- Logo khách ----------
 
+def key_white(img: Image.Image) -> Image.Image:
+    """Logo JPG nền trắng (không có nền trong suốt): biến nền trắng thành trong suốt, viền mềm, để đặt lên mọi nền."""
+    from PIL import ImageChops
+    from .cutout import white_border
+    rgba = img.convert("RGBA")
+    if rgba.getchannel("A").getextrema()[0] < 250 or not white_border(rgba.convert("RGB")):
+        return rgba  # đã có nền trong suốt, hoặc nền không phải trắng: giữ nguyên
+    level = ImageChops.invert(rgba.convert("RGB")).split()
+    far = ImageChops.lighter(ImageChops.lighter(level[0], level[1]), level[2])  # xa màu trắng nhất trong 3 kênh
+    alpha = far.point(lambda v: 0 if v < 12 else min(255, (v - 12) * 255 // 40))
+    rgba.putalpha(alpha)
+    box = alpha.point(lambda v: 255 if v > 40 else 0).getbbox()
+    return rgba.crop(box) if box else rgba
+
+
 def save_logo(session: Session, user: User, client_id: int, data: bytes) -> BrandProfile:
     client = get_client(session, user, client_id)
-    img = _open_upload(data, "logo").convert("RGBA")
-    img.thumbnail((900, 900), Image.LANCZOS)
+    img = key_white(_open_upload(data, "logo"))
+    img.thumbnail((1200, 900), Image.LANCZOS)
     brand = client.brand or BrandProfile(client_id=client.id)
     old = brand.logo_file
     brand.logo_file = _save(img, client.id, "logo", "PNG")
@@ -194,6 +209,44 @@ def save_logo(session: Session, user: User, client_id: int, data: bytes) -> Bran
     session.commit()
     _remove(old)
     return brand
+
+
+def save_maker_logo(session: Session, user: User, client_id: int, maker: str, data: bytes) -> BrandProfile:
+    """Logo hãng (HP, Canon...) in cạnh tên máy ở mẫu Thông số sản phẩm. Tên hãng khớp không phân biệt hoa thường."""
+    from .image_specs import MAKERS
+    client = get_client(session, user, client_id)
+    maker = " ".join((maker or "").split())[:40]
+    if not maker:
+        raise BusinessError("MAKER_REQUIRED", "Ghi tên hãng, ví dụ HP, Canon, Brother.")
+    maker = next((m for m in MAKERS if m.lower() == maker.lower()), maker)
+    img = key_white(_open_upload(data, "logo hãng"))
+    img.thumbnail((900, 900), Image.LANCZOS)
+    brand = client.brand or BrandProfile(client_id=client.id)
+    logos = dict(brand.maker_logos or {})
+    old = next((logos.pop(k) for k in list(logos) if k.lower() == maker.lower()), "")
+    logos[maker] = _save(img, client.id, "logo", "PNG")
+    brand.maker_logos = logos
+    session.add(brand)
+    audit.log(session, user.id, "brand.maker_logo", client.id, maker=maker)
+    session.commit()
+    _remove(old)
+    return brand
+
+
+def remove_maker_logo(session: Session, user: User, client_id: int, maker: str) -> None:
+    client = get_client(session, user, client_id)
+    if not client.brand:
+        return
+    logos = dict(client.brand.maker_logos or {})
+    old = logos.pop(maker, "")
+    client.brand.maker_logos = logos
+    session.commit()
+    _remove(old)
+
+
+def maker_logo_file(brand, maker: str) -> str:
+    logos = (brand.maker_logos if brand else None) or {}
+    return next((f for k, f in logos.items() if maker and k.lower() == maker.lower()), "")
 
 
 def remove_logo(session: Session, user: User, client_id: int) -> None:
@@ -232,9 +285,11 @@ def _design(item: ContentItem, template: str, size: str, headline: str, subline:
     extra = {}
     if template == "THONG_SO":
         from .image_specs import footer_note_of, maker_of, website_of
-        extra = dict(specs=list(getattr(item, "specs", None) or []),
-                     maker=getattr(item, "maker", "") or maker_of(headline), website=website_of(client.website),
-                     footer_note=footer_note_of(brand.services))
+        maker = getattr(item, "maker", "") or maker_of(headline)
+        extra = dict(specs=list(getattr(item, "specs", None) or []), maker=maker, website=website_of(client.website),
+                     footer_note=brand.tagline.upper() if brand.tagline else footer_note_of(brand.services),
+                     short_name=brand.short_name, tagline=brand.tagline,
+                     maker_logo=_load(maker_logo_file(brand, maker)))
     return Design(template=template, width=w, height=h, headline=headline, subline=subline, tag=tag,
                   phone=client.phone if show_phone else "", brand_name=client.name, colors=list(brand.colors or []),
                   logo=_load(brand.logo_file), photo1=_load(photo1), photo2=_load(photo2),

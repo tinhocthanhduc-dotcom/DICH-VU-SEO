@@ -148,3 +148,54 @@ def test_lay_anh_goc_thay_anh_thu_nho():
     wp = WordPress("https://thanhduc.vn", "admin", "x", client=httpx.Client(transport=httpx.MockTransport(handler)))
     assert wp.fetch_image("https://thanhduc.vn/wp-content/uploads/hp-450x450.jpg") == b"goc"
     assert seen == ["/wp-content/uploads/hp.jpg"]
+
+
+def test_logo_ngang_tach_bieu_tuong_va_logo_hang(db, owner, noi_bo):
+    """Logo JPG nền trắng → nền trong suốt; tách biểu tượng (logo ngang hoặc đứng); logo hãng in cạnh tên máy."""
+    import io
+
+    from PIL import ImageDraw
+
+    from app.clients import save_brand
+    from app.image_specs import logo_icon
+
+    def logo(wide: bool) -> bytes:
+        im = Image.new("RGB", (900, 400) if wide else (400, 500), (255, 255, 255))
+        d = ImageDraw.Draw(im)
+        d.ellipse((20, 20, 360, 360) if wide else (40, 20, 360, 300), fill=(220, 30, 30))
+        d.rectangle((420, 150, 860, 230) if wide else (40, 360, 360, 420), fill=(200, 20, 20))
+        buf = io.BytesIO()
+        im.save(buf, "JPEG")
+        return buf.getvalue()
+
+    for wide in (True, False):
+        b = images.save_logo(db, owner, noi_bo.id, logo(wide))
+        lg = Image.open(images.path_of(b.logo_file))
+        assert lg.mode == "RGBA" and lg.getpixel((lg.width - 1, 0))[3] < 40 or lg.getpixel((0, lg.height - 1))[3] < 40
+        icon = logo_icon(lg)
+        assert icon is not None and abs(icon.width - icon.height) < icon.width * 0.25  # chỉ còn hình tròn
+    save_brand(db, owner, noi_bo.id, {"colors": "#E31B23\n#102A4C", "short_name": "Thành Đức",
+                                      "tagline": "Máy tính - Máy in - Mực in"})
+    images.save_maker_logo(db, owner, noi_bo.id, "hp", logo(True))
+    db.expire_all()
+    brand = noi_bo.brand
+    assert brand.short_name == "Thành Đức" and list(brand.maker_logos) == ["HP"]
+
+    class P:  # phiếu tối giản cho _design
+        client = noi_bo
+        specs = [["64 MB", "Bộ nhớ"]]
+        maker = ""
+    d = images._design(P(), "THONG_SO", "VUONG", "Máy in HP Laser 108w", "", "", True, "", "")
+    assert d.maker == "HP" and d.maker_logo is not None and d.footer_note == "MÁY TÍNH - MÁY IN - MỰC IN"
+    assert render(d).size == (1080, 1080)
+
+
+def test_trang_ho_so_co_logo_hang(browser, db, owner, noi_bo):
+    browser.login("tuan")
+    page = browser.get(f"/khach-hang/{noi_bo.id}/thuong-hieu").text
+    assert 'name="short_name"' in page and 'name="tagline"' in page and "Tải logo hãng" in page
+    r = browser.submit(f"/khach-hang/{noi_bo.id}/logo-hang", {"maker": "Canon"},
+                       page=f"/khach-hang/{noi_bo.id}/thuong-hieu",
+                       files={"logo": ("canon.png", _jpeg(size=(400, 200)), "image/jpeg")})
+    assert r.status_code == 303
+    assert browser.get(f"/khach-hang/{noi_bo.id}/logo-hang/Canon").status_code == 200

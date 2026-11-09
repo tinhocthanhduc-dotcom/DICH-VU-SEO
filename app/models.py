@@ -87,6 +87,11 @@ class BrandProfile(Base):
     logo_url: Mapped[str] = mapped_column(String(500), default="")
     # Logo tải lên để đóng vào ảnh (PNG nền trong), đường dẫn trong thư mục ảnh. Trống là chưa có.
     logo_file: Mapped[str] = mapped_column(String(200), default="")
+    # Khối logo ngang trên ảnh (mẫu Thông số): tên in to cạnh biểu tượng + khẩu hiệu ngắn bên dưới
+    short_name: Mapped[str] = mapped_column(String(60), default="")
+    tagline: Mapped[str] = mapped_column(String(80), default="")
+    # Logo hãng anh tải lên: {"HP": "kh1/logo/abc.png", "Canon": ...}, in cạnh tên máy
+    maker_logos: Mapped[dict] = mapped_column(JSONB, default=dict)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now())
 

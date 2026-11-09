@@ -39,6 +39,9 @@ class Design:
     maker: str = ""        # hãng: HP, Canon...
     website: str = ""      # thanhduc.vn
     footer_note: str = ""  # dòng nhỏ dưới tên web, vd "Máy tính • Máy in • Mực in"
+    short_name: str = ""   # tên in to cạnh biểu tượng logo, vd "Thành Đức"
+    tagline: str = ""      # khẩu hiệu ngắn dưới tên, vd "Máy tính - Máy in - Mực in"
+    maker_logo: Image.Image | None = None  # logo hãng (HP, Canon...) anh tải lên
 
 
 # ---------- Màu ----------

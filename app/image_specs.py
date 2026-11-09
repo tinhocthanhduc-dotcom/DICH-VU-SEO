@@ -232,17 +232,108 @@ def _maker_badge(canvas: Image.Image, name: str, x: float, y: float, size: float
     return size
 
 
-def _brand_logo(canvas: Image.Image, d: Design, x: float, y: float, max_w: float, max_h: float) -> float:
-    """Logo khách in thẳng lên nền sáng (không khung). Chưa có logo thì ghi tên khách. Trả về bề rộng."""
+def _ink_box(im: Image.Image):
+    """Khung bao phần có nét (bỏ nền trong suốt / trắng quanh logo)."""
+    rgba = im.convert("RGBA")
+    a = rgba.getchannel("A").point(lambda v: 255 if v > 30 else 0)
+    dark = rgba.convert("L").point(lambda v: 255 if v < 235 else 0)
+    from PIL import ImageChops
+    return ImageChops.multiply(a, dark)
+
+
+def _gap(profile: list, start: int) -> int | None:
+    """Vị trí đầu tiên từ start có 2 hàng/cột liền nhau trống (khe giữa biểu tượng và chữ)."""
+    for i in range(start, len(profile) - 1):
+        if profile[i] == 0 and profile[i + 1] == 0:
+            return i
+    return None
+
+
+def logo_icon(logo: Image.Image) -> Image.Image | None:
+    """Lấy riêng biểu tượng của logo (bỏ phần chữ) để máy in lại tên cho to, nét như mẫu:
+    logo đứng thì biểu tượng ở trên, logo ngang thì biểu tượng ở bên trái. Không tách được thì None."""
+    rgba = logo.convert("RGBA")
+    ink = _ink_box(rgba)
+    box = ink.getbbox()
+    if not box:
+        return None
+    rgba, ink = rgba.crop(box), ink.crop(box)
+    w, h = rgba.size
+    if w / h >= 1.3:
+        line = ink.resize((w, 1), Image.BOX)
+        cols = [line.getpixel((i, 0)) for i in range(w)]
+        cut = _gap(cols, int(w * 0.2))
+        part = rgba.crop((0, 0, cut, h)) if cut else None
+    else:
+        line = ink.resize((1, h), Image.BOX)
+        rows = [line.getpixel((0, i)) for i in range(h)]
+        cut = _gap(rows, int(h * 0.45))
+        part = rgba.crop((0, 0, w, cut)) if cut else None
+    if part is None:
+        return None
+    ib = _ink_box(part).getbbox()
+    return part.crop(ib) if ib else None
+
+
+def _slashes(draw, x: float, y: float, h: float, color, n: int = 4) -> float:
+    """Dấu //// trang trí hai bên khẩu hiệu dưới logo. Trả về bề rộng."""
+    step, bw = h * 0.42, h * 0.22
+    for i in range(n):
+        sx = x + i * step
+        draw.polygon([(sx + h * 0.35, y), (sx + h * 0.35 + bw, y), (sx + bw, y + h), (sx, y + h)], fill=color)
+    return n * step + h * 0.2
+
+
+def _brand_logo(canvas: Image.Image, d: Design, x: float, y: float, max_w: float, max_h: float,
+                primary=(227, 27, 35), navy=NAVY) -> float:
+    """Khối logo kiểu ngang như mẫu: biểu tượng | TÊN NGẮN (màu chính, chữ lớn) / //// khẩu hiệu ////.
+
+    Logo ngang sẵn (rộng gấp 1,6 lần cao trở lên) thì in nguyên logo. Trả về bề rộng đã dùng."""
     draw = ImageDraw.Draw(canvas)
-    if d.logo is not None:
+    icon = logo_icon(d.logo) if d.logo is not None and d.short_name else None
+    name = (d.short_name or d.brand_name or "").upper()
+    if d.logo is not None and icon is None:  # chưa ghi "tên in to cạnh logo" hoặc không tách được: in nguyên logo
         lg = d.logo.convert("RGBA")
+        lb = _ink_box(lg).getbbox()
+        lg = lg.crop(lb) if lb else lg
         lg.thumbnail((int(max_w), int(max_h)), Image.LANCZOS)
         canvas.alpha_composite(lg, (round(x), round(y + (max_h - lg.height) / 2)))
         return lg.width
-    block = fit(draw, d.brand_name or "", "ExtraBold", max_w, max_h, round(max_h * 0.4), 14)
-    draw_block(draw, block, x, y + (max_h - block.height) / 2, INK)
-    return max((_width(draw, ln, block.font) for ln in block.lines), default=0)
+    used = 0.0
+    if icon is not None:
+        ic = icon.copy()
+        k = max_h / ic.height
+        ic = ic.resize((max(1, round(ic.width * k)), max(1, round(ic.height * k))), Image.LANCZOS)
+        if ic.width > max_w * 0.4:
+            ic.thumbnail((int(max_w * 0.4), int(max_h)), Image.LANCZOS)
+        canvas.alpha_composite(ic, (round(x), round(y + (max_h - ic.height) / 2)))
+        used = ic.width + max_h * 0.08
+    tw = max_w - used
+    tag = d.tagline.upper() if d.tagline else ""
+    tag_h = max_h * 0.2 if tag else 0
+    block = fit(draw, name, "ExtraBold", tw, max_h * 0.62 - tag_h * 0.3, round(max_h * 0.4), 12, 1.0)
+    name_w = max((_width(draw, ln, block.font) for ln in block.lines), default=0)
+    total = block.height + (tag_h + max_h * 0.05 if tag else 0)
+    ty = y + (max_h - total) / 2
+    ty = draw_block(draw, block, x + used, ty, primary)
+    width = name_w
+    if tag:
+        f_h = tag_h
+        slash_w = 4 * f_h * 0.42 + f_h * 0.2
+        room = max(20, max(name_w, tw * 0.9) - slash_w * 2)
+        size = round(f_h * 0.85)
+        while size > 6 and _width(draw, tag, font("Bold", size)) > room:  # khẩu hiệu luôn một dòng
+            size -= 1
+        tb = fit(draw, tag, "Bold", room, f_h * 2, size, size, 1.0)
+        t_w = max((_width(draw, ln, tb.font) for ln in tb.lines), default=0)
+        row_w = t_w + slash_w * 2
+        sx = x + used + max(0, (name_w - row_w) / 2)
+        sy = ty + max_h * 0.05
+        _slashes(draw, sx, sy + f_h * 0.15, f_h * 0.7, primary)
+        draw_block(draw, tb, sx + slash_w, sy, navy)
+        _slashes(draw, sx + slash_w + t_w + f_h * 0.2, sy + f_h * 0.15, f_h * 0.7, primary)
+        width = max(name_w, row_w)
+    return used + width
 
 
 def _background(canvas: Image.Image, d: Design, box, primary) -> None:
@@ -263,13 +354,37 @@ def _background(canvas: Image.Image, d: Design, box, primary) -> None:
                                    fill=_mix((241, 244, 248), WHITE, 0.4))
 
 
+def _punchy(product: Image.Image) -> Image.Image:
+    """Máy trắng trên nền sáng dễ bị lóa: tăng tương phản, hạ sáng nhẹ để thân máy có khối."""
+    from PIL import ImageEnhance
+    a = product.getchannel("A")
+    rgb = ImageEnhance.Contrast(product.convert("RGB")).enhance(1.12)
+    rgb = ImageEnhance.Brightness(rgb).enhance(0.96)
+    rgb.putalpha(a)
+    return rgb
+
+
+def _stage(canvas: Image.Image, box) -> None:
+    """Quầng nền xám xanh sau sản phẩm (đậm ở giữa, nhạt dần ra ngoài) để máy màu trắng nổi khối."""
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    pad_w, pad_h = round(w * 0.12), round(h * 0.12)
+    sw, sh = w + pad_w * 2, h + pad_h * 2
+    layer = Image.new("RGBA", (sw, sh), (196, 206, 220, 0))
+    m = Image.new("L", (sw, sh), 0)
+    ImageDraw.Draw(m).ellipse((pad_w, pad_h + h * 0.1, sw - pad_w, sh - pad_h * 0.6), fill=150)
+    layer.putalpha(m.filter(ImageFilter.GaussianBlur(min(w, h) * 0.12)))
+    _paste(canvas, layer, x0 - pad_w, y0 - pad_h)
+
+
 def _product(canvas: Image.Image, d: Design, box) -> None:
     from .cutout import place
     x0, y0, x1, y1 = (round(v) for v in box)
     if x1 - x0 < 8 or y1 - y0 < 8:
         return
     if d.cutout is not None:
-        place(canvas, d.cutout, (x0, y0, x1, y1), "center")
+        _stage(canvas, (x0, y0, x1, y1))
+        place(canvas, _punchy(d.cutout), (x0, y0, x1, y1), "center")
     elif d.photo1 is not None:
         im = contain(d.photo1, x1 - x0, y1 - y0)
         mask = Image.new("L", im.size, 0)
@@ -341,17 +456,25 @@ def _footer(canvas: Image.Image, d: Design, box, primary, navy, s: float) -> Non
     draw_block(draw, sub, bx0, by + bh + h * 0.04, soft, "center", bw)
 
 
-def _header(canvas: Image.Image, d: Design, box, navy, s: float) -> None:
+def _header(canvas: Image.Image, d: Design, box, navy, s: float, primary=(227, 27, 35)) -> None:
     """Logo khách | huy hiệu hãng + tên máy (chữ lớn) / dòng mô tả."""
     x0, y0, x1, y1 = box
     h = y1 - y0
     W = x1 - x0
     draw = ImageDraw.Draw(canvas)
-    lw = _brand_logo(canvas, d, x0, y0 + h * 0.06, W * 0.36, h * 0.88)
+    lw = _brand_logo(canvas, d, x0, y0 + h * 0.08, W * 0.4, h * 0.84, primary, navy)
     dx = x0 + lw + W * 0.03
     draw.line((dx, y0 + h * 0.12, dx, y1 - h * 0.12), fill=(200, 205, 214), width=max(2, round(3 * s)))
     tx = dx + W * 0.03
-    if d.maker:
+    if d.maker_logo is not None:  # logo hãng thật anh tải lên ở hồ sơ thương hiệu
+        ml = d.maker_logo.convert("RGBA")
+        mb = _ink_box(ml).getbbox()
+        ml = ml.crop(mb) if mb else ml
+        ml.thumbnail((int(h * 1.5), int(h * 0.8)), Image.LANCZOS)
+        canvas.alpha_composite(ml, (round(tx), round(y0 + (h - ml.height) / 2)))
+        tx += ml.width + W * 0.025
+        draw = ImageDraw.Draw(canvas)
+    elif d.maker:
         bs = h * 0.78
         tx += _maker_badge(canvas, d.maker, tx, y0 + (h - bs) / 2, bs, navy) + W * 0.02
         draw = ImageDraw.Draw(canvas)
@@ -412,7 +535,7 @@ def render_thong_so(d: Design, canvas: Image.Image, draw, primary, accent):
         tall = H / W
         head_h = round(H * (0.135 if tall < 1.1 else 0.12 if tall < 1.5 else 0.085))
         foot_h = round(H * (0.14 if tall < 1.1 else 0.125 if tall < 1.5 else 0.08))
-        _header(canvas, d, (pad, pad * 0.6, W - pad, pad * 0.6 + head_h), navy, s)
+        _header(canvas, d, (pad, pad * 0.6, W - pad, pad * 0.6 + head_h), navy, s, primary)
         y = pad * 0.6 + head_h + round(14 * s)
         if d.tag:
             band_h = round(min(80 * s, H * 0.07))
@@ -446,7 +569,7 @@ def render_thong_so(d: Design, canvas: Image.Image, draw, primary, accent):
     # Ngang: banner, ảnh đại diện bài web, bìa Facebook, YouTube
     head_h = round(H * 0.19)
     foot_h = round(H * 0.17)
-    _header(canvas, d, (pad, pad * 0.5, W * (0.62 if d.tag else 1) - pad, pad * 0.5 + head_h), navy, s)
+    _header(canvas, d, (pad, pad * 0.5, W * (0.62 if d.tag else 1) - pad, pad * 0.5 + head_h), navy, s, primary)
     if d.tag:
         _slogan(canvas, d.tag, (W * 0.62, pad * 0.5 + head_h * 0.22, W - pad, pad * 0.5 + head_h * 0.82), primary, s)
     y = pad * 0.5 + head_h + round(16 * s)
