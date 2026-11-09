@@ -1,7 +1,7 @@
 """Cấu trúc bảng. Mọi dữ liệu nghiệp vụ gắn với một khách hàng (client_id) để nhiều khách dùng chung một app."""
 from datetime import date, datetime
 
-from sqlalchemy import (BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint,
+from sqlalchemy import (BigInteger, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint,
                         func)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -64,6 +64,8 @@ class Client(Base):
     web_sync_error: Mapped[str] = mapped_column(Text, default="")
     gsc_site: Mapped[str] = mapped_column(String(300), default="")    # Search Console: sc-domain:abc.vn hoặc https://abc.vn/
     ga4_property: Mapped[str] = mapped_column(String(30), default="")  # GA4: mã thuộc tính (dãy số)
+    gsc_scanned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # lần tìm việc tối ưu
+    gsc_scan_error: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now())
@@ -169,6 +171,9 @@ class ContentItem(Base):
     # Nhờ Codex trên Z2 viết: QUEUED (chờ), RUNNING (đang viết), FAILED (lỗi), trống là không có việc.
     ai_status: Mapped[str | None] = mapped_column(String(10), nullable=True)
     ai_writer: Mapped[str | None] = mapped_column(String(10), nullable=True)  # trống: theo máy mặc định của khách
+    # Bài cập nhật bài cũ đang có trên web ("post:123" / "page:45"): duyệt xong thì thay nội dung bài đó, không tạo bài mới.
+    update_ref: Mapped[str] = mapped_column(String(30), default="")
+    update_source: Mapped[str] = mapped_column(Text, default="")   # chữ của bài cũ lúc tạo, gửi máy viết lại
     dup_note: Mapped[str] = mapped_column(Text, default="")  # lúc tạo thấy có thể trùng bài nào (không tự viết)
     ai_error: Mapped[str] = mapped_column(Text, default="")
     ai_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -470,5 +475,34 @@ class MonthlyReport(Base):
     fetched_by: Mapped[str] = mapped_column(String(120), default="")
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     shared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    client: Mapped[Client] = relationship()
+
+
+OPPORTUNITY_KINDS = {
+    "SAT_TOP": "Sát trang 1",       # vị trí 8–20, nhiều lượt hiện: bổ sung bài là dễ lên trang 1
+    "IT_BAM": "Hiện nhiều, ít bấm",  # đã ở top nhưng ít người bấm: viết lại tiêu đề, mô tả
+    "KHONG_HIEN": "Gần như không hiện",  # bài app đăng hơn 30 ngày mà Google gần như không cho hiện
+}
+
+
+class SeoOpportunity(Base):
+    """Việc nên tối ưu, máy tìm từ Search Console 28 ngày gần nhất. Người bấm "Tạo bài cập nhật" mới thành việc."""
+    __tablename__ = "seo_opportunities"
+    __table_args__ = (UniqueConstraint("client_id", "kind", "page", name="seo_opportunities_unique"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(10))
+    page: Mapped[str] = mapped_column(String(1000))
+    query: Mapped[str] = mapped_column(String(300), default="")
+    title: Mapped[str] = mapped_column(String(500), default="")
+    wp_ref: Mapped[str] = mapped_column(String(30), default="")      # "post:123" nếu khớp bài trên web
+    clicks: Mapped[int] = mapped_column(Integer, default=0)
+    impressions: Mapped[int] = mapped_column(Integer, default=0)
+    ctr: Mapped[float] = mapped_column(Float, default=0)
+    position: Mapped[float] = mapped_column(Float, default=0)
+    status: Mapped[str] = mapped_column(String(10), default="NEW")   # NEW | DONE (đã tạo bài) | SKIPPED
+    content_id: Mapped[int | None] = mapped_column(ForeignKey("content_items.id", ondelete="SET NULL"), nullable=True)
+    found_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     client: Mapped[Client] = relationship()

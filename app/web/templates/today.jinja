@@ -140,6 +140,17 @@
 </div>
 {% endif %}
 
+{% if t.optimize %}
+<div class="card">
+  <h2>Nên tối ưu theo số liệu Google</h2>
+  <ul class="plain">
+  {% for c, n in t.optimize %}
+    <li><a href="/khach-hang/{{ c.id }}#toi-uu">{{ n }} bài nên sửa để lên top</a> <span class="muted">· {{ c.code }} {{ c.name }}</span></li>
+  {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
 {% if t.contracts %}
 <div class="card">
   <h2>Hợp đồng sắp hết hạn</h2>

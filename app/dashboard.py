@@ -55,6 +55,7 @@ class Today:
     contracts: list[Client] = field(default_factory=list)            # hợp đồng sắp hết hạn
     dup_held: list[ContentItem] = field(default_factory=list)        # có thể trùng nên không tự viết
     reports_due: list[Client] = field(default_factory=list)          # báo cáo tháng trước chưa gửi khách
+    optimize: list[tuple[Client, int]] = field(default_factory=list)  # (khách, số gợi ý tối ưu từ Google)
 
     @property
     def remind_count(self) -> int:
@@ -135,6 +136,9 @@ def build(session: Session, user: User, base_url: str, today: date | None = None
             .order_by(MediaProject.client_id, MediaProject.status)).all():
         out.media_waiting.append((by_client[cid], status, n))
 
+    from .opportunities import counts as opp_counts
+    oc = opp_counts(session, ids)
+    out.optimize = [(c, oc[c.id]) for c in clients if oc.get(c.id)]
     out.machines = machines(session, now)
     out.contracts = [c for c in clients if c.contract_end and c.status == "ACTIVE"
                      and c.contract_end <= today + timedelta(days=CONTRACT_SOON_DAYS)]

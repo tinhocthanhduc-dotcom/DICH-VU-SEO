@@ -118,6 +118,8 @@ def plan(session: Session, base: str) -> dict:
     if owner is None:
         return {"so_bai": 0, "co_tin": False, "tin": ""}
     results = planner.plan_all(session, owner, today_vn())
+    from .opportunities import scan_all
+    found = scan_all(session)  # tìm việc tối ưu từ Search Console, lỗi Google không làm hỏng việc lập lịch
     total = sum(len(r.items) for r in results)
     blocks = []
     for r in results:
@@ -128,6 +130,9 @@ def plan(session: Session, base: str) -> dict:
         if r.missing:
             lines.append(f"- Thiếu {r.missing} chủ đề: hết từ khóa Đã chọn, anh vào Từ khóa chọn thêm")
         blocks.append("\n".join(lines))
+    opt = sum(found.values())
+    if opt:
+        blocks.append(f"Có {opt} gợi ý tối ưu mới từ số liệu Google: mở Tổng quan khách, mục Nên tối ưu.")
     if not blocks:
         return {"so_bai": 0, "co_tin": False, "tin": ""}
     week = planner.next_monday(today_vn())

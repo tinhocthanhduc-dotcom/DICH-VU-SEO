@@ -48,6 +48,43 @@
   {% endif %}
 </section>
 
+<section class="card" id="toi-uu">
+  <div class="head">
+    <h2>Nên tối ưu {% if opps %}({{ opps | length }}){% endif %}</h2>
+    {% if user.is_owner and client.gsc_site %}
+    <form method="post" action="/khach-hang/{{ client.id }}/toi-uu/quet"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">Quét số liệu Google ngay</button></form>
+    {% endif %}
+  </div>
+  {% if message %}<p class="ok">{{ message }}</p>{% endif %}
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  {% if not client.gsc_site %}
+    <p class="muted">Chưa nối Search Console nên chưa biết bài nào nên sửa. Nhập địa chỉ Search Console ở <a href="/khach-hang/{{ client.id }}/bao-cao">Báo cáo</a>.</p>
+  {% else %}
+    <p class="muted">Máy xem số liệu Google 28 ngày gần nhất, sáng Thứ 2 tự quét lại.{% if client.gsc_scanned_at %} Lần quét gần nhất: {{ client.gsc_scanned_at | vn_time }}.{% endif %}
+      {% if client.gsc_scan_error %}<span class="error">Lần quét gần nhất lỗi: {{ client.gsc_scan_error }}</span>{% endif %}</p>
+    {% if opps %}
+    <ul class="plain opps">
+      {% for o in opps %}
+      <li>
+        <div><span class="tag ov-who-me">{{ OPPORTUNITY_KINDS[o.kind] }}</span>
+          <a href="{{ o.page }}" target="_blank" rel="noopener">{{ o.title or o.page }}</a>
+          <div class="muted">{{ advice(o) }}</div></div>
+        <div class="actions wrap">
+          {% if o.wp_ref %}
+          <form method="post" action="/toi-uu/{{ o.id }}/tao"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Tạo bài cập nhật</button></form>
+          {% else %}<span class="muted">Trang này không phải bài/trang app sửa được, sửa tay trong wp-admin.</span>{% endif %}
+          <form method="post" action="/toi-uu/{{ o.id }}/bo-qua"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Bỏ qua</button></form>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    <p class="muted">Bấm "Tạo bài cập nhật" thì máy viết lại bài cũ theo gợi ý. Bài vẫn chờ anh duyệt; duyệt xong app thay nội dung bài cũ trên web (giữ đường dẫn).</p>
+    {% elif client.gsc_scanned_at %}
+    <p class="ok">Chưa thấy bài nào cần sửa gấp.</p>
+    {% endif %}
+  {% endif %}
+</section>
+
 {% set m = ov.month %}
 <section class="card" id="thang-nay">
   <h2>Tháng {{ m.first.strftime('%m/%Y') }}</h2>

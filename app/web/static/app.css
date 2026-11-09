@@ -416,3 +416,8 @@ main:has(.wi) { max-width: 1320px; }
 .sn-range { display: grid; gap: 2px; margin: 6px 0; }
 .sn-range span { display: flex; justify-content: space-between; }
 .sn-range input { width: 100%; }
+.opps li { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.opps li:last-child { border-bottom: 0; }
+.opps li > div:first-child { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 600px) { .opps li { flex-direction: column; } }
+.opps .actions { flex: 0 0 230px; } .opps .actions button { white-space: nowrap; } @media (max-width: 600px) { .opps .actions { flex-basis: auto; } }

@@ -13,12 +13,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import clients as client_svc
-from .. import dashboard, overview
+from .. import dashboard, opportunities, overview
 from .. import users as user_svc
 from ..config import get_settings
 from ..db import get_session
 from ..errors import BusinessError
-from ..models import (CHANNELS, CLIENT_STATUSES, CONTENT_STATUSES, MEDIA_STATUSES, PACKAGES, ROLES, WRITERS,
+from ..models import (OPPORTUNITY_KINDS, CHANNELS, CLIENT_STATUSES, CONTENT_STATUSES, MEDIA_STATUSES, PACKAGES, ROLES, WRITERS,
                       User)
 from ..security import csrf_ok, csrf_token, issue_token, user_from_token, verify_password
 
@@ -210,11 +210,13 @@ async def client_create(request: Request, user: User = Depends(web_user), sessio
 
 
 @router.get("/khach-hang/{client_id}", response_class=HTMLResponse)
-def client_detail(request: Request, client_id: int, user: User = Depends(web_user),
+def client_detail(request: Request, client_id: int, ok: str = "", loi: str = "", user: User = Depends(web_user),
                   session: Session = Depends(get_session)):
     client = client_svc.get_client(session, user, client_id)
     return render(request, "client_detail.jinja", user, client=client, brand=client.brand,
-                  ov=overview.build(session, user, client),
+                  ov=overview.build(session, user, client), message=ok or None, error=loi or None,
+                  opps=opportunities.listing(session, client.id), advice=opportunities.advice,
+                  OPPORTUNITY_KINDS=OPPORTUNITY_KINDS,
                   members=client_svc.members(session, client.id),
                   editors=user_svc.editors(session) if user.is_owner else [],
                   brief=client_svc.brand_brief(client))

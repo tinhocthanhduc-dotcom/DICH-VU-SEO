@@ -79,6 +79,9 @@ def explain_web_error(status: int, code: str, msg: str) -> str:
     return text + detail
 
 
+_ENDPOINT = {"post": "posts", "page": "pages"}
+
+
 class WordPress:
     def __init__(self, url: str, user: str, app_password: str, client: httpx.Client | None = None):
         self.url = url.rstrip("/")
@@ -144,6 +147,26 @@ class WordPress:
                                                         "Sửa trực tiếp trong wp-admin.")
             return self._call("POST", f"wp/v2/posts/{int(post_id)}", json=payload)
         return self._call("POST", "wp/v2/posts", json=payload)
+
+    def post_text(self, kind: str, post_id: int) -> str:
+        """Chữ của bài / trang đang có trên web (bỏ thẻ HTML), để máy viết lại bài cập nhật."""
+        p = self._call("GET", f"wp/v2/{_ENDPOINT[kind]}/{int(post_id)}", params={"context": "edit"})
+        raw = p.get("content", {})
+        raw = raw.get("raw") or raw.get("rendered", "") if isinstance(raw, dict) else str(raw or "")
+        raw = re.sub(r"(?i)<\s*(br|/p|/h[1-6]|/li)\s*/?>", "\n", raw)
+        text = html.unescape(_TAGS.sub(" ", raw))
+        return "\n".join(" ".join(line.split()) for line in text.splitlines() if line.strip())
+
+    def update_live(self, kind: str, post_id: int, title: str, html_body: str, excerpt: str,
+                    featured_media: int | None = None) -> dict:
+        """Thay nội dung bài / trang đang đăng bằng bản cập nhật đã có người duyệt. Giữ đường dẫn và ngày đăng;
+        WordPress tự lưu bản cũ trong Bản sửa đổi (Revisions) nên khôi phục được trong wp-admin."""
+        payload = {"title": title, "content": html_body}
+        if kind == "post":
+            payload["excerpt"] = excerpt
+        if featured_media:
+            payload["featured_media"] = int(featured_media)
+        return self._call("POST", f"wp/v2/{_ENDPOINT[kind]}/{int(post_id)}", json=payload)
 
     def products(self, search: str = "", per_page: int = 30) -> list[dict]:
         """Sản phẩm WooCommerce của khách (tên, mô tả ngắn, ảnh, link). Không lấy giá.
