@@ -28,8 +28,14 @@
 </details>
 {% endif %}
 
-<section class="card steps">
+<section class="card steps{{ ' warn-box' if blockers }}">
   <h2>Bước tiếp theo</h2>
+  {% if blockers %}
+  <div class="blockers">
+    <b>Vì sao chưa lên web được</b>
+    <ul class="plain">{% for text, url in blockers %}<li>! {{ text }} <a href="{{ url }}">Sửa ở Kết nối web</a></li>{% endfor %}</ul>
+  </div>
+  {% endif %}
   {% if item.status == 'IDEA' %}
     <p>{% if item.ai_status in ('QUEUED', 'RUNNING') %}Máy trên Z2 đang viết, xong sẽ hiện ở đây để anh/chị đọc và duyệt.{% else %}Chọn máy rồi bấm "Viết bài" ở mục Máy viết bên dưới.{% endif %}</p>
   {% elif item.status in ('DRAFT', 'CHANGES') %}

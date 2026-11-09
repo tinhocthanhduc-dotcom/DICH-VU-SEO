@@ -18,6 +18,8 @@ from .errors import BusinessError
 from .models import CHANNELS, WRITERS, Client, ContentEvent, ContentItem, Keyword, User, WebConnection, WorkerHeartbeat
 from .web_publish import WordPress, decrypt, encrypt, today_vn
 
+_VN = timezone(timedelta(hours=7))  # giờ Việt Nam
+
 EDITABLE = {"IDEA", "DRAFT", "TEAM_OK", "CHANGES"}
 
 
@@ -534,17 +536,49 @@ def wordpress_for(session: Session, client_id: int, http=None) -> WordPress:
     return WordPress(conn.wp_url, conn.wp_user, decrypt(conn.wp_password_enc), client=http)
 
 
+PUBLISH_FAILED = "Đăng lên web không được"
+
+
+def publish_blockers(session: Session, item: ContentItem) -> list[tuple[str, str]]:
+    """Vì sao bài web chưa lên web được (hoặc sắp không lên được): [(câu, link sửa)]. Rỗng là không vướng gì."""
+    if item.channel != "WEB" or item.status == "PUBLISHED":
+        return []
+    ready = item.status in ("APPROVED", "ON_WEB_DRAFT") or (item.status == "DRAFT" and item.client.package == "NOI_BO")
+    if not ready:
+        return []
+    out = []
+    base = f"/khach-hang/{item.client_id}"
+    if session.get(WebConnection, item.client_id) is None:
+        out.append(("Khách chưa có kết nối web nên app không đăng thẳng được: duyệt xong bài chỉ chuyển Đã duyệt, phải chép tay lên web.",
+                    f"{base}/ket-noi"))
+    elif item.client.web_sync_error:
+        out.append(("Lần gần nhất app vào web của khách bị lỗi, đăng có thể không được: " + item.client.web_sync_error,
+                    f"{base}/ket-noi"))
+    last = item.events[0] if item.events else None  # events xếp mới nhất trước
+    if last is not None and last.action == PUBLISH_FAILED:
+        out.append((f"Lần bấm đăng lúc {last.at.astimezone(_VN):%H:%M %d/%m} bị lỗi: {last.note}", f"{base}/ket-noi"))
+    return out
+
+
 def push_to_web(session: Session, user: User, item_id: int, http=None) -> ContentItem:
     """Bài đã duyệt lên web: tới ngày đăng thì đăng ngay, chưa tới thì hẹn ngày (WordPress tự đăng)."""
     item = get_item(session, user, item_id)
     _need(item, "APPROVED", "ON_WEB_DRAFT")
     if item.channel != "WEB":
         raise BusinessError("NOT_WEB", "Chỉ bài web mới đưa lên WordPress. Bài mạng xã hội chép tay rồi bấm \"Đã đăng\".")
-    wp = wordpress_for(session, item.client_id, http)
-    from .inline_images import featured_media, web_html
-    featured = featured_media(session, wp, item)
-    post = wp.publish_post(item.wp_post_id, item.title, web_html(session, wp, item), item.meta_description, featured,
-                           item.planned_date)
+    try:
+        wp = wordpress_for(session, item.client_id, http)
+        from .inline_images import featured_media, web_html
+        featured = featured_media(session, wp, item)
+        post = wp.publish_post(item.wp_post_id, item.title, web_html(session, wp, item), item.meta_description, featured,
+                               item.planned_date)
+    except BusinessError as e:
+        # Ghi lại lỗi vào lịch sử bài để lần sau mở bài vẫn thấy vì sao chưa đăng được (trang lỗi chỉ hiện một lần).
+        session.rollback()
+        item = get_item(session, user, item_id)
+        _event(item, user.full_name, PUBLISH_FAILED, e.message)
+        session.commit()
+        raise
     item.wp_post_id = int(post["id"])
     conn = session.get(WebConnection, item.client_id)
     item.wp_edit_link = f"{conn.wp_url}/wp-admin/post.php?post={item.wp_post_id}&action=edit"

@@ -125,6 +125,7 @@ def calendar(request: Request, client_id: int, thang: str = "", user: User = Dep
     steps = {i.id: overview.next_step(i, today, sent.get(i.id)) for i in list(planned) + list(unplanned)}
     return render(request, "calendar.jinja", user, client=client, first=first, planned=planned, unplanned=Page(request, unplanned),
                   prev_m=prev_m, next_m=next_m, counts=counts, today=today, steps=steps,
+                  warnings=overview.warnings(session, client),
                   keywords=keyword_svc.choices(session, client.id))
 
 
@@ -147,6 +148,7 @@ def _item_page(request, session, user, item_id, **extra):
     has_web = session.get(WebConnection, item.client_id) is not None
     return render(request, "content_item.jinja", user, item=item, writer=content_svc.writer_of(item),
                   checks=content_svc.checks(item), review_url=review_url, has_web=has_web,
+                  blockers=content_svc.publish_blockers(session, item),
                   publish_when=content_svc.publish_when(item, has_web), today=today_vn(),
                   editable=item.status in content_svc.EDITABLE, worker_seen=content_svc.worker_seen(session, content_svc.writer_of(item)),
                   matches=web_index.similar(session, item.client_id, item.title, exclude_item_id=item.id),

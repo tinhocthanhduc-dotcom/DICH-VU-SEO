@@ -234,3 +234,21 @@ def _month(session: Session, client: Client, today: date) -> Month:
 def build(session: Session, user: User, client: Client, today: date | None = None) -> Overview:
     today = today or today_vn()
     return Overview(_setup(session, client), _groups(session, user, client, today), _month(session, client, today))
+
+
+def warnings(session: Session, client: Client) -> list[tuple[str, str, str]]:
+    """Báo sớm ở trang Lịch, trước khi tạo việc: thiết lập nào còn thiếu sẽ làm hỏng bài sắp viết. [(câu, link, nút)]."""
+    steps = {s.label: s for s in _setup(session, client)}
+    out = []
+    brand = steps["Hồ sơ thương hiệu"]
+    if not brand.done:
+        what = "Máy tự viết đang bật" if client.auto_write else "Khi bấm Viết bài"
+        out.append((f"{what} nhưng hồ sơ thương hiệu chưa đủ: bài viết ra sẽ chung chung, dễ sai dịch vụ và khu vực. "
+                    + brand.detail.split(" Thiếu thì")[0], brand.url, brand.action))
+    if client.weekly_posts and not steps["Từ khóa đã chọn"].done:
+        out.append(("Tự lập lịch đang bật nhưng chưa có từ khóa Đã chọn: sáng Thứ 2 máy sẽ không xếp được bài nào.",
+                    steps["Từ khóa đã chọn"].url, steps["Từ khóa đã chọn"].action))
+    web = steps["Kết nối WordPress"]
+    if not web.done:
+        out.append(("Kết nối web chưa dùng được: bài web duyệt xong sẽ không tự lên web. " + web.detail, web.url, web.action))
+    return out
