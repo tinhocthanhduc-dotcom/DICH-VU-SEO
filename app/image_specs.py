@@ -199,7 +199,7 @@ def spec_card(canvas: Image.Image, box, value: str, label: str, primary, s: floa
     inner = h - pad * 1.2
     vmax, lmax = fs or (round(min(40 * s, h * 0.36)), round(min(26 * s, h * 0.24)))
     lab_h = round(lmax * 1.25) if label else 0
-    val = fit(draw, value, "ExtraBold", tw, inner - lab_h, vmax, round(min(18 * s, vmax)), 1.1)
+    val = fit(draw, value, "ExtraBold", tw, inner - lab_h, vmax, round(min(15 * s, vmax)), 1.05)
     lab = fit(draw, label, "Regular", tw, lab_h, lmax, round(min(13 * s, lmax))) if label else None
     total = val.height + (lab.height if lab else 0)
     y = y0 + (h - total) / 2 - h * 0.02
@@ -284,15 +284,33 @@ def _slashes(draw, x: float, y: float, h: float, color, n: int = 4) -> float:
     return n * step + h * 0.2
 
 
+GENERIC_PREFIX = ("công ty", "cty", "tnhh", "cổ phần", "thương mại", "dịch vụ", "tm", "dv", "tin học", "cửa hàng",
+                  "shop", "tiệm")
+
+
+def short_brand(name: str) -> str:
+    """Tên thương hiệu bỏ phần chung chung đầu tên: "Tin Học Thành Đức" thành "Thành Đức"."""
+    rest = (name or "").strip()
+    changed = True
+    while changed:
+        changed = False
+        for p in GENERIC_PREFIX:
+            if rest.lower().startswith(p + " ") and len(rest) > len(p) + 1:
+                rest, changed = rest[len(p):].strip(), True
+    return rest
+
+
 def _brand_logo(canvas: Image.Image, d: Design, x: float, y: float, max_w: float, max_h: float,
                 primary=(227, 27, 35), navy=NAVY) -> float:
     """Khối logo kiểu ngang như mẫu: biểu tượng | TÊN NGẮN (màu chính, chữ lớn) / //// khẩu hiệu ////.
 
     Logo ngang sẵn (rộng gấp 1,6 lần cao trở lên) thì in nguyên logo. Trả về bề rộng đã dùng."""
     draw = ImageDraw.Draw(canvas)
-    icon = logo_icon(d.logo) if d.logo is not None and d.short_name else None
-    name = (d.short_name or d.brand_name or "").upper()
-    if d.logo is not None and icon is None:  # chưa ghi "tên in to cạnh logo" hoặc không tách được: in nguyên logo
+    wide = d.logo is not None and d.logo.width >= d.logo.height * 1.6
+    # Logo đứng luôn đổi sang kiểu ngang (biểu tượng + tên in to); logo ngang sẵn thì giữ, trừ khi có ghi tên ngắn.
+    icon = logo_icon(d.logo) if d.logo is not None and (d.short_name or not wide) else None
+    name = (d.short_name or short_brand(d.brand_name)).upper()
+    if d.logo is not None and (icon is None or not name):  # logo ngang sẵn hoặc không tách được: in nguyên logo
         lg = d.logo.convert("RGBA")
         lb = _ink_box(lg).getbbox()
         lg = lg.crop(lb) if lb else lg
@@ -415,13 +433,18 @@ def _footer(canvas: Image.Image, d: Design, box, primary, navy, s: float) -> Non
         xs.append(xs[-1] + (W - pad * 2) * frac)
     # Web + dòng dịch vụ
     cw = (W - pad * 2) * sections[0] - pad
-    site = d.website or d.brand_name
-    big = fit(draw, site, "ExtraBold", cw, h * 0.42, round(min(56 * s, h * 0.36)), round(16 * s), 1.05)
+    site = (d.website or d.brand_name).upper()
+    big = fit(draw, site, "ExtraBold", cw, h * 0.38, round(min(52 * s, h * 0.32)), round(16 * s), 1.05)
+    bar = max(3, round(h * 0.035))
     note = fit(draw, d.footer_note, "Regular", cw, h * 0.22, round(min(22 * s, h * 0.16)), round(11 * s)) \
         if d.footer_note else None
-    total = big.height + (note.height + h * 0.04 if note else 0)
+    total = big.height + bar + h * 0.04 + (note.height + h * 0.04 if note else 0)
     y = y0 + (h - total) / 2
     y = draw_block(draw, big, xs[0], y, fg)
+    site_w = max((_width(draw, ln, big.font) for ln in big.lines), default=0)
+    y += h * 0.03
+    draw.rectangle((xs[0], y, xs[0] + site_w, y + bar), fill=primary)  # gạch chân đỏ dưới tên web
+    y += bar
     if note:
         draw_block(draw, note, xs[0], y + h * 0.04, soft)
     for sx in xs[1:]:
@@ -555,22 +578,21 @@ def render_thong_so(d: Design, canvas: Image.Image, draw, primary, accent):
             _product(canvas, d, body)
         elif tall >= 1.4:  # story: sản phẩm trên, lưới 2 cột ô thông số dưới
             rows = -(-len(specs) // 2)
-            grid_h = min((by1 - by0) * 0.58, rows * round(150 * s) + (rows - 1) * gap)
+            grid_h = min((by1 - by0) * 0.45, rows * round(110 * s) + (rows - 1) * gap)
             _product(canvas, d, (bx0, by0, bx1, by1 - grid_h - gap))
             _cards_grid(canvas, specs, (bx0, by1 - grid_h, bx1, by1), primary, s, 2 if len(specs) > 1 else 1)
-        else:  # vuông, dọc: cột ô bên phải, phần dư xếp một hàng dưới (tối đa 3)
-            col_w = (bx1 - bx0) * (0.42 if tall < 1.1 else 0.46)
-            per_col = 5
-            more = len(specs) > per_col
-            row_h = round(min(140 * s, (by1 - by0) * 0.24)) if more else 0
-            col_box = (bx1 - col_w, by0, bx1, by1 - (row_h + gap if more else 0))
-            n_col = min(len(specs), per_col)
-            ch = min(round(118 * s), (col_box[3] - by0 - round(16 * s) * (n_col - 1)) / n_col)
-            fs = card_fonts(ch, s)
-            rest = _cards_column(canvas, specs, col_box, primary, s, per_col, fs)
-            _product(canvas, d, (bx0 - pad * 0.3, by0, bx1 - col_w - gap, col_box[3]))
-            if rest:
-                _cards_grid(canvas, rest[:3], (bx0, col_box[3] + gap, bx1, by1), primary, s, 3, fs)
+        else:  # vuông, dọc: một cột ô gọn bên phải, ảnh sản phẩm chiếm phần lớn
+            col_w = (bx1 - bx0) * (0.35 if tall < 1.1 else 0.38)
+            cgap = round(10 * s)
+            n = len(specs)
+            ch = min(round(92 * s), (by1 - by0 - cgap * (n - 1)) / n)
+            col_h = n * ch + (n - 1) * cgap
+            cy0 = by0 + max(0, (by1 - by0 - col_h) / 2)  # cột ô canh giữa theo chiều cao ảnh
+            fs = (round(min(30 * s, ch * 0.34)), round(min(18 * s, ch * 0.21)))
+            for i, (value, label) in enumerate(specs):
+                y = cy0 + i * (ch + cgap)
+                spec_card(canvas, (bx1 - col_w, y, bx1, y + ch), value, label, primary, s, fs)
+            _product(canvas, d, (bx0 - pad * 0.3, by0, bx1 - col_w - gap, by1))
         _footer(canvas, d, (0, H - foot_h, W, H), primary, navy, s)
         return
     # Ngang: banner, ảnh đại diện bài web, bìa Facebook, YouTube
