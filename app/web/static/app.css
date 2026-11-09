@@ -400,3 +400,19 @@ main:has(.wi) { max-width: 1320px; }
 .lib-actions .button, .lib-actions button { white-space: nowrap; }
 .blockers { background: color-mix(in srgb, #f79009 10%, transparent); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; }
 .blockers li { color: #b54708; padding: 3px 0; }
+
+/* Sửa nhanh ảnh web trên phiếu (như màn Sửa ảnh app Thành Đức) */
+.sn-frame { position: relative; overflow: hidden; background: #fff; width: 100%; aspect-ratio: 1; border-radius: 4px;
+  outline: 2px solid #2563eb; outline-offset: 2px; touch-action: none; cursor: grab; user-select: none; margin: 4px 0 8px; }
+.sn-frame:active { cursor: grabbing; }
+.sn-img { position: absolute; max-width: none; max-height: none; transform-origin: 50% 50%; pointer-events: none; -webkit-user-drag: none; }
+.sn-logo { position: absolute; cursor: move; outline: 1px dashed rgba(37, 99, 235, .6); }
+.sn-logo img { display: block; width: 100%; height: auto; pointer-events: none; }
+.sn-handle { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; background: #fff; border: 2px solid #2563eb;
+  border-radius: 3px; cursor: nwse-resize; }
+.sn-grid { position: absolute; inset: 0; pointer-events: none; background:
+  linear-gradient(to right, transparent calc(33.33% - .5px), rgba(37, 99, 235, .25) calc(33.33% - .5px), rgba(37, 99, 235, .25) calc(33.33% + .5px), transparent calc(33.33% + .5px), transparent calc(66.66% - .5px), rgba(37, 99, 235, .25) calc(66.66% - .5px), rgba(37, 99, 235, .25) calc(66.66% + .5px), transparent calc(66.66% + .5px)),
+  linear-gradient(to bottom, transparent calc(33.33% - .5px), rgba(37, 99, 235, .25) calc(33.33% - .5px), rgba(37, 99, 235, .25) calc(33.33% + .5px), transparent calc(33.33% + .5px), transparent calc(66.66% - .5px), rgba(37, 99, 235, .25) calc(66.66% - .5px), rgba(37, 99, 235, .25) calc(66.66% + .5px), transparent calc(66.66% + .5px)); }
+.sn-range { display: grid; gap: 2px; margin: 6px 0; }
+.sn-range span { display: flex; justify-content: space-between; }
+.sn-range input { width: 100%; }

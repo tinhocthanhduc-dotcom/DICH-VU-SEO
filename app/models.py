@@ -401,6 +401,8 @@ class MediaProject(Base):
     # Mẫu Thông số sản phẩm: [[giá trị, nhãn], ...] tối đa 8 ô, và hãng in cạnh tên máy (trống = tự nhận từ tên)
     specs: Mapped[list] = mapped_column(JSONB, default=list)
     maker: Mapped[str] = mapped_column(String(40), default="")
+    # Sửa nhanh ảnh web (mẫu Giữ nguyên / Chỉ logo): phóng, xoay, dời ảnh và chỗ đặt logo, xem app/image_frame.py
+    frame: Mapped[dict] = mapped_column(JSONB, default=dict)
     history: Mapped[list] = mapped_column(JSONB, default=list)     # [{at, actor, action, note}]
     created_by: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

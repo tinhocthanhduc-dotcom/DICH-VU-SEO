@@ -146,6 +146,39 @@
       {% endif %}
     </section>
 
+    {% set cur1 = raw | selectattr('file', 'equalto', p.photo1) | list %}
+    {% if p.template in ('GIU_NGUYEN', 'CHI_LOGO') and cur1 %}
+    <section class="card sn" id="sua-nhanh" data-sn data-w="{{ frame_dims[0] }}" data-h="{{ frame_dims[1] }}" data-frame="{{ (p.frame or {}) | tojson | forceescape }}">
+      <h2>Sửa nhanh</h2>
+      <form method="post" action="/xuong-anh/{{ p.id }}/luu">{{ csrf_field() }}
+        <input type="hidden" name="action" value="preview"><input type="hidden" name="frame" value="">
+        <div class="sn-frame" data-sn-frame tabindex="0" aria-label="Khung ảnh. Kéo để dời ảnh, lăn chuột để phóng to">
+          <img class="sn-img" data-sn-img src="/media/{{ cur1[0].id }}" alt="">
+          {% if p.client.brand and p.client.brand.logo_file %}<div class="sn-logo" data-sn-logo title="Kéo để dời logo"><img src="/khach-hang/{{ p.client_id }}/logo" alt="Logo" draggable="false"><span class="sn-handle" data-sn-handle title="Kéo để phóng to / thu nhỏ logo"></span></div>{% endif %}
+          <span class="sn-grid" aria-hidden="true"></span>
+        </div>
+        <p class="muted small">Kéo ảnh để dời, lăn chuột hoặc chụm 2 ngón để phóng to. Kéo logo để dời, kéo ô vuông ở góc logo để to nhỏ. Khung xanh là đúng phần lên web.</p>
+        <label class="sn-range"><span><b>Phóng to / thu nhỏ</b> <output data-sn-zv>100%</output></span><input type="range" min="20" max="400" step="1" value="100" data-sn-z></label>
+        <label class="sn-range"><span><b>Xoay chỉnh góc</b> <output data-sn-rv>0°</output></span><input type="range" min="-45" max="45" step="0.5" value="0" data-sn-r></label>
+        <div class="actions wrap">
+          <button type="button" class="secondary-btn" data-sn-act="q-">⟲ 90°</button>
+          <button type="button" class="secondary-btn" data-sn-act="q+">⟳ 90°</button>
+          <button type="button" class="secondary-btn" data-sn-act="f">Lật ngang</button>
+          <button type="button" class="secondary-btn" data-sn-act="auto">Căn giữa tự động</button>
+          <button type="button" class="secondary-btn" data-sn-act="reset">Về như cũ</button>
+        </div>
+        {% if p.client.brand and p.client.brand.logo_file %}
+        <div class="actions wrap"><label class="check"><input type="checkbox" data-sn-logo-on> Đóng logo</label>
+          <button type="button" class="link" data-sn-act="logo-reset">Logo về góc phải dưới</button></div>
+        {% else %}<p class="muted small">Khách chưa có logo: tải ở <a href="/khach-hang/{{ p.client_id }}/thuong-hieu">hồ sơ thương hiệu</a>.</p>{% endif %}
+        <p class="muted small">"Căn giữa tự động" tìm sản phẩm trong ảnh, đặt giữa khung, chừa lề đều. Nền giữ như ảnh gốc, không tách nền. Chỉnh một lần dùng cho mọi cỡ của phiếu.</p>
+        <div class="actions wrap save-bar"><button>Lưu và ghép lại</button>
+          {% if p.frame %}<button name="frame" value="" class="link" onclick="this.form.querySelector('input[name=frame]').remove()">Bỏ chỉnh tay</button>{% endif %}</div>
+      </form>
+    </section>
+    <script src="/static/sua-nhanh.js?v={{ css_version }}" defer></script>
+    {% endif %}
+
     <form method="post" action="/xuong-anh/{{ p.id }}/luu" enctype="multipart/form-data">{{ csrf_field() }}
     {% if has_text %}
     <section class="card">

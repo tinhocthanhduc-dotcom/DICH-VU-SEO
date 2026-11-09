@@ -42,6 +42,7 @@ class Design:
     short_name: str = ""   # tên in to cạnh biểu tượng logo, vd "Thành Đức"
     tagline: str = ""      # khẩu hiệu ngắn dưới tên, vd "Máy tính - Máy in - Mực in"
     maker_logo: Image.Image | None = None  # logo hãng (HP, Canon...) anh tải lên
+    frame: dict | None = None  # sửa nhanh ảnh web (mẫu Giữ nguyên / Chỉ logo): app/image_frame.py
 
 
 # ---------- Màu ----------
@@ -394,6 +395,9 @@ def _uu_dai(d: Design, canvas: Image.Image, draw, primary, accent):
 
 def _chi_logo(d: Design, canvas: Image.Image, draw, primary, accent):
     """Ảnh cho web (ảnh đại diện, album, ảnh trong bài): ảnh gốc giữa nền trắng, logo nhỏ ở góc, không có chữ."""
+    if d.frame:  # anh đã chỉnh tay ở khung Sửa nhanh: ảnh và logo đúng chỗ anh đặt
+        from .image_frame import place
+        return place(canvas, d.photo1, d.logo, d.frame)
     W, H, s = d.width, d.height, min(d.width, d.height) / 1080
     pad = round(40 * s)
     lh = round(min(W, H) * 0.11)
@@ -407,6 +411,9 @@ def _chi_logo(d: Design, canvas: Image.Image, draw, primary, accent):
 
 def _giu_nguyen(d: Design, canvas: Image.Image, draw, primary, accent):
     """Ảnh gốc đặt vừa khung trên nền trắng, không thêm gì: thay / thêm ảnh trên web bằng ảnh có sẵn hoặc AI vẽ."""
+    if d.frame:  # anh đã chỉnh tay ở khung Sửa nhanh (có thể đóng logo)
+        from .image_frame import place
+        return place(canvas, d.photo1, d.logo, d.frame)
     if d.photo1 is not None:
         canvas.paste(contain(d.photo1, d.width, d.height), (0, 0))
 
