@@ -531,7 +531,7 @@ def _cards_column(canvas, specs, box, primary, s, rows_max, fs=()) -> list:
     if n == 0:
         return list(specs)
     gap = round(16 * s)
-    ch = min(round(118 * s), (y1 - y0 - gap * (n - 1)) / n)
+    ch = min(round(96 * s), (y1 - y0 - gap * (n - 1)) / n)
     for i in range(n):
         y = y0 + i * (ch + gap)
         spec_card(canvas, (x0, y, x1, y + ch), specs[i][0], specs[i][1], primary, s, fs or card_fonts(ch, s))
@@ -581,18 +581,19 @@ def render_thong_so(d: Design, canvas: Image.Image, draw, primary, accent):
             grid_h = min((by1 - by0) * 0.45, rows * round(110 * s) + (rows - 1) * gap)
             _product(canvas, d, (bx0, by0, bx1, by1 - grid_h - gap))
             _cards_grid(canvas, specs, (bx0, by1 - grid_h, bx1, by1), primary, s, 2 if len(specs) > 1 else 1)
-        else:  # vuông, dọc: một cột ô gọn bên phải, ảnh sản phẩm chiếm phần lớn
-            col_w = (bx1 - bx0) * (0.35 if tall < 1.1 else 0.38)
-            cgap = round(10 * s)
-            n = len(specs)
-            ch = min(round(92 * s), (by1 - by0 - cgap * (n - 1)) / n)
-            col_h = n * ch + (n - 1) * cgap
-            cy0 = by0 + max(0, (by1 - by0 - col_h) / 2)  # cột ô canh giữa theo chiều cao ảnh
-            fs = (round(min(30 * s, ch * 0.34)), round(min(18 * s, ch * 0.21)))
-            for i, (value, label) in enumerate(specs):
-                y = cy0 + i * (ch + cgap)
-                spec_card(canvas, (bx1 - col_w, y, bx1, y + ch), value, label, primary, s, fs)
-            _product(canvas, d, (bx0 - pad * 0.3, by0, bx1 - col_w - gap, by1))
+        else:  # vuông, dọc: cột ô gọn bên phải, phần dư xếp một hàng dưới (tối đa 3)
+            col_w = (bx1 - bx0) * (0.37 if tall < 1.1 else 0.4)
+            per_col = 5
+            more = len(specs) > per_col
+            row_h = round(min(100 * s, (by1 - by0) * 0.17)) if more else 0
+            col_box = (bx1 - col_w, by0, bx1, by1 - (row_h + gap if more else 0))
+            n_col = min(len(specs), per_col)
+            ch = min(round(96 * s), (col_box[3] - by0 - round(16 * s) * (n_col - 1)) / n_col)
+            fs = (round(min(30 * s, ch * 0.32)), round(min(19 * s, ch * 0.21)))
+            rest = _cards_column(canvas, specs, col_box, primary, s, per_col, fs)
+            _product(canvas, d, (bx0 - pad * 0.3, by0, bx1 - col_w - gap, col_box[3]))
+            if rest:
+                _cards_grid(canvas, rest[:3], (bx0, col_box[3] + gap, bx1, by1), primary, s, 3, fs)
         _footer(canvas, d, (0, H - foot_h, W, H), primary, navy, s)
         return
     # Ngang: banner, ảnh đại diện bài web, bìa Facebook, YouTube
