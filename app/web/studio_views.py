@@ -13,7 +13,7 @@ from .. import studio_auto
 from ..db import get_session
 from ..errors import BusinessError
 from ..image_specs import maker_of, specs_text
-from ..images import CUT_TEMPLATES, MAX_UPLOAD, NO_TEXT, size_name, size_short
+from ..images import CUT_TEMPLATES, MAX_UPLOAD, NO_TEXT, size_name, size_short, thumb
 from ..models import (ASSET_KINDS, ASSET_STATUSES, MEDIA_PURPOSES, MEDIA_SOURCES, MEDIA_STATUSES,
                       WEB_SLOTS, ContentItem, MediaAsset, MediaReview, User, WebConnection)
 from . import Page, checked_form, form_data, render, templates, web_user
@@ -200,8 +200,9 @@ def web_item(request: Request, kind: str, item_id: str, khach: str = "", user: U
 def _web_item_page(request, session, user, client_id, kind, item_id, error: str = ""):
     client = client_svc.get_client(session, user, client_id)
     data = studio.web_item(session, user, client.id, kind, item_id)
+    lib = studio.pick_choices(session, client.id, kind, item_id, data.get("name", ""))
     return render(request, "web_item.jinja", user, http_status=400 if error else 200, client=client, item=data,
-                  WEB_KINDS=studio.WEB_KINDS, lib=studio.raw_choices(session, client.id), error=error)
+                  WEB_KINDS=studio.WEB_KINDS, lib=lib, lib_same=sum(1 for r in lib if r["same"]), error=error)
 
 
 @router.post("/xuong-anh/web/tao")
@@ -325,6 +326,12 @@ async def studio_job_cancel(request: Request, job_id: int, user: User = Depends(
 @router.get("/media/{asset_id}")
 def media_view(asset_id: int, user: User = Depends(web_user), session: Session = Depends(get_session)):
     return _image_response(studio.get_asset(session, user, asset_id).file)
+
+
+@router.get("/media/{asset_id}/nho")
+def media_thumb(asset_id: int, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    """Ảnh thu nhỏ cho lưới chọn ảnh (nhẹ hơn ảnh gốc 2400px nhiều lần)."""
+    return _image_response(thumb(studio.get_asset(session, user, asset_id).file))
 
 
 @router.get("/media/{asset_id}/tai")
