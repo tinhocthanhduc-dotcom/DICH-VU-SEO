@@ -50,8 +50,13 @@ kèm phiếu đã làm cho từng ảnh.
    đúng chỗ đó, không đụng ảnh khác. Ảnh cũ vẫn nằm trong thư viện WordPress; bấm **Hoàn tác** để đặt lại.
 
 **Thay bằng ảnh khác** (ở mỗi ảnh) và **Thêm ảnh** (ảnh đại diện khi đang trống; album sản phẩm thì luôn thêm được,
-sau khi đã có ảnh đại diện): chọn nguồn ảnh ngay tại chỗ:
-- **Tải ảnh lên từ máy**, hoặc **Chọn từ Thư viện** (tư liệu gốc và thành phẩm đã duyệt): app ghép thử luôn.
+sau khi đã có ảnh đại diện): mở hộp chọn ảnh rộng gần cả màn hình, có 4 thẻ:
+- **Chọn từ Thư viện** (tư liệu gốc và thành phẩm đã duyệt): lưới ảnh to, ô tìm (gõ không dấu cũng được), lọc
+  **Của sản phẩm này** (ảnh từ phiếu của chính sản phẩm / bài, hoặc mang tên nó; mặc định khi có) / Tất cả / Tư liệu
+  gốc / Thành phẩm, mỗi trang 24 ảnh. Ảnh trùng (cùng một file lưu nhiều lần) chỉ hiện 1, ghi "gộp n bản". Bấm ảnh để
+  chọn (bấm đúp là tạo phiếu luôn). Lưới dùng ảnh thu nhỏ `/media/<id>/nho` (480px, làm một lần, để cạnh ảnh gốc).
+  Bấm "Làm lại ảnh này" nhiều lần không còn lưu thêm bản trùng vào Thư viện.
+- **Tải ảnh lên từ máy** (bấm hoặc kéo thả, xem trước ảnh): app ghép thử luôn.
 - **Nhờ AI vẽ**: giao Codex trên Z2 vẽ ảnh không chữ (2–5 phút), vẽ xong tự ghép thử.
 - **Chọn ảnh sau**: mở phiếu trống, chọn ảnh ở bước 4.
 
@@ -70,6 +75,11 @@ Menu **Thư viện**, chọn khách:
 - **Ảnh thành phẩm**: ảnh đã duyệt. Sửa câu mô tả (chữ thay thế, sau này AI dùng để chọn ảnh cho bài), nhãn, ngày hết
   hạn (ảnh ưu đãi theo mùa). Không dùng nữa thì **Ngừng dùng**.
 - **Tư liệu gốc**: ảnh chụp thật chưa chỉnh (tải lên nhiều ảnh một lần), chỉ dùng để làm ảnh trong Xưởng.
+
+**Chọn nhiều ảnh**: tick ô vuông góc trên ảnh (giữ Shift để chọn cả dãy, hoặc "Chọn cả trang", mỗi lần tối đa 200 ảnh)
+rồi bấm trên thanh thao tác: **Tải về (.zip)** (chỉ ảnh tải về được), **Ngừng dùng**, **Dùng lại** (khi đang hiện cả
+ảnh ngừng dùng), **Xóa hẳn** (chỉ tài khoản Chủ, có hỏi lại, không hoàn tác). Xóa hẳn chỉ xóa ảnh không dùng ở đâu;
+ảnh đang nằm trong bài, đã lên web, là ảnh gốc của phiếu hoặc đang chờ thay lên web thì chỉ chuyển Ngừng dùng và báo lý do.
 
 Ảnh đăng kèm của bài (mục "Ảnh đăng kèm" trong bài) vẫn làm như cũ; bài được khách duyệt thì ảnh của bài cũng tự vào
 Thư viện. Lúc cập nhật, các bài đã duyệt từ trước được chép ảnh sang Thư viện luôn.

@@ -2,7 +2,7 @@
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -13,7 +13,7 @@ from .. import studio_auto
 from ..db import get_session
 from ..errors import BusinessError
 from ..image_specs import maker_of, specs_text
-from ..images import CUT_TEMPLATES, MAX_UPLOAD, NO_TEXT, size_name, size_short
+from ..images import CUT_TEMPLATES, MAX_UPLOAD, NO_TEXT, size_name, size_short, thumb
 from ..models import (ASSET_KINDS, ASSET_STATUSES, MEDIA_PURPOSES, MEDIA_SOURCES, MEDIA_STATUSES,
                       WEB_SLOTS, ContentItem, MediaAsset, MediaReview, User, WebConnection)
 from . import Page, checked_form, form_data, render, templates, web_user
@@ -200,8 +200,9 @@ def web_item(request: Request, kind: str, item_id: str, khach: str = "", user: U
 def _web_item_page(request, session, user, client_id, kind, item_id, error: str = ""):
     client = client_svc.get_client(session, user, client_id)
     data = studio.web_item(session, user, client.id, kind, item_id)
+    lib = studio.pick_choices(session, client.id, kind, item_id, data.get("name", ""))
     return render(request, "web_item.jinja", user, http_status=400 if error else 200, client=client, item=data,
-                  WEB_KINDS=studio.WEB_KINDS, lib=studio.raw_choices(session, client.id), error=error)
+                  WEB_KINDS=studio.WEB_KINDS, lib=lib, lib_same=sum(1 for r in lib if r["same"]), error=error)
 
 
 @router.post("/xuong-anh/web/tao")
@@ -327,6 +328,12 @@ def media_view(asset_id: int, user: User = Depends(web_user), session: Session =
     return _image_response(studio.get_asset(session, user, asset_id).file)
 
 
+@router.get("/media/{asset_id}/nho")
+def media_thumb(asset_id: int, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    """Ảnh thu nhỏ cho lưới chọn ảnh (nhẹ hơn ảnh gốc 2400px nhiều lần)."""
+    return _image_response(thumb(studio.get_asset(session, user, asset_id).file))
+
+
 @router.get("/media/{asset_id}/tai")
 def media_download(asset_id: int, user: User = Depends(web_user), session: Session = Depends(get_session)):
     a = studio.get_asset(session, user, asset_id)
@@ -348,14 +355,43 @@ def _keep_page(form) -> str:
 
 
 @router.get("/thu-vien", response_class=HTMLResponse)
-def library(request: Request, khach: str = "", loai: str = "ANH", q: str = "", cu: str = "",
-            user: User = Depends(web_user), session: Session = Depends(get_session)):
+def library(request: Request, khach: str = "", loai: str = "ANH", q: str = "", cu: str = "", ok: str = "",
+            loi: str = "", user: User = Depends(web_user), session: Session = Depends(get_session)):
     clients = client_svc.list_clients(session, user)
     client_id = _int(khach) or (clients[0].id if clients else None)
     loai = loai if loai in ASSET_KINDS else "ANH"
     rows = studio.library(session, user, client_id, loai, q, cu == "1") if client_id else []
     return render(request, "library.jinja", user, clients=clients, client_id=client_id, loai=loai, q=q,
-                  show_retired=cu == "1", rows=Page(request, rows, LIBRARY_PER_PAGE))
+                  show_retired=cu == "1", rows=Page(request, rows, LIBRARY_PER_PAGE), ok=ok[:1500], loi=loi[:1500],
+                  LIB_BULK=studio.LIB_BULK)
+
+
+@router.post("/thu-vien/hang-loat")
+async def library_bulk(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    """Chọn nhiều ảnh: Tải về (zip), Ngừng dùng, Dùng lại, Xóa hẳn."""
+    form = await checked_form(request)
+    client_id = _int(form.get("client_id")) or 0
+    ids = [i for i in (_int(v) for v in form.getlist("ids")) if i]
+    action = str(form.get("action", ""))
+    keep = {"khach": client_id, "loai": str(form.get("loai", "ANH"))}
+    for k in ("q", "cu", "trang"):
+        if form.get(k):
+            keep[k] = str(form[k])
+    try:
+        if action == "TAI":
+            data, n = studio.zip_assets(session, user, client_id, ids)
+            return Response(data, media_type="application/zip", headers={
+                "Content-Disposition": f'attachment; filename="thu-vien-{n}-anh.zip"'})
+        done, notes = studio.library_bulk(session, user, client_id, action, ids)
+    except BusinessError as e:
+        if e.status not in (400, 403):
+            raise
+        session.rollback()
+        return _back("/thu-vien?" + urlencode(keep | {"loi": e.message}))
+    text = f"{studio.LIB_BULK[action]}: {done} ảnh."
+    if notes:
+        text += f" Không xóa {len(notes)} ảnh đang dùng: " + "; ".join(notes[:8]) + (" …" if len(notes) > 8 else "")
+    return _back("/thu-vien?" + urlencode(keep | {"ok": text[:1500]}))
 
 
 @router.post("/thu-vien/tai-len")

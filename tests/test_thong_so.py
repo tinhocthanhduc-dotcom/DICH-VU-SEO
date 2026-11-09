@@ -227,3 +227,14 @@ def test_ten_ngan_tu_ten_thuong_hieu():
     assert short_brand("Tin Học Thành Đức") == "Thành Đức"
     assert short_brand("Công ty TNHH Thương mại Dịch vụ Tin Học Thành Đức") == "Thành Đức"
     assert short_brand("Tiệm A") == "Tiệm A"
+
+
+def test_lam_gon_thong_so():
+    from app.image_specs import tidy_specs
+    out = tidy_specs([["Máy in HP LaserJet MFP M42625n (8AF51A)", "Model"], ["60 đến 128 g/m²", "Khay ADF"],
+                      ["Khay 1: 100 tờ, Khay 2: 250 tờ", "Khay giấy"], ["512 MB", "Bộ nhớ ram"]],
+                     "Máy in a3 HP MFP M42625dn", "HP")
+    assert out[0] == ["LaserJet MFP M42625dn", "Model"]        # mã máy khớp tiêu đề, bỏ "Máy in HP" và mã kho
+    assert out[1] == ["60–128 g/m²", "Định lượng giấy ADF"]
+    assert out[2] == ["Khay 1: 100 tờ\nKhay 2: 250 tờ", "Sức chứa giấy"]
+    assert out[3] == ["512 MB", "Bộ nhớ ram"]
