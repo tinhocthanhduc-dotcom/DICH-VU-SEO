@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import clients as client_svc
-from .. import dashboard
+from .. import dashboard, overview
 from .. import users as user_svc
 from ..config import get_settings
 from ..db import get_session
@@ -214,6 +214,7 @@ def client_detail(request: Request, client_id: int, user: User = Depends(web_use
                   session: Session = Depends(get_session)):
     client = client_svc.get_client(session, user, client_id)
     return render(request, "client_detail.jinja", user, client=client, brand=client.brand,
+                  ov=overview.build(session, user, client),
                   members=client_svc.members(session, client.id),
                   editors=user_svc.editors(session) if user.is_owner else [],
                   brief=client_svc.brand_brief(client))
