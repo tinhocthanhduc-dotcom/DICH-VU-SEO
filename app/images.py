@@ -311,6 +311,9 @@ def _design(item: ContentItem, template: str, size: str, headline: str, subline:
     brand = client.brand or BrandProfile()
     w, h = size_dims(size)
     extra = {}
+    from .image_frame import FRAME_TEMPLATES
+    if template in FRAME_TEMPLATES and getattr(item, "frame", None):
+        extra["frame"] = dict(item.frame)
     if template == "THONG_SO":
         from .image_specs import footer_note_of, maker_of, website_of
         maker = getattr(item, "maker", "") or maker_of(headline)

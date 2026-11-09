@@ -8,6 +8,7 @@ Quy trình một phiếu (Đợt A: máy làm hết phần lặp lại, xem stud
    đổi mẫu / cỡ (cỡ có sẵn theo chỗ đăng hoặc tùy chỉnh) hoặc bảo AI làm lại.
 4. Khách ngoài: Nhóm duyệt → gửi khách một link gộp nhiều phiếu. Khách duyệt thì ảnh vào Thư viện (Sẵn dùng).
 """
+import json
 import hashlib
 import re
 import secrets
@@ -263,6 +264,13 @@ def update_project(session: Session, user: User, project_id: int, form: dict[str
         p.specs = specs_from_product([], p.source_text)
     if "maker" in form:
         p.maker = _clean(form.get("maker", ""), 40)
+    if "frame" in form:  # khung Sửa nhanh: chuỗi JSON từ màn phiếu, trống = bỏ chỉnh tay
+        from .image_frame import clean_frame
+        try:
+            raw = json.loads(str(form.get("frame") or "{}"))
+        except ValueError:
+            raise BusinessError("BAD_FRAME", "Không đọc được chỉnh sửa ảnh, thử lại.")
+        p.frame = clean_frame(raw) if raw else {}
     purpose = form.get("purpose", p.purpose)
     p.purpose = purpose if purpose in MEDIA_PURPOSES else p.purpose
     p.template, p.sizes, p.headline, p.subline, p.tag = template, sizes, headline, subline, tag
@@ -278,6 +286,8 @@ def update_project(session: Session, user: User, project_id: int, form: dict[str
             setattr(p, slot, _raw_asset(session, p.client_id, int(pick)).file)
     if p.photo1 != old_photo:
         p.qc = {}
+        if "frame" not in form:
+            p.frame = {}  # đổi ảnh thì bỏ chỉnh tay của ảnh cũ
     _back_to_draft(session, p, user.full_name, "Sửa chữ / ảnh")
     session.commit()
     return p
@@ -478,7 +488,7 @@ def duplicate(session: Session, user: User, project_id: int) -> MediaProject:
                      source_title=src.source_title, source_text=src.source_text, source_url=src.source_url,
                      purpose=src.purpose, template=src.template, sizes=list(src.sizes), tag=src.tag,
                      headline=src.headline, subline=src.subline, show_phone=src.show_phone, photo1=src.photo1,
-                     specs=list(src.specs or []), maker=src.maker,
+                     specs=list(src.specs or []), maker=src.maker, frame=dict(src.frame or {}),
                      photo2=src.photo2, background=src.background, status="DRAFT", history=[], qc={}, ai_tries=0,
                      created_by=user.full_name)
     _log(p, user.full_name, f"Làm bản mới từ phiếu #{src.id}")
