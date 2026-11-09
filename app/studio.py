@@ -22,6 +22,7 @@ from .errors import BusinessError
 from .images import (NO_TEXT, TEMPLATES, _clean, _design, _load, _remove, _save, check_text, custom_size, save_photo,
                      size_dims, size_name)
 from .image_render import render
+from .image_specs import parse_specs, specs_from_product
 from .models import (MEDIA_PURPOSES, MEDIA_SOURCES, MEDIA_STATUSES, WEB_SLOTS, BrandProfile, ContentItem, MediaAsset,
                      MediaProject, MediaReview, User)
 
@@ -129,6 +130,7 @@ def create_from_products(session: Session, user: User, client_id: int, chosen: l
         p = _new(client.id, user.full_name, "SAN_PHAM", row.get("name", ""), row.get("text", ""), row.get("id", ""),
                  row.get("url", ""), purpose)
         p.headline, p.subline = suggestions(p, client)[0]
+        p.specs = parse_specs(row.get("specs", ""))
         image_url = (row.get("image") or "").strip()
         if image_url:
             try:
@@ -232,6 +234,14 @@ def update_project(session: Session, user: User, project_id: int, form: dict[str
     if not headline and template not in NO_TEXT:
         raise BusinessError("HEADLINE_REQUIRED", "Cần dòng chữ lớn (tên sản phẩm, tên lỗi hoặc tiêu đề).")
     check_text(p, headline, subline, tag)
+    if "specs" in form:
+        specs = parse_specs(str(form.get("specs", "")))
+        check_text(p, *(v for row in specs for v in row))
+        p.specs = specs
+    elif template == "THONG_SO" and not p.specs:  # vừa đổi sang mẫu thông số: thử đọc "Nhãn: giá trị" trong mô tả
+        p.specs = specs_from_product([], p.source_text)
+    if "maker" in form:
+        p.maker = _clean(form.get("maker", ""), 40)
     purpose = form.get("purpose", p.purpose)
     p.purpose = purpose if purpose in MEDIA_PURPOSES else p.purpose
     p.template, p.sizes, p.headline, p.subline, p.tag = template, sizes, headline, subline, tag
@@ -278,7 +288,7 @@ def render_preview(session: Session, p: MediaProject, actor: str) -> list[MediaA
     made = []
     for size in p.sizes:
         out = render(_design(p, p.template, size, p.headline, p.subline, p.tag, p.show_phone, p.photo1, p.photo2,
-                             p.background if p.template == "SP_NEN" else ""))
+                             p.background if p.template in ("SP_NEN", "THONG_SO") else ""))
         a = MediaAsset(client_id=p.client_id, kind="ANH", template=p.template, size=size,
                        file=_save(out, p.client_id, "anh"), headline=p.headline, status="DRAFT", created_by=actor)
         p.assets.append(a)
@@ -445,6 +455,7 @@ def duplicate(session: Session, user: User, project_id: int) -> MediaProject:
                      source_title=src.source_title, source_text=src.source_text, source_url=src.source_url,
                      purpose=src.purpose, template=src.template, sizes=list(src.sizes), tag=src.tag,
                      headline=src.headline, subline=src.subline, show_phone=src.show_phone, photo1=src.photo1,
+                     specs=list(src.specs or []), maker=src.maker,
                      photo2=src.photo2, background=src.background, status="DRAFT", history=[], qc={}, ai_tries=0,
                      created_by=user.full_name)
     _log(p, user.full_name, f"Làm bản mới từ phiếu #{src.id}")
@@ -637,6 +648,7 @@ def create_from_web(session: Session, user: User, client_id: int, kind: str, ite
     p = _new(client_id, user.full_name, source_type, data["name"], data["text"], str(item_id), data["url"],
              ("WEB" if kind == "POST" else "SAN_PHAM") if slot else "FACEBOOK")
     p.headline, p.subline = suggestions(p, get_client(session, user, client_id))[0]
+    p.specs = [list(x) for x in data.get("specs") or []][:8]
     p.batch = batch[:30]
     if target:
         p.target_kind, p.target_id, p.target_slot = kind, str(item_id), slot

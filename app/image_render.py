@@ -34,6 +34,11 @@ class Design:
     photo2: Image.Image | None = None
     cutout: Image.Image | None = None      # ảnh 1 đã tách nền (RGBA), có thì mẫu sản phẩm dùng thay ảnh nguyên
     background: Image.Image | None = None  # nền AI vẽ cho mẫu Sản phẩm trên nền AI
+    # Mẫu Thông số sản phẩm (app/image_specs.py)
+    specs: list = field(default_factory=list)  # [[giá trị, nhãn], ...]
+    maker: str = ""        # hãng: HP, Canon...
+    website: str = ""      # thanhduc.vn
+    footer_note: str = ""  # dòng nhỏ dưới tên web, vd "Máy tính • Máy in • Mực in"
 
 
 # ---------- Màu ----------
@@ -486,5 +491,9 @@ def render(d: Design) -> Image.Image:
     primary, accent = palette(d.colors)
     canvas = Image.new("RGBA", (d.width, d.height), WHITE + (255,))
     draw = ImageDraw.Draw(canvas)
-    LAYOUTS[d.template](d, canvas, draw, primary, accent)
+    if d.template == "THONG_SO":
+        from .image_specs import render_thong_so
+        render_thong_so(d, canvas, draw, primary, accent)
+    else:
+        LAYOUTS[d.template](d, canvas, draw, primary, accent)
     return canvas.convert("RGB")

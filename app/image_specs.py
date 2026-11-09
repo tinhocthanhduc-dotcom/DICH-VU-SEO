@@ -1,0 +1,463 @@
+"""Mẫu "Thông số sản phẩm": ảnh sản phẩm thật + các ô thông số có icon, khẩu hiệu dải màu chính, chân trang có web,
+hotline và nút liên hệ. Làm theo ảnh mẫu HP Laser 108w anh Tuấn gửi (09/11/2026).
+
+Thông số lưu dạng danh sách [giá trị, nhãn], ví dụ ["20 trang/phút", "Tốc độ in A4"]. Anh gõ mỗi dòng
+"20 trang/phút | Tốc độ in A4"; lấy từ web thì máy đọc thuộc tính sản phẩm WooCommerce và các dòng "Nhãn: giá trị"
+trong mô tả. Icon máy tự chọn theo chữ trong nhãn (bộ icon Tabler, giấy phép MIT, vẽ sẵn thành PNG trong app/icons).
+"""
+import re
+import unicodedata
+from functools import lru_cache
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFilter
+
+from .image_render import WHITE, Design, _mix, _width, contain, cover, draw_block, fit, font, text_on
+
+ICON_DIR = Path(__file__).parent / "icons"
+MAX_SPECS = 8
+NAVY = (16, 42, 76)           # dùng khi khách chưa có màu 2 đủ đậm cho chân trang
+INK = (23, 32, 51)            # chữ đậm #172033
+MUTED = (102, 112, 133)       # chữ phụ #667085
+
+# Hãng hay gặp: nhận ra từ tên sản phẩm để in huy hiệu hãng cạnh tên máy.
+MAKERS = ["HP", "Canon", "Brother", "Epson", "Ricoh", "Fujifilm", "Fuji Xerox", "Xerox", "Samsung", "Kyocera",
+          "Pantum", "Konica Minolta", "Sharp", "Toshiba", "Lexmark", "OKI", "Dell", "Lenovo", "Asus", "Acer",
+          "Logitech", "TP-Link", "Panasonic", "Sindoh", "Develop"]
+
+# (từ khóa trong nhãn/giá trị, đã bỏ dấu, chữ thường) → icon. Dòng trên ưu tiên hơn dòng dưới.
+ICON_RULES = [
+    (("toc do", "trang/phut", "ppm", "trang phut"), "gauge"),
+    (("phan giai", "dpi"), "grid-dots"),
+    (("bo nho", "ram", "chip", "cpu", "vi xu ly", "mb", "gb"), "cpu"),
+    (("ket noi", "wifi", "wi-fi", "wireless", "khong day", "lan", "ethernet", "mang"), "wifi"),
+    (("usb",), "usb"),
+    (("hai mat", "2 mat", "duplex", "dao mat"), "copy"),
+    (("khay", "to vao", "to ra", "giay vao"), "stack-2"),
+    (("khoi luong", "cong suat", "trang/thang", "chu ky"), "files"),
+    (("kich thuoc", "dai x", "mm", "cm"), "box"),
+    (("trong luong", "can nang", "kg"), "weight"),
+    (("muc", "hop muc", "toner", "drum", "trong"), "droplet"),
+    (("scan", "quet"), "scan"),
+    (("photo", "sao chep", "copy"), "files"),
+    (("trang dau", "khoi dong", "giay/trang", "giay dau"), "stopwatch"),
+    (("dien", "nguon", "watt", "cong suat dien"), "bolt"),
+    (("bao hanh",), "shield-check"),
+    (("mau", "color"), "palette"),
+    (("man hinh", "may tinh"), "device-desktop"),
+    (("in", "may in", "loai may"), "printer"),
+]
+
+
+def plain(text: str) -> str:
+    text = unicodedata.normalize("NFD", (text or "").lower()).replace("đ", "d")
+    return "".join(c for c in text if unicodedata.category(c) != "Mn")
+
+
+def pick_icon(value: str, label: str) -> str:
+    """Icon cho một ô thông số. Xét nhãn trước (chắc hơn), rồi mới tới giá trị."""
+    for text in (plain(label), plain(value)):
+        for words, name in ICON_RULES:
+            if any(re.search(rf"(?<![a-z]){re.escape(w)}(?![a-z])", text) for w in words):
+                return name
+    return "settings"
+
+
+def maker_of(name: str) -> str:
+    """Hãng trong tên sản phẩm ("Máy in HP Laser 108w" → "HP"); không nhận ra thì trống."""
+    low = plain(name)
+    best = ""
+    for m in MAKERS:
+        if re.search(rf"(?<![a-z0-9]){re.escape(plain(m))}(?![a-z0-9])", low) and len(m) > len(best):
+            best = m
+    return best
+
+
+def parse_specs(text: str) -> list[list[str]]:
+    """Ô "Thông số" anh gõ: mỗi dòng "giá trị | nhãn" (thiếu nhãn cũng được). Tối đa 8 dòng."""
+    out: list[list[str]] = []
+    for line in (text or "").replace("\r", "").split("\n"):
+        line = " ".join(line.split()).strip(" -•\t")
+        if not line:
+            continue
+        value, _, label = line.partition("|")
+        value, label = value.strip()[:60], label.strip()[:60]
+        if value:
+            out.append([value, label])
+    return out[:MAX_SPECS]
+
+
+def specs_text(specs: list) -> str:
+    return "\n".join(f"{v} | {lb}" if lb else v for v, lb in (specs or []))
+
+
+_LINE = re.compile(r"^\s*[-•*]?\s*([^:\n]{2,40}?)\s*:\s*(.{1,60}?)\s*$")
+
+
+def specs_from_product(attributes: list, text: str = "") -> list[list[str]]:
+    """Thông số từ sản phẩm trên web: thuộc tính WooCommerce trước, thiếu thì đọc dòng "Nhãn: giá trị" trong mô tả."""
+    out: list[list[str]] = []
+    seen: set[str] = set()
+
+    def add(label: str, value: str) -> None:
+        label, value = " ".join(str(label).split())[:60], " ".join(str(value).split())[:60]
+        if label and value and plain(label) not in seen and len(out) < MAX_SPECS:
+            seen.add(plain(label))
+            out.append([value, label])
+
+    for a in attributes or []:
+        if not isinstance(a, dict):
+            continue
+        vals = a.get("options") or [t.get("name", "") for t in a.get("terms") or [] if isinstance(t, dict)]
+        add(a.get("name", ""), ", ".join(str(v) for v in vals if v))
+    for line in (text or "").splitlines():
+        m = _LINE.match(line)
+        if m and not m.group(1).lower().startswith(("http", "www")):
+            add(m.group(1), m.group(2))
+    return out
+
+
+_BREAK = re.compile(r"<\s*(br|/p|/li|/tr|/h\d|/div)\b[^>]*>", re.I)
+_CELL = re.compile(r"<\s*/t[dh]\s*>", re.I)
+
+
+def html_lines(raw: str) -> str:
+    """Mô tả HTML → chữ, giữ xuống dòng (bảng 2 cột "Nhãn | Giá trị" thành "Nhãn: Giá trị")."""
+    import html as _html
+    text = _CELL.sub(": ", _BREAK.sub("\n", raw or ""))
+    text = _html.unescape(re.sub(r"<[^>]+>", " ", text))
+    lines = [" ".join(ln.split()).rstrip(": ").strip() for ln in text.split("\n")]
+    return "\n".join(ln for ln in lines if ln)
+
+
+def footer_note_of(services: str) -> str:
+    """Dòng nhỏ dưới tên web: 3 dịch vụ ngắn đầu tiên trong hồ sơ thương hiệu, viết hoa, cách nhau bằng •."""
+    items = [ln.strip(" -•\t") for ln in (services or "").splitlines() if ln.strip(" -•\t")]
+    short = [x for x in items if len(x) <= 22][:3]
+    return " • ".join(x.upper() for x in short)
+
+
+def website_of(url: str) -> str:
+    """https://www.thanhduc.vn/ → thanhduc.vn"""
+    host = re.sub(r"^https?://", "", (url or "").strip(), flags=re.I).split("/")[0]
+    return re.sub(r"^www\.", "", host, flags=re.I).lower()
+
+
+# ---------- Vẽ ----------
+
+@lru_cache(maxsize=128)
+def _icon_mask(name: str) -> Image.Image:
+    path = ICON_DIR / f"{name}.png"
+    if not path.exists():
+        path = ICON_DIR / "settings.png"
+    return Image.open(path).convert("RGBA").getchannel("A")
+
+
+def icon(name: str, size: int, color) -> Image.Image:
+    mask = _icon_mask(name).resize((size, size), Image.LANCZOS)
+    out = Image.new("RGBA", (size, size), tuple(color[:3]) + (0,))
+    out.putalpha(mask)
+    return out
+
+
+def _shadow_card(canvas: Image.Image, box, radius: int, s: float) -> None:
+    """Ô trắng bo góc, viền xám nhạt, bóng mềm phía dưới."""
+    x0, y0, x1, y1 = (round(v) for v in box)
+    blur = max(4, round(10 * s))
+    sh = Image.new("RGBA", (x1 - x0 + blur * 4, y1 - y0 + blur * 4), (0, 0, 0, 0))
+    ImageDraw.Draw(sh).rounded_rectangle((blur * 2, blur * 2 + round(4 * s), sh.width - blur * 2, sh.height - blur * 2),
+                                         radius=radius, fill=(16, 24, 40, 46))
+    sh = sh.filter(ImageFilter.GaussianBlur(blur))
+    _paste(canvas, sh, x0 - blur * 2, y0 - blur * 2)
+    ImageDraw.Draw(canvas).rounded_rectangle((x0, y0, x1, y1), radius=radius, fill=WHITE, outline=(226, 230, 236),
+                                             width=max(1, round(1.5 * s)))
+
+
+def _paste(canvas: Image.Image, im: Image.Image, x: int, y: int) -> None:
+    sx, sy = max(0, -x), max(0, -y)
+    if sx >= im.width or sy >= im.height or x >= canvas.width or y >= canvas.height:
+        return
+    canvas.alpha_composite(im, (max(0, x), max(0, y)), (sx, sy))
+
+
+def spec_card(canvas: Image.Image, box, value: str, label: str, primary, s: float, fs: tuple = ()) -> None:
+    """Một ô thông số: icon xanh đậm | giá trị màu chính (đậm, tối đa 2 dòng) / nhãn chữ thường.
+
+    fs = (cỡ chữ giá trị, cỡ chữ nhãn) tối đa, dùng chung cho mọi ô trong ảnh để các ô đều nhau."""
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    _shadow_card(canvas, box, round(min(20 * s, h * 0.2)), s)
+    draw = ImageDraw.Draw(canvas)
+    isz = round(min(h * 0.56, w * 0.2, 66 * s))
+    pad = round(min(22 * s, w * 0.06))
+    ix = x0 + pad
+    canvas.alpha_composite(icon(pick_icon(value, label), isz, INK), (round(ix), round(y0 + (h - isz) / 2)))
+    lx = ix + isz + pad
+    draw.line((lx, y0 + h * 0.2, lx, y1 - h * 0.2), fill=INK, width=max(2, round(2.5 * s)))
+    tx = lx + pad
+    tw = x1 - tx - pad * 0.8
+    inner = h - pad * 1.2
+    vmax, lmax = fs or (round(min(40 * s, h * 0.36)), round(min(26 * s, h * 0.24)))
+    lab_h = round(lmax * 1.25) if label else 0
+    val = fit(draw, value, "ExtraBold", tw, inner - lab_h, vmax, round(min(18 * s, vmax)), 1.1)
+    lab = fit(draw, label, "Regular", tw, lab_h, lmax, round(min(13 * s, lmax))) if label else None
+    total = val.height + (lab.height if lab else 0)
+    y = y0 + (h - total) / 2 - h * 0.02
+    y = draw_block(draw, val, tx, y, primary)
+    if lab:
+        draw_block(draw, lab, tx, y, INK)
+
+
+def _slogan(canvas: Image.Image, text: str, box, primary, s: float) -> None:
+    """Khẩu hiệu trên dải màu chính xiên hai đầu, chữ trắng đậm."""
+    x0, y0, x1, y1 = (round(v) for v in box)
+    h = y1 - y0
+    skew = round(h * 0.45)
+    draw = ImageDraw.Draw(canvas)
+    draw.polygon([(x0 + skew, y0), (x1, y0), (x1 - skew, y1), (x0, y1)], fill=primary)
+    fg = text_on(primary)
+    tw = x1 - x0 - skew * 2.4
+    block = fit(draw, text, "ExtraBold", tw, h * 0.8, round(h * 0.5), round(16 * s), 1.1)
+    y = y0 + (h - block.height) / 2 - h * 0.03
+    draw_block(draw, block, x0 + skew * 1.2, y, fg, "center", tw)
+
+
+def _maker_badge(canvas: Image.Image, name: str, x: float, y: float, size: float, color) -> float:
+    """Huy hiệu hãng: hình tròn màu nhấn, tên hãng chữ trắng. Trả về bề rộng đã dùng."""
+    draw = ImageDraw.Draw(canvas)
+    draw.ellipse((x, y, x + size, y + size), fill=color)
+    block = fit(draw, name, "ExtraBold", size * 0.78, size * 0.6, round(size * 0.42), round(size * 0.14), 1.0)
+    draw_block(draw, block, x + size * 0.11, y + (size - block.height) / 2 - size * 0.04, text_on(color), "center",
+               size * 0.78)
+    return size
+
+
+def _brand_logo(canvas: Image.Image, d: Design, x: float, y: float, max_w: float, max_h: float) -> float:
+    """Logo khách in thẳng lên nền sáng (không khung). Chưa có logo thì ghi tên khách. Trả về bề rộng."""
+    draw = ImageDraw.Draw(canvas)
+    if d.logo is not None:
+        lg = d.logo.convert("RGBA")
+        lg.thumbnail((int(max_w), int(max_h)), Image.LANCZOS)
+        canvas.alpha_composite(lg, (round(x), round(y + (max_h - lg.height) / 2)))
+        return lg.width
+    block = fit(draw, d.brand_name or "", "ExtraBold", max_w, max_h, round(max_h * 0.4), 14)
+    draw_block(draw, block, x, y + (max_h - block.height) / 2, INK)
+    return max((_width(draw, ln, block.font) for ln in block.lines), default=0)
+
+
+def _background(canvas: Image.Image, d: Design, box, primary) -> None:
+    x0, y0, x1, y1 = (round(v) for v in box)
+    w, h = x1 - x0, y1 - y0
+    if d.background is not None:
+        bg = cover(d.background, w, h).convert("RGBA")
+        veil = Image.new("RGBA", (w, h), (255, 255, 255, 120))  # làm nhạt nền AI để ô thông số và sản phẩm nổi
+        bg.alpha_composite(veil)
+        canvas.alpha_composite(bg, (x0, y0))
+        return
+    top, bottom = (250, 251, 253), _mix((236, 240, 245), primary, 0.03)
+    grad = Image.new("RGB", (1, h))
+    for yy in range(h):
+        grad.putpixel((0, yy), _mix(top, bottom, yy / max(1, h - 1)))
+    canvas.paste(grad.resize((w, h)), (x0, y0))
+    ImageDraw.Draw(canvas).ellipse((x0 - w * 0.25, y0 + h * 0.15, x0 + w * 0.7, y1 + h * 0.4),
+                                   fill=_mix((241, 244, 248), WHITE, 0.4))
+
+
+def _product(canvas: Image.Image, d: Design, box) -> None:
+    from .cutout import place
+    x0, y0, x1, y1 = (round(v) for v in box)
+    if x1 - x0 < 8 or y1 - y0 < 8:
+        return
+    if d.cutout is not None:
+        place(canvas, d.cutout, (x0, y0, x1, y1), "center")
+    elif d.photo1 is not None:
+        im = contain(d.photo1, x1 - x0, y1 - y0)
+        mask = Image.new("L", im.size, 0)
+        ImageDraw.Draw(mask).rounded_rectangle((0, 0, im.width - 1, im.height - 1), radius=round(min(im.size) * 0.04),
+                                               fill=255)
+        canvas.paste(im, (x0, y0), mask)
+
+
+def _footer(canvas: Image.Image, d: Design, box, primary, navy, s: float) -> None:
+    """Chân trang màu nhấn đậm: tên web + dòng dịch vụ | hotline | nút "Liên hệ tư vấn"."""
+    x0, y0, x1, y1 = (round(v) for v in box)
+    W, h = x1 - x0, y1 - y0
+    draw = ImageDraw.Draw(canvas)
+    draw.rectangle((x0, y0, x1, y1), fill=navy)
+    fg = text_on(navy)
+    soft = _mix(fg, navy, 0.25)
+    pad = round(min(40 * s, W * 0.035))
+    sections = [0.32, 0.36, 0.32] if d.phone else [0.55, 0.45]
+    xs = [x0 + pad]
+    for frac in sections[:-1]:
+        xs.append(xs[-1] + (W - pad * 2) * frac)
+    # Web + dòng dịch vụ
+    cw = (W - pad * 2) * sections[0] - pad
+    site = d.website or d.brand_name
+    big = fit(draw, site, "ExtraBold", cw, h * 0.42, round(min(56 * s, h * 0.36)), round(16 * s), 1.05)
+    note = fit(draw, d.footer_note, "Regular", cw, h * 0.22, round(min(22 * s, h * 0.16)), round(11 * s)) \
+        if d.footer_note else None
+    total = big.height + (note.height + h * 0.04 if note else 0)
+    y = y0 + (h - total) / 2
+    y = draw_block(draw, big, xs[0], y, fg)
+    if note:
+        draw_block(draw, note, xs[0], y + h * 0.04, soft)
+    for sx in xs[1:]:
+        draw.line((sx - pad * 0.5, y0 + h * 0.18, sx - pad * 0.5, y1 - h * 0.18), fill=_mix(navy, fg, 0.35),
+                  width=max(1, round(2 * s)))
+    # Hotline
+    if d.phone:
+        hx = xs[1] + pad * 0.3
+        cs = round(min(h * 0.46, 78 * s))
+        cy = y0 + (h - cs) / 2
+        draw.ellipse((hx, cy, hx + cs, cy + cs), outline=fg, width=max(2, round(4 * s)))
+        isz = round(cs * 0.56)
+        canvas.alpha_composite(icon("phone", isz, fg), (round(hx + (cs - isz) / 2), round(cy + (cs - isz) / 2)))
+        draw = ImageDraw.Draw(canvas)
+        tx = hx + cs + pad * 0.5
+        tw = xs[2] - tx - pad
+        cap = fit(draw, "Hotline tư vấn", "Bold", tw, h * 0.24, round(min(28 * s, h * 0.19)), round(12 * s))
+        num = fit(draw, d.phone, "ExtraBold", tw, h * 0.34, round(min(52 * s, h * 0.32)), round(16 * s), 1.0)
+        y = y0 + (h - cap.height - num.height) / 2
+        y = draw_block(draw, cap, tx, y, fg)
+        draw_block(draw, num, tx, y, fg)
+    # Nút liên hệ
+    bx0 = xs[2] if d.phone else xs[1]
+    bx1 = x1 - pad
+    bw = bx1 - bx0
+    bh = round(min(h * 0.44, 76 * s))
+    note_h = round(min(h * 0.2, 30 * s))
+    by = y0 + (h - bh - note_h - h * 0.04) / 2
+    draw.rounded_rectangle((bx0, by, bx1, by + bh), radius=bh / 2, fill=primary)
+    lab = fit(draw, "Liên hệ tư vấn", "ExtraBold", bw - bh * 1.3, bh * 0.7, round(bh * 0.46), round(12 * s), 1.0)
+    lw = max(_width(draw, ln, lab.font) for ln in lab.lines)
+    chev = round(bh * 0.44)
+    gx = bx0 + (bw - lw - chev * 0.9) / 2
+    draw_block(draw, lab, gx, by + (bh - lab.height) / 2 - bh * 0.04, text_on(primary))
+    canvas.alpha_composite(icon("chevron-right", chev, text_on(primary)),
+                           (round(gx + lw + chev * 0.1), round(by + (bh - chev) / 2)))
+    draw = ImageDraw.Draw(canvas)
+    sub = fit(draw, "Tư vấn sản phẩm • Yêu cầu báo giá", "Regular", bw, note_h, round(note_h * 0.8), round(10 * s))
+    draw_block(draw, sub, bx0, by + bh + h * 0.04, soft, "center", bw)
+
+
+def _header(canvas: Image.Image, d: Design, box, navy, s: float) -> None:
+    """Logo khách | huy hiệu hãng + tên máy (chữ lớn) / dòng mô tả."""
+    x0, y0, x1, y1 = box
+    h = y1 - y0
+    W = x1 - x0
+    draw = ImageDraw.Draw(canvas)
+    lw = _brand_logo(canvas, d, x0, y0 + h * 0.06, W * 0.36, h * 0.88)
+    dx = x0 + lw + W * 0.03
+    draw.line((dx, y0 + h * 0.12, dx, y1 - h * 0.12), fill=(200, 205, 214), width=max(2, round(3 * s)))
+    tx = dx + W * 0.03
+    if d.maker:
+        bs = h * 0.78
+        tx += _maker_badge(canvas, d.maker, tx, y0 + (h - bs) / 2, bs, navy) + W * 0.02
+        draw = ImageDraw.Draw(canvas)
+    tw = x1 - tx
+    sub_h = h * 0.32 if d.subline else 0
+    head = fit(draw, d.headline, "ExtraBold", tw, h - sub_h, round(min(80 * s, h * 0.5)), round(22 * s), 1.05)
+    sub = fit(draw, d.subline, "Bold", tw, sub_h, round(min(32 * s, h * 0.24)), round(13 * s), 1.1) if d.subline \
+        else None
+    total = head.height + (sub.height if sub else 0)
+    y = y0 + (h - total) / 2
+    y = draw_block(draw, head, tx, y, navy)
+    if sub:
+        draw_block(draw, sub, tx, y, INK)
+
+
+def card_fonts(ch: float, s: float) -> tuple[int, int]:
+    return round(min(40 * s, ch * 0.36)), round(min(26 * s, ch * 0.24))
+
+
+def _cards_column(canvas, specs, box, primary, s, rows_max, fs=()) -> list:
+    """Xếp ô thông số thành một cột trong box. Trả về các dòng chưa xếp được."""
+    x0, y0, x1, y1 = box
+    n = min(len(specs), rows_max)
+    if n == 0:
+        return list(specs)
+    gap = round(16 * s)
+    ch = min(round(118 * s), (y1 - y0 - gap * (n - 1)) / n)
+    for i in range(n):
+        y = y0 + i * (ch + gap)
+        spec_card(canvas, (x0, y, x1, y + ch), specs[i][0], specs[i][1], primary, s, fs or card_fonts(ch, s))
+    return list(specs[n:])
+
+
+def _cards_grid(canvas, specs, box, primary, s, cols, fs=()) -> None:
+    x0, y0, x1, y1 = box
+    if not specs:
+        return
+    gap = round(16 * s)
+    rows = -(-len(specs) // cols)
+    cw = (x1 - x0 - gap * (cols - 1)) / cols
+    ch = min(round(130 * s), (y1 - y0 - gap * (rows - 1)) / rows)
+    for i, (value, label) in enumerate(specs):
+        r, c = divmod(i, cols)
+        x = x0 + c * (cw + gap)
+        y = y0 + r * (ch + gap)
+        spec_card(canvas, (x, y, x + cw, y + ch), value, label, primary, s, fs or card_fonts(ch, s))
+
+
+def render_thong_so(d: Design, canvas: Image.Image, draw, primary, accent):
+    W, H = d.width, d.height
+    s = min(W, H) / 1080
+    navy = accent if sum(accent) < 330 else NAVY  # màu nhấn sáng quá thì chân trang dùng xanh đậm mặc định
+    specs = [list(x) for x in (d.specs or [])][:MAX_SPECS]
+    ratio = W / H
+    _background(canvas, d, (0, 0, W, H), primary)
+    pad = round(36 * s)
+    if ratio <= 1.25:  # vuông, dọc, story
+        tall = H / W
+        head_h = round(H * (0.135 if tall < 1.1 else 0.12 if tall < 1.5 else 0.085))
+        foot_h = round(H * (0.14 if tall < 1.1 else 0.125 if tall < 1.5 else 0.08))
+        _header(canvas, d, (pad, pad * 0.6, W - pad, pad * 0.6 + head_h), navy, s)
+        y = pad * 0.6 + head_h + round(14 * s)
+        if d.tag:
+            band_h = round(min(80 * s, H * 0.07))
+            _slogan(canvas, d.tag, (W * 0.2, y, W * 0.9, y + band_h), primary, s)
+            y += band_h + round(20 * s)
+        body = (pad, y, W - pad, H - foot_h - round(22 * s))
+        bx0, by0, bx1, by1 = body
+        gap = round(18 * s)
+        if not specs:
+            _product(canvas, d, body)
+        elif tall >= 1.4:  # story: sản phẩm trên, lưới 2 cột ô thông số dưới
+            rows = -(-len(specs) // 2)
+            grid_h = min((by1 - by0) * 0.58, rows * round(150 * s) + (rows - 1) * gap)
+            _product(canvas, d, (bx0, by0, bx1, by1 - grid_h - gap))
+            _cards_grid(canvas, specs, (bx0, by1 - grid_h, bx1, by1), primary, s, 2 if len(specs) > 1 else 1)
+        else:  # vuông, dọc: cột ô bên phải, phần dư xếp một hàng dưới (tối đa 3)
+            col_w = (bx1 - bx0) * (0.42 if tall < 1.1 else 0.46)
+            per_col = 5
+            more = len(specs) > per_col
+            row_h = round(min(140 * s, (by1 - by0) * 0.24)) if more else 0
+            col_box = (bx1 - col_w, by0, bx1, by1 - (row_h + gap if more else 0))
+            n_col = min(len(specs), per_col)
+            ch = min(round(118 * s), (col_box[3] - by0 - round(16 * s) * (n_col - 1)) / n_col)
+            fs = card_fonts(ch, s)
+            rest = _cards_column(canvas, specs, col_box, primary, s, per_col, fs)
+            _product(canvas, d, (bx0 - pad * 0.3, by0, bx1 - col_w - gap, col_box[3]))
+            if rest:
+                _cards_grid(canvas, rest[:3], (bx0, col_box[3] + gap, bx1, by1), primary, s, 3, fs)
+        _footer(canvas, d, (0, H - foot_h, W, H), primary, navy, s)
+        return
+    # Ngang: banner, ảnh đại diện bài web, bìa Facebook, YouTube
+    head_h = round(H * 0.19)
+    foot_h = round(H * 0.17)
+    _header(canvas, d, (pad, pad * 0.5, W * (0.62 if d.tag else 1) - pad, pad * 0.5 + head_h), navy, s)
+    if d.tag:
+        _slogan(canvas, d.tag, (W * 0.62, pad * 0.5 + head_h * 0.22, W - pad, pad * 0.5 + head_h * 0.82), primary, s)
+    y = pad * 0.5 + head_h + round(16 * s)
+    by1 = H - foot_h - round(18 * s)
+    if not specs:
+        _product(canvas, d, (pad, y, W - pad, by1))
+    else:
+        split = W * (0.42 if ratio < 2.2 else 0.32)
+        _product(canvas, d, (pad, y, split - round(18 * s), by1))
+        cols = 1 if len(specs) <= 3 else 2 if ratio < 2.2 or len(specs) <= 6 else 3
+        rows_fit = max(1, int((by1 - y + round(16 * s)) // round(84 * s)))
+        keep = specs[:rows_fit * cols]
+        _cards_grid(canvas, keep, (split, y, W - pad, by1), primary, s, cols)
+    _footer(canvas, d, (0, H - foot_h, W, H), primary, navy, s)

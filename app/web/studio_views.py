@@ -12,6 +12,7 @@ from .. import studio
 from .. import studio_auto
 from ..db import get_session
 from ..errors import BusinessError
+from ..image_specs import maker_of, specs_text
 from ..images import CUT_TEMPLATES, MAX_UPLOAD, NO_TEXT, size_name, size_short
 from ..models import (ASSET_KINDS, ASSET_STATUSES, MEDIA_PURPOSES, MEDIA_SOURCES, MEDIA_STATUSES,
                       WEB_SLOTS, ContentItem, MediaAsset, MediaReview, User, WebConnection)
@@ -24,7 +25,7 @@ templates.env.globals.update(WEB_SLOTS=WEB_SLOTS, MEDIA_SOURCES=MEDIA_SOURCES, M
                              project_worker_note=job_svc.project_worker_note, BATCH_SOURCES=studio.BATCH_SOURCES,
                              BATCH_TEMPLATES=studio.BATCH_TEMPLATES, BATCH_MAX=studio.BATCH_MAX,
                              BATCH_STAGES=studio.BATCH_STAGES, BATCH_ACTIONS=studio.BATCH_ACTIONS,
-                             IMAGE_NO_TEXT=NO_TEXT, IMAGE_CUT=CUT_TEMPLATES, studio_busy=studio_auto.busy,
+                             IMAGE_NO_TEXT=NO_TEXT, IMAGE_CUT=CUT_TEMPLATES, specs_text=specs_text, maker_of=maker_of, studio_busy=studio_auto.busy,
                              asset_downloadable=studio.can_download)
 templates.env.filters["size_label"] = size_name
 templates.env.filters["size_short"] = size_short
@@ -104,7 +105,7 @@ async def studio_from_products(request: Request, user: User = Depends(web_user),
     chosen = []
     for pid in form.getlist("ids"):
         pid = str(pid)
-        chosen.append({k: str(form.get(f"{k}_{pid}", "")) for k in ("name", "text", "image", "url")} | {"id": pid})
+        chosen.append({k: str(form.get(f"{k}_{pid}", "")) for k in ("name", "text", "image", "url", "specs")} | {"id": pid})
     client_id = _int(form.get("client_id")) or 0
     made = studio.create_from_products(session, user, client_id, chosen, str(form.get("purpose", "FACEBOOK")))
     if len(made) == 1:
