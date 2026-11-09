@@ -19,6 +19,8 @@
     <label>Font chữ <input name="font" value="{{ form.font or '' }}" placeholder="Ví dụ: Be Vietnam Pro"></label>
     <label>Đường dẫn logo <input name="logo_url" value="{{ form.logo_url or '' }}" placeholder="https://..."></label>
   </div>
+  <label>Tên in to cạnh logo (ảnh thông số) <input name="short_name" maxlength="60" value="{{ form.short_name or '' }}" placeholder="Ví dụ: Thành Đức"></label>
+  <label>Khẩu hiệu ngắn dưới tên <input name="tagline" maxlength="80" value="{{ form.tagline or '' }}" placeholder="Ví dụ: Máy tính - Máy in - Mực in"></label>
   <div class="wide actions"><button>Lưu hồ sơ</button><a href="/khach-hang/{{ client.id }}">Hủy</a></div>
 </form>
 
@@ -37,5 +39,21 @@
   {% if client.brand and client.brand.logo_file %}
   <form method="post" action="/khach-hang/{{ client.id }}/logo" class="inline-block"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="remove" value="1"><button class="link">Bỏ logo</button></form>
   {% endif %}
+</section>
+
+<section class="card" id="logo-hang">
+  <h2>Logo hãng (ảnh thông số sản phẩm)</h2>
+  <p class="muted">Logo HP, Canon, Brother… in cạnh tên máy. Máy nhận ra hãng từ tên sản phẩm; chưa có logo thì in tên hãng trong hình tròn.</p>
+  {% set logos = (client.brand.maker_logos if client.brand else {}) or {} %}
+  {% if logos %}<div class="actions wrap">{% for m in logos %}
+    <span class="chip"><img src="/khach-hang/{{ client.id }}/logo-hang/{{ m }}" alt="Logo {{ m }}" style="height:28px;vertical-align:middle"> {{ m }}
+      <form method="post" action="/khach-hang/{{ client.id }}/logo-hang" class="inline-block"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link" name="remove" value="{{ m }}">Bỏ</button></form></span>
+  {% endfor %}</div>{% endif %}
+  <form method="post" action="/khach-hang/{{ client.id }}/logo-hang" enctype="multipart/form-data" class="actions wrap">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input name="maker" placeholder="Tên hãng, vd HP" maxlength="40" required>
+    <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" class="file-inline" required>
+    <button>Tải logo hãng</button>
+  </form>
 </section>
 {% endblock %}

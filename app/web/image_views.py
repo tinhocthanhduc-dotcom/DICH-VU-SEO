@@ -105,6 +105,30 @@ def review_image(request: Request, token: str, image_id: int, session: Session =
 
 # ---------- Logo khách ----------
 
+@router.get("/khach-hang/{client_id}/logo-hang/{maker}")
+def maker_logo_view(client_id: int, maker: str, user: User = Depends(web_user),
+                    session: Session = Depends(get_session)):
+    client = client_svc.get_client(session, user, client_id)
+    f = image_svc.maker_logo_file(client.brand, maker)
+    if not f:
+        raise BusinessError("NOT_FOUND", "Chưa có logo hãng này.", status=404)
+    return _image_response(f)
+
+
+@router.post("/khach-hang/{client_id}/logo-hang")
+async def maker_logo_upload(request: Request, client_id: int, user: User = Depends(web_user),
+                            session: Session = Depends(get_session)):
+    form = await checked_form(request)
+    if form.get("remove"):
+        image_svc.remove_maker_logo(session, user, client_id, str(form.get("remove")))
+    else:
+        data = await _file(form, "logo")
+        if not data:
+            raise BusinessError("NO_FILE", "Chưa chọn file logo hãng.")
+        image_svc.save_maker_logo(session, user, client_id, str(form.get("maker", "")), data)
+    return RedirectResponse(f"/khach-hang/{client_id}/thuong-hieu#logo-hang", status_code=303)
+
+
 @router.get("/khach-hang/{client_id}/logo")
 def logo_view(client_id: int, user: User = Depends(web_user), session: Session = Depends(get_session)):
     client = client_svc.get_client(session, user, client_id)

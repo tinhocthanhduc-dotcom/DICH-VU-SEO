@@ -164,3 +164,8 @@ Làm theo ảnh mẫu HP Laser 108w anh Tuấn gửi. Code: `app/image_specs.py`
 - Cỡ: vuông và dọc (cột ô bên phải, phần dư một hàng dưới), story (sản phẩm trên, lưới 2 cột dưới), ngang / banner
   (sản phẩm trái, lưới ô phải). Phiếu đã có nền AI (từ mẫu Sản phẩm trên nền AI) thì dùng nền đó, làm nhạt đi.
 - Cột mới `media_projects.specs`, `media_projects.maker` (migration 0019; tiếp theo down_revision "0019").
+- Khối logo ngang (09/11/2026, migration 0020; tiếp theo down_revision "0020"): hồ sơ thương hiệu có "Tên in to cạnh
+  logo" (`short_name`) và "Khẩu hiệu ngắn dưới tên" (`tagline`). Có tên thì máy tách biểu tượng khỏi logo (logo ngang
+  hoặc đứng) rồi in tên to màu chính + //// khẩu hiệu ////; không có thì in nguyên logo. Logo JPG nền trắng tự thành
+  nền trong suốt khi tải lên. "Logo hãng" (`maker_logos`): tải logo HP, Canon… một lần, in cạnh tên máy thay hình tròn.
+- Máy trắng: quầng nền xám xanh sau sản phẩm + tăng tương phản nhẹ cho đỡ lóa.

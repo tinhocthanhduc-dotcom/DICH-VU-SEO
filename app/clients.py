@@ -154,6 +154,8 @@ def save_brand(session: Session, user: User, client_id: int, form: dict[str, str
     brand.colors = colors
     brand.font = (form.get("font") or "").strip()
     brand.logo_url = (form.get("logo_url") or "").strip()
+    brand.short_name = " ".join((form.get("short_name") or "").split())[:60]
+    brand.tagline = " ".join((form.get("tagline") or "").split())[:80]
     session.add(brand)
     audit.log(session, user.id, "brand.update", client.id)
     session.commit()
