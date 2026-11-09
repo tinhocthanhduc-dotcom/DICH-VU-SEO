@@ -10,6 +10,7 @@ from cryptography.fernet import Fernet, InvalidToken
 
 from .config import get_settings
 from .errors import BusinessError
+from .image_specs import html_lines, specs_from_product, specs_text
 
 _TAGS = re.compile(r"<[^>]+>")
 PUBLISH_HOUR = "08:00:00"  # giờ đăng của bài hẹn ngày, theo giờ của web khách
@@ -118,6 +119,8 @@ class WordPress:
                 .split("\n\n")[0].strip()[:1500],
                 "image": str(imgs[0].get("src", "")) if imgs and isinstance(imgs[0], dict) else "",
                 "url": str(p.get("permalink", "")),
+                "specs": specs_text(specs_from_product(p.get("attributes") or [], html_lines(
+                    f"{p.get('short_description') or ''}\n{p.get('description') or ''}"))),
             })
         return [p for p in out if p["id"] and p["name"]]
 
@@ -196,7 +199,9 @@ class WordPress:
         images += [{"slot": "INLINE", **im} for im in inline_images(desc)]
         return {"id": str(p.get("id", product_id)), "name": str(p.get("name", "")), "url": str(p.get("permalink", "")),
                 "text": html.unescape(_TAGS.sub(" ", str(p.get("short_description") or desc))).strip()[:3000],
-                "images": images}
+                "images": images,
+                "specs": specs_from_product(p.get("attributes") or [],
+                                            html_lines(f"{p.get('short_description') or ''}\n{desc}"))}
 
     def replace_image(self, kind: str, item_id: str, slot: str, old_src: str, old_media_id: int | None,
                       new: dict) -> None:

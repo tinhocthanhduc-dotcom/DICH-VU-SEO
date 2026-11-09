@@ -31,11 +31,14 @@ TEMPLATES = {
                  "ảnh trong bài trên web", 1, ""),
     "SP_NEN": ("Sản phẩm trên nền AI", "Ảnh sản phẩm thật (tự tách nền) đặt lên nền AI vẽ, chữ và hotline in bằng "
                "máy: banner, ảnh bìa, bài mạng xã hội. AI chỉ vẽ nền, không vẽ sản phẩm", 1, ""),
+    "THONG_SO": ("Thông số sản phẩm", "Ảnh sản phẩm thật (tự tách nền) + tối đa 8 ô thông số có icon, khẩu hiệu dải "
+                 "màu chính, chân trang có web, hotline và nút liên hệ: ảnh sản phẩm web, Facebook, Zalo", 1,
+                 ""),
     "GIU_NGUYEN": ("Giữ nguyên ảnh (ảnh web)", "Ảnh gốc đặt vừa khung trên nền trắng, không logo, không chữ: dùng khi "
                    "thay hoặc thêm ảnh trên web bằng ảnh có sẵn", 1, ""),
 }
 NO_TEXT = {"CHI_LOGO", "GIU_NGUYEN"}
-CUT_TEMPLATES = {"SAN_PHAM", "CHI_LOGO", "SP_NEN"}  # mẫu sản phẩm: ảnh 1 được tách nền (khóa sản phẩm thật)  # mẫu không có chữ: không bắt buộc dòng chữ lớn
+CUT_TEMPLATES = {"SAN_PHAM", "CHI_LOGO", "SP_NEN", "THONG_SO"}  # mẫu sản phẩm: ảnh 1 được tách nền (khóa sản phẩm thật)
 # Cỡ có sẵn theo chỗ đăng: mã (tối đa 10 ký tự) → (tên, rộng, cao). Cỡ tùy chỉnh lưu dạng "1600x900".
 SIZES = {
     "NGANG": ("Ảnh đại diện bài web", 1200, 630),
@@ -226,10 +229,16 @@ def _design(item: ContentItem, template: str, size: str, headline: str, subline:
     client = item.client
     brand = client.brand or BrandProfile()
     w, h = size_dims(size)
+    extra = {}
+    if template == "THONG_SO":
+        from .image_specs import footer_note_of, maker_of, website_of
+        extra = dict(specs=list(getattr(item, "specs", None) or []),
+                     maker=getattr(item, "maker", "") or maker_of(headline), website=website_of(client.website),
+                     footer_note=footer_note_of(brand.services))
     return Design(template=template, width=w, height=h, headline=headline, subline=subline, tag=tag,
                   phone=client.phone if show_phone else "", brand_name=client.name, colors=list(brand.colors or []),
                   logo=_load(brand.logo_file), photo1=_load(photo1), photo2=_load(photo2),
-                  cutout=_cutout(photo1) if template in CUT_TEMPLATES else None, background=_load(background))
+                  cutout=_cutout(photo1) if template in CUT_TEMPLATES else None, background=_load(background), **extra)
 
 
 def _cutout(rel: str):

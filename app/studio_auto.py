@@ -25,7 +25,7 @@ MAX_TRIES = 2         # máy tự vẽ lại tối đa chừng này lượt (khi
 STUCK_MINUTES = 20    # việc chữ đang chạy quá lâu (máy chết giữa chừng) thì đưa lại hàng chờ
 TEXT_TEMPLATES = [t for t in TEMPLATES if t not in NO_TEXT]
 DRAWABLE = ("MEO", "UU_DAI", "GIU_NGUYEN", "SP_NEN")  # mẫu dùng được ảnh AI vẽ (giống image_jobs.DRAWABLE)
-PRODUCT_LOCK = ("SAN_PHAM", "CHI_LOGO", "SP_NEN")    # ảnh 1 là sản phẩm thật: AI không vẽ, không thay bằng ảnh món khác
+PRODUCT_LOCK = ("SAN_PHAM", "CHI_LOGO", "SP_NEN", "THONG_SO")    # ảnh 1 là sản phẩm thật: AI không vẽ, không thay bằng ảnh món khác
 # Ảnh sản phẩm đi chỗ đăng nào thì dùng mẫu nào: khổ dài (banner, bìa, story, YouTube) đặt sản phẩm lên nền AI.
 PRODUCT_TEMPLATE = {"SAN_PHAM": "CHI_LOGO", "BANNER": "SP_NEN", "BIA": "SP_NEN", "STORY": "SP_NEN",
                     "YOUTUBE": "SP_NEN"}

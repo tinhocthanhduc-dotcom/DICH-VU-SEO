@@ -41,7 +41,7 @@
         <tr>
           <td><input type="checkbox" name="ids" value="{{ pr.id }}">
             <input type="hidden" name="name_{{ pr.id }}" value="{{ pr.name }}"><input type="hidden" name="text_{{ pr.id }}" value="{{ pr.text }}">
-            <input type="hidden" name="image_{{ pr.id }}" value="{{ pr.image }}"><input type="hidden" name="url_{{ pr.id }}" value="{{ pr.url }}"></td>
+            <input type="hidden" name="image_{{ pr.id }}" value="{{ pr.image }}"><input type="hidden" name="url_{{ pr.id }}" value="{{ pr.url }}"><input type="hidden" name="specs_{{ pr.id }}" value="{{ pr.specs or '' }}"></td>
           <td>{% if pr.image %}<img src="{{ pr.image }}" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:64px;border-radius:6px">{% endif %}</td>
           <td><b>{{ pr.name }}</b><br><span class="muted">{{ pr.text[:160] }}</span><br><a href="/xuong-anh/web/PRODUCT/{{ pr.id }}?khach={{ client.id }}">Xem và sửa ảnh của sản phẩm</a></td>
         </tr>

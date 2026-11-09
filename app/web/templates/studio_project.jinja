@@ -155,6 +155,12 @@
         <label>Nhãn <input name="tag" maxlength="60" value="{{ f.tag if f else p.tag }}" placeholder="Mẹo hay, Ưu đãi…"></label>
         <label class="check phone">{% if p.client.phone %}<input type="checkbox" name="show_phone" value="1" {% if p.show_phone %}checked{% endif %}> Ghi hotline {{ p.client.phone }}{% else %}<span class="muted">Khách chưa có số điện thoại.</span>{% endif %}</label>
       </div>
+      {% if (f.template or p.template) == 'THONG_SO' %}
+      <label>Thông số <small class="muted">mỗi dòng một ô: giá trị | nhãn, tối đa 8 ô. Icon máy tự chọn theo nhãn.</small>
+        <textarea name="specs" rows="8" placeholder="20 trang/phút | Tốc độ in A4&#10;1.200 × 1.200 dpi | Độ phân giải&#10;USB • Wi-Fi | Kết nối">{{ f.specs if f and f.specs is defined else specs_text(p.specs) }}</textarea></label>
+      <label>Hãng <input name="maker" maxlength="40" value="{{ f.maker if f and f.maker is defined else p.maker }}" placeholder="Trống thì tự nhận từ tên: {{ maker_of(p.headline) or 'không nhận ra' }}"></label>
+      <p class="muted small">Nhãn (ô trên) là khẩu hiệu trên dải đỏ, vd "Gọn cho bàn làm việc. Linh hoạt kết nối."</p>
+      {% endif %}
       <details><summary>Gợi ý nhanh</summary>
         <div class="actions wrap">{% for h, s in suggestions %}
           <button type="button" class="chip" onclick="this.form.headline.value={{ h | tojson | forceescape }};this.form.subline.value={{ s | tojson | forceescape }}">{{ h[:36] }}{% if s %} / {{ s[:36] }}{% endif %}</button>

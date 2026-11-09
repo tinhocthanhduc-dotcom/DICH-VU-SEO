@@ -149,3 +149,18 @@ curl -s http://127.0.0.1:8020/health
 
 Thấy `{"ok":true}` là xong (lệnh `up` tự nâng database lên bản mới). Không cần sửa cron: máy Codex và Claude trên Z2
 (scripts/may_ai.py) tự nhận thêm việc soạn chữ và soát ảnh của Xưởng ảnh, chỉ cần `git pull` là chạy bản mới ở lượt cron sau.
+
+## Mẫu "Thông số sản phẩm" (09/11/2026)
+
+Làm theo ảnh mẫu HP Laser 108w anh Tuấn gửi. Code: `app/image_specs.py`, icon Tabler (MIT) vẽ sẵn ở `app/icons`.
+
+- Bố cục: logo khách | huy hiệu hãng + tên máy (chữ lớn) / dòng mô tả (chữ nhỏ); khẩu hiệu trên dải màu chính xiên
+  (ô "Nhãn"); ảnh sản phẩm thật tự tách nền; tối đa 8 ô thông số có icon; chân trang màu 2 có tên web, 3 dịch vụ
+  ngắn đầu trong hồ sơ thương hiệu, hotline và nút "Liên hệ tư vấn".
+- Ô "Thông số" trong phiếu: mỗi dòng `giá trị | nhãn`, ví dụ `20 trang/phút | Tốc độ in A4`. Icon tự chọn theo nhãn.
+  Lấy sản phẩm từ web thì máy tự điền từ thuộc tính WooCommerce và các dòng "Nhãn: giá trị" (hoặc bảng 2 cột) trong
+  mô tả. Ô thông số cũng bị chặn ghi giá nếu khách cấm.
+- Hãng: trống thì tự nhận từ tên sản phẩm (HP, Canon, Brother, Epson…).
+- Cỡ: vuông và dọc (cột ô bên phải, phần dư một hàng dưới), story (sản phẩm trên, lưới 2 cột dưới), ngang / banner
+  (sản phẩm trái, lưới ô phải). Phiếu đã có nền AI (từ mẫu Sản phẩm trên nền AI) thì dùng nền đó, làm nhạt đi.
+- Cột mới `media_projects.specs`, `media_projects.maker` (migration 0019; tiếp theo down_revision "0019").

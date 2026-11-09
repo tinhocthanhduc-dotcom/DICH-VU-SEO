@@ -393,6 +393,9 @@ class MediaProject(Base):
     ai_tries: Mapped[int] = mapped_column(Integer, default=0)          # số lượt máy tự vẽ lại (tối đa studio_auto.MAX_TRIES)
     qc: Mapped[dict] = mapped_column(JSONB, default=dict)              # kết quả AI soát ảnh {ok, note, at, by}
     background: Mapped[str] = mapped_column(String(200), default="")   # nền AI vẽ (mẫu Sản phẩm trên nền AI)
+    # Mẫu Thông số sản phẩm: [[giá trị, nhãn], ...] tối đa 8 ô, và hãng in cạnh tên máy (trống = tự nhận từ tên)
+    specs: Mapped[list] = mapped_column(JSONB, default=list)
+    maker: Mapped[str] = mapped_column(String(40), default="")
     history: Mapped[list] = mapped_column(JSONB, default=list)     # [{at, actor, action, note}]
     created_by: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

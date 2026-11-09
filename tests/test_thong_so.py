@@ -1,0 +1,122 @@
+"""Mẫu "Thông số sản phẩm": ô thông số có icon, khẩu hiệu dải màu chính, chân trang web + hotline + nút liên hệ."""
+import httpx
+import pytest
+from PIL import Image
+
+from app import content, images, studio
+from app.clients import ClientInput, create_client, save_brand
+from app.errors import BusinessError
+from app.image_render import Design, render
+from app.image_specs import (footer_note_of, html_lines, maker_of, parse_specs, pick_icon, specs_from_product,
+                             specs_text, website_of)
+from tests.test_anh import _jpeg
+
+SPECS = [["20 trang/phút", "Tốc độ in A4"], ["1.200 × 1.200 dpi", "Độ phân giải"], ["64 MB", "Bộ nhớ"],
+         ["USB • Wi-Fi", "Kết nối"], ["In hai mặt", "Thủ công"], ["150 tờ vào • 100 tờ ra", "Khay giấy"],
+         ["100–1.500 trang/tháng", "Khối lượng in khuyến nghị"], ["331 × 215 × 178 mm", "Kích thước máy"]]
+
+PRODUCT = {"id": 21, "name": "Máy in HP Laser 108w", "permalink": "https://thanhduc.vn/sp/hp-108w",
+           "short_description": "<ul><li>Tốc độ in: 20 trang/phút</li><li>Độ phân giải: 1200 x 1200 dpi</li></ul>",
+           "description": "<table><tr><td>Bộ nhớ</td><td>64 MB</td></tr><tr><td>Kết nối</td><td>USB, Wi-Fi</td></tr>"
+                          "</table>",
+           "attributes": [{"name": "Khổ giấy", "terms": [{"name": "A4"}, {"name": "A5"}]}],
+           "images": [{"src": "https://thanhduc.vn/wp-content/uploads/hp108w.jpg"}]}
+
+
+def test_doc_thong_so_tu_o_nhap_va_tu_web():
+    assert parse_specs("20 trang/phút | Tốc độ in A4\n\n  64 MB |Bộ nhớ \nIn hai mặt") == [
+        ["20 trang/phút", "Tốc độ in A4"], ["64 MB", "Bộ nhớ"], ["In hai mặt", ""]]
+    assert len(parse_specs("\n".join(f"{i} | x" for i in range(12)))) == 8
+    assert specs_text([["64 MB", "Bộ nhớ"], ["In hai mặt", ""]]) == "64 MB | Bộ nhớ\nIn hai mặt"
+    text = html_lines(PRODUCT["short_description"] + PRODUCT["description"])
+    got = specs_from_product(PRODUCT["attributes"], text)
+    assert got[0] == ["A4, A5", "Khổ giấy"]
+    assert ["20 trang/phút", "Tốc độ in"] in got and ["64 MB", "Bộ nhớ"] in got and ["USB, Wi-Fi", "Kết nối"] in got
+
+
+def test_icon_hang_web_tu_nhan():
+    assert pick_icon("20 trang/phút", "Tốc độ in A4") == "gauge"
+    assert pick_icon("1.200 × 1.200 dpi", "Độ phân giải") == "grid-dots"
+    assert pick_icon("64 MB", "Bộ nhớ") == "cpu"
+    assert pick_icon("USB • Wi-Fi", "Kết nối") == "wifi"
+    assert pick_icon("150 tờ vào", "Khay giấy") == "stack-2"
+    assert pick_icon("331 × 215 × 178 mm", "Kích thước máy") == "box"
+    assert pick_icon("Có", "Gì đó lạ") == "settings"
+    assert maker_of("Máy in HP Laser 108w") == "HP" and maker_of("Máy in Fuji Xerox P225") == "Fuji Xerox"
+    assert maker_of("Máy in chính hãng") == ""          # "chính hãng" không phải hãng nào
+    assert website_of("https://www.thanhduc.vn/") == "thanhduc.vn"
+    assert footer_note_of("Máy tính\nMáy in\nMực in\nSửa chữa máy in tận nơi") == "MÁY TÍNH • MÁY IN • MỰC IN"
+
+
+@pytest.mark.parametrize("size", [(1080, 1080), (1080, 1350), (1080, 1920), (1200, 630), (1920, 600), (1640, 624)])
+@pytest.mark.parametrize("n", [0, 3, 8])
+def test_ghep_moi_co(size, n):
+    w, h = size
+    d = Design(template="THONG_SO", width=w, height=h, headline="HP Laser 108w", subline="Máy in laser đen trắng",
+               tag="Gọn cho bàn làm việc. Linh hoạt kết nối.", phone="0888 304 668", brand_name="Thành Đức",
+               colors=["#E31B23", "#102A4C"], photo1=Image.new("RGB", (800, 600), (90, 90, 95)),
+               specs=SPECS[:n], maker="HP", website="thanhduc.vn", footer_note="MÁY TÍNH • MÁY IN")
+    out = render(d)
+    assert out.size == (w, h)
+    assert out.getpixel((2, h - 3)) == (16, 42, 76)  # chân trang xanh đậm (màu 2)
+
+
+def test_chu_dai_khong_loi():
+    d = Design(template="THONG_SO", width=1080, height=1080, headline="Máy in đa chức năng " * 6, subline="x " * 80,
+               tag="Khẩu hiệu rất dài " * 5, phone="", brand_name="Tiệm A", colors=[],
+               specs=[["Giá trị rất dài " * 5, "Nhãn rất dài " * 5]] * 8)
+    assert render(d).size == (1080, 1080)
+
+
+@pytest.fixture
+def owner(make_user):
+    return make_user("tuan", "owner")
+
+
+@pytest.fixture
+def noi_bo(db, owner):
+    c = create_client(db, owner, ClientInput(name="Thành Đức", phone="0888.304.668", status="ACTIVE",
+                                             package="NOI_BO", website="https://thanhduc.vn"))
+    save_brand(db, owner, c.id, {"colors": "#E31B23\n#102A4C", "forbidden": "Không ghi giá",
+                                 "services": "Máy tính\nMáy in\nMực in"})
+    content.save_connection(db, owner, c.id, "https://thanhduc.vn", "admin", "abcd efgh ijkl")
+    return c
+
+
+def _shop():
+    def handler(req: httpx.Request):
+        if req.url.path == "/wp-json/wc/store/v1/products":
+            return httpx.Response(200, json=[PRODUCT])
+        if req.url.path.endswith(".jpg"):
+            return httpx.Response(200, content=_jpeg(size=(1000, 1000)))
+        return httpx.Response(404)
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_phieu_thong_so_tu_san_pham_tren_web(browser, db, owner, noi_bo):
+    rows = studio.products(db, owner, noi_bo.id, "108w", http=_shop())
+    assert "20 trang/phút | Tốc độ in" in rows[0]["specs"]
+    p = studio.create_from_products(db, owner, noi_bo.id, rows, "FACEBOOK", http=_shop(), auto=False)[0]
+    assert ["64 MB", "Bộ nhớ"] in p.specs
+    form = {"template": "THONG_SO", "sizes": ["VUONG", "NGANG"], "headline": "HP Laser 108w",
+            "subline": "Máy in laser đen trắng", "tag": "Gọn cho bàn làm việc.", "show_phone": "1",
+            "specs": "20 trang/phút | Tốc độ in A4\n64 MB | Bộ nhớ", "maker": ""}
+    p = studio.update_project(db, owner, p.id, form)
+    assert p.specs == [["20 trang/phút", "Tốc độ in A4"], ["64 MB", "Bộ nhớ"]]
+    made = studio.preview(db, owner, p.id)
+    assert {a.size for a in studio.previews(made)} == {"VUONG", "NGANG"}
+    d = images._design(p, "THONG_SO", "VUONG", p.headline, p.subline, p.tag, True, p.photo1, "")
+    assert d.maker == "HP" and d.website == "thanhduc.vn" and d.footer_note == "MÁY TÍNH • MÁY IN • MỰC IN"
+    with pytest.raises(BusinessError) as e:  # khách không cho ghi giá: chặn cả trong ô thông số
+        studio.update_project(db, owner, p.id, form | {"specs": "Giá 2.990.000đ | Ưu đãi"})
+    assert e.value.code == "PRICE_IN_IMAGE"
+
+    browser.login("tuan")
+    page = browser.get(f"/xuong-anh/{p.id}").text
+    assert 'name="specs"' in page and "20 trang/phút | Tốc độ in A4" in page and "tự nhận từ tên: HP" in page
+    r = browser.submit(f"/xuong-anh/{p.id}/luu", {"template": "THONG_SO", "sizes": "VUONG", "headline": "HP Laser 108w",
+                                                  "tag": "Gọn", "specs": "64 MB | Bộ nhớ", "maker": "HP",
+                                                  "action": "preview"}, page=f"/xuong-anh/{p.id}")
+    assert r.status_code == 303
+    db.expire_all()
+    assert studio.get_project(db, owner, p.id).specs == [["64 MB", "Bộ nhớ"]]
