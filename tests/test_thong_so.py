@@ -199,3 +199,24 @@ def test_trang_ho_so_co_logo_hang(browser, db, owner, noi_bo):
                        files={"logo": ("canon.png", _jpeg(size=(400, 200)), "image/jpeg")})
     assert r.status_code == 303
     assert browser.get(f"/khach-hang/{noi_bo.id}/logo-hang/Canon").status_code == 200
+
+
+def test_anh_nen_trang_giu_nguyen_khong_tach(db, owner, noi_bo):
+    """Máy in trắng chụp nền trắng: mẫu nền sáng giữ nguyên ảnh gốc (không tách, khỏi bị khoét thân máy);
+    mẫu nền AI vẫn tách nền."""
+    from PIL import ImageDraw
+    im = Image.new("RGB", (900, 900), (255, 255, 255))
+    ImageDraw.Draw(im).rectangle((200, 200, 700, 700), fill=(245, 245, 245), outline=(40, 40, 40), width=6)
+    import io
+    buf = io.BytesIO()
+    im.save(buf, "JPEG")
+    rel = images.save_photo(noi_bo.id, buf.getvalue(), "ảnh")
+    assert images.keep_original("THONG_SO", rel) and images.keep_original("CHI_LOGO", rel)
+    assert not images.keep_original("SP_NEN", rel)
+
+    class P:
+        client = noi_bo
+        specs = [["64 MB", "Bộ nhớ"]]
+        maker = ""
+    d = images._design(P(), "THONG_SO", "VUONG", "HP M42625dn", "", "", True, rel, "")
+    assert d.cutout is None and d.photo1 is not None and render(d).size == (1080, 1080)

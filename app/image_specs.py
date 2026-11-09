@@ -45,7 +45,7 @@ ICON_RULES = [
     (("bao hanh",), "shield-check"),
     (("mau", "color"), "palette"),
     (("man hinh", "may tinh"), "device-desktop"),
-    (("in", "may in", "loai may"), "printer"),
+    (("in", "may in", "loai may", "model", "ma may", "dong may"), "printer"),
 ]
 
 
@@ -385,12 +385,19 @@ def _product(canvas: Image.Image, d: Design, box) -> None:
     if d.cutout is not None:
         _stage(canvas, (x0, y0, x1, y1))
         place(canvas, _punchy(d.cutout), (x0, y0, x1, y1), "center")
-    elif d.photo1 is not None:
-        im = contain(d.photo1, x1 - x0, y1 - y0)
+    elif d.photo1 is not None:  # ảnh gốc giữ nguyên (nền trắng): đặt trên thẻ trắng bo góc có bóng, nét như ảnh gốc
+        src = d.photo1.convert("RGB")
+        k = min((x1 - x0) / src.width, (y1 - y0) / src.height)
+        w, h = max(1, round(src.width * k)), max(1, round(src.height * k))
+        bx, by = x0 + (x1 - x0 - w) // 2, y0 + (y1 - y0 - h) // 2
+        s = min(canvas.size) / 1080
+        _shadow_card(canvas, (bx, by, bx + w, by + h), round(min(w, h) * 0.04), s)
+        im = src.resize((w, h), Image.LANCZOS)
+        if k > 1.05:
+            im = im.filter(ImageFilter.UnsharpMask(radius=max(1.0, k), percent=70, threshold=2))
         mask = Image.new("L", im.size, 0)
-        ImageDraw.Draw(mask).rounded_rectangle((0, 0, im.width - 1, im.height - 1), radius=round(min(im.size) * 0.04),
-                                               fill=255)
-        canvas.paste(im, (x0, y0), mask)
+        ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1), radius=round(min(w, h) * 0.04), fill=255)
+        canvas.paste(im, (bx, by), mask)
 
 
 def _footer(canvas: Image.Image, d: Design, box, primary, navy, s: float) -> None:
