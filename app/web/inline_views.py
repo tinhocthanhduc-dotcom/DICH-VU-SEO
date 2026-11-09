@@ -51,6 +51,20 @@ async def remove_image(request: Request, item_id: int, user: User = Depends(web_
     return RedirectResponse(f"/bai/{item_id}#anh-trong-bai", status_code=303)
 
 
+@router.post("/bai/{item_id}/tu-chen-anh")
+async def auto_fill_images(request: Request, item_id: int, user: User = Depends(web_user),
+                           session: Session = Depends(get_session)):
+    await checked_form(request)
+    try:
+        inline_images.fill_now(session, user, item_id)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _item_page(request, session, user, item_id, http_status=400, inline_error=e.message)
+    return RedirectResponse(f"/bai/{item_id}#anh-trong-bai", status_code=303)
+
+
 @router.post("/bai/{item_id}/dai-dien")
 async def choose_featured(request: Request, item_id: int, user: User = Depends(web_user),
                           session: Session = Depends(get_session)):

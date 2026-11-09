@@ -10,7 +10,11 @@
 
 <form method="post" action="/khach-hang/{{ client.id }}/lich/them" class="card filters">
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  <input name="title" placeholder="Chủ đề bài mới" required style="flex:3 1 260px">
+  <input name="title" placeholder="Chủ đề bài mới (để trống thì lấy từ khóa làm chủ đề)" style="flex:3 1 260px">
+  <select name="keyword_id" title="Từ khóa bài nhắm tới, để app kiểm tra từ khóa có trong tiêu đề và trong bài">
+    <option value="">Từ khóa: chưa gắn</option>
+    {% for k in keywords %}<option value="{{ k.id }}">{{ k.keyword }}{% if k.status == 'NEW' %} (mới){% endif %}</option>{% endfor %}
+  </select>
   <select name="channel">{% for k, v in CHANNELS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
   <input type="date" name="planned_date" value="{{ first.isoformat() if first > today else today.isoformat() }}">
   <button>Thêm bài</button>

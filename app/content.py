@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, object_session
 from . import audit, internal_links, markdown, web_index
 from .clients import brand_brief, get_client
 from .errors import BusinessError
-from .models import CHANNELS, WRITERS, Client, ContentEvent, ContentItem, User, WebConnection, WorkerHeartbeat
+from .models import CHANNELS, WRITERS, Client, ContentEvent, ContentItem, Keyword, User, WebConnection, WorkerHeartbeat
 from .web_publish import WordPress, decrypt, encrypt, today_vn
 
 EDITABLE = {"IDEA", "DRAFT", "TEAM_OK", "CHANGES"}
@@ -43,16 +43,31 @@ def get_item(session: Session, user: User, item_id: int) -> ContentItem:
     return item
 
 
+def _keyword_of(session: Session, client_id: int, keyword_id) -> Keyword | None:
+    """Từ khóa gắn vào bài: phải là từ khóa của đúng khách này."""
+    if not keyword_id:
+        return None
+    kw = session.get(Keyword, int(keyword_id)) if str(keyword_id).isdigit() else None
+    if kw is None or kw.client_id != client_id:
+        raise BusinessError("NOT_FOUND", "Không tìm thấy từ khóa này của khách.")
+    return kw
+
+
 def create_item(session: Session, user: User, client_id: int, title: str, channel: str = "WEB",
                 planned_date: str = "", keyword_id: int | None = None, request_note: str = "") -> ContentItem:
     client = get_client(session, user, client_id)
+    kw = _keyword_of(session, client.id, keyword_id)
     title = " ".join((title or "").split())
+    if not title and kw is not None:  # chỉ chọn từ khóa: lấy từ khóa làm chủ đề
+        title = kw.keyword[:1].upper() + kw.keyword[1:]
     if not title:
-        raise BusinessError("TITLE_REQUIRED", "Cần nhập chủ đề hoặc tiêu đề bài.")
+        raise BusinessError("TITLE_REQUIRED", "Cần nhập chủ đề hoặc chọn từ khóa cho bài.")
     if channel not in CHANNELS:
         raise BusinessError("BAD_CHANNEL", "Kênh không hợp lệ.")
     item = ContentItem(client_id=client.id, title=title[:300], channel=channel, planned_date=_parse_date(planned_date),
-                       keyword_id=keyword_id, request_note=(request_note or "").strip())
+                       keyword_id=kw.id if kw else None, request_note=(request_note or "").strip())
+    if kw is not None and kw.status == "NEW":
+        kw.status = "CHOSEN"
     _event(item, user.full_name, "Tạo ý tưởng")
     # Quét trùng với bài đang có trên web khách và bài trong app trước khi cho máy viết.
     web_index.sync_if_stale(session, client)
@@ -88,7 +103,8 @@ def month_items(session: Session, user: User, client_id: int, month: str) -> tup
 
 
 def update_plan(session: Session, user: User, item_id: int, title: str, channel: str, planned_date: str,
-                request_note: str) -> ContentItem:
+                request_note: str, keyword_id=None) -> ContentItem:
+    """keyword_id: None = giữ từ khóa đang gắn, "" hoặc 0 = bỏ gắn, mã = gắn từ khóa đó (đổi lúc nào cũng được)."""
     item = get_item(session, user, item_id)
     if channel not in CHANNELS:
         raise BusinessError("BAD_CHANNEL", "Kênh không hợp lệ.")
@@ -102,6 +118,12 @@ def update_plan(session: Session, user: User, item_id: int, title: str, channel:
     item.title, item.channel = title[:300], channel
     item.planned_date = _parse_date(planned_date)
     item.request_note = (request_note or "").strip()
+    if keyword_id is not None and str(keyword_id).strip() != str(item.keyword_id or ""):
+        kw = _keyword_of(session, item.client_id, str(keyword_id).strip() or None)
+        item.keyword_id = kw.id if kw else None
+        if kw is not None and kw.status == "NEW":
+            kw.status = "CHOSEN"
+        _event(item, user.full_name, f"Gắn từ khóa \"{kw.keyword}\"" if kw else "Bỏ gắn từ khóa")
     if renamed and item.dup_note and not item.body and not item.ai_status:
         # Đổi chủ đề sau cảnh báo trùng: quét lại, hết trùng thì cho máy viết như bài mới.
         dups = [m for m in web_index.similar(session, item.client_id, item.title, exclude_item_id=item.id) if m.is_dup]
@@ -318,6 +340,11 @@ def ai_submit(session: Session, item_id: int, text: str) -> ContentItem:
         session.commit()
         raise
     item.ai_status, item.ai_error = None, ""
+    if item.channel == "WEB":
+        from .inline_images import auto_fill
+        n = auto_fill(session, item)
+        if n:
+            _event(item, "Tự động", f"Chèn {n} ảnh Thư viện vào chỗ gợi ý")
     if item.channel == "WEB" and item.client.auto_write and not item.images:
         from .image_jobs import auto_featured
         auto_featured(item)
