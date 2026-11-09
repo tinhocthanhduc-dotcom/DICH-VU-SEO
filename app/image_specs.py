@@ -87,6 +87,40 @@ def parse_specs(text: str) -> list[list[str]]:
     return out[:MAX_SPECS]
 
 
+_CODE = re.compile(r"\b([A-Z]{1,4})(\d{3,6})([a-z]{0,4})\b", re.I)
+MODEL_LABELS = {"model", "ma may", "ma san pham", "ma", "mau may", "dong may"}
+
+
+def tidy_specs(specs: list, headline: str = "", maker: str = "") -> list[list[str]]:
+    """Làm gọn thông số trước khi vẽ: mã máy khớp tiêu đề, bỏ chữ thừa, nhãn đúng nghĩa.
+
+    - Ô Model: bỏ "Máy in", tên hãng và mã kho trong ngoặc; mã máy cùng số với tiêu đề thì lấy theo tiêu đề
+      (web ghi M42625n mà tiêu đề M42625dn thì in M42625dn).
+    - Giá trị g/m² mà nhãn là khay/ADF thì nhãn thành "Định lượng giấy (ADF)".
+    - Nhãn "Khay giấy" với giá trị số tờ thì thành "Sức chứa giấy"; nhiều khay xuống dòng mỗi khay."""
+    title_codes = {m.group(2): m.group(0) for m in _CODE.finditer(headline or "")}
+    out = []
+    for value, label in specs or []:
+        v, lb = str(value).strip(), str(label).strip()
+        pl, pv = plain(lb), plain(v)
+        if pl in MODEL_LABELS:
+            v = re.sub(r"\s*\([^)]*\)\s*", " ", v)
+            v = re.sub(r"^(may in|máy in|máy photocopy|máy)\s+", "", v, flags=re.I)
+            if maker and v.lower().startswith(maker.lower() + " "):
+                v = v[len(maker):]
+            v = _CODE.sub(lambda m: title_codes.get(m.group(2), m.group(0)), v)
+            v = " ".join(v.split()) or str(value).strip()
+        elif "g/m" in pv and "dinh luong" not in pl and ("khay" in pl or "adf" in pl or not pl):
+            lb = "Định lượng giấy ADF" if "adf" in pl else "Định lượng giấy"
+        elif pl == "khay giay" and " to" in f" {pv}":
+            lb = "Sức chứa giấy"
+        v = re.sub(r"(\d)\s*(?:đến|tới|~)\s*(\d)", r"\1–\2", v)  # 60 đến 128 g/m² thành 60–128 g/m²
+        if pv.count("khay") >= 2 and "," in v:
+            v = "\n".join(p.strip() for p in v.split(","))
+        out.append([v, lb])
+    return out
+
+
 def specs_text(specs: list) -> str:
     return "\n".join(f"{v} | {lb}" if lb else v for v, lb in (specs or []))
 
@@ -163,13 +197,13 @@ def icon(name: str, size: int, color) -> Image.Image:
 def _shadow_card(canvas: Image.Image, box, radius: int, s: float) -> None:
     """Ô trắng bo góc, viền xám nhạt, bóng mềm phía dưới."""
     x0, y0, x1, y1 = (round(v) for v in box)
-    blur = max(4, round(10 * s))
+    blur = max(3, round(8 * s))
     sh = Image.new("RGBA", (x1 - x0 + blur * 4, y1 - y0 + blur * 4), (0, 0, 0, 0))
-    ImageDraw.Draw(sh).rounded_rectangle((blur * 2, blur * 2 + round(4 * s), sh.width - blur * 2, sh.height - blur * 2),
-                                         radius=radius, fill=(16, 24, 40, 46))
+    ImageDraw.Draw(sh).rounded_rectangle((blur * 2, blur * 2 + round(3 * s), sh.width - blur * 2, sh.height - blur * 2),
+                                         radius=radius, fill=(16, 24, 40, 22))
     sh = sh.filter(ImageFilter.GaussianBlur(blur))
     _paste(canvas, sh, x0 - blur * 2, y0 - blur * 2)
-    ImageDraw.Draw(canvas).rounded_rectangle((x0, y0, x1, y1), radius=radius, fill=WHITE, outline=(226, 230, 236),
+    ImageDraw.Draw(canvas).rounded_rectangle((x0, y0, x1, y1), radius=radius, fill=WHITE, outline=(234, 237, 242),
                                              width=max(1, round(1.5 * s)))
 
 
@@ -403,19 +437,38 @@ def _product(canvas: Image.Image, d: Design, box) -> None:
     if d.cutout is not None:
         _stage(canvas, (x0, y0, x1, y1))
         place(canvas, _punchy(d.cutout), (x0, y0, x1, y1), "center")
-    elif d.photo1 is not None:  # ảnh gốc giữ nguyên (nền trắng): đặt trên thẻ trắng bo góc có bóng, nét như ảnh gốc
-        src = d.photo1.convert("RGB")
-        k = min((x1 - x0) / src.width, (y1 - y0) / src.height)
+    elif d.photo1 is not None:  # ảnh gốc giữ nguyên (nền trắng): đặt giữa thẻ trắng bo góc phủ cả khung, nét như ảnh gốc
+        s = min(canvas.size) / 1080
+        src = _trim_white(d.photo1.convert("RGB"))
+        _shadow_card(canvas, (x0, y0, x1, y1), round(min(x1 - x0, y1 - y0) * 0.035), s)
+        inner = round(min(x1 - x0, y1 - y0) * 0.05)
+        cw, chh = x1 - x0 - inner * 2, y1 - y0 - inner * 2
+        k = min(cw / src.width, chh / src.height)
         w, h = max(1, round(src.width * k)), max(1, round(src.height * k))
         bx, by = x0 + (x1 - x0 - w) // 2, y0 + (y1 - y0 - h) // 2
-        s = min(canvas.size) / 1080
-        _shadow_card(canvas, (bx, by, bx + w, by + h), round(min(w, h) * 0.04), s)
         im = src.resize((w, h), Image.LANCZOS)
         if k > 1.05:
             im = im.filter(ImageFilter.UnsharpMask(radius=max(1.0, k), percent=70, threshold=2))
         mask = Image.new("L", im.size, 0)
-        ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1), radius=round(min(w, h) * 0.04), fill=255)
+        ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1), radius=round(min(w, h) * 0.03), fill=255)
         canvas.paste(im, (bx, by), mask)
+
+
+def _trim_white(im: Image.Image) -> Image.Image:
+    """Cắt bỏ lề trắng và viền xám mảnh quanh ảnh chụp nền trắng, chỉ giữ phần máy (chừa lề nhỏ)."""
+    from PIL import ImageOps
+    w, h = im.size
+    edge = max(2, round(min(w, h) * 0.012))  # bỏ đường viền khung mảnh ở mép ảnh gốc
+    core = im.crop((edge, edge, w - edge, h - edge)) if w > edge * 4 and h > edge * 4 else im
+    dark = ImageOps.invert(core.convert("L")).point(lambda v: 255 if v > 22 else 0)
+    box = dark.getbbox()
+    if not box:
+        return core
+    m = round(max(box[2] - box[0], box[3] - box[1]) * 0.03)
+    box = (max(0, box[0] - m), max(0, box[1] - m), min(core.width, box[2] + m), min(core.height, box[3] + m))
+    out = Image.new("RGB", core.size, (255, 255, 255))
+    out.paste(core.crop(box), box[:2])  # ngoài phần máy là trắng tinh (hết viền, hết vệt xám)
+    return out.crop(box)
 
 
 def _footer(canvas: Image.Image, d: Design, box, primary, navy, s: float) -> None:
@@ -557,7 +610,7 @@ def render_thong_so(d: Design, canvas: Image.Image, draw, primary, accent):
     W, H = d.width, d.height
     s = min(W, H) / 1080
     navy = accent if sum(accent) < 330 else NAVY  # màu nhấn sáng quá thì chân trang dùng xanh đậm mặc định
-    specs = [list(x) for x in (d.specs or [])][:MAX_SPECS]
+    specs = tidy_specs([list(x) for x in (d.specs or [])][:MAX_SPECS], d.headline, d.maker)
     ratio = W / H
     _background(canvas, d, (0, 0, W, H), primary)
     pad = round(36 * s)
