@@ -398,3 +398,5 @@ main:has(.wi) { max-width: 1320px; }
 .lib-card.picked { outline: 3px solid var(--primary); outline-offset: -1px; }
 .lib-actions { flex-wrap: wrap; gap: 6px 10px; }
 .lib-actions .button, .lib-actions button { white-space: nowrap; }
+.blockers { background: color-mix(in srgb, #f79009 10%, transparent); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; }
+.blockers li { color: #b54708; padding: 3px 0; }

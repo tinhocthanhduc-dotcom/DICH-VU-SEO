@@ -48,6 +48,37 @@ def decrypt(token: str) -> str:
         raise BusinessError("BAD_SECRET", "Không đọc được mật khẩu web đã lưu (khóa máy chủ đã đổi). Nhập lại kết nối.")
 
 
+def explain_web_error(status: int, code: str, msg: str) -> str:
+    """Lỗi WordPress thành câu người không rành kỹ thuật đọc được: nguyên nhân + cách xử lý, kèm chi tiết gốc để tra."""
+    detail = f" (Chi tiết: lỗi {status}{', ' + code if code else ''}{': ' + msg if msg else ''})"
+    if status == 401 or code in ("invalid_username", "incorrect_password", "rest_not_logged_in"):
+        text = ("Web từ chối đăng nhập: mật khẩu ứng dụng sai, đã bị xóa hoặc tên đăng nhập không đúng. Cách xử lý: "
+                "vào wp-admin tạo mật khẩu ứng dụng mới rồi nhập lại ở Kết nối web.")
+    elif status == 403 and code.startswith("rest_"):
+        text = ("Tài khoản WordPress đang dùng không đủ quyền làm việc này. Cách xử lý: trong wp-admin đổi vai trò tài "
+                "khoản thành Biên tập viên (Editor) hoặc Quản trị viên, hoặc nhập tài khoản khác ở Kết nối web.")
+    elif status == 403:
+        text = ("Web chặn kết nối từ máy chủ của mình (tường lửa, Cloudflare hoặc plugin bảo mật như Wordfence). "
+                "Cách xử lý: cho phép đường /wp-json và mật khẩu ứng dụng trong plugin bảo mật, hoặc nhờ bên hosting mở chặn.")
+    elif status == 404 and code == "rest_no_route":
+        text = ("Web không mở cổng dữ liệu WordPress (REST API) hoặc thiếu plugin cần dùng (sản phẩm cần WooCommerce). "
+                "Cách xử lý: kiểm tra plugin bảo mật có tắt REST API không.")
+    elif status == 404 and code in ("rest_post_invalid_id", "rest_invalid_id"):
+        text = "Bài hoặc ảnh này không còn trên web (đã bị xóa trong wp-admin). Cách xử lý: bấm đăng lại để tạo bài mới."
+    elif status == 404:
+        text = "Web không tìm thấy địa chỉ dữ liệu WordPress. Cách xử lý: kiểm tra địa chỉ web ở Kết nối web (phải là trang chủ, có https://)."
+    elif status == 413:
+        text = "Ảnh hoặc bài quá lớn so với giới hạn tải lên của web. Cách xử lý: dùng ảnh nhỏ hơn hoặc nhờ bên hosting tăng giới hạn."
+    elif status == 429:
+        text = "Web đang hạn chế số lần gửi (quá nhiều yêu cầu). Cách xử lý: chờ vài phút rồi bấm lại."
+    elif status >= 500:
+        text = ("Web của khách đang bị lỗi phía máy chủ. Cách xử lý: thử lại sau vài phút; nếu vẫn lỗi thì mở wp-admin "
+                "xem web có chạy không hoặc báo bên hosting.")
+    else:
+        text = "Web không nhận yêu cầu."
+    return text + detail
+
+
 class WordPress:
     def __init__(self, url: str, user: str, app_password: str, client: httpx.Client | None = None):
         self.url = url.rstrip("/")
@@ -59,17 +90,27 @@ class WordPress:
         try:
             headers = {**self.headers, **kw.pop("headers", {})}
             r = self.client.request(method, f"{self.url}/wp-json/{path}", headers=headers, **kw)
+        except httpx.TimeoutException:
+            raise BusinessError("WEB_UNREACHABLE", f"Web {self.url} trả lời quá chậm nên app dừng chờ. "
+                                "Cách xử lý: mở thử web trên trình duyệt; web chạy bình thường thì bấm lại sau vài phút.")
         except httpx.HTTPError as e:
-            raise BusinessError("WEB_UNREACHABLE", f"Không nối được tới {self.url}: {e}")
+            raise BusinessError("WEB_UNREACHABLE", f"Không vào được web {self.url}: web đang sập, sai địa chỉ hoặc mạng "
+                                f"máy chủ Z2 có vấn đề. Cách xử lý: mở thử web trên trình duyệt, kiểm tra địa chỉ ở "
+                                f"Kết nối web. (Chi tiết: {e})")
         if r.status_code >= 400:
+            code, msg = "", ""
             try:
-                msg = r.json().get("message", "")
-            except ValueError:
+                body = r.json()
+                code, msg = str(body.get("code", "")), str(body.get("message", ""))
+            except (ValueError, AttributeError):
                 msg = r.text[:200]
-            if r.status_code in (401, 403):
-                msg = "sai tên đăng nhập hoặc mật khẩu ứng dụng, hoặc tài khoản không có quyền viết bài. " + msg
-            raise BusinessError("WEB_ERROR", f"Web trả lỗi {r.status_code}: {msg}")
-        return r.json()
+            raise BusinessError("WEB_ERROR", explain_web_error(r.status_code, code, msg))
+        try:
+            return r.json()
+        except ValueError:
+            raise BusinessError("WEB_ERROR", "Web trả về một trang thường thay vì dữ liệu WordPress: thường do plugin bảo mật "
+                                "hoặc plugin cache chặn đường /wp-json, hoặc địa chỉ web nhập chưa đúng. Cách xử lý: "
+                                "kiểm tra địa chỉ ở Kết nối web, mở thử địa chỉ-web/wp-json trên trình duyệt.")
 
     def whoami(self) -> str:
         return self._call("GET", "wp/v2/users/me", params={"context": "edit"}).get("name", "")

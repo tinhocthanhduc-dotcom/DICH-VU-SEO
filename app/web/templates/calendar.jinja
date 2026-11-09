@@ -8,6 +8,15 @@
 </div>
 {% if counts %}<p class="muted">{% for k, v in CONTENT_STATUSES.items() if counts.get(k) %}{{ v }}: {{ counts[k] }}{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
 
+{% if warnings %}
+<section class="card warn-box">
+  <h2>Nên sửa trước khi thêm bài</h2>
+  <ul class="plain ov-steps">{% for text, url, action in warnings %}
+    <li class="need"><span class="ov-mark">!</span><div>{{ text }}</div><a class="button secondary" href="{{ url }}">{{ action }}</a></li>
+  {% endfor %}</ul>
+</section>
+{% endif %}
+
 <form method="post" action="/khach-hang/{{ client.id }}/lich/them" class="card filters">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input name="title" placeholder="Chủ đề bài mới (để trống thì lấy từ khóa làm chủ đề)" style="flex:3 1 260px">
