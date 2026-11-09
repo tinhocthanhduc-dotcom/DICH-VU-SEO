@@ -111,7 +111,7 @@
     <section class="card">
       <h2>Ảnh</h2>
       {% set cur = raw | selectattr('file', 'equalto', p.photo1) | list %}
-      {% if p.template in IMAGE_CUT %}<p class="muted small">Ảnh sản phẩm thật, máy tự tách nền và đặt bóng. AI không vẽ lại sản phẩm.</p>{% endif %}
+      {% if p.template in IMAGE_CUT %}<p class="muted small">Ảnh sản phẩm thật. Ảnh chụp nền trắng thì giữ nguyên ảnh gốc{% if p.template == 'SP_NEN' %} (mẫu nền AI vẫn tách nền){% endif %}, ảnh nền khác thì máy tự tách nền và đặt bóng. AI không vẽ lại sản phẩm.</p>{% endif %}
       <div class="photo-now">
         {% if cur %}<img src="/media/{{ cur[0].id }}" alt=""><a class="small" href="/sua-anh/{{ cur[0].id }}?phieu={{ p.id }}">Sửa ảnh này</a>{% elif p.photo1 %}<span class="muted">Đang dùng ảnh đã tải.</span>{% else %}<span class="muted">Chưa có ảnh{% if p.template in ('MEO', 'UU_DAI') %} (nền màu thương hiệu){% endif %}.</span>{% endif %}
       </div>

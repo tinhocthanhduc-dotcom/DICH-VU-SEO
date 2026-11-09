@@ -301,7 +301,9 @@ def _cut_later(p: MediaProject) -> None:
     """Mẫu sản phẩm mà ảnh chưa tách nền: tách ở nền sau (mô hình mất vài giây), xong tự ghép lại phiếu."""
     from . import cutout
     from .images import CUT_TEMPLATES
-    if p.template not in CUT_TEMPLATES or not cutout.slow() or cutout.state(p.photo1) != "new":
+    from .images import keep_original
+    if p.template not in CUT_TEMPLATES or not cutout.slow() or cutout.state(p.photo1) != "new" \
+            or keep_original(p.template, p.photo1):
         return
     pid, rel = p.id, p.photo1
 

@@ -39,6 +39,9 @@ TEMPLATES = {
 }
 NO_TEXT = {"CHI_LOGO", "GIU_NGUYEN"}
 CUT_TEMPLATES = {"SAN_PHAM", "CHI_LOGO", "SP_NEN", "THONG_SO"}  # mẫu sản phẩm: ảnh 1 được tách nền (khóa sản phẩm thật)
+# Mẫu nền sáng: ảnh sản phẩm chụp sẵn trên nền trắng thì giữ nguyên ảnh gốc, không tách (máy in màu trắng trên nền
+# trắng tách hay bị khoét mất thân máy, nhìn lóa). Chỉ mẫu đặt lên nền AI (SP_NEN) mới bắt buộc tách.
+KEEP_WHITE = {"SAN_PHAM", "CHI_LOGO", "THONG_SO"}
 # Cỡ có sẵn theo chỗ đăng: mã (tối đa 10 ký tự) → (tên, rộng, cao). Cỡ tùy chỉnh lưu dạng "1600x900".
 SIZES = {
     "NGANG": ("Ảnh đại diện bài web", 1200, 630),
@@ -293,7 +296,17 @@ def _design(item: ContentItem, template: str, size: str, headline: str, subline:
     return Design(template=template, width=w, height=h, headline=headline, subline=subline, tag=tag,
                   phone=client.phone if show_phone else "", brand_name=client.name, colors=list(brand.colors or []),
                   logo=_load(brand.logo_file), photo1=_load(photo1), photo2=_load(photo2),
-                  cutout=_cutout(photo1) if template in CUT_TEMPLATES else None, background=_load(background), **extra)
+                  cutout=_cutout(photo1) if template in CUT_TEMPLATES and not keep_original(template, photo1) else None,
+                  background=_load(background), **extra)
+
+
+def keep_original(template: str, rel: str) -> bool:
+    """Ảnh 1 chụp trên nền trắng và mẫu nền sáng: giữ nguyên ảnh gốc, không tách nền."""
+    if template not in KEEP_WHITE or not rel:
+        return False
+    from .cutout import white_border
+    im = _load(rel)
+    return im is not None and white_border(im.convert("RGB"))
 
 
 def _cutout(rel: str):
