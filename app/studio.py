@@ -26,7 +26,7 @@ from .images import (NO_TEXT, TEMPLATES, _clean, _design, _load, _remove, _save,
 from .image_render import render
 from .image_specs import parse_specs, specs_from_product
 from .models import (MEDIA_PURPOSES, MEDIA_SOURCES, MEDIA_STATUSES, WEB_SLOTS, BrandProfile, ContentItem, MediaAsset,
-                     MediaProject, MediaReview, User)
+                     ContentImage, MediaProject, MediaReview, User)
 
 EDITABLE = {"DRAFT", "TEAM_OK", "CHANGES"}
 HEADLINE_SOFT = 70   # chữ lớn dài hơn thì vẫn ghép được nhưng nhỏ, khó đọc trên điện thoại
@@ -620,6 +620,106 @@ def set_asset_status(session: Session, user: User, asset_id: int, active: bool) 
     a.status = "READY" if active else "RETIRED"
     session.commit()
     return a
+
+
+LIB_BULK = {"NGUNG": "Ngừng dùng", "DUNG_LAI": "Dùng lại", "XOA": "Xóa hẳn"}
+LIB_BULK_MAX = 200
+
+
+def _lib_assets(session: Session, user: User, client_id: int, ids: list[int]) -> list[MediaAsset]:
+    client = get_client(session, user, client_id)
+    ids = list(dict.fromkeys(i for i in ids if i))[:LIB_BULK_MAX]
+    if not ids:
+        raise BusinessError("NO_PICK", "Chưa chọn ảnh nào.")
+    return session.scalars(select(MediaAsset).where(MediaAsset.client_id == client.id, MediaAsset.id.in_(ids),
+                                                    MediaAsset.status != "DRAFT")
+                           .order_by(MediaAsset.id.desc())).all()
+
+
+def assets_in_use(session: Session, client_id: int, assets: list[MediaAsset]) -> dict[int, str]:
+    """Ảnh nào đang được dùng (không xóa hẳn được) và vì sao: đã lên web, nằm trong bài, làm ảnh gốc của phiếu…"""
+    out: dict[int, str] = {}
+    files = {a.file for a in assets}
+    refs: set[int] = set()
+    for body, featured in session.execute(select(ContentItem.body, ContentItem.featured_ref)
+                                          .where(ContentItem.client_id == client_id)):
+        refs.update(int(x) for x in re.findall(r"thu-vien:(\d+)", f"{body or ''} {featured or ''}"))
+    used_files = set()
+    for row in session.execute(select(MediaProject.photo1, MediaProject.photo2, MediaProject.background)
+                               .where(MediaProject.client_id == client_id)):
+        used_files.update(f for f in row if f in files)
+    pending = {p.id for p in session.scalars(select(MediaProject).where(
+        MediaProject.client_id == client_id, MediaProject.target_kind != "",
+        MediaProject.id.in_([a.project_id for a in assets if a.project_id])))
+        if not p.replaced}
+    for a in assets:
+        if a.id in refs:
+            out[a.id] = "đang nằm trong bài viết"
+        elif a.wp_media_id or (a.used_count or 0) > 0:
+            out[a.id] = "đã đăng lên web"
+        elif a.content_image_id:
+            out[a.id] = "là ảnh của một bài"
+        elif a.file in used_files:
+            out[a.id] = "là ảnh gốc của phiếu làm ảnh"
+        elif a.project_id in pending:
+            out[a.id] = "chờ thay lên web"
+    return out
+
+
+def library_bulk(session: Session, user: User, client_id: int, action: str, ids: list[int]) -> tuple[int, list[str]]:
+    """Chọn nhiều ảnh trong Thư viện: Ngừng dùng / Dùng lại / Xóa hẳn (chỉ Chủ).
+
+    Xóa hẳn chỉ xóa ảnh không còn dùng ở đâu; ảnh đang dùng thì chuyển sang Ngừng dùng và báo lại lý do.
+    Trả (số ảnh đã làm, danh sách ghi chú ảnh bỏ qua / chỉ ngừng dùng)."""
+    if action not in LIB_BULK:
+        raise BusinessError("BAD_ACTION", "Không rõ thao tác.")
+    rows = _lib_assets(session, user, client_id, ids)
+    picked = [a.id for a in rows]
+    notes: list[str] = []
+    done = 0
+    if action in ("NGUNG", "DUNG_LAI"):
+        for a in rows:
+            a.status = "RETIRED" if action == "NGUNG" else "READY"
+            done += 1
+    else:
+        _owner(user)
+        busy = assets_in_use(session, client_id, rows)
+        for a in rows:
+            if a.id in busy:
+                a.status = "RETIRED"
+                notes.append(f"#{a.id} {busy[a.id]} (đã chuyển Ngừng dùng)")
+                continue
+            rel = a.file
+            for child in session.scalars(select(MediaAsset).where(MediaAsset.parent_id == a.id)):
+                child.parent_id = None
+            session.delete(a)
+            session.flush()
+            if not file_in_use(session, rel) and not session.scalar(
+                    select(func.count()).select_from(ContentImage).where(ContentImage.file == rel)):
+                _remove(rel)
+                _remove(rel.rsplit(".", 1)[0] + "-nho.jpg")
+            done += 1
+    audit.log(session, user.id, "media.library_bulk", client_id, thao_tac=action, ids=picked,
+              done=done, notes=notes[:20])
+    session.commit()
+    return done, notes
+
+
+def zip_assets(session: Session, user: User, client_id: int, ids: list[int]) -> tuple[bytes, int]:
+    """Gói các ảnh tải về được (ảnh gốc, ảnh đã duyệt) thành một file zip."""
+    import io
+    import zipfile
+    rows = [a for a in _lib_assets(session, user, client_id, ids) if can_download(a)]
+    if not rows:
+        raise BusinessError("NOT_APPROVED", "Không có ảnh nào tải về được trong các ảnh đã chọn.")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+        for a in rows:
+            try:
+                z.write(path_of(a.file), download_name(a))
+            except (OSError, BusinessError):
+                continue
+    return buf.getvalue(), len(rows)
 
 
 def upload_raw(session: Session, user: User, client_id: int, files: list[bytes], title: str = "") -> int:

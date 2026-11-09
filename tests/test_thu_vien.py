@@ -27,3 +27,70 @@ def test_phan_trang_thu_vien(browser, db, owner, khach):  # noqa: F811
                      data={"csrf": browser.csrf(f"/thu-vien?khach={khach.id}&trang=2"), "active": "0", "trang": "2"})
     assert r.status_code == 303 and "trang=2" in r.headers["location"]
     assert "lib-card retired" in browser.get(r.headers["location"].split("#")[0]).text
+
+
+def test_chon_nhieu_anh_ngung_dung_tai_ve_xoa_han(browser, db, owner, khach, make_user):  # noqa: F811
+    import io
+    import zipfile
+    from app import studio
+    from app.images import path_of
+    from app.models import MediaAsset
+    a1, a2, a3, a4 = [_asset(db, khach, f"Máy in số {i}", kind="ANH") for i in range(4)]
+    # a3 đang dùng (giả lập): xóa hẳn thì chỉ chuyển Ngừng dùng.
+    busy = {a3.id: "đang nằm trong bài viết"}
+    real = studio.assets_in_use
+    studio_busy = lambda s, cid, rows: {k: v for k, v in busy.items() if k in {a.id for a in rows}}  # noqa: E731
+    browser.login("tuan")
+    page = f"/thu-vien?khach={khach.id}"
+    text = browser.get(page).text
+    assert 'id="lib-bulk"' in text and text.count('name="ids"') == 4 and "Xóa hẳn" in text
+
+    def bulk(action, ids):
+        return browser.submit("/thu-vien/hang-loat", {"client_id": khach.id, "loai": "ANH", "action": action,
+                                                      "ids": [str(i) for i in ids]}, page=page)
+
+    r = bulk("TAI", [a1.id, a2.id])
+    assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+    assert len(zipfile.ZipFile(io.BytesIO(r.content)).namelist()) == 2
+
+    r = bulk("NGUNG", [a1.id, a2.id])
+    assert r.status_code == 303 and "Ng%E1%BB%ABng+d%C3%B9ng%3A+2" in r.headers["location"]
+    db.expire_all()
+    assert db.get(MediaAsset, a1.id).status == "RETIRED" and db.get(MediaAsset, a4.id).status == "READY"
+    bulk("DUNG_LAI", [a1.id])
+    db.expire_all()
+    assert db.get(MediaAsset, a1.id).status == "READY"
+
+    import pytest
+    mp = pytest.MonkeyPatch()
+    mp.setattr(studio, "assets_in_use", studio_busy)
+    id3, id4, f4 = a3.id, a4.id, db.get(MediaAsset, a4.id).file
+    r = bulk("XOA", [id3, id4])
+    mp.undo()
+    assert real is studio.assets_in_use
+    db.expire_all()
+    assert db.get(MediaAsset, id4) is None and not path_of(f4).exists()
+    assert db.get(MediaAsset, id3).status == "RETIRED"
+    assert "%23" + str(id3) in r.headers["location"]
+
+    # Người khác (không phải Chủ, không phụ trách khách) không xóa được.
+    make_user("nhanvien")
+    browser.cookies.clear()
+    browser.login("nhanvien")
+    id1 = a1.id
+    r = bulk("XOA", [id1])
+    db.expire_all()
+    assert db.get(MediaAsset, id1) is not None
+
+
+def test_anh_dang_dung_khong_xoa_duoc(db, owner, khach):  # noqa: F811
+    from app import studio
+    from app.models import MediaProject
+    a, b, c = [_asset(db, khach, f"Ảnh {i}") for i in range(3)]
+    b.wp_media_id = 55
+    p = studio._new(khach.id, "t", "SAN_PHAM", "Máy", "", "1", "", "FACEBOOK")
+    p.photo1 = c.file
+    db.add(p)
+    db.commit()
+    busy = studio.assets_in_use(db, khach.id, [a, b, c])
+    assert set(busy) == {b.id, c.id} and isinstance(db.get(MediaProject, p.id), MediaProject)
