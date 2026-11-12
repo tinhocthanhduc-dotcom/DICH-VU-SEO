@@ -224,6 +224,8 @@ class WordPress:
                 "text": html.unescape(_TAGS.sub(" ", str(p.get("short_description") or p.get("description") or "")))
                 .split("\n\n")[0].strip()[:1500],
                 "image": str(imgs[0].get("src", "")) if imgs and isinstance(imgs[0], dict) else "",
+                # các ảnh album còn lại (tối đa 5), mỗi dòng một link: bộ ảnh cho chọn ảnh gốc riêng từng ô
+                "gallery": "\n".join(str(im.get("src", "")) for im in imgs[1:6] if isinstance(im, dict) and im.get("src")),
                 "url": str(p.get("permalink", "")),
                 "specs": specs_text(specs_from_product(p.get("attributes") or [], html_lines(
                     f"{p.get('short_description') or ''}\n{p.get('description') or ''}"))),

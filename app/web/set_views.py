@@ -52,7 +52,7 @@ def set_list(request: Request, khach: str = "", q: str = "", bo: str = "", ok: s
 @router.post("/xuong-anh/bo/tao")
 async def set_create(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
     form = await checked_form(request)
-    product = {k: str(form.get(k, "")) for k in ("id", "name", "text", "image", "url", "specs")}
+    product = {k: str(form.get(k, "")) for k in ("id", "name", "text", "image", "gallery", "url", "specs")}
     sheet = sets.create_set(session, user, _int(form.get("client_id")) or 0, product)
     return _back(f"/xuong-anh/bo/{sheet.id}")
 
@@ -75,7 +75,7 @@ def _page(request, session, user, sheet_id, http_status=200, **extra):
 async def set_create_many(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
     form = await checked_form(request)
     client_id = _int(form.get("client_id")) or 0
-    picks = [{k: str(form.get(f"{k}_{pid}", "")) for k in ("name", "text", "image", "url", "specs")} | {"id": str(pid)}
+    picks = [{k: str(form.get(f"{k}_{pid}", "")) for k in ("name", "text", "image", "gallery", "url", "specs")} | {"id": str(pid)}
              for pid in form.getlist("ids")]
     try:
         done, skipped = sets.create_many(session, user, client_id, picks)

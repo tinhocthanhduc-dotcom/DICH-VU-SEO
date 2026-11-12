@@ -115,7 +115,7 @@ def ready(sheet: ProductSheet, slot: str) -> bool:
     """Ô đủ tư liệu thật để làm phiếu chưa."""
     data = section(sheet, slot)
     if slot in ("01", "02"):
-        return bool(sheet.photo)
+        return bool(slot_photo(sheet, slot))
     if slot == "04":
         return any(data.get(k) for k in ("fit", "features", "notes"))
     if slot == "05":
@@ -159,6 +159,43 @@ def get_sheet(session: Session, user: User, sheet_id: int) -> ProductSheet:
         raise BusinessError("NOT_FOUND", "Không thấy hồ sơ sản phẩm.", status=404)
     get_client(session, user, sheet.client_id)
     return sheet
+
+
+def slot_photo(sheet: ProductSheet, slot: str) -> str:
+    """Ảnh gốc của ô 01/02/03: ảnh anh chọn riêng cho ô đó, không có thì dùng ảnh sản phẩm của hồ sơ."""
+    return ((sheet.extra or {}).get("photos") or {}).get(slot) or sheet.photo
+
+
+def remember_photo(session: Session, p: MediaProject) -> None:
+    """Đổi ảnh ở phiếu lẻ của ô 01/02/03: ghi nhớ vào hồ sơ để lần lưu sau không bị đặt lại ảnh cũ."""
+    sheet = sheet_of(session, p)
+    if sheet is None or p.set_slot not in ("01", "02", "03"):
+        return
+    photos = dict((sheet.extra or {}).get("photos") or {})
+    photos[p.set_slot] = p.photo1
+    sheet.extra = {**(sheet.extra or {}), "photos": photos}
+    _log(sheet, "Hệ thống", f"Ảnh {p.set_slot} dùng ảnh gốc riêng (đổi ở phiếu #{p.id})")
+
+
+def _fetch_gallery(session: Session, user: User, sheet: ProductSheet, gallery: str, http=None) -> None:
+    """Tải các ảnh album trên web vào Thư viện (một lần mỗi hồ sơ) để chọn làm ảnh gốc riêng cho 02, 03."""
+    urls = [u.strip() for u in gallery.splitlines() if u.strip().startswith("https://")][:5]
+    if not urls or (sheet.extra or {}).get("web_photos"):
+        return
+    wp, saved = wordpress_for(session, sheet.client_id, http), []
+    for i, url in enumerate(urls, start=2):
+        try:
+            rel = save_photo(sheet.client_id, wp.fetch_image(url), "ảnh sản phẩm")
+        except BusinessError as e:
+            _log(sheet, user.full_name, f"Không tải được ảnh album {i} trên web: {e.message}")
+            continue
+        session.add(MediaAsset(client_id=sheet.client_id, kind="GOC", file=rel, headline=sheet.title,
+                               description=f"Ảnh {i} trong album sản phẩm {sheet.title} (từ web)",
+                               tags=["Sản phẩm", sheet.title[:80]], status="READY", created_by=user.full_name))
+        saved.append(rel)
+    if saved:
+        sheet.extra = {**(sheet.extra or {}), "web_photos": saved}
+        _log(sheet, user.full_name, f"Lấy thêm {len(saved)} ảnh album trên web vào Thư viện")
 
 
 def set_projects(session: Session, sheet: ProductSheet) -> dict[str, MediaProject]:
@@ -205,6 +242,7 @@ def create_set(session: Session, user: User, client_id: int, product: dict, http
                                    status="READY", created_by=user.full_name))
         except BusinessError as e:
             _log(sheet, user.full_name, f"Không tải được ảnh sản phẩm: {e.message}")
+    _fetch_gallery(session, user, sheet, str(product.get("gallery") or ""), http)
     current = set_projects(session, sheet)
     if not current or all(p.status == "DONE" or (slot == "04" and not p.layout) for slot, p in current.items()):
         sheet.batch = f"BO-{datetime.now():%y%m%d}-{secrets.token_hex(2)}"
@@ -237,7 +275,7 @@ def _sync(p: MediaProject, sheet: ProductSheet) -> None:
     """Chép dữ liệu từ hồ sơ sang phiếu: ảnh gốc, thông số, nội dung mẫu, chữ nút liên hệ."""
     slot = p.set_slot
     data = section(sheet, slot)
-    p.photo1 = data.get("photo", "") if slot == "05" else sheet.photo if slot in ("01", "02", "03") else ""
+    p.photo1 = data.get("photo", "") if slot == "05" else slot_photo(sheet, slot) if slot in ("01", "02", "03") else ""
     p.cta = CTAS.get(sheet.cta, CTAS["TU_VAN"])
     p.template = SLOTS[slot][2]  # mẫu của ô cố định: lỡ đổi ở phiếu lẻ thì lần chép sau đặt lại
     if p.template == "THONG_SO":

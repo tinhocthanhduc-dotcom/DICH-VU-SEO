@@ -33,6 +33,7 @@ textarea{width:100%}
 
 <section class="card" id="bo-anh">
   <h2>Bộ 5 ảnh <span class="muted">1080 × 1080 · {% if sheet.batch %}bộ {{ sheet.batch }}{% endif %}</span></h2>
+  <p class="muted small">Ảnh 01, 02, 03 mặc định dùng ảnh đại diện trên web. Muốn ảnh khác cho từng ô: mở phiếu của ô đó, tải ảnh từ máy hoặc "Chọn từ Thư viện" (có sẵn các ảnh album trên web), lưu lại; bộ sẽ nhớ ảnh riêng của ô.</p>
   <div class="bo-grid">
   {% for r in rows %}
     <div class="bo-cell">

@@ -293,6 +293,9 @@ def update_project(session: Session, user: User, project_id: int, form: dict[str
             setattr(p, slot, _raw_asset(session, p.client_id, int(pick)).file)
     if p.photo1 != old_photo:
         p.qc = {}
+        if p.set_slot:
+            from .product_sets import remember_photo
+            remember_photo(session, p)
         if "frame" not in form:
             p.frame = {}  # đổi ảnh thì bỏ chỉnh tay của ảnh cũ
     _back_to_draft(session, p, user.full_name, "Sửa chữ / ảnh")
