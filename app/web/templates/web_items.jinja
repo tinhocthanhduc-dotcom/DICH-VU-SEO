@@ -83,7 +83,7 @@
     <label>Mẫu
       <select name="mau">
         <option value="">Tự chọn (AI: giữ nguyên ảnh; làm lại: bài viết mẫu Mẹo, sản phẩm mẫu Chỉ logo)</option>
-        {% for k in ['GIU_NGUYEN', 'MEO', 'UU_DAI', 'CHI_LOGO', 'SAN_PHAM'] %}<option value="{{ k }}">{{ IMAGE_TEMPLATES[k][0] }}{% if k not in BATCH_TEMPLATES['LAM_LAI'] %} (chỉ AI vẽ){% elif k not in BATCH_TEMPLATES['AI'] %} (chỉ làm lại){% endif %}</option>{% endfor %}
+        {% for k in ['GIU_NGUYEN', 'MEO', 'SAN_PHAM'] %}<option value="{{ k }}">{{ IMAGE_TEMPLATES[k][0] }}{% if k not in BATCH_TEMPLATES['LAM_LAI'] %} (chỉ AI vẽ){% elif k not in BATCH_TEMPLATES['AI'] %} (chỉ làm lại){% endif %}</option>{% endfor %}
       </select></label>
     <label style="flex:1">Dặn AI thêm (không bắt buộc)
       <input name="note" maxlength="300" placeholder="vd: máy in văn phòng, tông sáng"></label>

@@ -18,23 +18,24 @@ from sqlalchemy.orm import Session
 
 from .clients import plain
 from .errors import BusinessError
-from .images import NO_TEXT, TEMPLATES, _clean, _load, check_text, size_dims, size_name
+from .images import NO_TEXT, RETIRED, TEMPLATES, _clean, _load, check_text, size_dims, size_name
 from .models import MEDIA_PURPOSES, BrandProfile, ImageJob, MediaAsset, MediaProject, User
 
 MAX_TRIES = 2         # máy tự vẽ lại tối đa chừng này lượt (khi AI soát thấy lỗi hoặc Codex vẽ hỏng), quá thì báo người
 STUCK_MINUTES = 20    # việc chữ đang chạy quá lâu (máy chết giữa chừng) thì đưa lại hàng chờ
-TEXT_TEMPLATES = [t for t in TEMPLATES if t not in NO_TEXT]
+TEXT_TEMPLATES = [t for t in TEMPLATES if t not in NO_TEXT and t not in RETIRED
+                  and t not in ("KET_NOI", "CHON_MUA", "MUC")]  # mẫu bộ ảnh chỉ dùng trong bộ
 DRAWABLE = ("MEO", "UU_DAI", "GIU_NGUYEN", "SP_NEN")  # mẫu dùng được ảnh AI vẽ (giống image_jobs.DRAWABLE)
 PRODUCT_LOCK = ("SAN_PHAM", "CHI_LOGO", "SP_NEN", "THONG_SO")    # ảnh 1 là sản phẩm thật: AI không vẽ, không thay bằng ảnh món khác
 # Ảnh sản phẩm đi chỗ đăng nào thì dùng mẫu nào: khổ dài (banner, bìa, story, YouTube) đặt sản phẩm lên nền AI.
-PRODUCT_TEMPLATE = {"SAN_PHAM": "CHI_LOGO", "BANNER": "SP_NEN", "BIA": "SP_NEN", "STORY": "SP_NEN",
-                    "YOUTUBE": "SP_NEN"}
+PRODUCT_TEMPLATE = {"SAN_PHAM": "GIU_NGUYEN", "BANNER": "SAN_PHAM", "BIA": "SAN_PHAM", "STORY": "SAN_PHAM",
+                    "YOUTUBE": "SAN_PHAM"}
 AI_TASKS = {"KE_HOACH": "soạn chữ và chọn ảnh", "SOAT": "soát ảnh", "CHON_MUA": "soạn chữ tư vấn chọn mua"}
 # Chỗ đăng → mẫu nên dùng (khi nguồn là sản phẩm thì ưu tiên mẫu Sản phẩm cho ảnh mạng xã hội).
-PURPOSE_TEMPLATE = {"FACEBOOK": "MEO", "WEB": "MEO", "SAN_PHAM": "CHI_LOGO", "BANNER": "UU_DAI", "STORY": "MEO",
-                    "BIA": "UU_DAI", "GOOGLE": "MEO", "YOUTUBE": "MEO", "TAT_CA": "MEO"}
+PURPOSE_TEMPLATE = {"FACEBOOK": "MEO", "WEB": "MEO", "SAN_PHAM": "GIU_NGUYEN", "BANNER": "MEO", "STORY": "MEO",
+                    "BIA": "MEO", "GOOGLE": "MEO", "YOUTUBE": "MEO", "TAT_CA": "MEO"}
 # Mẫu AI được chọn cho từng chỗ đăng (ảnh web sản phẩm thì không in chữ).
-PURPOSE_CHOICES = {"SAN_PHAM": ["CHI_LOGO", "GIU_NGUYEN", "SAN_PHAM"]}
+PURPOSE_CHOICES = {"SAN_PHAM": ["GIU_NGUYEN", "SAN_PHAM"]}
 _STOP = set("cho các của và với tại trong một những được này khi không có là thì đã để bạn anh chị em nên làm "
             "cách bao nhiêu giá rẻ uy tín tốt nhất mới hay".split())
 
@@ -48,10 +49,14 @@ def _log(p: MediaProject, actor: str, action: str, note: str = "") -> None:
     log(p, actor, action, note)
 
 
+def _is_offer(title: str) -> bool:
+    low = (title or "").lower()
+    return "ưu đãi" in low or "khuyến mãi" in low or "giảm giá" in low
+
+
 def default_template(source_type: str, title: str, purpose: str) -> str:
-    low = title.lower()
-    if "ưu đãi" in low or "khuyến mãi" in low or "giảm giá" in low:
-        return "UU_DAI"
+    if _is_offer(title):
+        return "MEO"  # mẫu Ưu đãi đã bỏ: dùng mẫu Mẹo / bài viết, nhãn "Ưu đãi"
     if source_type == "SAN_PHAM":
         return PRODUCT_TEMPLATE.get(purpose, "SAN_PHAM")
     return PURPOSE_TEMPLATE.get(purpose, "MEO")
@@ -64,7 +69,7 @@ def apply_purpose(p: MediaProject, purpose: str) -> None:
     p.purpose = purpose
     p.sizes = list(MEDIA_PURPOSES[purpose][1])
     p.template = default_template(p.source_type, p.source_title, purpose)
-    p.tag = TEMPLATES[p.template][3]
+    p.tag = "Ưu đãi" if _is_offer(p.source_title) and p.template not in NO_TEXT else TEMPLATES[p.template][3]
 
 
 # ---------- Tìm ảnh hợp trong Thư viện (không tốn gì) ----------
@@ -171,8 +176,7 @@ def _brand_lines(p: MediaProject) -> list[str]:
 
 def plan_prompt(session: Session, p: MediaProject) -> str:
     from .image_jobs import _outline
-    choices = PURPOSE_CHOICES.get(p.purpose, [t for t in TEXT_TEMPLATES if t != "TRUOC_SAU"
-                                              and (t != "SP_NEN" or p.source_type == "SAN_PHAM")])
+    choices = PURPOSE_CHOICES.get(p.purpose, TEXT_TEMPLATES)
     if p.template not in choices:
         choices = [p.template] + choices
     lib = candidates(session, p)
@@ -198,7 +202,7 @@ def plan_prompt(session: Session, p: MediaProject) -> str:
         " \"... phút\", không bịa ưu đãi không có trong nguồn.",
         "Bài kỹ thuật cụ thể (thay linh kiện, sửa lỗi, mã máy) thì ưu tiên ảnh chụp thật; chỉ cho AI vẽ cảnh chung"
         " (văn phòng, người dùng máy, cửa hàng). Sản phẩm cụ thể thì KHÔNG vẽ sản phẩm: dùng mẫu SAN_PHAM (nền trắng)"
-        " hoặc SP_NEN (ảnh sản phẩm thật ghép lên nền AI vẽ; \"ve\" lúc đó nghĩa là chỉ vẽ nền).",
+        " hoặc THONG_SO.",
         'Mẫu JSON: {"mau": "MEO", "chu_lon": "...", "chu_nho": "...", "nhan": "...", '
         '"anh": "giu" hoặc "ve" hoặc mã ảnh Thư viện, "mo_ta_ve": "nếu anh = ve: tả cảnh cần vẽ, 1-2 câu"}',
     ]
@@ -337,7 +341,8 @@ def apply_plan(session: Session, p: MediaProject, data: dict, actor: str) -> dic
         p.status = "DRAFT"
     choices = PURPOSE_CHOICES.get(p.purpose, TEXT_TEMPLATES)
     template = str(data.get("mau", "")).strip().upper()
-    if template in TEMPLATES and (template in choices or template == p.template) and not p.set_slot:
+    if template in TEMPLATES and (template in choices or template == p.template) and not p.set_slot \
+            and (template not in RETIRED or template == p.template):
         p.template = template
     if p.template not in NO_TEXT:
         headline = _clean(str(data.get("chu_lon", "")), 120)

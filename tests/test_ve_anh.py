@@ -63,7 +63,7 @@ def test_nho_codex_ve_roi_tu_ghep(browser, db, owner, bai):
 
 
 def test_codex_gui_anh_thi_tao_anh_theo_co(browser, db, owner, bai):
-    jid = image_jobs.queue(db, owner, bai.id, "UU_DAI", ["VUONG", "NGANG"], "Ưu đãi cuối năm", tag="Tháng 12").id
+    jid = image_jobs.queue(db, owner, bai.id, "MEO", ["VUONG", "NGANG"], "Ưu đãi cuối năm", tag="Tháng 12").id
     jobs = image_jobs.take_jobs(db)
     assert "khổ vuông" in jobs[0]["lenh"]
     r = browser.post(f"/ai/anh/viec/{jid}/anh", headers=KEY, json={"anh_base64": _png_b64()})
@@ -80,12 +80,12 @@ def test_codex_gui_anh_thi_tao_anh_theo_co(browser, db, owner, bai):
 
 
 def test_khong_ve_mau_can_anh_that_va_khong_ghi_gia(db, owner, bai):
-    for tpl in ("SAN_PHAM", "TRUOC_SAU"):
+    for tpl in ("SAN_PHAM",):
         with pytest.raises(BusinessError) as e:
             image_jobs.queue(db, owner, bai.id, tpl, ["VUONG"], "Máy in")
         assert e.value.code == "NOT_DRAWABLE"
     with pytest.raises(BusinessError):
-        image_jobs.queue(db, owner, bai.id, "UU_DAI", ["VUONG"], "Chỉ 99k")
+        image_jobs.queue(db, owner, bai.id, "MEO", ["VUONG"], "Chỉ 99k")
 
 
 def test_bai_gui_duyet_trong_luc_ve_thi_khong_ghep(browser, db, owner, bai):

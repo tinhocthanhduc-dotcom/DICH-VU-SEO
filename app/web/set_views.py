@@ -68,7 +68,7 @@ def _page(request, session, user, sheet_id, http_status=200, **extra):
                   choose=sets.section(sheet, "04") or sets.suggest_choose(sheet),
                   choose_suggested=not sets.section(sheet, "04"), toner=sets.section(sheet, "05"),
                   MAX_POINTS=sets.MAX_POINTS, MAX_TONER_ROWS=sets.MAX_TONER_ROWS, web=sets.web_state(sheet),
-                  codex4=p4 if p4 is not None and p4.ai_task == sets.CHOOSE_TASK else None, **extra)
+                  head=(sheet.extra or {}).get("head") or {}, codex4=p4 if p4 is not None and p4.ai_task == sets.CHOOSE_TASK else None, **extra)
 
 
 @router.post("/xuong-anh/bo/tao-nhieu")
@@ -109,6 +109,20 @@ router.post("/xuong-anh/bo/{sheet_id}/len-web")(_sheet_step(
 router.post("/xuong-anh/bo/{sheet_id}/codex-04")(_sheet_step(
     lambda s, u, i, f: sets.ask_choose(s, u, i) and "Đã giao Codex trên Z2 soạn chữ ảnh 04, vài phút sau tải lại trang.",
     "#anh-04"))
+@router.post("/xuong-anh/bo/{sheet_id}/lam-lai/{slot}")
+async def set_redo_slot(request: Request, sheet_id: int, slot: str, user: User = Depends(web_user),
+                        session: Session = Depends(get_session)):
+    await checked_form(request)
+    try:
+        sets.redo_slot(session, user, sheet_id, slot)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _page(request, session, user, sheet_id, http_status=400, error=e.message)
+    return _back(f"/xuong-anh/bo/{sheet_id}?ok={quote(f'Đã làm lại ảnh {slot} theo hồ sơ mới, xem rồi duyệt lại.')}#bo-anh")
+
+
 router.post("/xuong-anh/bo/{sheet_id}/hoan-tac-web")(_sheet_step(
     lambda s, u, i, f: sets.undo_publish(s, u, i) and "Đã đặt lại ảnh cũ của sản phẩm trên web.", "#web"))
 
@@ -136,7 +150,7 @@ async def set_save(request: Request, sheet_id: int, user: User = Depends(web_use
                    session: Session = Depends(get_session)):
     form = await checked_form(request)
     data = {k: [str(v) for v in form.getlist(k)] for k in ("label", "value", "source", "ok")}
-    data.update({k: str(form.get(k, "")) for k in ("file_slug", "cta", "move")})
+    data.update({k: str(form.get(k, "")) for k in ("file_slug", "cta", "move", "subline", "tag")})
     try:
         sets.save_sheet(session, user, sheet_id, data)
     except BusinessError as e:

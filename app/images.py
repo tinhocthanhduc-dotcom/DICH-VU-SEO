@@ -45,6 +45,9 @@ TEMPLATES = {
     "MUC": ("Mực tương thích (bộ ảnh)", "Ảnh hộp mực thật + bảng phân biệt chính hãng / tương thích, ô trống để trống: "
             "ảnh 05 của bộ ảnh sản phẩm", 1, ""),
 }
+# Mẫu đã bỏ khỏi danh sách chọn (anh Tuấn 12/11/2026). Phiếu cũ đang dùng vẫn ghép được, không chọn mới.
+RETIRED = {"TRUOC_SAU", "UU_DAI", "CHI_LOGO", "SP_NEN"}
+PICKABLE = {k: v for k, v in TEMPLATES.items() if k not in RETIRED}
 NO_TEXT = {"CHI_LOGO", "GIU_NGUYEN", "ANH_SP"}
 CUT_TEMPLATES = {"SAN_PHAM", "CHI_LOGO", "SP_NEN", "THONG_SO"}  # mẫu sản phẩm: ảnh 1 được tách nền (khóa sản phẩm thật)
 # Mẫu nền sáng: ảnh sản phẩm chụp sẵn trên nền trắng thì giữ nguyên ảnh gốc, không tách (máy in màu trắng trên nền
@@ -365,6 +368,8 @@ def _validate(item: ContentItem, template: str, sizes: list[str], headline: str,
         raise BusinessError("LOCKED", "Bài đang chờ khách hoặc đã duyệt. Bấm \"Đưa về nháp\" rồi mới sửa ảnh.")
     if template not in TEMPLATES:
         raise BusinessError("BAD_TEMPLATE", "Chọn mẫu ảnh.")
+    if template in RETIRED:
+        raise BusinessError("BAD_TEMPLATE", f"Mẫu \"{TEMPLATES[template][0]}\" đã bỏ, chọn mẫu khác.")
     sizes = [s for s in dict.fromkeys(sizes) if size_dims(s)]
     if not sizes:
         raise BusinessError("BAD_SIZE", "Chọn ít nhất một cỡ ảnh.")

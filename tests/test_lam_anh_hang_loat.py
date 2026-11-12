@@ -85,10 +85,10 @@ def test_lam_lai_hang_loat_ghep_thu_ngay_va_gioi_han(db, owner, khach, make_user
     web = ManyWeb()
     http = httpx.Client(transport=httpx.MockTransport(web))
     batch, made, skipped = studio.create_batch_from_web(db, owner, khach.id, [("post", "7"), ("post", "8")],
-                                                        "LAM_LAI", "CHI_LOGO", http=http)
+                                                        "LAM_LAI", "GIU_NGUYEN", http=http)
     assert len(made) == 1 and "chưa có ảnh đại diện" in skipped[0]
     p = made[0]
-    assert p.template == "CHI_LOGO" and p.photo1 and len(studio.previews(p)) == 1 and not p.image_jobs
+    assert p.template == "GIU_NGUYEN" and p.photo1 and len(studio.previews(p)) == 1 and not p.image_jobs
 
     with pytest.raises(BusinessError) as e:  # mẫu Sản phẩm cần ảnh chụp thật, không cho AI vẽ
         studio.create_batch_from_web(db, owner, khach.id, [("post", "8")], "AI", "SAN_PHAM", http=http)

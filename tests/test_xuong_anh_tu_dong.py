@@ -61,7 +61,7 @@ def test_co_theo_cho_dang_va_co_tuy_chinh(db, owner, noi_bo):
             assert out.size == (w, h)
 
     p = studio.create_project(db, owner, noi_bo.id, "TU_DO", "Khai trương chi nhánh Tân Phú", purpose="BANNER")
-    assert (p.template, p.sizes) == ("UU_DAI", ["BANNER"])
+    assert (p.template, p.sizes) == ("MEO", ["BANNER"])
     studio.update_project(db, owner, p.id, {"sizes": ["BANNER"], "custom_w": "1600", "custom_h": "900",
                                             "headline": "Khai trương chi nhánh Tân Phú"})
     studio.preview(db, owner, p.id)
@@ -128,7 +128,7 @@ def test_ai_ghi_gia_thi_giu_chu_cu(api, db, owner, noi_bo):
     old = p.headline
     api.get("/ai/anh/chu?may=claude", headers=KEY)
     api.post(f"/ai/anh/chu/{p.id}/tra-loi", headers=KEY,
-             json={"tra_loi": '{"mau": "UU_DAI", "chu_lon": "Nạp mực chỉ 99k", "anh": "giu"}'})
+             json={"tra_loi": '{"mau": "MEO", "chu_lon": "Nạp mực chỉ 99k", "anh": "giu"}'})
     db.expire_all()
     p = db.get(MediaProject, p.id)
     assert p.headline == old and any("vi phạm" in h["action"] for h in p.history)
@@ -151,7 +151,7 @@ def test_noi_bo_mot_nut_duyet_va_dua_len_web(browser, db, owner, noi_bo, monkeyp
     p = studio.create_from_web(db, owner, noi_bo.id, "PRODUCT", "5", "FEATURED", "https://tiema.vn/u/dai-dien.jpg",
                                http=http)
     # Ảnh sản phẩm trên web: mẫu Chỉ logo, không chữ, ghép thử ngay, không cần AI.
-    assert p.template == "CHI_LOGO" and p.purpose == "SAN_PHAM" and studio.previews(p) and not p.ai_status
+    assert p.template == "GIU_NGUYEN" and p.purpose == "SAN_PHAM" and studio.previews(p) and not p.ai_status
     assert not any("Hotline" in m or "màu thương hiệu" in m for _, m in studio.checks(p))
 
     browser.login("tuan")

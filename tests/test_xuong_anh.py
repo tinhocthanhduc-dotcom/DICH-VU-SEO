@@ -127,7 +127,7 @@ def test_lam_hang_loat_san_pham_den_thu_vien(browser, db, owner, khach):
 
 def test_chu_tu_do_chan_gia_va_sua_thi_bo_ban_thu(db, owner, khach):
     p = studio.create_project(db, owner, khach.id, "TU_DO", "Ưu đãi nạp mực dịp Tết", purpose="GOOGLE")
-    assert p.template == "UU_DAI" and p.sizes == ["GBP"] and p.tag == "Ưu đãi"
+    assert p.template == "MEO" and p.sizes == ["GBP"] and p.tag == "Ưu đãi"
     with pytest.raises(BusinessError) as e:
         studio.update_project(db, owner, p.id, {"headline": "Nạp mực chỉ 99k", "sizes": ["NGANG"]})
     assert e.value.code == "PRICE_IN_IMAGE"
@@ -205,10 +205,10 @@ def test_trang_xuong_anh_hien_duoc(browser, db, owner, khach):
     page = f"/xuong-anh/{pid}"
     text = browser.get(page).text
     assert "Chữ trên ảnh" in text and "Đổi chỗ đăng" in text and "Thông báo nghỉ lễ" in text
-    r = browser.submit(f"/xuong-anh/{pid}/luu", {"template": "UU_DAI", "sizes": ["VUONG"], "headline": "Gọi trong 30 phút",
+    r = browser.submit(f"/xuong-anh/{pid}/luu", {"template": "MEO", "sizes": ["VUONG"], "headline": "Gọi trong 30 phút",
                                                  "action": "preview"}, page=page)
     assert r.status_code == 400 and "phút" in r.text
-    r = browser.submit(f"/xuong-anh/{pid}/luu", {"template": "UU_DAI", "sizes": ["VUONG"], "headline": "Nghỉ lễ 30/4",
+    r = browser.submit(f"/xuong-anh/{pid}/luu", {"template": "MEO", "sizes": ["VUONG"], "headline": "Nghỉ lễ 30/4",
                                                  "show_phone": "1", "action": "preview"}, page=page)
     assert r.status_code == 303
     assert "Nhóm duyệt" in browser.get(page).text
@@ -274,7 +274,7 @@ def test_xem_va_lam_lai_anh_san_pham_tren_web_roi_thay_va_hoan_tac(db, owner, kh
     db.rollback()
     p = studio.create_from_web(db, owner, khach.id, "PRODUCT", "5", "GALLERY", "https://tiema.vn/u/album.jpg",
                                http=http)
-    assert (p.template, p.sizes, p.target_media_id, p.source_type) == ("CHI_LOGO", ["VUONG"], 22, "SAN_PHAM")
+    assert (p.template, p.sizes, p.target_media_id, p.source_type) == ("GIU_NGUYEN", ["VUONG"], 22, "SAN_PHAM")
     assert p.photo1 and p.source_title == "Máy in Brother HL-L2321D"
     studio.render_preview(db, p, "x")
     db.commit()

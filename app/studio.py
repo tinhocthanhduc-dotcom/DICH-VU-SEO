@@ -22,7 +22,7 @@ from . import audit, markdown
 from .clients import get_client, plain
 from .content import get_item, wordpress_for
 from .errors import BusinessError
-from .images import (NO_TEXT, TEMPLATES, _clean, _design, _load, _remove, _save, check_text, custom_size, path_of,
+from .images import (NO_TEXT, RETIRED, TEMPLATES, _clean, _design, _load, _remove, _save, check_text, custom_size, path_of,
                      save_photo, size_dims, size_name)
 from .image_render import render
 from .image_specs import parse_specs, specs_from_product
@@ -58,6 +58,11 @@ def _first_sentence(text: str, limit: int = 110) -> str:
     return first
 
 
+def _default_tag(template: str, title: str) -> str:
+    from .studio_auto import _is_offer
+    return "Ưu đãi" if _is_offer(title) and template not in NO_TEXT else TEMPLATES[template][3]
+
+
 def _default_template(source_type: str, title: str, purpose: str = "FACEBOOK") -> str:
     from .studio_auto import default_template
     return default_template(source_type, title, purpose)
@@ -84,7 +89,7 @@ def _new(client_id: int, actor: str, source_type: str, title: str, text: str = "
     template = _default_template(source_type, title, purpose)
     p = MediaProject(client_id=client_id, source_type=source_type, source_ref=(ref or "")[:60], source_title=title,
                      source_text=(text or "").strip()[:5000], source_url=(url or "")[:500], purpose=purpose,
-                     template=template, sizes=list(MEDIA_PURPOSES[purpose][1]), tag=TEMPLATES[template][3],
+                     template=template, sizes=list(MEDIA_PURPOSES[purpose][1]), tag=_default_tag(template, title),
                      show_phone=True, status="DRAFT", history=[], created_by=actor, qc={}, ai_tries=0)
     _log(p, actor, f"Tạo phiếu từ {MEDIA_SOURCES[source_type].lower()}")
     return p
@@ -244,6 +249,8 @@ def update_project(session: Session, user: User, project_id: int, form: dict[str
     template = p.template if p.set_slot else form.get("template", p.template)  # ảnh trong bộ: mẫu cố định theo ô
     if template not in TEMPLATES:
         raise BusinessError("BAD_TEMPLATE", "Chọn mẫu ảnh.")
+    if template in RETIRED and template != p.template:
+        raise BusinessError("BAD_TEMPLATE", f"Mẫu \"{TEMPLATES[template][0]}\" đã bỏ, chọn mẫu khác.")
     sizes = [s for s in dict.fromkeys(form.get("sizes", p.sizes) or []) if size_dims(s)]
     if str(form.get("custom_w", "")).strip() or str(form.get("custom_h", "")).strip():
         sizes = list(dict.fromkeys(sizes + [custom_size(form.get("custom_w", ""), form.get("custom_h", ""))]))
@@ -315,6 +322,9 @@ def render_preview(session: Session, p: MediaProject, actor: str) -> list[MediaA
         raise BusinessError("PHOTO_REQUIRED", f"Mẫu \"{TEMPLATES[p.template][0]}\" cần {need} ảnh chụp.")
     if not p.headline and p.template not in NO_TEXT:
         raise BusinessError("HEADLINE_REQUIRED", "Cần dòng chữ lớn.")
+    if p.set_slot == "03" and not p.specs:
+        raise BusinessError("NO_SPECS", "Ảnh 03 chưa có thông số: vào trang bộ ảnh, tick \"Đã xác nhận\" các dòng thông số "
+                                        "rồi bấm lưu, máy tự ghép lại.")
     check_text(p, p.headline, p.subline, p.tag)
     _drop_previews(session, p)
     _cut_later(p)
@@ -852,7 +862,7 @@ def create_from_web(session: Session, user: User, client_id: int, kind: str, ite
         p.tag = ""
         what = f"{WEB_SLOTS[slot].lower()} của {WEB_KINDS[kind].lower()} trên web"
         if mode == "LAM_LAI":
-            p.template = "MEO" if (kind, slot) == ("POST", "FEATURED") else "CHI_LOGO"
+            p.template = "MEO" if (kind, slot) == ("POST", "FEATURED") else "GIU_NGUYEN"
             try:
                 wp = wordpress_for(session, client_id, http)
                 p.photo1 = save_raw(session, client_id, user.full_name, wp.fetch_image(target["src"]), "ảnh trên web",
@@ -860,14 +870,14 @@ def create_from_web(session: Session, user: User, client_id: int, kind: str, ite
             except BusinessError as e:
                 _log(p, user.full_name, "Không tải được ảnh cũ trên web", e.message)
             _log(p, user.full_name, f"Làm lại {what}")
-            if template in TEMPLATES:
+            if template in TEMPLATES and template not in RETIRED:
                 p.template = template
             if not batch:
                 session.add(p)
                 from .studio_auto import autoplan
                 autoplan(session, p)
         else:
-            p.template = template if template in TEMPLATES else "GIU_NGUYEN"
+            p.template = template if template in TEMPLATES and template not in RETIRED else "GIU_NGUYEN"
             _log(p, user.full_name, ("Thay " if mode == "THAY" else "Thêm ") + what)
             if photo:
                 p.photo1 = save_raw(session, client_id, user.full_name, photo, "ảnh tải lên",
@@ -960,7 +970,7 @@ def undo_replace(session: Session, user: User, project_id: int, http=None) -> Me
 BATCH_MAX = 20    # mỗi lô tối đa chừng này bài: tạo phiếu cần gọi web khách từng bài, để lâu quá trình duyệt dễ nghẽn
 QUEUE_MAX = 40    # hàng chờ AI vẽ trên Z2 (mọi khách) quá chừng này thì không nhận lô mới: Codex vẽ ~1–2 ảnh mỗi lượt
 BATCH_SOURCES = {"AI": "AI vẽ ảnh mới trên Z2", "LAM_LAI": "Làm lại ảnh đại diện đang có"}
-BATCH_TEMPLATES = {"AI": ("", "GIU_NGUYEN", "MEO", "UU_DAI"), "LAM_LAI": ("", "CHI_LOGO", "MEO", "SAN_PHAM", "GIU_NGUYEN")}
+BATCH_TEMPLATES = {"AI": ("", "GIU_NGUYEN", "MEO"), "LAM_LAI": ("", "MEO", "SAN_PHAM", "GIU_NGUYEN")}
 _WEB_KIND = {"post": "POST", "product": "PRODUCT", "POST": "POST", "PRODUCT": "PRODUCT"}
 
 

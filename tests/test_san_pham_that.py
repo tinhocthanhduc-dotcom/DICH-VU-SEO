@@ -66,8 +66,12 @@ def test_banner_san_pham_codex_chi_ve_nen(db, owner, noi_bo):
                "image": "https://tiema.vn/wp-content/uploads/tn2385.jpg", "url": ""}]
     p = studio.create_from_products(db, owner, noi_bo.id, chosen, "BANNER", http=_shop())[0]
     product = p.photo1
-    # Banner sản phẩm: mẫu Sản phẩm trên nền AI, ghép thử ngay (nền màu), nhờ Codex vẽ nền và AI soạn chữ.
-    assert p.template == "SP_NEN" and p.sizes == ["BANNER"] and studio.previews(p)
+    # Banner sản phẩm: mặc định mẫu Sản phẩm (mẫu Nền AI đã bỏ khỏi danh sách); phiếu cũ dùng Nền AI vẫn chạy.
+    assert p.template == "SAN_PHAM" and p.sizes == ["BANNER"] and studio.previews(p)
+    assert not p.image_jobs   # mẫu Sản phẩm: không nhờ vẽ
+    p.template = "SP_NEN"
+    studio_auto.queue_draw(p, "x")
+    db.commit()
     assert p.ai_task == "KE_HOACH" and [j.status for j in p.image_jobs] == ["QUEUED"]
     job = image_jobs.take_jobs(db)[0]
     assert "PHÔNG NỀN TRỐNG" in job["lenh"] and "không vẽ máy in, hộp mực" in job["lenh"]
@@ -92,6 +96,8 @@ def test_banner_san_pham_codex_chi_ve_nen(db, owner, noi_bo):
 def test_ban_moi_giu_nen_va_anh_bai_khong_ve_nen(db, owner, noi_bo):
     rel = images.save_photo(noi_bo.id, _bytes(_product()), "ảnh")
     p = studio.create_project(db, owner, noi_bo.id, "TU_DO", "Máy in mới về", purpose="BANNER", auto=False)
+    p.template = "SP_NEN"  # phiếu cũ đã dùng mẫu Nền AI (nay bỏ khỏi danh sách) vẫn sửa và ghép được
+    db.commit()
     studio.update_project(db, owner, p.id, {"template": "SP_NEN", "sizes": ["BANNER", "VUONG"],
                                             "headline": "Máy in mới về"})
     p.photo1, p.background = rel, rel

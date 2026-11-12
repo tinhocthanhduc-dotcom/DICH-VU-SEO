@@ -244,6 +244,8 @@ def _sync(p: MediaProject, sheet: ProductSheet) -> None:
     p.template = SLOTS[slot][2]  # mẫu của ô cố định: lỡ đổi ở phiếu lẻ thì lần chép sau đặt lại
     if p.template == "THONG_SO":
         p.specs = confirmed(sheet)
+        head = (sheet.extra or {}).get("head") or {}  # dòng dưới tên máy + khẩu hiệu dải đỏ như mẫu HP 108w
+        p.subline, p.tag = head.get("subline", ""), head.get("tag", "")
     elif slot in EXTRA_KEY:
         p.layout = {k: v for k, v in data.items() if k != "photo"}
 
@@ -294,6 +296,12 @@ def save_sheet(session: Session, user: User, sheet_id: int, form: dict) -> Produ
     slug = slugify(str(form.get("file_slug") or "")) or default_slug(sheet.title)
     cta = str(form.get("cta") or sheet.cta)
     sheet.rows, sheet.file_slug, sheet.cta = rows, slug, cta if cta in CTAS else "TU_VAN"
+    if "subline" in form or "tag" in form:
+        head = {"subline": _clean(form.get("subline"), 80), "tag": _clean(form.get("tag"), 60)}
+        check_claims(head["subline"], head["tag"])
+        if head["subline"] or head["tag"]:
+            check_text(_Probe(sheet), head["subline"], head["tag"])
+        sheet.extra = {**(sheet.extra or {}), "head": head}
     _log(sheet, user.full_name, f"Sửa thông số ({sum(r['ok'] for r in rows)} dòng đã xác nhận)")
     _refresh(session, user, sheet, tuple(SLOTS))  # lời mời trên nút đổi thì cả bộ đổi; phiếu lệch mẫu thì về đúng mẫu
     _auto_choose(session, user, sheet)
@@ -305,6 +313,33 @@ class _Probe:
     """Đủ cho images.check_text khi bộ chưa có phiếu ảnh 03."""
     def __init__(self, sheet: ProductSheet):
         self.client = sheet.client
+
+
+def _snapshot(p) -> tuple:
+    return (p.template, list(p.specs or []), p.cta, dict(p.layout or {}), p.photo1, p.subline, p.tag)
+
+
+def stale(p: MediaProject, sheet: ProductSheet) -> bool:
+    """Ảnh đã duyệt nhưng hồ sơ đã đổi sau đó (vd tick thêm thông số): cần làm lại ô này."""
+    from types import SimpleNamespace
+    probe = SimpleNamespace(set_slot=p.set_slot, template=p.template, specs=list(p.specs or []), cta=p.cta,
+                            layout=dict(p.layout or {}), photo1=p.photo1, subline=p.subline, tag=p.tag)
+    _sync(probe, sheet)
+    return _snapshot(probe) != _snapshot(p)
+
+
+def redo_slot(session: Session, user: User, sheet_id: int, slot: str) -> ProductSheet:
+    """Ô đã duyệt mà hồ sơ đổi: làm phiếu mới cho ô đó trong cùng bộ (ảnh đã duyệt cũ vẫn ở Thư viện)."""
+    sheet = get_sheet(session, user, sheet_id)
+    p = set_projects(session, sheet).get(slot)
+    if slot not in SLOTS or p is None or p.status != "DONE":
+        raise BusinessError("BAD_STEP", "Ô này không cần làm lại.")
+    if not ready(sheet, slot) or (slot == "03" and not confirmed(sheet)):
+        raise BusinessError("NOT_READY", WAITING.get(slot, "Tick xác nhận ít nhất một thông số trước."))
+    _new_slot(session, user, sheet, slot)
+    _log(sheet, user.full_name, f"Làm lại ảnh {slot} theo hồ sơ mới")
+    session.commit()
+    return sheet
 
 
 def _refresh(session: Session, user: User, sheet: ProductSheet, slots=("03",)) -> list[str]:
@@ -322,9 +357,9 @@ def _refresh(session: Session, user: User, sheet: ProductSheet, slots=("03",)) -
         if p.status not in EDITABLE:
             locked.append(slot)
             continue
-        before = (p.template, list(p.specs or []), p.cta, dict(p.layout or {}), p.photo1)
+        before = _snapshot(p)
         _sync(p, sheet)
-        if (p.template, list(p.specs or []), p.cta, dict(p.layout or {}), p.photo1) != before \
+        if _snapshot(p) != before \
                 or (ready(sheet, slot) and not [a for a in p.assets if a.kind == "ANH"]):
             _back_to_draft(session, p, user.full_name, "Nội dung trong hồ sơ sản phẩm đổi")
             _render(session, p, user.full_name)
@@ -526,8 +561,11 @@ def overview(session: Session, sheet: ProductSheet) -> list[dict]:
                     if template == "THONG_SO" and not p.specs else "Chưa ghép được, mở phiếu để xem lý do.")
         if p is None and sheet.batch and ready(sheet, slot):
             note = "Đã đủ tư liệu, bấm Tạo lại phiếu."
+        is_stale = bool(p is not None and p.status == "DONE" and stale(p, sheet))
+        if is_stale:
+            note = "Hồ sơ đã đổi sau khi duyệt ảnh này: bấm Làm lại ảnh để ghép bản mới."
         out.append({"slot": slot, "key": key, "label": label, "template": template, "project": p, "asset": a,
-                    "file": f"{sheet.file_slug}-{slot}-{key}", "note": note})
+                    "file": f"{sheet.file_slug}-{slot}-{key}", "note": note, "stale": is_stale})
     return out
 
 
