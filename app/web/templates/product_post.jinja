@@ -1,0 +1,70 @@
+{% extends "base.jinja" %}
+{% block title %}{{ w.title }} · Giới thiệu sản phẩm{% endblock %}
+{% block content %}
+{% set tab = 'sp' %}{% include "_client_tabs.jinja" %}
+<p class="crumb"><a href="/khach-hang/{{ client.id }}/gioi-thieu">Giới thiệu sản phẩm</a> › {{ w.title }}</p>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+<section class="card pp-product">
+  {% if w.featured_image %}<img src="{{ w.featured_image }}" alt="{{ w.title }}">{% endif %}
+  <div>
+    <h1>{{ w.title }}</h1>
+    <p class="muted">{% if maker %}Hãng {{ maker }} · {% endif %}{% if model %}Model {{ model }} · {% endif %}{% if w.sku %}Mã {{ w.sku }} · {% endif %}mã web #{{ w.wp_id }}</p>
+    <p><a href="{{ w.link }}" target="_blank" rel="noopener">{{ w.link }}</a></p>
+    {% if w.specs %}<table class="score-detail"><tbody>{% for v, lb in w.specs %}<tr><td class="muted">{{ lb }}</td><td>{{ v }}</td></tr>{% endfor %}</tbody></table>
+    {% else %}<p class="muted">Trang sản phẩm chưa có thông số (thuộc tính WooCommerce hoặc dòng "Nhãn: giá trị" trong mô tả). Bài sẽ không nêu thông số.</p>{% endif %}
+  </div>
+</section>
+
+<section class="card{{ ' warn-box' if not found.data_ok }}" id="kiem-tra">
+  <h2>1. Nội dung đã có</h2>
+  <p>{% if found.data_ok %}{{ found.note }}{% else %}<b>{{ found.note }}</b>{% endif %}</p>
+  <p class="muted">{% if found.synced_at %}Dữ liệu web lấy lúc {{ found.synced_at | vn_time }}.{% else %}Chưa lấy dữ liệu web lần nào.{% endif %}</p>
+  <form method="post" action="/khach-hang/{{ client.id }}/gioi-thieu/lay-ve" class="inline-block"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="sp" value="{{ w.wp_id }}"><button class="secondary-btn">Lấy lại dữ liệu web</button></form>
+  {% if found.items %}
+  <div class="table-wrap"><table class="pp-related">
+    <thead><tr><th>Bài</th><th>Ở đâu · trạng thái</th><th>Vì sao hiện</th></tr></thead>
+    <tbody>{% for r in found.items %}
+      <tr class="{{ r.level }}"><td><span class="tag{{ ' tag-ended' if r.level == 'warn' }}">{{ r.label }}</span><br>
+        <a href="{{ r.link }}" {% if r.link.startswith('http') %}target="_blank" rel="noopener"{% endif %}>{{ r.title }}</a>
+        {% if r.link.startswith('http') %}<br><span class="muted small">{{ r.link }}</span>{% endif %}</td>
+        <td>{{ r.where }}<br><span class="muted">{{ r.status }}{% if r.when %} · ngày {{ r.when }}{% endif %}</span></td>
+        <td>{{ r.reason }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% elif found.data_ok %}<p class="muted">Không thấy bài nào khác liên quan tới sản phẩm này.</p>{% endif %}
+</section>
+
+<section class="card" id="tao">
+  <h2>2. Chọn hướng làm</h2>
+  {% set f = form or {} %}
+  <div class="pp-options">
+    <div class="pp-option on">
+      <h3>A. Quảng bá trang hiện có</h3>
+      <p class="muted">Tạo bài Facebook hoặc Zalo kèm ảnh mẫu Thông số, gắn link về trang sản phẩm ở trên. Không tạo bài web mới.</p>
+      <form method="post" action="/khach-hang/{{ client.id }}/gioi-thieu/{{ w.wp_id }}/tao" class="grid">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="purpose" value="QUANG_BA">
+        <label>Kênh <select name="channel">{% for k, v in channels.items() %}<option value="{{ k }}" {% if f.channel == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+        <label>Ngày đăng dự kiến <input type="date" name="planned_date" value="{{ f.planned_date or '' }}" min="{{ today.isoformat() }}"></label>
+        {% if found.same_purpose %}
+        <label class="wide warn">Đã có bài cùng sản phẩm, cùng mục đích chưa đăng (ở bảng trên). Nên mở bài đó để sửa.
+          Vẫn muốn tạo bài mới thì ghi lý do:
+          <input name="reason" value="{{ f.reason or '' }}" placeholder="Ví dụ: bài Zalo riêng cho khách văn phòng"></label>
+        {% endif %}
+        <div class="wide actions"><button>Tạo ảnh và bài</button></div>
+        <p class="wide muted">Máy viết dùng đúng tên, model, thông số và link ở trên; không tự thêm giá, bảo hành, tính năng.
+          Ảnh lấy ảnh sản phẩm trên web, ghép mẫu Thông số (logo, web, hotline theo hồ sơ thương hiệu).</p>
+      </form>
+    </div>
+    <div class="pp-option off">
+      <h3>B. Đề xuất cập nhật trang cũ</h3>
+      <p class="muted">Chưa làm (đợt sau): bản đề xuất gắn với trang sản phẩm, xem thay đổi trước khi duyệt.</p>
+    </div>
+    <div class="pp-option off">
+      <h3>C. Viết chủ đề khác</h3>
+      <p class="muted">Chưa làm (đợt sau): bài web góc mới (tư vấn, so sánh, hướng dẫn), có cảnh báo gần bài cũ.</p>
+    </div>
+  </div>
+</section>
+{% endblock %}

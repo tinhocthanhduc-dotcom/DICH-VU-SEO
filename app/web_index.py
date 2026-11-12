@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from . import audit
 from .clients import get_client
 from .errors import BusinessError
+from .image_specs import html_lines, specs_from_product
 from .models import WEB_KINDS, Client, ContentItem, User, WebConnection, WebItem
 from .web_publish import WordPress, decrypt
 
@@ -130,6 +131,9 @@ def _from_store(p: dict) -> dict:
             "excerpt": _text(p.get("short_description") or p.get("description"))[:1000],
             "featured_image": srcs[0] if srcs else "", "gallery": srcs[1:], "body_images": _imgs(desc),
             "out_links": _hrefs(desc), "content": desc, "seo": {},
+            "sku": str(p.get("sku") or "").strip()[:100],
+            "specs": specs_from_product(p.get("attributes") or [], html_lines(
+                f"{p.get('short_description') or ''}\n{p.get('description') or ''}")),
             "modified_at": None}
 
 

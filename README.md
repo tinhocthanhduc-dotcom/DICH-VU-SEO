@@ -65,6 +65,13 @@ Bản đề xuất kiến trúc và lộ trình: https://claude.ai/artifact/1MsW
   phải qua phiếu duyệt mới tải về đăng. Fabric.js 5.3 để sẵn trong `app/web/static/vendor` (giấy phép MIT).
   Code: `app/editor.py`, `app/web/static/editor.js`. Hướng dẫn: `docs/XUONG-ANH.md`.
 
+## Giới thiệu sản phẩm
+
+Tab **Giới thiệu sản phẩm**: chọn sản phẩm đang có trên web → app kiểm tra nội dung đã có (theo mã web, SKU, model,
+đường dẫn; tách model gần giống; chưa lấy dữ liệu web thì báo "Chưa đủ dữ liệu để kiểm tra") → tạo bài Facebook /
+Zalo kèm ảnh mẫu Thông số từ cùng dữ liệu sản phẩm, dẫn link về trang sản phẩm cũ, không tạo bài web mới → duyệt
+(phải tick "Đã kiểm thông số") → lịch. Hướng dẫn: `docs/GIOI-THIEU-SAN-PHAM.md`.
+
 ## Việc hôm nay (trang chủ)
 
 Mở app là vào trang **Việc hôm nay**, gom việc đang chờ của các khách mình được xem: bài chờ duyệt, chờ gửi khách,
