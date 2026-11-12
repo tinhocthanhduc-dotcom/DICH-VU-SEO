@@ -9,7 +9,7 @@ from .. import clients as client_svc
 from .. import content as content_svc
 from .. import keywords as keyword_svc
 from .. import inline_images, internal_links, markdown
-from .. import opportunities, overview, planner, web_index
+from .. import opportunities, overview, planner, seo_score, web_index
 from ..db import get_session
 from ..errors import BusinessError
 from ..web_publish import today_vn
@@ -147,7 +147,7 @@ def _item_page(request, session, user, item_id, **extra):
     review_url = f"{base}/duyet/{item.review_token}" if item.review_token else ""
     has_web = session.get(WebConnection, item.client_id) is not None
     return render(request, "content_item.jinja", user, item=item, writer=content_svc.writer_of(item),
-                  checks=content_svc.checks(item), review_url=review_url, has_web=has_web,
+                  checks=content_svc.checks(item), draft_score=seo_score.score_draft(item), review_url=review_url, has_web=has_web,
                   blockers=content_svc.publish_blockers(session, item),
                   publish_when=content_svc.publish_when(item, has_web), today=today_vn(),
                   editable=item.status in content_svc.EDITABLE, worker_seen=content_svc.worker_seen(session, content_svc.writer_of(item)),
@@ -283,6 +283,57 @@ def internal_links_page(request: Request, client_id: int, loc: str = "", user: U
         rows = [r for r in rows if r.out == 0 and r.item.kind != "product"]
     return render(request, "internal_links.jinja", user, client=client, host=host, rows=rows, loc=loc, total=total,
                   no_out=no_out, orphans=orphans)
+
+
+# ---------- Điểm SEO bài trên web ----------
+
+SCORE_LEVELS = {"kem": "Cần sửa gấp (dưới 50)", "kha": "Nên sửa (50–79)", "tot": "Tốt (từ 80)"}
+
+
+@router.get("/khach-hang/{client_id}/diem-seo", response_class=HTMLResponse)
+def seo_score_page(request: Request, client_id: int, loai: str = "post", muc: str = "", khu: str = "", tim: str = "",
+                   ok: str = "", user: User = Depends(web_user), session: Session = Depends(get_session)):
+    from ..clients import plain
+    client, rows = web_index.items(session, user, client_id)
+    dups = seo_score.dup_pairs(rows)
+    areas = list(client.brand.areas or []) if client.brand else []
+    scored = [r for r in rows if r.score is not None]
+    counts = {k: sum(1 for r in scored if r.kind == k) for k in WEB_KINDS}
+    if loai in WEB_KINDS:
+        rows = [r for r in rows if r.kind == loai]
+    rows = [r for r in rows if r.score is not None]
+    area_of = {r.id: keyword_svc._area_of(f"{r.title} {r.slug.replace('-', ' ')}", areas) for r in rows}
+    levels = {k: sum(1 for r in rows if seo_score.level(r.score) == k) for k in SCORE_LEVELS}
+    avg = round(sum(r.score for r in rows) / len(rows)) if rows else None
+    if khu:
+        rows = [r for r in rows if area_of[r.id] == khu]
+    if muc in SCORE_LEVELS:
+        rows = [r for r in rows if seo_score.level(r.score) == muc]
+    if tim.strip():
+        need = plain(tim).split()
+        rows = [r for r in rows if all(w in plain(f"{r.title} {r.slug.replace('-', ' ')}") for w in need)]
+    rows.sort(key=lambda r: (r.score, r.id))
+    conflicts, seen = [], set()  # mỗi cặp bài tranh nhau chỉ hiện một lần
+    for r in rows:
+        for c in r.conflicts or []:
+            key = (c["query"], frozenset((r.link, c["other"])))
+            if key not in seen:
+                seen.add(key)
+                conflicts.append((r, c))
+    return render(request, "seo_scores.jinja", user, client=client, rows=Page(request, rows), counts=counts, loai=loai,
+                  muc=muc, khu=khu, tim=tim, areas=areas, area_of=area_of, levels=levels, avg=avg, conflicts=conflicts,
+                  dups=dups, SCORE_LEVELS=SCORE_LEVELS, issues=seo_score.issues, level=seo_score.level,
+                  message=ok or None)
+
+
+@router.post("/khach-hang/{client_id}/diem-seo/cham-lai")
+async def seo_score_rescore(request: Request, client_id: int, user: User = Depends(web_user),
+                            session: Session = Depends(get_session)):
+    await form_data(request)
+    client = client_svc.get_client(session, user, client_id)
+    n = seo_score.rescore(session, client)
+    session.commit()
+    return _back(f"/khach-hang/{client_id}/diem-seo?ok=Đã chấm lại {n} bài từ dữ liệu đã lấy về.")
 
 
 # ---------- Khách duyệt bài (không cần đăng nhập) ----------

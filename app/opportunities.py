@@ -101,6 +101,10 @@ def scan(session: Session, client: Client, google: Google | None = None, today: 
         client.gsc_scan_error, client.gsc_scanned_at = e.message, func.now()
         session.commit()
         return 0
+    from . import seo_score
+    seo_score.apply_gsc(session, client, rows, page_rows, end.isoformat())
+    client.gsc_scanned_at = datetime.now(timezone.utc)
+    seo_score.rescore(session, client)
     found = find(rows, page_rows, _app_pages(session, client.id), today)
 
     web = {_norm(w.link): w for w in session.scalars(select(WebItem).where(WebItem.client_id == client.id,

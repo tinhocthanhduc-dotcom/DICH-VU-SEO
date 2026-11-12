@@ -109,7 +109,17 @@ def _from_wp(kind: str, p: dict) -> dict:
     return {"kind": kind, "wp_id": int(p["id"]), "title": _text(_rendered(p.get("title")))[:500] or f"#{p['id']}",
             "slug": str(p.get("slug", ""))[:300], "link": str(p.get("link", ""))[:1000],
             "excerpt": _text(_rendered(p.get("excerpt")))[:1000], "featured_image": str(featured)[:1000],
-            "gallery": [], "body_images": _imgs(content), "out_links": _hrefs(content), "modified_at": _when(p.get("modified_gmt") or p.get("modified"))}
+            "gallery": [], "body_images": _imgs(content), "out_links": _hrefs(content), "content": content,
+            "seo": _yoast(p), "modified_at": _when(p.get("modified_gmt") or p.get("modified"))}
+
+
+def _yoast(p: dict) -> dict:
+    """Tiêu đề và mô tả Google do Yoast in ra. Web không cài Yoast thì {} (không chấm mục mô tả)."""
+    y = p.get("yoast_head_json")
+    if not isinstance(y, dict):
+        return {}
+    return {"title": html.unescape(str(y.get("title") or ""))[:300],
+            "description": html.unescape(str(y.get("description") or ""))[:500]}
 
 
 def _from_store(p: dict) -> dict:
@@ -119,7 +129,7 @@ def _from_store(p: dict) -> dict:
             "slug": str(p.get("slug", ""))[:300], "link": str(p.get("permalink", ""))[:1000],
             "excerpt": _text(p.get("short_description") or p.get("description"))[:1000],
             "featured_image": srcs[0] if srcs else "", "gallery": srcs[1:], "body_images": _imgs(desc),
-            "out_links": _hrefs(desc),
+            "out_links": _hrefs(desc), "content": desc, "seo": {},
             "modified_at": None}
 
 
@@ -170,6 +180,9 @@ def sync_client(session: Session, user: User | None, client_id: int, http=None, 
     from .content import mark_live_from_web
     mark_live_from_web(session, client.id, {r["wp_id"] for r in found.get("post", [])})
     client.web_synced_at, client.web_sync_error = now, ""
+    session.flush()
+    from .seo_score import rescore
+    rescore(session, client)
     counts = {k: len(v) for k, v in found.items()}
     if user is not None:
         audit.log(session, user.id, "web.sync", client.id, **counts)

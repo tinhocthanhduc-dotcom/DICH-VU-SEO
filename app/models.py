@@ -234,6 +234,13 @@ class WebItem(Base):
     gallery: Mapped[list[str]] = mapped_column(JSONB, default=list)          # ảnh album sản phẩm
     body_images: Mapped[list[str]] = mapped_column(JSONB, default=list)      # ảnh trong nội dung / mô tả
     out_links: Mapped[list[str]] = mapped_column(JSONB, default=list)        # link trong nội dung (đếm link nội bộ)
+    content: Mapped[str] = mapped_column(Text, default="")                    # thân bài / mô tả (HTML) để chấm điểm
+    seo: Mapped[dict] = mapped_column(JSONB, default=dict)          # Yoast: {"title", "description"}; {} = web không có Yoast
+    gsc: Mapped[dict] = mapped_column(JSONB, default=dict)          # Search Console 28 ngày: clicks, impr, pos, query
+    conflicts: Mapped[list[dict]] = mapped_column(JSONB, default=list)  # từ khóa mà bài khác của mình cũng đang tranh
+    score: Mapped[int | None] = mapped_column(Integer, nullable=True)   # điểm SEO 0–100, trống = chưa chấm
+    score_detail: Mapped[list[dict]] = mapped_column(JSONB, default=list)
+    main_keyword: Mapped[str] = mapped_column(String(300), default="")  # từ khóa chính dùng để chấm
     modified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

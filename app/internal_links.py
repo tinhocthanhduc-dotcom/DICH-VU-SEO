@@ -94,11 +94,8 @@ class Row:
         return not self.inbound
 
 
-def overview(session: Session, user: User, client_id: int) -> tuple[Client, str, list[Row]]:
-    client = get_client(session, user, client_id)
-    host = site_host(session, client)
-    items = list(session.scalars(select(WebItem).where(WebItem.client_id == client.id)
-                                 .order_by(WebItem.kind, WebItem.modified_at.desc().nulls_last(), WebItem.id)))
+def graph(items: list[WebItem], host: str) -> list[Row]:
+    """Mỗi bài: bao nhiêu link nội bộ đi ra (tới trang có trên web), bài nào trỏ tới. Không gợi ý, không đọc DB."""
     by_url = {norm(w.link, host): w for w in items if w.link}
     rows = {w.id: Row(w, 0) for w in items}
     for w in items:
@@ -108,7 +105,15 @@ def overview(session: Session, user: User, client_id: int) -> tuple[Client, str,
         for t in targets:
             if t in by_url:
                 rows[by_url[t].id].inbound.append(w)
-    out = list(rows.values())
+    return list(rows.values())
+
+
+def overview(session: Session, user: User, client_id: int) -> tuple[Client, str, list[Row]]:
+    client = get_client(session, user, client_id)
+    host = site_host(session, client)
+    items = list(session.scalars(select(WebItem).where(WebItem.client_id == client.id)
+                                 .order_by(WebItem.kind, WebItem.modified_at.desc().nulls_last(), WebItem.id)))
+    out = graph(items, host)
     for r in out:
         if r.out == 0 or r.orphan:
             r.suggest = [m for m in web_index.similar(session, client.id, r.item.title, min_score=0.1, limit=4,

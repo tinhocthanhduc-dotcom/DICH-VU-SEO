@@ -1,0 +1,92 @@
+{% extends "base.jinja" %}
+{% block title %}Điểm SEO · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'diem' %}{% include "_client_tabs.jinja" %}
+<div class="head">
+  <h1>Điểm SEO bài trên web</h1>
+  <div class="actions">
+    <form method="post" action="/khach-hang/{{ client.id }}/diem-seo/cham-lai"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">Chấm lại</button></form>
+    <form method="post" action="/khach-hang/{{ client.id }}/tren-web/lay-ve"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Lấy bài từ web</button></form>
+  </div>
+</div>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+<p class="muted">Mỗi bài được chấm thang 100: nội dung, tiêu đề và mô tả Google, từ khóa, ảnh, link nội bộ,
+  hiệu quả trên Google 28 ngày, độ mới, và có tranh từ khóa với bài khác của mình không. Mục nào chưa đủ dữ liệu thì không tính.
+  Bài điểm thấp nằm trên cùng: sửa từ trên xuống.
+  {% if client.web_synced_at %}Dữ liệu web lấy lúc {{ client.web_synced_at | vn_time }}.{% endif %}
+  {% if not client.gsc_site %}Khách chưa nối Search Console nên chưa chấm phần Google.
+  {% elif not client.gsc_scanned_at %}Chưa quét Search Console: bấm "Quét ngay" ở trang Tổng quan để có phần Google.
+  {% else %}Số liệu Google quét lúc {{ client.gsc_scanned_at | vn_time }}.{% endif %}</p>
+
+{% if not counts.values() | sum %}
+<p class="warn-box card">Chưa có bài nào được chấm. Bấm "Lấy bài từ web".</p>
+{% else %}
+<section class="card">
+  <div class="stats">
+    <div><span>Điểm trung bình</span><b>{{ avg if avg is not none else '—' }}</b></div>
+    {% for k, v in SCORE_LEVELS.items() %}
+    <div><span>{{ v }}</span><b><a href="?loai={{ loai }}&muc={{ k }}" class="score-{{ k }}">{{ levels[k] }}</a></b></div>
+    {% endfor %}
+  </div>
+</section>
+
+{% if conflicts or dups %}
+<section class="card">
+  <h2>Ăn thịt từ khóa</h2>
+  <p class="muted">Hai bài của mình cùng nhắm một từ khóa thì Google phân vân, cả hai đều khó lên top.
+    Cách sửa thường gặp: gộp bài yếu vào bài mạnh, hoặc đổi hẳn chủ đề của một bài (khác hãng, khác quận, khác dịch vụ).</p>
+  {% if conflicts %}
+  <h3>Google đang cho hiện cả 2 bài cho cùng từ khóa</h3>
+  <ul class="plain">{% for r, c in conflicts[:15] %}
+    <li><b>“{{ c.query }}”</b>: <a href="{{ r.link }}" target="_blank" rel="noopener">{{ r.title }}</a> (vị trí {{ c.pos }})
+      và <a href="{{ c.other }}" target="_blank" rel="noopener">{{ c.other_title or c.other }}</a> (vị trí {{ c.other_pos }})</li>
+  {% endfor %}</ul>
+  {% endif %}
+  {% if dups %}
+  <h3>Bài viết trùng chủ đề (theo tiêu đề)</h3>
+  <ul class="plain">{% for s, a, b in dups[:15] %}
+    <li><a href="{{ a.link }}" target="_blank" rel="noopener">{{ a.title }}</a> ↔ <a href="{{ b.link }}" target="_blank" rel="noopener">{{ b.title }}</a>
+      <span class="muted">· giống {{ (s * 100) | round | int }}%</span></li>
+  {% endfor %}</ul>
+  {% endif %}
+</section>
+{% endif %}
+
+<nav class="tabs">
+  {% for k, v in WEB_KINDS.items() %}<a href="?loai={{ k }}" class="{{ 'on' if loai == k }}">{{ v }} ({{ counts[k] }})</a>{% endfor %}
+</nav>
+<form method="get" class="filters wrap">
+  <input type="hidden" name="loai" value="{{ loai }}">
+  <label>Mức <select name="muc"><option value="">Tất cả</option>{% for k, v in SCORE_LEVELS.items() %}<option value="{{ k }}" {{ 'selected' if muc == k }}>{{ v }}</option>{% endfor %}</select></label>
+  {% if areas %}<label>Khu vực <select name="khu"><option value="">Tất cả</option>{% for a in areas %}<option {{ 'selected' if khu == a }}>{{ a }}</option>{% endfor %}</select></label>{% endif %}
+  <input name="tim" value="{{ tim }}" placeholder="Tìm theo tên bài" style="flex:1">
+  <button class="secondary-btn">Lọc</button>{% if muc or khu or tim %} <a href="?loai={{ loai }}">Bỏ lọc</a>{% endif %}
+</form>
+
+{% if rows %}
+<div class="table-wrap">
+<table class="score-list">
+  <thead><tr><th class="num">Điểm</th><th>Bài</th><th class="c-hide">Từ khóa chính</th><th class="c-hide">Google 28 ngày</th><th>Nên sửa trước</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr>
+    <td class="num"><span class="score score-{{ level(r.score) }}">{{ r.score }}</span></td>
+    <td><a href="{{ r.link }}" target="_blank" rel="noopener">{{ r.title }}</a>
+      {% if area_of[r.id] %}<span class="tag">{{ area_of[r.id] }}</span>{% endif %}
+      <details><summary>Xem điểm từng mục</summary>
+        <table class="score-detail"><tbody>
+        {% for c in r.score_detail %}<tr class="{{ 'ok' if c.got >= c.max else 'warn' }}"><td class="muted">{{ c.group }}</td><td>{{ c.name }}</td><td class="num">{{ '%g' % c.got }}/{{ c.max }}</td><td>{{ c.note }}</td></tr>{% endfor %}
+        </tbody></table>
+      </details></td>
+    <td class="c-hide">{{ r.main_keyword or '—' }}</td>
+    <td class="c-hide muted nowrap">{% if r.gsc and r.gsc.at %}{{ r.gsc.impr }} hiện · {{ r.gsc.clicks }} bấm{% if r.gsc.impr %} · vị trí {{ r.gsc.pos }}{% endif %}{% else %}—{% endif %}</td>
+    <td><ul class="plain checks">{% for c in issues(r.score_detail) %}<li class="warn">! {{ c.name }}: {{ c.note }}</li>{% else %}<li class="ok">✓ Đạt hết các mục</li>{% endfor %}</ul></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
+{% else %}<p class="muted">Không có bài nào khớp bộ lọc.</p>{% endif %}
+{% endif %}
+{% endblock %}
