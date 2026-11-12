@@ -26,7 +26,8 @@ def _int(value) -> int | None:
 
 
 @router.get("/xuong-anh/bo", response_class=HTMLResponse)
-def set_list(request: Request, khach: str = "", q: str = "", bo: str = "", user: User = Depends(web_user),
+def set_list(request: Request, khach: str = "", q: str = "", bo: str = "", ok: str = "", loi: str = "",
+             user: User = Depends(web_user),
              session: Session = Depends(get_session)):
     if bo and _int(khach):  # từ phiếu ảnh quay về bộ của nó
         for sheet in sets.sheets(session, user, _int(khach)):
@@ -35,9 +36,10 @@ def set_list(request: Request, khach: str = "", q: str = "", bo: str = "", user:
     clients = client_svc.list_clients(session, user)
     client_id = _int(khach) or (clients[0].id if len(clients) == 1 else None)
     client = client_svc.get_client(session, user, client_id) if client_id else None
-    ctx = dict(clients=clients, client=client, q=q, products=None, product_error="", rows=[], has_web=False)
+    ctx = dict(clients=clients, client=client, q=q, products=None, product_error="", rows=[], has_web=False,
+               notice=ok, error=loi, MANY_MAX=sets.MANY_MAX)
     if client:
-        ctx["rows"] = sets.sheets(session, user, client.id)
+        ctx["rows"] = [(s, sets.progress(session, s)) for s in sets.sheets(session, user, client.id)]
         ctx["has_web"] = session.get(WebConnection, client.id) is not None
         if ctx["has_web"] and q.strip():
             try:
@@ -64,7 +66,59 @@ def _page(request, session, user, sheet_id, http_status=200, **extra):
                   MAX_ON_IMAGE=sets.MAX_ON_IMAGE, on_image=sets.confirmed(sheet), ports=sets.section(sheet, "02"),
                   choose=sets.section(sheet, "04") or sets.suggest_choose(sheet),
                   choose_suggested=not sets.section(sheet, "04"), toner=sets.section(sheet, "05"),
-                  MAX_POINTS=sets.MAX_POINTS, MAX_TONER_ROWS=sets.MAX_TONER_ROWS, **extra)
+                  MAX_POINTS=sets.MAX_POINTS, MAX_TONER_ROWS=sets.MAX_TONER_ROWS, web=sets.web_state(sheet),
+                  **extra)
+
+
+@router.post("/xuong-anh/bo/tao-nhieu")
+async def set_create_many(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    form = await checked_form(request)
+    client_id = _int(form.get("client_id")) or 0
+    picks = [{k: str(form.get(f"{k}_{pid}", "")) for k in ("name", "text", "image", "url", "specs")} | {"id": str(pid)}
+             for pid in form.getlist("ids")]
+    try:
+        done, skipped = sets.create_many(session, user, client_id, picks)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _back(f"/xuong-anh/bo?khach={client_id}&loi={quote(e.message)}")
+    note = f"Đã làm bộ ảnh cho {done} sản phẩm." + (" Bỏ qua: " + "; ".join(skipped) if skipped else "")
+    return _back(f"/xuong-anh/bo?khach={client_id}&ok={quote(note)}")
+
+
+def _sheet_step(fn, anchor="#bo-anh"):
+    async def handler(request: Request, sheet_id: int, user: User = Depends(web_user),
+                      session: Session = Depends(get_session)):
+        form = await checked_form(request)
+        try:
+            note = fn(session, user, sheet_id, form)
+        except BusinessError as e:
+            if e.status != 400:
+                raise
+            session.rollback()
+            return _page(request, session, user, sheet_id, http_status=400, error=e.message)
+        return _back(f"/xuong-anh/bo/{sheet_id}?ok={quote(note)}{anchor}")
+    return handler
+
+
+router.post("/xuong-anh/bo/{sheet_id}/len-web")(_sheet_step(
+    lambda s, u, i, f: sets.publish(s, u, i, drop_old=f.get("drop_old") == "1") and "Đã đưa bộ ảnh lên trang sản phẩm.",
+    "#web"))
+router.post("/xuong-anh/bo/{sheet_id}/hoan-tac-web")(_sheet_step(
+    lambda s, u, i, f: sets.undo_publish(s, u, i) and "Đã đặt lại ảnh cũ của sản phẩm trên web.", "#web"))
+
+
+@router.get("/xuong-anh/bo/{sheet_id}/tai-zalo")
+def set_download_zalo(sheet_id: int, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    try:
+        data, name = sets.zip_zalo(session, user, sheet_id)
+    except BusinessError as e:
+        if e.code != "NOT_APPROVED":
+            raise
+        raise BusinessError("NOT_APPROVED", e.message, status=403)
+    return Response(data, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @router.get("/xuong-anh/bo/{sheet_id}", response_class=HTMLResponse)

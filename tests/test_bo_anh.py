@@ -246,3 +246,102 @@ def test_nhap_noi_dung_anh_02_04_05(browser, db, owner, noi_bo):
     with pytest.raises(BusinessError) as e:
         product_sets.save_slot(db, owner, sheet.id, "04", {"fit": "Gia đình", "features": "", "notes": ""})
     assert e.value.code == "LOCKED"
+
+
+def _woo(state):
+    """Web giả có WooCommerce REST: ảnh sản phẩm, tải ảnh lên thư viện."""
+    import httpx
+
+    from tests.test_thong_so import PRODUCT
+
+    def handler(req: httpx.Request):
+        path = req.url.path
+        if path == "/wp-json/wc/store/v1/products":
+            return httpx.Response(200, json=[PRODUCT])
+        if path.endswith(".jpg"):
+            from tests.test_anh import _jpeg
+            return httpx.Response(200, content=_jpeg(size=(1000, 1000)))
+        if path == "/wp-json/wp/v2/media":
+            state["uploads"].append((req.headers["content-type"], req.headers["content-disposition"]))
+            mid = 500 + len(state["uploads"])
+            return httpx.Response(201, json={"id": mid, "source_url": f"https://thanhduc.vn/up/{mid}.webp"})
+        if path.startswith("/wp-json/wp/v2/media/"):
+            return httpx.Response(200, json={})
+        if path == "/wp-json/wc/v3/products/21":
+            if req.method == "PUT":
+                state["images"] = [im["id"] for im in json.loads(req.content)["images"]]
+            return httpx.Response(200, json={"id": 21, "images": [{"id": i} for i in state["images"]]})
+        return httpx.Response(404)
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def _approved_set(db, owner, client, http):
+    from app import studio as st
+    pr = studio.products(db, owner, client.id, "108w", http=http)[0]
+    sheet = product_sets.create_set(db, owner, client.id, pr, http=http)
+    product_sets.save_sheet(db, owner, sheet.id, {"label": ["Kết nối"], "value": ["USB 2.0 • Wi-Fi"],
+                                                  "source": ["Hãng"], "ok": ["0"]})
+    product_sets.save_slot(db, owner, sheet.id, "04", {"fit": "Văn phòng nhỏ", "features": "", "notes": ""})
+    ids = [r["project"].id for r in product_sets.overview(db, sheet) if r["project"]]
+    assert st.batch_action(db, owner, "approve_publish", ids)[0] == 3
+    return sheet
+
+
+def test_dua_bo_anh_len_web_va_hoan_tac(db, owner, noi_bo, make_user):
+    state = {"images": [11, 12, 13], "uploads": []}
+    http = _woo(state)
+    sheet = _approved_set(db, owner, noi_bo, http)
+    product_sets.publish(db, owner, sheet.id, http=http)
+    assert state["images"] == [501, 502, 503, 11, 12, 13]     # 01, 03, 04 rồi ảnh cũ
+    assert all(ct == "image/webp" for ct, _ in state["uploads"])
+    assert 'filename="hp-laser-108w-01-san-pham.webp"' in state["uploads"][0][1]
+    assert product_sets.progress(db, sheet)["on_web"]
+    with pytest.raises(BusinessError) as e:
+        product_sets.publish(db, owner, sheet.id, http=http)
+    assert e.value.code == "ALREADY"
+    product_sets.undo_publish(db, owner, sheet.id, http=http)
+    assert state["images"] == [11, 12, 13] and not product_sets.web_state(sheet)
+
+    product_sets.publish(db, owner, sheet.id, drop_old=True, http=http)   # gỡ ảnh cũ khỏi album
+    assert state["images"] == [504, 505, 506]
+    state["images"] = [999] + state["images"]                              # ai đó sửa trên web
+    with pytest.raises(BusinessError) as e:
+        product_sets.undo_publish(db, owner, sheet.id, http=http)
+    assert e.value.code == "WEB_CHANGED"
+
+    editor = make_user("nhanvien", "editor")
+    with pytest.raises(BusinessError) as e:
+        product_sets.undo_publish(db, editor, sheet.id, http=http)
+    assert e.value.status in (403, 404)
+
+
+def test_lam_nhieu_san_pham_va_tai_zalo(browser, db, owner, noi_bo):
+    state = {"images": [11], "uploads": []}
+    http = _woo(state)
+    pr = studio.products(db, owner, noi_bo.id, "108w", http=http)[0]
+    other = {**pr, "id": "22", "name": "Máy in Canon LBP 2900"}
+    with pytest.raises(BusinessError):
+        product_sets.create_many(db, owner, noi_bo.id, [])
+    done, skipped = product_sets.create_many(db, owner, noi_bo.id, [pr, other, {"id": "", "name": ""}], http=http)
+    assert done == 2 and len(skipped) == 1
+    titles = {s.title: s for s in product_sets.sheets(db, owner, noi_bo.id)}
+    assert set(titles) == {"Máy in HP Laser 108w", "Máy in Canon LBP 2900"}
+    assert titles["Máy in Canon LBP 2900"].file_slug == "canon-lbp-2900"
+
+    sheet = titles["Máy in HP Laser 108w"]
+    browser.login("tuan")
+    assert browser.get(f"/xuong-anh/bo/{sheet.id}/tai-zalo").status_code == 403
+    page = browser.get(f"/xuong-anh/bo?khach={noi_bo.id}").text
+    assert "0 / 1" in page    # 1 ảnh đã ghép, chưa duyệt
+    from app import studio as st
+    product_sets.save_sheet(db, owner, sheet.id, {"label": ["Kết nối"], "value": ["USB 2.0"], "source": ["Hãng"],
+                                                  "ok": ["0"]})
+    ids = [r["project"].id for r in product_sets.overview(db, sheet) if r["project"]]
+    st.batch_action(db, owner, "approve_publish", ids)
+    r = browser.get(f"/xuong-anh/bo/{sheet.id}/tai-zalo")
+    assert r.status_code == 200
+    z = zipfile.ZipFile(io.BytesIO(r.content))
+    assert z.namelist() == ["hp-laser-108w-01-san-pham.jpg", "hp-laser-108w-03-thong-so.jpg"]
+    assert Image.open(io.BytesIO(z.read("hp-laser-108w-01-san-pham.jpg"))).format == "JPEG"
+    page = browser.get(f"/xuong-anh/bo/{sheet.id}").text
+    assert "Đưa bộ ảnh lên trang sản phẩm" in page and "Tải bộ gửi Zalo" in page

@@ -197,3 +197,9 @@ Cùng khung với ảnh 03 (đầu logo + tên máy, chân web + hotline + nút 
 - **04 Chọn mua** (`CHON_MUA`): 3 khối Phù hợp với / Đặc điểm khi dùng / Lưu ý trước khi mua, mỗi khối tối đa 4 dòng. Lần đầu hiện gợi ý theo luật từ thông số đã xác nhận. Chặn "rẻ nhất", "tốt nhất", "tiết kiệm nhất", "số 1"…
 - **05 Mực tương thích** (`MUC`): ảnh hộp mực thật, tên mực chính hãng / tương thích có nhãn phân biệt, bảng so sánh tối đa 5 dòng; ô trống in "—".
 - Phiếu đã duyệt mà sửa nội dung: hồ sơ vẫn lưu, báo phải đưa phiếu về "Đang làm" rồi lưu lại để ghép bản mới.
+
+### Đợt 3: đưa lên web, làm nhiều sản phẩm, tải cho Zalo (12/11/2026)
+
+- **Đưa bộ ảnh lên trang sản phẩm** (chỉ tài khoản Chủ, sau khi duyệt cả bộ): tải từng ảnh lên thư viện WordPress dạng WebP, tên file chuẩn, alt "Tên máy - tên ảnh"; đặt ảnh 01 làm ảnh đại diện, 02–05 đầu album, ảnh cũ để sau (hoặc tick gỡ khỏi album). Lưu danh sách ảnh cũ trong `product_sheets.extra.web`; **Hoàn tác** đặt lại đúng danh sách cũ, nếu ai đó đã sửa ảnh trên web sau đó thì không đụng.
+- **Làm nhiều sản phẩm một lượt**: ở trang Bộ ảnh sản phẩm tìm rồi tick nhiều sản phẩm (tối đa 20). Danh sách bộ có cột ảnh đã duyệt / đã ghép và nhãn "Đã lên web".
+- **Tải bộ gửi Zalo**: zip ảnh JPG 1080 nhẹ, đúng tên, chỉ khi cả bộ đã duyệt.

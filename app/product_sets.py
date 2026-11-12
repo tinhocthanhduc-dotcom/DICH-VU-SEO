@@ -435,6 +435,104 @@ def ready_to_download(rows: list[dict]) -> tuple[bool, str]:
     return True, ""
 
 
+# ---------- Đưa cả bộ lên web ----------
+
+def web_state(sheet: ProductSheet) -> dict:
+    return dict((sheet.extra or {}).get("web") or {})
+
+
+def publish(session: Session, user: User, sheet_id: int, drop_old: bool = False, http=None) -> ProductSheet:
+    """Đưa bộ đã duyệt lên trang sản phẩm: ảnh 01 làm ảnh đại diện, 02–05 đầu album theo thứ tự; ảnh cũ để sau
+    (hoặc gỡ khỏi album nếu `drop_old`, ảnh vẫn còn trong thư viện WordPress). Ghi danh sách ảnh cũ để hoàn tác."""
+    from .alt_seo import clean_alt
+    from .studio import _owner
+    sheet = get_sheet(session, user, sheet_id)
+    _owner(user)
+    rows = [r for r in overview(session, sheet) if r["asset"] is not None]
+    ok, why = ready_to_download(overview(session, sheet))
+    if not ok:
+        raise BusinessError("NOT_APPROVED", why)
+    if web_state(sheet).get("new"):
+        raise BusinessError("ALREADY", "Bộ ảnh này đã đưa lên web. Bấm Hoàn tác trước nếu muốn đưa lại.")
+    wp = wordpress_for(session, sheet.client_id, http)
+    old = wp.product_image_ids(sheet.product_ref)
+    new_ids, srcs = [], []
+    for r in rows:
+        with Image.open(path_of(r["asset"].file)) as src:
+            data = _webp(src.convert("RGB"))
+        alt = clean_alt(f"{sheet.title} - {r['label']}")
+        media = wp.upload_media(data, f"{r['file']}.webp", alt, "image/webp")
+        r["asset"].wp_media_id = media["id"]
+        new_ids.append(media["id"])
+        srcs.append(media["src"])
+    keep = [] if drop_old else [i for i in old if i not in new_ids]
+    wp.set_product_images(sheet.product_ref, new_ids + keep)
+    sheet.extra = {**(sheet.extra or {}), "web": {"old": old, "new": new_ids, "srcs": srcs, "drop_old": drop_old,
+                                                   "at": _now(), "by": user.full_name}}
+    _log(sheet, user.full_name, f"Đưa {len(new_ids)} ảnh lên trang sản phẩm"
+                                + (" (gỡ ảnh cũ khỏi album)" if drop_old else ""))
+    from . import audit
+    audit.log(session, user.id, "media.set_publish", sheet.client_id, sheet_id=sheet.id, product=sheet.product_ref,
+              old=old, new=new_ids)
+    session.commit()
+    return sheet
+
+
+def undo_publish(session: Session, user: User, sheet_id: int, http=None) -> ProductSheet:
+    """Đặt lại đúng danh sách ảnh cũ của sản phẩm. Ai đó đã sửa ảnh trên web sau khi đưa lên thì không đụng."""
+    from .studio import _owner
+    sheet = get_sheet(session, user, sheet_id)
+    _owner(user)
+    state = web_state(sheet)
+    if not state.get("new"):
+        raise BusinessError("NOT_PUBLISHED", "Bộ ảnh chưa đưa lên web.")
+    wp = wordpress_for(session, sheet.client_id, http)
+    now = wp.product_image_ids(sheet.product_ref)
+    if now[:len(state["new"])] != state["new"]:
+        raise BusinessError("WEB_CHANGED", "Ảnh sản phẩm trên web đã bị sửa sau khi đưa bộ ảnh lên. Sửa tay trong "
+                                           "wp-admin để không mất thay đổi đó.")
+    wp.set_product_images(sheet.product_ref, state["old"])
+    extra = dict(sheet.extra or {})
+    extra.pop("web", None)
+    sheet.extra = extra
+    _log(sheet, user.full_name, "Hoàn tác: đặt lại ảnh cũ của sản phẩm trên web")
+    from . import audit
+    audit.log(session, user.id, "media.set_undo", sheet.client_id, sheet_id=sheet.id, product=sheet.product_ref)
+    session.commit()
+    return sheet
+
+
+# ---------- Làm nhiều sản phẩm một lượt ----------
+
+MANY_MAX = 20
+
+
+def create_many(session: Session, user: User, client_id: int, products: list[dict], http=None) -> tuple[int, list[str]]:
+    """Làm bộ ảnh cho nhiều sản phẩm: mỗi sản phẩm một hồ sơ + phiếu ảnh 01 (và các ô đã đủ tư liệu)."""
+    if not products:
+        raise BusinessError("NOTHING_CHOSEN", "Tick chọn ít nhất một sản phẩm.")
+    if len(products) > MANY_MAX:
+        raise BusinessError("TOO_MANY", f"Mỗi lượt tối đa {MANY_MAX} sản phẩm.")
+    done, skipped = 0, []
+    for pr in products:
+        try:
+            create_set(session, user, client_id, pr, http)
+            done += 1
+        except BusinessError as e:
+            if e.status == 403:
+                raise
+            session.rollback()
+            skipped.append(f"{pr.get('name', '')[:60]}: {e.message}")
+    return done, skipped
+
+
+def progress(session: Session, sheet: ProductSheet) -> dict:
+    rows = overview(session, sheet)
+    made = [r for r in rows if r["asset"] is not None]
+    return {"made": len(made), "approved": sum(1 for r in made if r["project"].status == "DONE"),
+            "on_web": bool(web_state(sheet).get("new"))}
+
+
 # ---------- Xuất file ----------
 
 def contact_sheet(sheet: ProductSheet, rows: list[dict], tile: int = 540) -> Image.Image:
@@ -531,6 +629,25 @@ def zip_set(session: Session, user: User, sheet_id: int) -> tuple[bytes, str]:
         z.writestr(f"{sheet.file_slug}-tong-hop.jpg", out.getvalue())
         z.writestr(f"{sheet.file_slug}-nguon.json", json.dumps(source_json(sheet, rows), ensure_ascii=False, indent=2))
     return buf.getvalue(), f"{sheet.file_slug}-bo-anh.zip"
+
+
+def zip_zalo(session: Session, user: User, sheet_id: int) -> tuple[bytes, str]:
+    """Bộ ảnh nhẹ để nhân viên gửi khách qua Zalo: JPG 1080, đánh số theo thứ tự, chỉ ảnh đã duyệt."""
+    sheet = get_sheet(session, user, sheet_id)
+    rows = overview(session, sheet)
+    ok, why = ready_to_download(rows)
+    if not ok:
+        raise BusinessError("NOT_APPROVED", why)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+        for r in rows:
+            if r["asset"] is None:
+                continue
+            with Image.open(path_of(r["asset"].file)) as src:
+                out = io.BytesIO()
+                src.convert("RGB").save(out, "JPEG", quality=85, optimize=True, progressive=True)
+            z.writestr(f"{r['file']}.jpg", out.getvalue())
+    return buf.getvalue(), f"{sheet.file_slug}-zalo.zip"
 
 
 def contact_jpeg(session: Session, user: User, sheet_id: int) -> bytes:
