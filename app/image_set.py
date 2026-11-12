@@ -3,7 +3,7 @@ web + hotline + nút liên hệ. Nội dung lấy từ Design.layout (do app/pro
 
 - KET_NOI: ảnh chụp thật mặt sau máy + điểm đánh số {"points": [{"x": %, "y": %, "label": ...}]}.
 - CHON_MUA: {"fit": [...], "features": [...], "notes": [...]} ba khối Phù hợp / Đặc điểm khi dùng / Lưu ý.
-- MUC: ảnh hộp mực thật + bảng {"oem": tên, "compat": tên, "rows": [[nhãn, chính hãng, tương thích]], "note": ...}.
+- MUC: ảnh hộp mực thật + {"oem": tên mực, "note": ghi chú ngắn} (bản gọn, không so sánh chính hãng / tương thích).
 
 Máy chỉ vẽ chữ người nhập; ô trống thì in "—", không tự điền.
 """
@@ -13,7 +13,7 @@ from .image_render import WHITE, Design, _mix, draw_block, fit, font, text_on
 from .image_specs import INK, MUTED, NAVY, _background, _footer, _header, _shadow_card, icon
 
 SET_TEMPLATES = ("KET_NOI", "CHON_MUA", "MUC")
-SECTION = {"KET_NOI": "Mặt sau và cổng kết nối", "CHON_MUA": "Tư vấn chọn mua", "MUC": "Mực tương thích"}
+SECTION = {"KET_NOI": "Mặt sau và cổng kết nối", "CHON_MUA": "Tư vấn chọn mua", "MUC": "Hộp mực dùng cho máy"}
 MAX_POINTS = 6
 MAX_LINES = 4
 
@@ -144,61 +144,30 @@ def _chon_mua(d: Design, canvas, primary, accent):
 
 
 def _muc(d: Design, canvas, primary, accent):
+    """Ảnh 05 gọn (anh Tuấn 13/11/2026): ảnh hộp mực thật lớn + tên mực + ghi chú ngắn, không so sánh."""
     (bx0, by0, bx1, by1), navy, s = _frame(d, canvas, primary, accent)
     layout = d.layout or {}
-    rows = [r for r in layout.get("rows") or [] if str(r[0]).strip()][:5]
-    gap = round(18 * s)
-    top_h = (by1 - by0) * (0.5 if rows else 1.0)
-    split = bx0 + (bx1 - bx0) * 0.46
+    gap = round(22 * s)
+    split = bx0 + (bx1 - bx0) * 0.58
     if d.photo1 is not None:
-        _photo_card(canvas, d.photo1, (bx0, by0, split - gap / 2, by0 + top_h), s)
+        _photo_card(canvas, d.photo1, (bx0, by0, split - gap / 2, by1), s)
     draw = ImageDraw.Draw(canvas)
-    # Bên phải ảnh: tên vật tư chính hãng và thay thế, có nhãn phân biệt rõ
     rx, rw = split + gap / 2, bx1 - split - gap / 2
-    y = by0 + round(6 * s)
-    for tag, name, color in (("CHÍNH HÃNG", layout.get("oem", ""), navy),
-                             ("TƯƠNG THÍCH", layout.get("compat", ""), primary)):
-        name = " ".join(str(name or "").split())
-        if not name:
-            continue
-        f = font("ExtraBold", round(22 * s))
-        tw = draw.textlength(tag, font=f) + round(28 * s)
-        draw.rounded_rectangle((rx, y, rx + tw, y + round(40 * s)), radius=round(20 * s), fill=color)
-        draw.text((rx + tw / 2, y + round(20 * s)), tag, font=f, fill=text_on(color), anchor="mm")
-        y += round(50 * s)
-        block = fit(draw, name, "ExtraBold", rw, top_h * 0.3, round(40 * s), round(20 * s), 1.08)
-        y = draw_block(draw, block, rx, y, INK) + round(22 * s)
+    name = " ".join(str(layout.get("oem") or "").split())
     note = " ".join(str(layout.get("note") or "").split())
-    if note and y < by0 + top_h - round(40 * s):
-        block = fit(draw, note, "Regular", rw, by0 + top_h - y, round(24 * s), round(15 * s), 1.15)
+    tag = "MỰC DÙNG CHO MÁY"
+    f = font("ExtraBold", round(22 * s))
+    tw = min(rw, draw.textlength(tag, font=f) + round(28 * s))
+    y = by0 + (by1 - by0) * 0.22
+    draw.rounded_rectangle((rx, y, rx + tw, y + round(42 * s)), radius=round(21 * s), fill=primary)
+    draw.text((rx + tw / 2, y + round(21 * s)), tag, font=f, fill=text_on(primary), anchor="mm")
+    y += round(60 * s)
+    if name:
+        block = fit(draw, name, "ExtraBold", rw, (by1 - by0) * 0.32, round(54 * s), round(24 * s), 1.08)
+        y = draw_block(draw, block, rx, y, INK) + round(24 * s)
+    if note:
+        block = fit(draw, note, "Regular", rw, by1 - y, round(28 * s), round(16 * s), 1.18)
         draw_block(draw, block, rx, y, MUTED)
-    if not rows:
-        return
-    # Bảng so sánh: nhãn | chính hãng | tương thích; ô trống in "—"
-    ty0 = by0 + top_h + gap
-    _shadow_card(canvas, (bx0, ty0, bx1, by1), round(18 * s), s)
-    draw = ImageDraw.Draw(canvas)
-    cols = [bx0, bx0 + (bx1 - bx0) * 0.3, bx0 + (bx1 - bx0) * 0.65, bx1]
-    head_h = round(58 * s)
-    draw.rounded_rectangle((bx0, ty0, bx1, ty0 + head_h), radius=round(18 * s), fill=_mix(navy, WHITE, 0.92))
-    draw.rectangle((bx0, ty0 + head_h - round(18 * s), bx1, ty0 + head_h), fill=_mix(navy, WHITE, 0.92))
-    for i, (title, color) in enumerate((("Chính hãng", navy), ("Tương thích", primary)), 1):
-        block = fit(draw, title, "ExtraBold", cols[i + 1] - cols[i] - round(24 * s), head_h, round(28 * s),
-                    round(16 * s), 1.0)
-        draw_block(draw, block, cols[i] + round(16 * s), ty0 + (head_h - block.height) / 2, color)
-    row_h = (by1 - ty0 - head_h) / len(rows)
-    for j, r in enumerate(rows):
-        yy = ty0 + head_h + j * row_h
-        if j:
-            draw.line((bx0 + round(16 * s), yy, bx1 - round(16 * s), yy), fill=(228, 231, 236),
-                      width=max(1, round(2 * s)))
-        cells = [str(r[0]).strip(), str(r[1] if len(r) > 1 else "").strip() or "—",
-                 str(r[2] if len(r) > 2 else "").strip() or "—"]
-        for i, text in enumerate(cells):
-            block = fit(draw, text, "Bold" if i else "Regular", cols[i + 1] - cols[i] - round(28 * s), row_h * 0.9,
-                        round(28 * s), round(15 * s), 1.08)
-            draw_block(draw, block, cols[i] + round(16 * s), yy + (row_h - block.height) / 2,
-                       MUTED if i == 0 else INK)
 
 
 RENDERERS = {"KET_NOI": _ket_noi, "CHON_MUA": _chon_mua, "MUC": _muc}

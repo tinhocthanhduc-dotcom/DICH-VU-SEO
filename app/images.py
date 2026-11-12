@@ -44,8 +44,7 @@ TEMPLATES = {
                 "cùng khung với mẫu Thông số: ảnh 02 của bộ ảnh sản phẩm", 1, ""),
     "CHON_MUA": ("Tư vấn chọn mua (bộ ảnh)", "Ba khối Phù hợp với / Đặc điểm khi dùng / Lưu ý trước khi mua, chữ người "
                  "duyệt nhập: ảnh 04 của bộ ảnh sản phẩm", 0, ""),
-    "MUC": ("Mực tương thích (bộ ảnh)", "Ảnh hộp mực thật + bảng phân biệt chính hãng / tương thích, ô trống để trống: "
-            "ảnh 05 của bộ ảnh sản phẩm", 1, ""),
+    "MUC": ("Hộp mực (bộ ảnh)", "Ảnh hộp mực thật lớn + tên mực + ghi chú ngắn, cùng khung với mẫu Thông số: ảnh 05 của bộ ảnh sản phẩm", 1, ""),
 }
 # Mẫu đã bỏ khỏi danh sách chọn (anh Tuấn 12/11/2026). Phiếu cũ đang dùng vẫn ghép được, không chọn mới.
 RETIRED = {"TRUOC_SAU", "UU_DAI", "CHI_LOGO", "SP_NEN", "KET_NOI"}  # KET_NOI: bỏ ô mặt sau khỏi bộ ảnh

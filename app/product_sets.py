@@ -38,13 +38,13 @@ SLOTS = {
     "02": ("gioi-thieu", "Ảnh giới thiệu (có khung)", "KHUNG_SP"),  # anh Tuấn 12/11: bỏ ô mặt sau
     "03": ("thong-so", "Giới thiệu thông số", "THONG_SO"),
     "04": ("chon-mua", "Tư vấn chọn mua", "CHON_MUA"),
-    "05": ("muc-tuong-thich", "Mực tương thích", "MUC"),
+    "05": ("muc-tuong-thich", "Hộp mực dùng cho máy", "MUC"),
 }
 WAITING = {
     "01": "Chưa có ảnh sản phẩm từ web.",
     "02": "Chưa có ảnh sản phẩm từ web.",
     "04": "Nhập ít nhất một dòng ở mục Ảnh 04 bên dưới (có sẵn gợi ý từ thông số đã xác nhận).",
-    "05": "Cần ảnh hộp mực thật và tên mực (ô Mực chính hãng / tương thích hoặc ít nhất một dòng trong bảng): nhập ở mục Ảnh 05 bên dưới.",
+    "05": "Cần ảnh hộp mực thật và tên mực: nhập ở mục Ảnh 05 bên dưới.",
 }
 EXTRA_KEY = {"04": "choose", "05": "toner"}
 MAX_POINTS, MAX_LINES, MAX_TONER_ROWS = 6, 4, 5
@@ -119,7 +119,7 @@ def ready(sheet: ProductSheet, slot: str) -> bool:
     if slot == "04":
         return any(data.get(k) for k in ("fit", "features", "notes"))
     if slot == "05":
-        return bool(data.get("photo")) and bool(data.get("oem") or data.get("compat") or data.get("rows"))
+        return bool(data.get("photo")) and bool(data.get("oem"))
     return True
 
 
@@ -528,14 +528,8 @@ def save_slot(session: Session, user: User, sheet_id: int, slot: str, form: dict
             data[k] = _lines(form.get(k))
             texts += data[k]
     else:
-        data.update(oem=_clean(form.get("oem"), 80), compat=_clean(form.get("compat"), 80),
-                    note=_clean(form.get("note"), 140))
-        rows = []
-        for lab, oem, comp in zip(*(list(form.get(k) or []) for k in ("row_label", "row_oem", "row_compat"))):
-            if _clean(lab, 40):
-                rows.append([_clean(lab, 40), _clean(oem, 60), _clean(comp, 60)])
-        data["rows"] = rows[:MAX_TONER_ROWS]
-        texts = [data["oem"], data["compat"], data["note"]] + [v for r in rows for v in r]
+        data.update(oem=_clean(form.get("oem"), 80), note=_clean(form.get("note"), 140), compat="", rows=[])
+        texts = [data["oem"], data["note"]]
     check_claims(*texts)
     if texts:
         check_text(_Probe(sheet), *texts)
