@@ -38,6 +38,8 @@ TEMPLATES = {
                    "thay hoặc thêm ảnh trên web bằng ảnh có sẵn", 1, ""),
     "ANH_SP": ("Ảnh sản phẩm nền trắng (bộ ảnh)", "Ảnh sản phẩm thật, cắt bỏ lề trắng thừa rồi đặt giữa khung trắng, "
                "máy chiếm phần lớn khung, không logo, không chữ: ảnh 01 của bộ ảnh sản phẩm", 1, ""),
+    "KHUNG_SP": ("Ảnh sản phẩm có khung (bộ ảnh)", "Ảnh sản phẩm thật trong khung cùng kiểu mẫu Thông số: logo, logo hãng,"
+                 " tên máy, chân trang web, hotline, nút liên hệ; không có ô thông số: ảnh 02 của bộ ảnh sản phẩm", 1, ""),
     "KET_NOI": ("Mặt sau và cổng kết nối (bộ ảnh)", "Ảnh chụp thật mặt sau máy + điểm đánh số và chú thích cổng, "
                 "cùng khung với mẫu Thông số: ảnh 02 của bộ ảnh sản phẩm", 1, ""),
     "CHON_MUA": ("Tư vấn chọn mua (bộ ảnh)", "Ba khối Phù hợp với / Đặc điểm khi dùng / Lưu ý trước khi mua, chữ người "
@@ -46,13 +48,13 @@ TEMPLATES = {
             "ảnh 05 của bộ ảnh sản phẩm", 1, ""),
 }
 # Mẫu đã bỏ khỏi danh sách chọn (anh Tuấn 12/11/2026). Phiếu cũ đang dùng vẫn ghép được, không chọn mới.
-RETIRED = {"TRUOC_SAU", "UU_DAI", "CHI_LOGO", "SP_NEN"}
+RETIRED = {"TRUOC_SAU", "UU_DAI", "CHI_LOGO", "SP_NEN", "KET_NOI"}  # KET_NOI: bỏ ô mặt sau khỏi bộ ảnh
 PICKABLE = {k: v for k, v in TEMPLATES.items() if k not in RETIRED}
 NO_TEXT = {"CHI_LOGO", "GIU_NGUYEN", "ANH_SP"}
-CUT_TEMPLATES = {"SAN_PHAM", "CHI_LOGO", "SP_NEN", "THONG_SO"}  # mẫu sản phẩm: ảnh 1 được tách nền (khóa sản phẩm thật)
+CUT_TEMPLATES = {"SAN_PHAM", "CHI_LOGO", "SP_NEN", "THONG_SO", "KHUNG_SP"}  # mẫu sản phẩm: ảnh 1 được tách nền (khóa sản phẩm thật)
 # Mẫu nền sáng: ảnh sản phẩm chụp sẵn trên nền trắng thì giữ nguyên ảnh gốc, không tách (máy in màu trắng trên nền
 # trắng tách hay bị khoét mất thân máy, nhìn lóa). Chỉ mẫu đặt lên nền AI (SP_NEN) mới bắt buộc tách.
-KEEP_WHITE = {"SAN_PHAM", "CHI_LOGO", "THONG_SO", "ANH_SP"}
+KEEP_WHITE = {"SAN_PHAM", "CHI_LOGO", "THONG_SO", "ANH_SP", "KHUNG_SP"}
 # Cỡ có sẵn theo chỗ đăng: mã (tối đa 10 ký tự) → (tên, rộng, cao). Cỡ tùy chỉnh lưu dạng "1600x900".
 SIZES = {
     "NGANG": ("Ảnh đại diện bài web", 1200, 630),
@@ -325,7 +327,7 @@ def _design(item: ContentItem, template: str, size: str, headline: str, subline:
     from .image_frame import FRAME_TEMPLATES
     if template in FRAME_TEMPLATES and getattr(item, "frame", None):
         extra["frame"] = dict(item.frame)
-    if template in ("THONG_SO", "KET_NOI", "CHON_MUA", "MUC"):
+    if template in ("THONG_SO", "KHUNG_SP", "KET_NOI", "CHON_MUA", "MUC"):
         from .image_specs import footer_note_of, maker_of, website_of
         maker = getattr(item, "maker", "") or maker_of(headline)
         note = brand.tagline.upper() if brand.tagline else footer_note_of(brand.services)
@@ -335,7 +337,9 @@ def _design(item: ContentItem, template: str, size: str, headline: str, subline:
                      footer_note=note, cta=getattr(item, "cta", "") or "",
                      short_name=brand.short_name, tagline=brand.tagline,
                      maker_logo=_load(maker_logo_file(brand, maker)))
-        if template != "THONG_SO":
+        if template == "KHUNG_SP":
+            extra["specs"] = []
+        elif template != "THONG_SO":
             from .image_set import SECTION
             extra.update(layout=dict(getattr(item, "layout", None) or {}), specs=[])
             subline = subline or SECTION[template]

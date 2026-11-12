@@ -24,9 +24,9 @@ from .models import MEDIA_PURPOSES, BrandProfile, ImageJob, MediaAsset, MediaPro
 MAX_TRIES = 2         # máy tự vẽ lại tối đa chừng này lượt (khi AI soát thấy lỗi hoặc Codex vẽ hỏng), quá thì báo người
 STUCK_MINUTES = 20    # việc chữ đang chạy quá lâu (máy chết giữa chừng) thì đưa lại hàng chờ
 TEXT_TEMPLATES = [t for t in TEMPLATES if t not in NO_TEXT and t not in RETIRED
-                  and t not in ("KET_NOI", "CHON_MUA", "MUC")]  # mẫu bộ ảnh chỉ dùng trong bộ
+                  and t not in ("KHUNG_SP", "KET_NOI", "CHON_MUA", "MUC")]  # mẫu bộ ảnh chỉ dùng trong bộ
 DRAWABLE = ("MEO", "UU_DAI", "GIU_NGUYEN", "SP_NEN")  # mẫu dùng được ảnh AI vẽ (giống image_jobs.DRAWABLE)
-PRODUCT_LOCK = ("SAN_PHAM", "CHI_LOGO", "SP_NEN", "THONG_SO")    # ảnh 1 là sản phẩm thật: AI không vẽ, không thay bằng ảnh món khác
+PRODUCT_LOCK = ("SAN_PHAM", "CHI_LOGO", "SP_NEN", "THONG_SO", "KHUNG_SP")    # ảnh 1 là sản phẩm thật: AI không vẽ, không thay bằng ảnh món khác
 # Ảnh sản phẩm đi chỗ đăng nào thì dùng mẫu nào: khổ dài (banner, bìa, story, YouTube) đặt sản phẩm lên nền AI.
 PRODUCT_TEMPLATE = {"SAN_PHAM": "GIU_NGUYEN", "BANNER": "SAN_PHAM", "BIA": "SAN_PHAM", "STORY": "SAN_PHAM",
                     "YOUTUBE": "SAN_PHAM"}

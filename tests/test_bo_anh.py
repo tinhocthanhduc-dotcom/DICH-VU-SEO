@@ -42,22 +42,24 @@ def test_tao_bo_chi_in_thong_so_da_xac_nhan(db, owner, noi_bo):
     assert sheet.file_slug == "hp-laser-108w" and sheet.batch.startswith("BO-") and sheet.photo
     assert sheet.rows and all(r["source"] == "Web" and not r["ok"] for r in sheet.rows)
     projects = product_sets.set_projects(db, sheet)
-    assert set(projects) == {"01", "03"}
+    assert set(projects) == {"01", "02", "03"}
     p01, p03 = projects["01"], projects["03"]
+    p02 = projects["02"]   # ảnh giới thiệu có khung: cùng ảnh thật, khung như mẫu Thông số nhưng không ô thông số
+    assert p02.template == "KHUNG_SP" and p02.photo1 == sheet.photo and p02.specs == []
+    assert product_sets.latest_image(p02) is not None
     assert p01.template == "ANH_SP" and p01.sizes == ["VUONG"] and p03.template == "THONG_SO"
     a01 = product_sets.latest_image(p01)
     assert a01 is not None and a01.file.endswith(".png")
     assert Image.open(images.path_of(a01.file)).size == (1080, 1080)
     assert p03.specs == [] and product_sets.latest_image(p03) is None   # chưa xác nhận thì chưa in thông số
     rows = product_sets.overview(db, sheet)
-    assert [r["file"] for r in rows] == ["hp-laser-108w-01-san-pham", "hp-laser-108w-02-ket-noi",
+    assert [r["file"] for r in rows] == ["hp-laser-108w-01-san-pham", "hp-laser-108w-02-gioi-thieu",
                                          "hp-laser-108w-03-thong-so", "hp-laser-108w-04-chon-mua",
                                          "hp-laser-108w-05-muc-tuong-thich"]
-    assert "mặt sau" in rows[1]["note"] and rows[1]["project"] is None
 
     # Bấm lại "Làm bộ ảnh" khi bộ còn đang làm: mở lại bộ cũ, không nhân đôi phiếu
     again = product_sets.create_set(db, owner, noi_bo.id, pr, http=_shop())
-    assert again.id == sheet.id and len(product_sets.set_projects(db, again)) == 2
+    assert again.id == sheet.id and len(product_sets.set_projects(db, again)) == 3
 
     form = {"label": [r["label"] for r in sheet.rows] + ["Kết nối", "Khay"],
             "value": [r["value"] for r in sheet.rows] + ["USB 2.0 • Wi-Fi • Wi-Fi Direct", "150 tờ"],
@@ -67,7 +69,7 @@ def test_tao_bo_chi_in_thong_so_da_xac_nhan(db, owner, noi_bo):
     assert len(sheet.rows) == len(form["label"]) and sheet.file_slug == "hp-laser-108w"
     db.expire_all()
     p03 = db.get(MediaProject, p03.id)
-    assert len(p03.specs) == min(5, len(form["label"])) and p03.cta == "Yêu cầu báo giá"
+    assert len(p03.specs) == min(8, len(form["label"])) and p03.cta == "Yêu cầu báo giá"
     assert product_sets.latest_image(p03) is not None
     d = images._design(p03, "THONG_SO", "VUONG", p03.headline, "", "", True, p03.photo1, "")
     assert d.cta == "Yêu cầu báo giá"
@@ -105,7 +107,7 @@ def test_trang_bo_anh_duyet_va_tai_ve(browser, db, owner, noi_bo):
     assert "Bộ ảnh sản phẩm" in browser.get(f"/xuong-anh?khach={noi_bo.id}").text
     assert sheet.title in browser.get(f"/xuong-anh/bo?khach={noi_bo.id}").text
     page = browser.get(f"/xuong-anh/bo/{sheet.id}").text
-    assert "hp-laser-108w-03-thong-so" in page and 'name="ok"' in page and 'id="anh-02"' in page
+    assert "hp-laser-108w-03-thong-so" in page and 'name="ok"' in page and 'id="anh-04"' in page and 'id="anh-02"' not in page
     p01 = product_sets.set_projects(db, sheet)["01"]
     assert "Quay lại bộ ảnh" in browser.get(f"/xuong-anh/{p01.id}").text
     r = browser.get(f"/xuong-anh/bo?khach={noi_bo.id}&bo={sheet.batch}", follow_redirects=False)
@@ -126,6 +128,7 @@ def test_trang_bo_anh_duyet_va_tai_ve(browser, db, owner, noi_bo):
     z = zipfile.ZipFile(io.BytesIO(r.content))
     names = set(z.namelist())
     assert {"png/hp-laser-108w-01-san-pham.png", "webp/hp-laser-108w-01-san-pham.webp",
+            "png/hp-laser-108w-02-gioi-thieu.png", "webp/hp-laser-108w-02-gioi-thieu.webp",
             "png/hp-laser-108w-03-thong-so.png", "webp/hp-laser-108w-03-thong-so.webp",
             "hp-laser-108w-tong-hop.jpg", "hp-laser-108w-nguon.json"} == names
     assert Image.open(io.BytesIO(z.read("webp/hp-laser-108w-03-thong-so.webp"))).size == (1080, 1080)
@@ -138,7 +141,7 @@ def test_trang_bo_anh_duyet_va_tai_ve(browser, db, owner, noi_bo):
     db.expire_all()
     again = product_sets.create_set(db, owner, noi_bo.id, pr, http=_shop())
     assert again.id == sheet.id and again.batch != old_batch
-    assert set(product_sets.set_projects(db, again)) == {"01", "03"}
+    assert set(product_sets.set_projects(db, again)) == {"01", "02", "03"}
     assert [r["label"] for r in again.rows][:2] == ["Tốc độ in", "Kết nối"]
 
 
@@ -178,9 +181,9 @@ def test_khong_dung_loi_so_sanh_tuyet_doi():
 def test_nhap_noi_dung_anh_02_04_05(browser, db, owner, noi_bo):
     pr = _product(db, owner, noi_bo)
     sheet = product_sets.create_set(db, owner, noi_bo.id, pr, http=_shop())
-    assert set(product_sets.set_projects(db, sheet)) == {"01", "03"}   # 02, 04, 05 chưa đủ tư liệu thật
+    assert set(product_sets.set_projects(db, sheet)) == {"01", "02", "03"}   # 04, 05 chưa đủ tư liệu thật
     rows = {r["slot"]: r for r in product_sets.overview(db, sheet)}
-    assert "mặt sau" in rows["02"]["note"] and rows["05"]["project"] is None
+    assert rows["05"]["project"] is None
 
     # Gợi ý chữ ảnh 04 từ thông số đã xác nhận (chưa lưu)
     product_sets.save_sheet(db, owner, sheet.id, {
@@ -202,15 +205,11 @@ def test_nhap_noi_dung_anh_02_04_05(browser, db, owner, noi_bo):
     assert p04.template == "CHON_MUA" and p04.layout["fit"] == ["Văn phòng nhỏ", "Gia đình"]
     assert product_sets.latest_image(p04) is not None
 
-    # Ảnh 02: phải có ảnh thật mặt sau và ít nhất một chú thích
-    product_sets.save_slot(db, owner, sheet.id, "02", {"point_x": ["25", "x"], "point_y": ["50", "1"],
-                                                       "point_label": ["Cổng USB 2.0", "Sai"]})
-    assert product_sets.set_projects(db, sheet).get("02") is None   # chưa có ảnh: không dựng
-    product_sets.save_slot(db, owner, sheet.id, "02", {"point_x": ["25", "70"], "point_y": ["50", "52"],
-                                                       "point_label": ["Cổng USB 2.0", "Nguồn điện"]}, photo=_png())
-    p02 = product_sets.set_projects(db, sheet)["02"]
-    assert p02.template == "KET_NOI" and p02.photo1 and len(p02.layout["points"]) == 2
-    assert "photo" not in p02.layout and product_sets.latest_image(p02) is not None
+    # Ô mặt sau đã bỏ: không nhập nội dung ảnh 02 được nữa
+    with pytest.raises(BusinessError):
+        product_sets.save_slot(db, owner, sheet.id, "02", {"point_x": ["25"], "point_y": ["50"],
+                                                           "point_label": ["Cổng USB 2.0"]}, photo=_png())
+    db.rollback()
 
     # Ảnh 05: ảnh hộp mực + tên mực; ô trống giữ trống
     product_sets.save_slot(db, owner, sheet.id, "05", {"oem": "HP 110A (W1112A)", "compat": "", "note": "",
@@ -221,8 +220,7 @@ def test_nhap_noi_dung_anh_02_04_05(browser, db, owner, noi_bo):
 
     browser.login("tuan")
     page = browser.get(f"/xuong-anh/bo/{sheet.id}").text
-    assert 'id="bo-pick"' in page and "W1112A" in page and "Văn phòng nhỏ" in page
-    assert browser.get(f"/xuong-anh/bo/{sheet.id}/anh/02").status_code == 200
+    assert 'id="bo-pick"' not in page and "W1112A" in page and "Văn phòng nhỏ" in page
     r = browser.submit(f"/xuong-anh/bo/{sheet.id}/noi-dung/04", {"fit": "Tốt nhất", "features": "", "notes": ""},
                        page=f"/xuong-anh/bo/{sheet.id}")
     assert r.status_code == 400 and "so sánh tuyệt đối" in r.text
@@ -284,7 +282,7 @@ def _approved_set(db, owner, client, http):
                                                   "source": ["Hãng"], "ok": ["0"]})
     product_sets.save_slot(db, owner, sheet.id, "04", {"fit": "Văn phòng nhỏ", "features": "", "notes": ""})
     ids = [r["project"].id for r in product_sets.overview(db, sheet) if r["project"]]
-    assert st.batch_action(db, owner, "approve_publish", ids)[0] == 3
+    assert st.batch_action(db, owner, "approve_publish", ids)[0] == 4
     return sheet
 
 
@@ -293,7 +291,7 @@ def test_dua_bo_anh_len_web_va_hoan_tac(db, owner, noi_bo, make_user):
     http = _woo(state)
     sheet = _approved_set(db, owner, noi_bo, http)
     product_sets.publish(db, owner, sheet.id, http=http)
-    assert state["images"] == [501, 502, 503, 11, 12, 13]     # 01, 03, 04 rồi ảnh cũ
+    assert state["images"] == [501, 502, 503, 504, 11, 12, 13]     # 01, 02, 03, 04 rồi ảnh cũ
     assert all(ct == "image/webp" for ct, _ in state["uploads"])
     assert 'filename="hp-laser-108w-01-san-pham.webp"' in state["uploads"][0][1]
     assert product_sets.progress(db, sheet)["on_web"]
@@ -304,7 +302,7 @@ def test_dua_bo_anh_len_web_va_hoan_tac(db, owner, noi_bo, make_user):
     assert state["images"] == [11, 12, 13] and not product_sets.web_state(sheet)
 
     product_sets.publish(db, owner, sheet.id, drop_old=True, http=http)   # gỡ ảnh cũ khỏi album
-    assert state["images"] == [504, 505, 506]
+    assert state["images"] == [505, 506, 507, 508]
     state["images"] = [999] + state["images"]                              # ai đó sửa trên web
     with pytest.raises(BusinessError) as e:
         product_sets.undo_publish(db, owner, sheet.id, http=http)
@@ -333,7 +331,7 @@ def test_lam_nhieu_san_pham_va_tai_zalo(browser, db, owner, noi_bo):
     browser.login("tuan")
     assert browser.get(f"/xuong-anh/bo/{sheet.id}/tai-zalo").status_code == 403
     page = browser.get(f"/xuong-anh/bo?khach={noi_bo.id}").text
-    assert "0 / 1" in page    # 1 ảnh đã ghép, chưa duyệt
+    assert "0 / 2" in page    # 2 ảnh đã ghép (01, 02), chưa duyệt
     from app import studio as st
     product_sets.save_sheet(db, owner, sheet.id, {"label": ["Kết nối"], "value": ["USB 2.0"], "source": ["Hãng"],
                                                   "ok": ["0"]})
@@ -342,7 +340,8 @@ def test_lam_nhieu_san_pham_va_tai_zalo(browser, db, owner, noi_bo):
     r = browser.get(f"/xuong-anh/bo/{sheet.id}/tai-zalo")
     assert r.status_code == 200
     z = zipfile.ZipFile(io.BytesIO(r.content))
-    assert z.namelist() == ["hp-laser-108w-01-san-pham.jpg", "hp-laser-108w-03-thong-so.jpg"]
+    assert z.namelist() == ["hp-laser-108w-01-san-pham.jpg", "hp-laser-108w-02-gioi-thieu.jpg",
+                            "hp-laser-108w-03-thong-so.jpg"]
     assert Image.open(io.BytesIO(z.read("hp-laser-108w-01-san-pham.jpg"))).format == "JPEG"
     page = browser.get(f"/xuong-anh/bo/{sheet.id}").text
     assert "Đưa bộ ảnh lên trang sản phẩm" in page and "Tải bộ gửi Zalo" in page
