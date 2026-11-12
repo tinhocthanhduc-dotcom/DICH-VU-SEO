@@ -8,3 +8,7 @@ Tab **Đánh giá Google** trong trang khách (`/khach-hang/{id}/danh-gia`):
 4. **Theo dõi số đánh giá**: ghi tay số sao + tổng số đánh giá theo ngày (ghi lại cùng ngày là sửa). Báo cáo tháng lấy dòng cuối tháng so với dòng cuối tháng trước, hiện khối "Đánh giá trên Google" và câu tóm tắt.
 
 Không dùng API Google Business Profile (cần xin duyệt), nên không tự đọc số đánh giá. Migration `0023` (clients.review_link, bảng review_snapshots). Thư viện mới: `segno` (tạo QR, thuần Python).
+
+## Trả lời đánh giá (mục 5)
+
+Dán đánh giá mới (tên, số sao, nội dung) → máy AI trên Z2 của khách (Codex/Claude theo "máy viết mặc định") soạn câu trả lời qua cổng `/ai/danh-gia/viec` (script `scripts/may_ai.py`, hàm `viec_danh_gia`, chạy chung cron máy viết, không cần cài thêm). Đánh giá 1–3 sao được soạn trước, lời dặn bắt xin lỗi, không cãi, mời liên hệ số điện thoại của khách. Người đọc, sửa, chép lên Google rồi bấm "Đã đăng lên Google". App không tự đăng. Migration `0024` (bảng review_replies).

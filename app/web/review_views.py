@@ -7,10 +7,10 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
 from .. import clients as client_svc
-from .. import reviews
+from .. import review_replies, reviews
 from ..db import get_session
 from ..errors import BusinessError
-from ..models import User
+from ..models import REPLY_STATUSES, User
 from . import form_data, render, web_user
 
 router = APIRouter(include_in_schema=False)
@@ -22,7 +22,8 @@ def _page(request, session, user, client_id, **extra):
     return render(request, "reviews.jinja", user, client=client, snaps=snaps,
                   messages=reviews.messages(client) if client.review_link else [],
                   qr=reviews.qr_data_uri(client.review_link, 6) if client.review_link else "",
-                  today=datetime.now(reviews.VN).date().isoformat(), **extra)
+                  today=datetime.now(reviews.VN).date().isoformat(),
+                  replies=review_replies.list_for(session, client.id), REPLY_STATUSES=REPLY_STATUSES, **extra)
 
 
 def _back(client_id: int, msg: str) -> RedirectResponse:
@@ -47,6 +48,15 @@ async def review_action(request: Request, client_id: int, action: str, user: Use
             s = reviews.add_snapshot(session, user, client_id, form.get("rating", ""), form.get("count", ""),
                                      form.get("taken_on", ""), form.get("note", ""))
             msg = f"Đã ghi {s.rating:g} sao, {s.count} đánh giá ngày {s.taken_on:%d/%m/%Y}."
+        elif action == "dan":
+            review_replies.add(session, user, client_id, form.get("author", ""), form.get("stars", ""),
+                               form.get("review_text", ""))
+            msg = "Đã nhận đánh giá. Máy trên Z2 sẽ soạn câu trả lời trong vài phút, tải lại trang để xem."
+        elif action == "tra-loi":
+            r = review_replies.act(session, user, int(form.get("id", "0") or 0), form.get("do", ""),
+                                   form.get("reply", ""))
+            msg = {"luu": "Đã lưu câu trả lời.", "da-dang": "Đã đánh dấu đã đăng lên Google.",
+                   "soan-lai": "Đã gửi máy soạn lại.", "xoa": "Đã xóa đánh giá."}.get(form.get("do", ""), "Xong.")
         elif action == "xoa-so":
             reviews.delete_snapshot(session, user, int(form.get("id", "0") or 0))
             msg = "Đã xóa dòng."

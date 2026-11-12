@@ -70,4 +70,45 @@
   </table></div>
   {% endif %}
 </div>
+<div class="card">
+  <h2>5. Trả lời đánh giá</h2>
+  <p class="muted">Có đánh giá mới trên Google thì chép vào đây. Máy trên Z2 soạn câu trả lời (đánh giá 1–3 sao được soạn trước),
+    anh/chị đọc, sửa nếu cần, rồi chép lên Google ở mục <b>Đọc bài đánh giá → Trả lời</b> và bấm "Đã đăng lên Google".
+    Nên trả lời mọi đánh giá trong 1–2 ngày, kể cả đánh giá chỉ chấm sao.</p>
+  <form method="post" action="/khach-hang/{{ client.id }}/danh-gia/dan" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="wrap">
+      <label>Tên người đánh giá <input name="author" maxlength="120" placeholder="vd: Minh Anh"></label>
+      <label>Số sao <select name="stars" required>
+        <option value="">chọn</option>{% for i in [5,4,3,2,1] %}<option value="{{ i }}">{{ i }} sao</option>{% endfor %}
+      </select></label>
+    </div>
+    <textarea name="review_text" rows="3" maxlength="4000" placeholder="Dán nội dung đánh giá (để trống nếu khách chỉ chấm sao)"></textarea>
+    <button>Nhờ máy soạn trả lời</button>
+  </form>
+  {% for r in replies %}
+  <div class="card" style="margin-top:12px">
+    <p><b>{{ r.author or 'Khách' }}</b> · <span style="color:#f5b301">{{ '★' * r.stars }}</span>{{ '☆' * (5 - r.stars) }}
+      · <span class="{{ 'error' if r.status == 'LOI' else ('ok' if r.status == 'DA_DANG' else 'muted') }}">{{ REPLY_STATUSES[r.status] }}</span>
+      <span class="muted">· {{ r.created_at | vn_time }}</span></p>
+    {% if r.review_text %}<blockquote>{{ r.review_text }}</blockquote>{% endif %}
+    {% if r.status == 'LOI' %}<p class="error">{{ r.ai_error }}</p>{% endif %}
+    <form method="post" action="/khach-hang/{{ client.id }}/danh-gia/tra-loi" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ r.id }}">
+      {% if r.status in ('CHO_DUYET', 'DA_DANG', 'LOI') %}
+      <textarea name="reply" rows="4" id="tl-{{ r.id }}" placeholder="Viết câu trả lời">{{ r.reply }}</textarea>
+      {% endif %}
+      <div class="wrap">
+        {% if r.status in ('CHO_DUYET', 'LOI') %}
+        <button name="do" value="luu" class="secondary-btn">Lưu sửa</button>
+        <button type="button" class="secondary-btn" onclick="var t=document.getElementById('tl-{{ r.id }}');t.select();navigator.clipboard&&navigator.clipboard.writeText(t.value);this.textContent='Đã chép'">Chép</button>
+        <button name="do" value="da-dang">Đã đăng lên Google</button>
+        {% endif %}
+        {% if r.status != 'DANG_SOAN' %}<button name="do" value="soan-lai" class="secondary-btn">Máy soạn lại</button>{% endif %}
+        <button name="do" value="xoa" class="secondary-btn" onclick="return confirm('Xóa đánh giá này khỏi app?')">Xóa</button>
+      </div>
+    </form>
+  </div>
+  {% endfor %}
+</div>
 {% endblock %}
