@@ -136,7 +136,8 @@ textarea{width:100%}
 </section>
 
 {{ open_form('04', 'Tư vấn chọn mua') }}
-  <p class="muted">Mỗi dòng một ý ngắn, tối đa 4 dòng mỗi khối. Không dùng "rẻ nhất", "tốt nhất", "tiết kiệm nhất"… khi không có căn cứ.{% if choose_suggested %} <b>Đang hiện gợi ý từ thông số đã xác nhận, anh sửa lại rồi lưu.</b>{% endif %}</p>
+  <p class="muted">Codex trên Z2 soạn chữ ảnh này từ các thông số đã xác nhận (tự giao khi anh tick xác nhận thông số). Anh xem lại, sửa nếu cần rồi lưu; ảnh vẫn phải duyệt mới dùng. Mỗi dòng một ý ngắn, tối đa 4 dòng mỗi khối, không dùng "rẻ nhất", "tốt nhất", "tiết kiệm nhất"….{% if choose_suggested %} <b>Chưa có chữ của Codex: đang hiện gợi ý theo luật từ thông số.</b>{% endif %}</p>
+  {% if codex4 %}<p class="{{ 'error' if codex4.ai_status == 'FAILED' else 'ok' }} alert">{% if codex4.ai_status == 'FAILED' %}Codex chưa soạn được: {{ codex4.ai_error }}{% elif codex4.ai_status == 'RUNNING' %}Codex trên Z2 đang soạn chữ ảnh 04…{% else %}Đang chờ Codex trên Z2 nhận việc soạn chữ ảnh 04.{% endif %}</p>{% endif %}
   <div class="grid two">
     <label>Phù hợp với<textarea name="fit" rows="4">{{ (choose.fit or []) | join('\n') }}</textarea></label>
     <label>Đặc điểm khi dùng<textarea name="features" rows="4">{{ (choose.features or []) | join('\n') }}</textarea></label>
@@ -144,6 +145,7 @@ textarea{width:100%}
   <label>Lưu ý trước khi mua<textarea name="notes" rows="3">{{ (choose.notes or []) | join('\n') }}</textarea></label>
   <button>Lưu và ghép ảnh 04</button>
   </form>
+  {% if on_image %}<form method="post" action="/xuong-anh/bo/{{ sheet.id }}/codex-04" style="margin-top:8px"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">{{ 'Nhờ Codex soạn lại' if not choose_suggested else 'Nhờ Codex soạn' }}</button></form>{% endif %}
 </section>
 
 {{ open_form('05', 'Mực tương thích', True) }}

@@ -210,9 +210,14 @@
     <section class="card">
       <details {% if f.sizes or f.custom_w %}open{% endif %}>
         <summary><b>Mẫu và kích thước</b> <span class="muted">{{ IMAGE_TEMPLATES[p.template][0] }} · {{ p.sizes | length }} cỡ</span></summary>
+        {% if p.set_slot %}
+        <p>Mẫu: <b>{{ IMAGE_TEMPLATES[p.template][0] }}</b> <span class="muted small">(ảnh {{ p.set_slot }} của bộ ảnh sản phẩm, mẫu cố định; nội dung sửa ở <a href="/xuong-anh/bo?khach={{ p.client_id }}&bo={{ p.batch }}">trang bộ ảnh</a>)</span></p>
+        <input type="hidden" name="template" value="{{ p.template }}">
+        {% else %}
         <label>Mẫu
           <select name="template">{% for k, v in IMAGE_TEMPLATES.items() %}<option value="{{ k }}" {% if (f.template or p.template) == k %}selected{% endif %}>{{ v[0] }}</option>{% endfor %}</select>
         </label>
+        {% endif %}
         <p class="muted small">{{ IMAGE_TEMPLATES[p.template][1] }}</p>
         {% set chosen = f.sizes or p.sizes %}
         {% for group, keys in SIZE_GROUPS.items() %}

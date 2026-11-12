@@ -241,7 +241,7 @@ def update_project(session: Session, user: User, project_id: int, form: dict[str
     """Lưu bước 2–4: mục đích, mẫu, cỡ, chữ, ảnh gốc. Sửa gì thì bản ghép thử cũ bị bỏ để không duyệt nhầm."""
     p = get_project(session, user, project_id)
     _need_editable(p)
-    template = form.get("template", p.template)
+    template = p.template if p.set_slot else form.get("template", p.template)  # ảnh trong bộ: mẫu cố định theo ô
     if template not in TEMPLATES:
         raise BusinessError("BAD_TEMPLATE", "Chọn mẫu ảnh.")
     sizes = [s for s in dict.fromkeys(form.get("sizes", p.sizes) or []) if size_dims(s)]
@@ -298,6 +298,8 @@ def set_purpose(session: Session, user: User, project_id: int, purpose: str) -> 
     from .studio_auto import _try_render, apply_purpose
     p = get_project(session, user, project_id)
     _need_editable(p)
+    if p.set_slot:
+        raise BusinessError("SET_FIXED", "Ảnh trong bộ ảnh sản phẩm giữ cỡ 1080×1080 và mẫu theo ô, không đổi chỗ đăng.")
     apply_purpose(p, purpose)
     _back_to_draft(session, p, user.full_name, f"Đổi chỗ đăng: {MEDIA_PURPOSES[purpose][0]}")
     _try_render(session, p, user.full_name)

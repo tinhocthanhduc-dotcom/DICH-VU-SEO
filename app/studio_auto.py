@@ -29,7 +29,7 @@ PRODUCT_LOCK = ("SAN_PHAM", "CHI_LOGO", "SP_NEN", "THONG_SO")    # ảnh 1 là s
 # Ảnh sản phẩm đi chỗ đăng nào thì dùng mẫu nào: khổ dài (banner, bìa, story, YouTube) đặt sản phẩm lên nền AI.
 PRODUCT_TEMPLATE = {"SAN_PHAM": "CHI_LOGO", "BANNER": "SP_NEN", "BIA": "SP_NEN", "STORY": "SP_NEN",
                     "YOUTUBE": "SP_NEN"}
-AI_TASKS = {"KE_HOACH": "soạn chữ và chọn ảnh", "SOAT": "soát ảnh"}
+AI_TASKS = {"KE_HOACH": "soạn chữ và chọn ảnh", "SOAT": "soát ảnh", "CHON_MUA": "soạn chữ tư vấn chọn mua"}
 # Chỗ đăng → mẫu nên dùng (khi nguồn là sản phẩm thì ưu tiên mẫu Sản phẩm cho ảnh mạng xã hội).
 PURPOSE_TEMPLATE = {"FACEBOOK": "MEO", "WEB": "MEO", "SAN_PHAM": "CHI_LOGO", "BANNER": "UU_DAI", "STORY": "MEO",
                     "BIA": "UU_DAI", "GOOGLE": "MEO", "YOUTUBE": "MEO", "TAT_CA": "MEO"}
@@ -153,6 +153,8 @@ def autoplan(session: Session, p: MediaProject, actor: str = "Máy") -> None:
 # ---------- Máy AI trên Z2 hỏi việc chữ ----------
 
 def writer_of(p: MediaProject) -> str:
+    if p.ai_task == "CHON_MUA":  # chữ ảnh 04 của bộ ảnh sản phẩm: luôn để Codex trên Z2 soạn (anh Tuấn 12/11/2026)
+        return "codex"
     return (p.client.ai_writer or "CODEX").lower()
 
 
@@ -257,6 +259,13 @@ def take(session: Session, may: str, limit: int = 2) -> list[dict]:
                 p.ai_task = p.ai_status = ""
                 continue
             job.update(anh_base64=pic, ten_file=f"soat-{p.id}.jpg", lenh=qc_prompt(p, f"soat-{p.id}.jpg"))
+        elif p.ai_task == "CHON_MUA":
+            from .product_sets import choose_prompt
+            try:
+                job["lenh"] = choose_prompt(session, p)
+            except BusinessError as e:
+                p.ai_status, p.ai_error = "FAILED", e.message
+                continue
         else:
             job["lenh"] = plan_prompt(session, p)
         p.ai_status, p.ai_changed_at = "RUNNING", func.now()
@@ -296,7 +305,11 @@ def submit(session: Session, project_id: int, answer: str) -> dict:
     task, actor = p.ai_task, _actor(p)
     try:
         data = _json(answer)
-        result = apply_plan(session, p, data, actor) if task == "KE_HOACH" else apply_qc(session, p, data, actor)
+        if task == "CHON_MUA":
+            from .product_sets import apply_choose
+            result = apply_choose(session, p, data, actor)
+        else:
+            result = apply_plan(session, p, data, actor) if task == "KE_HOACH" else apply_qc(session, p, data, actor)
     except BusinessError as e:
         session.rollback()
         p = session.get(MediaProject, project_id)
@@ -324,7 +337,7 @@ def apply_plan(session: Session, p: MediaProject, data: dict, actor: str) -> dic
         p.status = "DRAFT"
     choices = PURPOSE_CHOICES.get(p.purpose, TEXT_TEMPLATES)
     template = str(data.get("mau", "")).strip().upper()
-    if template in TEMPLATES and (template in choices or template == p.template):
+    if template in TEMPLATES and (template in choices or template == p.template) and not p.set_slot:
         p.template = template
     if p.template not in NO_TEXT:
         headline = _clean(str(data.get("chu_lon", "")), 120)

@@ -208,7 +208,7 @@ def create_set(session: Session, user: User, client_id: int, product: dict, http
         except BusinessError as e:
             _log(sheet, user.full_name, f"Không tải được ảnh sản phẩm: {e.message}")
     current = set_projects(session, sheet)
-    if not current or all(p.status == "DONE" for p in current.values()):
+    if not current or all(p.status == "DONE" or (slot == "04" and not p.layout) for slot, p in current.items()):
         sheet.batch = f"BO-{datetime.now():%y%m%d}-{secrets.token_hex(2)}"
         _log(sheet, user.full_name, f"Mở bộ ảnh {sheet.batch}")
         current = {}
@@ -241,6 +241,7 @@ def _sync(p: MediaProject, sheet: ProductSheet) -> None:
     data = section(sheet, slot)
     p.photo1 = data.get("photo", "") if slot in ("02", "05") else sheet.photo if slot in ("01", "03") else ""
     p.cta = CTAS.get(sheet.cta, CTAS["TU_VAN"])
+    p.template = SLOTS[slot][2]  # mẫu của ô cố định: lỡ đổi ở phiếu lẻ thì lần chép sau đặt lại
     if p.template == "THONG_SO":
         p.specs = confirmed(sheet)
     elif slot in EXTRA_KEY:
@@ -252,6 +253,8 @@ def _render(session: Session, p: MediaProject, actor: str) -> None:
     from .studio_auto import _try_render
     if p.template == "THONG_SO" and not p.specs:
         return
+    if p.set_slot == "04" and not any((p.layout or {}).get(k) for k in ("fit", "features", "notes")):
+        return  # ảnh 04 đang chờ Codex soạn chữ
     _try_render(session, p, actor)
 
 
@@ -292,7 +295,8 @@ def save_sheet(session: Session, user: User, sheet_id: int, form: dict) -> Produ
     cta = str(form.get("cta") or sheet.cta)
     sheet.rows, sheet.file_slug, sheet.cta = rows, slug, cta if cta in CTAS else "TU_VAN"
     _log(sheet, user.full_name, f"Sửa thông số ({sum(r['ok'] for r in rows)} dòng đã xác nhận)")
-    _refresh(session, user, sheet)
+    _refresh(session, user, sheet, tuple(SLOTS))  # lời mời trên nút đổi thì cả bộ đổi; phiếu lệch mẫu thì về đúng mẫu
+    _auto_choose(session, user, sheet)
     session.commit()
     return sheet
 
@@ -318,13 +322,112 @@ def _refresh(session: Session, user: User, sheet: ProductSheet, slots=("03",)) -
         if p.status not in EDITABLE:
             locked.append(slot)
             continue
-        before = (list(p.specs or []), p.cta, dict(p.layout or {}), p.photo1)
+        before = (p.template, list(p.specs or []), p.cta, dict(p.layout or {}), p.photo1)
         _sync(p, sheet)
-        if (list(p.specs or []), p.cta, dict(p.layout or {}), p.photo1) != before \
-                or not [a for a in p.assets if a.kind == "ANH"]:
+        if (p.template, list(p.specs or []), p.cta, dict(p.layout or {}), p.photo1) != before \
+                or (ready(sheet, slot) and not [a for a in p.assets if a.kind == "ANH"]):
             _back_to_draft(session, p, user.full_name, "Nội dung trong hồ sơ sản phẩm đổi")
             _render(session, p, user.full_name)
     return locked
+
+
+# ---------- Ảnh 04: Codex trên Z2 soạn chữ tư vấn chọn mua, người xem lại và duyệt ----------
+
+CHOOSE_TASK = "CHON_MUA"
+CHOOSE_KEYS = {"phu_hop": "fit", "dac_diem": "features", "luu_y": "notes"}
+
+
+class _Actor:
+    def __init__(self, name: str):
+        self.full_name = name
+
+
+def _has_choose(sheet: ProductSheet) -> bool:
+    return any(section(sheet, "04").get(k) for k in ("fit", "features", "notes"))
+
+
+def _queue_choose(session: Session, user, sheet: ProductSheet) -> MediaProject:
+    from .studio import EDITABLE
+    from .studio_auto import queue_ai
+    if not confirmed(sheet):
+        raise BusinessError("NO_SPECS", "Tick xác nhận ít nhất một thông số trước, Codex chỉ soạn từ thông số đã xác nhận.")
+    if not sheet.batch:
+        sheet.batch = f"BO-{datetime.now():%y%m%d}-{secrets.token_hex(2)}"
+    p = set_projects(session, sheet).get("04") or _new_slot(session, user, sheet, "04")
+    if p.status not in EDITABLE:
+        raise BusinessError("LOCKED", "Ảnh 04 đã duyệt. Mở phiếu bấm Làm lại rồi mới nhờ Codex soạn lại.")
+    queue_ai(p, CHOOSE_TASK)
+    return p
+
+
+def _auto_choose(session: Session, user: User, sheet: ProductSheet) -> None:
+    """Có thông số đã xác nhận mà ảnh 04 chưa có chữ: tự giao Codex soạn (một lần, không giao lặp)."""
+    if _has_choose(sheet) or not confirmed(sheet):
+        return
+    p = set_projects(session, sheet).get("04")
+    if p is not None and (p.ai_status or p.status != "DRAFT"):
+        return
+    _queue_choose(session, user, sheet)
+    _log(sheet, user.full_name, "Giao Codex (Z2) soạn chữ ảnh 04")
+
+
+def ask_choose(session: Session, user: User, sheet_id: int) -> ProductSheet:
+    sheet = get_sheet(session, user, sheet_id)
+    _queue_choose(session, user, sheet)
+    _log(sheet, user.full_name, "Nhờ Codex (Z2) soạn lại chữ ảnh 04")
+    session.commit()
+    return sheet
+
+
+def sheet_of(session: Session, p: MediaProject) -> ProductSheet | None:
+    if not p.batch:
+        return None
+    return session.scalar(select(ProductSheet).where(ProductSheet.client_id == p.client_id,
+                                                     ProductSheet.batch == p.batch))
+
+
+def choose_prompt(session: Session, p: MediaProject) -> str:
+    sheet = sheet_of(session, p)
+    if sheet is None:
+        raise BusinessError("NOT_FOUND", "Không thấy hồ sơ sản phẩm của phiếu này.")
+    specs = [f"- {r['label']}: {r['value']}" + (f" (nguồn: {r['source']})" if r.get("source") else "")
+             for r in sheet.rows or [] if r.get("ok") and r.get("value")]
+    return "\n".join([
+        f"Bạn soạn chữ cho ảnh \"Tư vấn chọn mua\" (ảnh 04 trong bộ 5 ảnh sản phẩm) của {sheet.client.name}.",
+        f"Sản phẩm: {sheet.title}." + (f" Trang sản phẩm: {sheet.url}" if sheet.url else ""),
+        "Thông số ĐÃ XÁC NHẬN (chỉ được dựa vào các dòng này):",
+        *specs,
+        "",
+        "Viết 3 khối, mỗi khối 2–4 dòng, mỗi dòng một ý ngắn dưới 60 ký tự, tiếng Việt có dấu, không chấm cuối câu:",
+        "- phu_hop: máy hợp với ai / nhu cầu nào (vd văn phòng nhỏ, in tài liệu đen trắng hằng ngày).",
+        "- dac_diem: điều người dùng thấy khi dùng, suy ra trực tiếp từ thông số.",
+        "- luu_y: điều nên biết trước khi mua (máy không làm được gì, cần mua riêng gì), chỉ khi thông số cho thấy.",
+        "Cấm: \"rẻ nhất\", \"tốt nhất\", \"tiết kiệm nhất\", \"bền nhất\", \"số 1\", \"hàng đầu\" và mọi so sánh nhất;"
+        " giá, ưu đãi, khuyến mãi, quà tặng, bảo hành, địa chỉ, phí giao hàng; số liệu, mã mực, số trang không có"
+        " trong thông số trên; nhắc hãng hoặc cửa hàng khác. Không chắc thì bỏ ý đó.",
+        'Trả về đúng một dòng JSON: {"phu_hop": ["..."], "dac_diem": ["..."], "luu_y": ["..."]}',
+    ])
+
+
+def apply_choose(session: Session, p: MediaProject, data: dict, actor: str) -> dict:
+    from .studio import EDITABLE
+    p.ai_task = p.ai_status = p.ai_error = ""
+    if p.status not in EDITABLE:
+        return {"ok": True, "bo_qua": "phiếu đã gửi duyệt"}
+    sheet = sheet_of(session, p)
+    if sheet is None:
+        raise BusinessError("NOT_FOUND", "không thấy hồ sơ sản phẩm")
+    new = {dst: _lines(data.get(src)) for src, dst in CHOOSE_KEYS.items()}
+    texts = [t for lines in new.values() for t in lines]
+    if not texts:
+        raise BusinessError("BAD_ANSWER", "không có dòng nào cho phu_hop / dac_diem / luu_y")
+    check_claims(*texts)
+    check_text(_Probe(sheet), *texts)
+    old = section(sheet, "04")
+    sheet.extra = {**(sheet.extra or {}), EXTRA_KEY["04"]: {**old, **new}}
+    _log(sheet, actor, "Soạn chữ ảnh 04 (chờ người xem lại và duyệt)")
+    _refresh(session, _Actor(actor), sheet, ("04",))
+    return {"ok": True}
 
 
 def _lines(value, limit: int = 90) -> list[str]:
@@ -416,6 +519,8 @@ def overview(session: Session, sheet: ProductSheet) -> list[dict]:
         note = ""
         if p is None:
             note = WAITING.get(slot, "Phiếu ảnh này đã bị xóa.")
+        elif a is None and p.ai_task == CHOOSE_TASK and p.ai_status != "FAILED":
+            note = "Codex trên Z2 đang soạn chữ, xong sẽ tự ghép."
         elif a is None:
             note = ("Tick xác nhận ít nhất một thông số để ghép ảnh."
                     if template == "THONG_SO" and not p.specs else "Chưa ghép được, mở phiếu để xem lý do.")
@@ -427,7 +532,7 @@ def overview(session: Session, sheet: ProductSheet) -> list[dict]:
 
 
 def ready_to_download(rows: list[dict]) -> tuple[bool, str]:
-    made = [r for r in rows if r["project"]]
+    made = [r for r in rows if r["project"] and (r["slot"] != "04" or r["asset"] or r["project"].layout)]
     if not made or any(r["asset"] is None for r in made):
         return False, "Còn ảnh chưa ghép xong."
     if any(r["project"].status != "DONE" for r in made):
