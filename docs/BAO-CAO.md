@@ -48,3 +48,7 @@ Khách đã nhập Search Console thì sáng Thứ 2 (cùng lúc n8n lập lịc
 - **Gần như không hiện**: bài app đăng hơn 30 ngày mà hiện dưới 10 lần.
 
 Bấm **Tạo bài cập nhật**: app lấy chữ bài cũ trên web, tạo một bài trong Lịch (ngày hôm nay) để máy viết lại theo gợi ý. Bài vẫn qua duyệt như thường; duyệt xong app **thay nội dung bài cũ** (giữ đường dẫn, không tạo bài mới). WordPress lưu bản cũ trong Bản sửa đổi (Revisions) nên khôi phục được. Trang không khớp bài/trang nào trong tab "Bài trên web" (trang chủ, danh mục, sản phẩm) thì sửa tay trong wp-admin. Bấm **Bỏ qua** thì gợi ý đó không nhắc lại.
+
+## Khách liên hệ từ web
+
+Báo cáo GA4 đếm thẳng các sự kiện `bam_goi`, `bam_zalo`, `gui_bao_gia`, `dat_hang_web` (và `generate_lead`, `purchase` nếu web khách có), so với tháng trước, kèm bảng trang nào ra nhiều lượt gọi/Zalo nhất. Không cần đánh dấu sự kiện chính trong GA4 mới có số. Web WordPress của Thành Đức gửi các sự kiện này qua plugin `thanhduc-tools` (xem `docs/do-goi-zalo.md` trong repo THANHDUC-WORDPRESS). Web khách khác cần gắn sự kiện cùng tên.

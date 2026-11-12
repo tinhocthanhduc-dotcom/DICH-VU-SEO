@@ -72,7 +72,19 @@ so với {{ d.prev_range[0] | dmy }} – {{ d.prev_range[1] | dmy }}. Lấy lúc
     <div><b>{{ a.cur.organic | n }}</b><span>lượt từ Google tìm kiếm</span>{{ delta(a.cur.organic, a.prev.organic) }}</div>
     <div><b>{{ a.cur.key_events | n }}</b><span>lượt liên hệ / chuyển đổi</span>{{ delta(a.cur.key_events, a.prev.key_events) }}</div>
   </div>
-  {% if a.events %}
+  {% set ct = a.contacts or {} %}
+  {% if ct.events %}
+  <h3>Khách liên hệ từ web</h3>
+  <div class="stats">
+    {% for e in ct.events %}<div><b>{{ e.count | n }}</b><span>{{ e.label }}</span>{{ delta(e.count, e.prev) }}</div>{% endfor %}
+  </div>
+  {% if ct.pages %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Trang khách bấm liên hệ</th><th class="num">Gọi</th><th class="num">Zalo</th><th class="num">Khác</th></tr></thead>
+    <tbody>{% for p in ct.pages %}<tr><td class="break">{{ p.page }}</td><td class="num">{{ p.bam_goi | n }}</td><td class="num">{{ p.bam_zalo | n }}</td><td class="num">{{ p.khac | n }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+  {% elif a.events %}
   <h3>Khách liên hệ bằng cách nào</h3>
   <ul>{% for e in a.events %}<li>{{ e.name }}: <b>{{ e.count | n }}</b></li>{% endfor %}</ul>
   {% endif %}
