@@ -30,10 +30,17 @@ def _detail(request, session, user, client_id, wp_id, http_status=200, **extra):
     client, _ = product_post.products(session, user, client_id)
     w = product_post.product_of(session, client.id, wp_id)
     found = product_post.check(session, client, w)
+    targets = [(f"product:{w.wp_id}", "Chính trang sản phẩm này (app chỉ soạn đề xuất, không ghi đè)")]
+    by_link = {x.link: x for x in web_index.items(session, user, client.id)[1] if x.kind in product_post.UPDATABLE}
+    for r in found.items:
+        if r.kind in ("OTHER_PURPOSE", "NEAR", "SAME"):
+            o = by_link.get(r.link)
+            if o is not None:
+                targets.append((f"{o.kind}:{o.wp_id}", f"{r.title} ({r.label.lower()}; duyệt xong thay đúng bài này)"))
     return render(request, "product_post.jinja", user, http_status=http_status, client=client, w=w, found=found,
                   model=product_post.primary_model(w.title), maker=product_post.maker_of(w.title),
                   channels={k: CHANNELS[k] for k in product_post.SOCIAL}, today=product_post.today(),
-                  has_conn=session.get(WebConnection, client.id) is not None, **extra)
+                  has_conn=session.get(WebConnection, client.id) is not None, targets=targets, **extra)
 
 
 @router.get("/khach-hang/{client_id}/gioi-thieu/{wp_id}", response_class=HTMLResponse)
@@ -55,6 +62,36 @@ async def product_create(request: Request, client_id: int, wp_id: int, user: Use
         session.rollback()
         return _detail(request, session, user, client_id, wp_id, http_status=400, error=e.message, form=form)
     return _back(f"/bai/{item.id}")
+
+
+@router.post("/khach-hang/{client_id}/gioi-thieu/{wp_id}/cap-nhat")
+async def product_propose_update(request: Request, client_id: int, wp_id: int, user: User = Depends(web_user),
+                                 session: Session = Depends(get_session)):
+    form = await form_data(request)
+    try:
+        item = product_post.propose_update(session, user, client_id, wp_id, form.get("target", ""), form.get("note", ""),
+                                           form.get("planned_date", ""))
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _detail(request, session, user, client_id, wp_id, http_status=400, error=e.message, form_b=form)
+    return _back(f"/bai/{item.id}")
+
+
+@router.post("/bai/{item_id}/theo-san-pham-moi")
+async def product_refresh(request: Request, item_id: int, user: User = Depends(web_user),
+                          session: Session = Depends(get_session)):
+    await form_data(request)
+    try:
+        product_post.refresh_from_web(session, user, item_id)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        from .content_views import _item_page
+        return _item_page(request, session, user, item_id, http_status=400, error=e.message)
+    return _back(f"/bai/{item_id}#san-pham")
 
 
 @router.post("/khach-hang/{client_id}/gioi-thieu/lay-ve")

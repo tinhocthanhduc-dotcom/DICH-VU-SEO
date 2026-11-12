@@ -57,9 +57,20 @@
           Ảnh lấy ảnh sản phẩm trên web, ghép mẫu Thông số (logo, web, hotline theo hồ sơ thương hiệu).</p>
       </form>
     </div>
-    <div class="pp-option off">
+    <div class="pp-option">
       <h3>B. Đề xuất cập nhật trang cũ</h3>
-      <p class="muted">Chưa làm (đợt sau): bản đề xuất gắn với trang sản phẩm, xem thay đổi trước khi duyệt.</p>
+      <p class="muted">Soạn bản cập nhật gắn với trang cũ. Nội dung đang công khai giữ nguyên tới khi bản mới được duyệt;
+        người duyệt xem phần thay đổi so với bản cũ.</p>
+      {% set g = form_b or {} %}
+      <form method="post" action="/khach-hang/{{ client.id }}/gioi-thieu/{{ w.wp_id }}/cap-nhat">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>Trang cần cập nhật <select name="target">{% for v, t in targets %}<option value="{{ v }}" {% if g.target == v %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+        <label>Cần cập nhật gì <textarea name="note" rows="2" placeholder="Ví dụ: bổ sung thông số in 2 mặt, sửa đoạn giới thiệu đã cũ">{{ g.note or '' }}</textarea></label>
+        <label>Ngày dự kiến <input type="date" name="planned_date" value="{{ g.planned_date or '' }}"></label>
+        <button class="secondary-btn">Tạo bản đề xuất</button>
+      </form>
+      <p class="muted small">Trang sản phẩm WooCommerce: app chưa ghi được lên web nên chỉ soạn đề xuất, duyệt xong anh chép vào wp-admin.
+        Bài viết / trang: duyệt xong app thay đúng bài cũ (giữ đường dẫn, có Hoàn tác).</p>
     </div>
     <div class="pp-option off">
       <h3>C. Viết chủ đề khác</h3>

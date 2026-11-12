@@ -1,8 +1,10 @@
 """Bài giới thiệu sản phẩm (Đợt 1): chọn sản phẩm trên web → kiểm tra nội dung đã có → bài Facebook / Zalo + ảnh
 mẫu Thông số từ cùng dữ liệu, dẫn link về trang sản phẩm cũ → duyệt → lịch. Không tạo bài web, không tự đăng."""
 import io
+import json
 from datetime import datetime, timezone
 
+import httpx
 import pytest
 from PIL import Image
 
@@ -12,6 +14,7 @@ from app.errors import BusinessError
 from app.models import ContentItem, WebItem
 
 URL = "https://thanhduc.vn/san-pham/may-in-hp-m42625dn/"
+REAL_WP = content.wordpress_for
 
 
 @pytest.fixture
@@ -285,3 +288,97 @@ def test_lay_san_pham_tu_web_luu_sku_va_thong_so():
                                  "description": "<p>Tốc độ in: 25 trang/phút</p>", "images": []})
     assert row["sku"] == "TD-M42625DN"
     assert row["specs"] == [["A3", "Khổ giấy"], ["25 trang/phút", "Tốc độ in"]]
+
+
+# ---------- Đợt 2: đề xuất cập nhật trang cũ ----------
+
+OLD_HTML = "<p>Máy in HP M42625dn khổ A3.</p><p>In nhanh cho văn phòng.</p>"
+
+
+def _ok_body(db, owner, item, body):
+    content.set_body(db, owner, item.id, title=item.title, body=body)
+    product_post.save_specs(db, owner, item.id, product_post.specs_form(item), True)
+
+
+def test_de_xuat_cap_nhat_trang_san_pham_khong_ghi_de(db, owner, td, m42):
+    m42.content = OLD_HTML
+    db.commit()
+    item = product_post.propose_update(db, owner, td.id, m42.wp_id, f"product:{m42.wp_id}", "Bổ sung in 2 mặt")
+    assert item.purpose == "CAP_NHAT" and item.channel == "WEB" and item.update_ref == ""
+    assert product_post.is_proposal_only(item) and item.target_url == URL
+    assert "MÔ TẢ ĐANG CÓ TRÊN WEB" in content.build_prompt(item) and "In nhanh cho văn phòng." in content.build_prompt(item)
+    _ok_body(db, owner, item, "Máy in HP M42625dn khổ A3.\n\nIn 2 mặt tự động, in nhanh cho văn phòng.")
+    rows = product_post.changes(item)
+    assert ("del", "In nhanh cho văn phòng.") in rows and ("add", "In 2 mặt tự động, in nhanh cho văn phòng.") in rows
+    assert ("same", "Máy in HP M42625dn khổ A3.") in rows
+    # Duyệt: FakeWP báo lỗi nếu app gọi web, nên duyệt xong mà không lỗi là không ghi đè trang sản phẩm
+    content.approve_and_publish(db, owner, item.id)
+    assert item.status == "APPROVED" and item.wp_post_id is None
+    with pytest.raises(BusinessError) as e:
+        content.push_to_web(db, owner, item.id)
+    assert e.value.code == "PROPOSAL_ONLY"
+    db.rollback()
+    with pytest.raises(BusinessError) as e:   # đề xuất thứ hai cho cùng trang khi bản trước chưa xong
+        product_post.propose_update(db, owner, td.id, m42.wp_id, f"product:{m42.wp_id}", "Sửa thêm")
+    assert e.value.code == "SAME_PURPOSE"
+
+
+def test_de_xuat_cap_nhat_bai_viet_dung_id_cu_sau_khi_duyet(db, owner, td, m42, monkeypatch):
+    monkeypatch.setattr("app.content.wordpress_for", REAL_WP)
+    post = _post(db, td, 77, "HP M42625dn phù hợp văn phòng nào?", "hp-m42625dn-phu-hop")
+    post.content = OLD_HTML
+    db.commit()
+    item = product_post.propose_update(db, owner, td.id, m42.wp_id, "post:77", "Thêm phần in 2 mặt")
+    assert item.update_ref == "post:77" and item.purpose == "CAP_NHAT" and item.product_ref == "product:501"
+    _ok_body(db, owner, item, "## HP M42625dn\n\nBản mới có phần in 2 mặt.")
+    log = []
+
+    def handler(req):
+        log.append((req.method, req.url.path))
+        if req.method == "GET":
+            return httpx.Response(200, json={"id": 77, "title": {"raw": post.title}, "content": {"raw": OLD_HTML},
+                                             "excerpt": {"raw": ""}, "featured_media": 0, "status": "publish"})
+        return httpx.Response(200, json={"id": 77, "status": "publish", "link": post.link, "meta": {}})
+    content.team_approve(db, owner, item.id)
+    assert log == []                               # mới duyệt nhóm: bài công khai chưa bị đụng
+    content.approve_on_behalf(db, owner, item.id, "")
+    content.push_to_web(db, owner, item.id, http=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert ("POST", "/wp-json/wp/v2/posts/77") in log
+    assert not any(m == "POST" and p == "/wp-json/wp/v2/posts" for m, p in log)   # không tạo bài mới
+    assert item.update_backup["content"] == OLD_HTML and item.status == "PUBLISHED"
+
+
+def test_ban_nhap_cu_khi_san_pham_doi_va_cap_nhat_chu_dong(db, owner, td, m42):
+    item = product_post.start(db, owner, td.id, m42.wp_id, "FACEBOOK")
+    _ok_body(db, owner, item, f"Máy in A3.\n\n{URL}")
+    content.team_approve(db, owner, item.id)
+    m42.specs = [["A3", "Khổ giấy"], ["30 trang/phút", "Tốc độ in"]]
+    db.commit()
+    found = product_post.check(db, td, m42)
+    assert any("bản nháp có thể đã cũ" in r.reason for r in found.items)
+    assert item.status == "TEAM_OK" and item.specs_checked          # không tự sửa
+    product_post.refresh_from_web(db, owner, item.id)
+    assert item.specs[1] == ["30 trang/phút", "Tốc độ in"] and not item.specs_checked and item.status == "DRAFT"
+    assert product_post.stale(db, item) is None
+    # Bài đã duyệt giữ nguyên bản đã duyệt
+    _ok_body(db, owner, item, f"Máy in A3.\n\n{URL}")
+    content.approve_and_publish(db, owner, item.id)
+    m42.specs = [["A4", "Khổ giấy"]]
+    db.commit()
+    with pytest.raises(BusinessError) as e:
+        product_post.refresh_from_web(db, owner, item.id)
+    assert e.value.code == "LOCKED"
+
+
+def test_trang_de_xuat_cap_nhat(db, owner, td, m42, browser):
+    _post(db, td, 77, "HP M42625dn phù hợp văn phòng nào?", "hp-m42625dn-phu-hop")
+    browser.login("tuan")
+    page = browser.get(f"/khach-hang/{td.id}/gioi-thieu/{m42.wp_id}").text
+    assert 'value="product:501"' in page and 'value="post:77"' in page
+    r = browser.submit(f"/khach-hang/{td.id}/gioi-thieu/{m42.wp_id}/cap-nhat", {"target": "product:501", "note": ""},
+                       page=f"/khach-hang/{td.id}/gioi-thieu")
+    assert r.status_code == 400 and "cần cập nhật gì" in r.text
+    r = browser.submit(f"/khach-hang/{td.id}/gioi-thieu/{m42.wp_id}/cap-nhat",
+                       {"target": "product:501", "note": "Thêm in 2 mặt"}, page=f"/khach-hang/{td.id}/gioi-thieu")
+    assert r.status_code == 303
+    assert "bản đề xuất cập nhật trang sản phẩm" in browser.get(r.headers["location"]).text

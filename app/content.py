@@ -562,7 +562,7 @@ PUBLISH_FAILED = "Đăng lên web không được"
 
 def publish_blockers(session: Session, item: ContentItem) -> list[tuple[str, str]]:
     """Vì sao bài web chưa lên web được (hoặc sắp không lên được): [(câu, link sửa)]. Rỗng là không vướng gì."""
-    if item.channel != "WEB" or item.status == "PUBLISHED":
+    if item.channel != "WEB" or item.status == "PUBLISHED" or (item.purpose == "CAP_NHAT" and not item.update_ref):
         return []
     ready = item.status in ("APPROVED", "ON_WEB_DRAFT") or (item.status == "DRAFT" and item.client.package == "NOI_BO")
     if not ready:
@@ -587,6 +587,9 @@ def push_to_web(session: Session, user: User, item_id: int, http=None) -> Conten
     _need(item, "APPROVED", "ON_WEB_DRAFT")
     if item.channel != "WEB":
         raise BusinessError("NOT_WEB", "Chỉ bài web mới đưa lên WordPress. Bài mạng xã hội chép tay rồi bấm \"Đã đăng\".")
+    if item.purpose == "CAP_NHAT" and not item.update_ref:
+        raise BusinessError("PROPOSAL_ONLY", "Đây là bản đề xuất cập nhật trang sản phẩm: app không ghi đè trang sản phẩm. "
+                                             "Chép nội dung vào trang sản phẩm trong wp-admin rồi bấm \"Đánh dấu đã đăng\".")
     try:
         wp = wordpress_for(session, item.client_id, http)
         from .inline_images import featured_media, web_html
@@ -659,6 +662,8 @@ def publish_when(item: ContentItem, has_web: bool) -> str:
     """Câu báo bấm duyệt thì bài lên web lúc nào, hiện cạnh nút."""
     if item.channel != "WEB" or not has_web:
         return "bài chuyển sang Đã duyệt, anh chép bài đăng tay."
+    if item.purpose == "CAP_NHAT" and not item.update_ref:
+        return "bản đề xuất chuyển sang Đã duyệt; app không ghi đè trang sản phẩm, anh chép vào wp-admin."
     if item.update_ref:
         return "bản này thay ngay nội dung bài cũ trên web (giữ đường dẫn; bản cũ vẫn khôi phục được trong wp-admin)."
     if item.planned_date and item.planned_date > today_vn():
@@ -683,7 +688,8 @@ def approve_and_publish(session: Session, user: User, item_id: int, http=None) -
     from .studio import from_content
     from_content(session, item)
     session.commit()
-    if item.channel == "WEB" and session.get(WebConnection, item.client_id) is not None:
+    if item.channel == "WEB" and session.get(WebConnection, item.client_id) is not None \
+            and not (item.purpose == "CAP_NHAT" and not item.update_ref):
         return push_to_web(session, user, item.id, http)
     return item
 
