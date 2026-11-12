@@ -31,6 +31,7 @@ from .models import CHANNELS, CONTENT_STATUSES, WEB_KINDS, Client, ContentItem, 
 
 PURPOSES = {
     "QUANG_BA": "Quảng bá trang sản phẩm đang có (Facebook / Zalo)",
+    "CAP_NHAT": "Đề xuất cập nhật trang cũ",
 }
 SOCIAL = ("FACEBOOK", "ZALO")
 OPEN = ("IDEA", "DRAFT", "TEAM_OK", "CLIENT_REVIEW", "CHANGES", "APPROVED", "ON_WEB_DRAFT")  # chưa đăng
@@ -267,6 +268,9 @@ def check(session: Session, client: Client, w: WebItem, purpose: str = "QUANG_BA
             kind = "SAME_PURPOSE" if same else "OTHER_PURPOSE"
             why = (f"Bài {CHANNELS[it.channel]} cùng sản phẩm, cùng mục đích, chưa đăng" if same else
                    f"Gắn cùng sản phẩm; {PURPOSES.get(it.purpose, 'mục đích khác').lower()} · {CHANNELS[it.channel]}")
+            fp = (it.product_data or {}).get("fp")
+            if fp and fp != fingerprint(w) and it.status in OPEN:
+                why += " · dữ liệu sản phẩm trên web đã đổi sau khi tạo bài, bản nháp có thể đã cũ"
             out.append(Related(kind, it.title, link, where, status, why, when))
             continue
         codes = model_codes(it.title)
@@ -369,17 +373,24 @@ def prompt_lines(item: ContentItem) -> list[str]:
         lines += [f"  + {lb}: {v}" if lb else f"  + {v}" for v, lb in item.specs]
     else:
         lines.append("- Thông số: chưa có, KHÔNG tự nêu thông số nào.")
-    lines += [f"- Trang sản phẩm trên web: {item.target_url}",
-              "- Mục đích: giới thiệu sản phẩm, mời khách bấm xem chi tiết ở trang sản phẩm trên.",
+    page = d.get("url") or item.target_url
+    lines += [f"- Trang sản phẩm trên web: {page}",
               "- Chỉ nêu thông số có trong danh sách. KHÔNG tự thêm giá, bảo hành, khuyến mãi, tính năng không có trong "
-              "danh sách hay phần thương hiệu.",
-              f"- Cuối bài ghi link trang sản phẩm đúng như trên: {item.target_url}"]
+              "danh sách hay phần thương hiệu."]
+    if item.purpose == "CAP_NHAT":
+        lines.append("- Mục đích: bản cập nhật trang cũ; chỉ sửa / bổ sung đúng phần được yêu cầu, giữ ý đúng của bản cũ.")
+        if is_proposal_only(item):
+            lines += ["", "ĐÂY LÀ BẢN ĐỀ XUẤT CẬP NHẬT MÔ TẢ TRANG SẢN PHẨM (người duyệt sẽ chép vào trang sản phẩm):",
+                      "MÔ TẢ ĐANG CÓ TRÊN WEB:", item.update_source or "(trang sản phẩm chưa có mô tả)", ""]
+    else:
+        lines += ["- Mục đích: giới thiệu sản phẩm, mời khách bấm xem chi tiết ở trang sản phẩm trên.",
+                  f"- Cuối bài ghi link trang sản phẩm đúng như trên: {item.target_url}"]
     return lines
 
 
 def ensure_link(item: ContentItem) -> None:
-    """Máy viết quên link trang sản phẩm thì thêm một dòng cuối bài."""
-    if item.target_url and item.body and item.target_url.rstrip("/") not in item.body:
+    """Máy viết quên link trang sản phẩm thì thêm một dòng cuối bài (bài cập nhật trang cũ thì không)."""
+    if item.purpose != "CAP_NHAT" and item.target_url and item.body and item.target_url.rstrip("/") not in item.body:
         item.body = item.body.rstrip() + f"\n\n👉 Xem chi tiết: {item.target_url}"
 
 
@@ -407,11 +418,11 @@ def blockers(item: ContentItem) -> list[str]:
     out = []
     if not item.body:
         out.append("Chưa có nội dung bài (máy đang viết hoặc chưa bấm Viết bài).")
-    if not item.images:
+    if item.purpose == "QUANG_BA" and not item.images:
         out.append("Chưa có ảnh đăng kèm (tạo ảnh mẫu Thông số ở mục Ảnh đăng kèm).")
     if not item.specs_checked:
         out.append("Chưa đánh dấu \"Đã kiểm thông số\" ở mục Sản phẩm.")
-    if item.body and item.target_url and item.target_url.rstrip("/") not in item.body:
+    if item.purpose != "CAP_NHAT" and item.body and item.target_url and item.target_url.rstrip("/") not in item.body:
         out.append(f"Bài chưa có link về trang sản phẩm ({item.target_url}).")
     bad = wrong_models(item)
     if bad:
@@ -464,3 +475,129 @@ def stale(session: Session, item: ContentItem) -> WebItem | None:
 
 def today() -> date:
     return datetime.now(_VN).date()
+
+
+# ---------- Đợt 2: đề xuất cập nhật trang cũ, so sánh thay đổi, bản nháp đã cũ ----------
+
+UPDATABLE = ("post", "page")   # app thay được nội dung qua WordPress (dùng đúng ID bài cũ)
+
+
+def is_proposal_only(item: ContentItem) -> bool:
+    """Đề xuất cập nhật trang sản phẩm WooCommerce: app chưa ghi được lên web, người duyệt chép tay trong wp-admin."""
+    return item.purpose == "CAP_NHAT" and not item.update_ref
+
+
+def _web_item(session: Session, client_id: int, kind: str, wp_id: int) -> WebItem:
+    w = session.scalar(select(WebItem).where(WebItem.client_id == client_id, WebItem.kind == kind,
+                                             WebItem.wp_id == wp_id))
+    if w is None:
+        raise BusinessError("NOT_FOUND", "Không thấy bài này trong dữ liệu lấy từ web.", status=404)
+    return w
+
+
+def propose_update(session: Session, user: User, client_id: int, wp_id: int, target: str, note: str,
+                   planned_date: str = "") -> ContentItem:
+    """Bản đề xuất cập nhật một trang cũ của sản phẩm. `target`: "product:<id>" (chính trang sản phẩm) hoặc
+    "post:<id>" / "page:<id>" (bài cùng sản phẩm). Nội dung đang công khai giữ nguyên tới khi bản cập nhật được duyệt;
+    bài viết / trang thì duyệt xong mới thay đúng ID bài cũ (có Hoàn tác), trang sản phẩm thì app chỉ soạn đề xuất."""
+    from . import content as content_svc
+    from .content_plan import _source, create_update_from_web, SOURCE_CHARS
+    client = get_client(session, user, client_id)
+    note = " ".join((note or "").split())
+    if not note:
+        raise BusinessError("NOTE_REQUIRED", "Ghi rõ trang cũ cần cập nhật gì (vd. thêm thông số, sửa đoạn lỗi thời).")
+    w = product_of(session, client.id, int(wp_id))
+    kind, _, tid = (target or "").partition(":")
+    if kind not in ("product", *UPDATABLE) or not tid.isdigit():
+        raise BusinessError("BAD_TARGET", "Chọn trang cần cập nhật.")
+    t = w if kind == "product" and int(tid) == w.wp_id else _web_item(session, client.id, kind, int(tid))
+    if kind == "product" and t is not w:
+        raise BusinessError("BAD_TARGET", "Chỉ đề xuất cập nhật trang của chính sản phẩm này.")
+    ref = f"{kind}:{t.wp_id}"
+    busy = session.scalars(select(ContentItem).where(ContentItem.client_id == client.id, ContentItem.status.in_(OPEN),
+                                                     ContentItem.purpose == "CAP_NHAT")).all()
+    for it in busy:
+        if (it.update_ref == ref) or (kind == "product" and not it.update_ref and it.product_ref == f"product:{w.wp_id}"):
+            raise BusinessError("SAME_PURPOSE", f"Đã có bản đề xuất cập nhật trang này chưa xong: \"{it.title}\". "
+                                                "Mở bài đó để sửa tiếp.")
+    data = snapshot(w)
+    maker = maker_of(w.title)
+    if kind in UPDATABLE:
+        item = create_update_from_web(session, user, client, t, reason=f"Cập nhật theo sản phẩm {w.title}: {note}",
+                                      planned=content_svc._parse_date(planned_date))
+    else:
+        item = ContentItem(client_id=client.id, title=w.title[:300], channel="WEB",
+                           planned_date=content_svc._parse_date(planned_date),
+                           request_note=f"Đề xuất cập nhật mô tả trang sản phẩm: {note}. Trang cũ: {w.link}",
+                           update_source=_source(w.content)[:SOURCE_CHARS])
+        session.add(item)
+        content_svc._event(item, user.full_name, "Tạo bản đề xuất cập nhật trang sản phẩm",
+                           "App không ghi đè trang sản phẩm: duyệt xong chép nội dung vào wp-admin.")
+        if client.auto_write:
+            from .models import WRITERS
+            item.ai_status, item.ai_changed_at = "QUEUED", func.now()
+            content_svc._event(item, user.full_name, f"Tự gửi {WRITERS[client.ai_writer]} viết")
+    item.purpose, item.product_ref, item.target_url = "CAP_NHAT", f"product:{w.wp_id}", t.link
+    item.product_data, item.maker = data, maker
+    item.specs = tidy_specs(list(w.specs or []), w.title, maker)
+    audit.log(session, user.id, "content.product_update", client.id, content_id=item.id, target=ref)
+    session.commit()
+    return item
+
+
+def changes(item: ContentItem, context: int = 1) -> list[tuple[str, str]]:
+    """So bài cũ (chữ lấy về lúc tạo) với bản mới, theo từng dòng: [("add"|"del"|"same"|"gap", chữ)]."""
+    import difflib
+    from . import markdown
+    if not item.update_source or not item.body:
+        return []
+    old = [ln.strip() for ln in item.update_source.splitlines() if ln.strip()]
+    new = [ln.strip() for ln in markdown.to_text(item.body).splitlines() if ln.strip()]
+    rows: list[tuple[str, str]] = []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        if op == "equal":
+            same = old[i1:i2]
+            if len(same) > 2 * context + 1:
+                rows += [("same", x) for x in same[:context]]
+                rows.append(("gap", f"… {len(same) - 2 * context} dòng giữ nguyên …"))
+                rows += [("same", x) for x in same[-context:]] if context else []
+            else:
+                rows += [("same", x) for x in same]
+            continue
+        rows += [("del", x) for x in old[i1:i2]]
+        rows += [("add", x) for x in new[j1:j2]]
+    return rows
+
+
+def refresh_from_web(session: Session, user: User, item_id: int, http=None) -> ContentItem:
+    """Người dùng chủ động cập nhật bản nháp theo dữ liệu sản phẩm mới trên web: thông số, ảnh mẫu Thông số.
+    Phải tick lại "Đã kiểm thông số"; bài đã qua nhóm duyệt thì về nháp. Không đụng bài đã duyệt / đã đăng."""
+    from . import content as content_svc
+    from .images import _back_to_draft, rerender_specs, save_photo
+    item = content_svc.get_item(session, user, item_id)
+    if item.status not in content_svc.EDITABLE:
+        raise BusinessError("LOCKED", "Bài đã duyệt hoặc đã đăng: giữ nguyên bản đó. Muốn đổi thì bấm \"Đưa về nháp\".")
+    w = stale(session, item)
+    if w is None:
+        raise BusinessError("NOT_STALE", "Dữ liệu sản phẩm trên web chưa đổi so với lúc tạo bài.")
+    old = dict(item.product_data or {})
+    data = snapshot(w)
+    data["photo"] = old.get("photo", "")
+    if w.featured_image and w.featured_image != old.get("image"):
+        try:
+            data["photo"] = save_photo(item.client_id, content_svc.wordpress_for(session, item.client_id, http)
+                                       .fetch_image(w.featured_image), "ảnh sản phẩm")
+            for im in item.images:
+                if im.template == "THONG_SO" and im.photo1 == old.get("photo"):
+                    im.photo1 = data["photo"]
+        except BusinessError as e:
+            content_svc._event(item, user.full_name, "Không tải được ảnh sản phẩm mới", e.message)
+    item.product_data = data
+    item.maker = maker_of(w.title)
+    item.specs = tidy_specs(list(w.specs or []), w.title, item.maker)
+    item.specs_checked = False
+    n = rerender_specs(item, user.full_name)
+    _back_to_draft(item, user.full_name, "Cập nhật theo dữ liệu sản phẩm mới trên web"
+                   + (f", ghép lại {n} ảnh" if n else "") + "; cần kiểm lại thông số")
+    session.commit()
+    return item

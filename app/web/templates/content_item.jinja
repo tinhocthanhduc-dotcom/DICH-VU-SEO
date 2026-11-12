@@ -36,7 +36,11 @@
     Trang đích: <a href="{{ item.target_url }}" target="_blank" rel="noopener">{{ item.target_url }}</a>
     · <a href="/khach-hang/{{ item.client_id }}/gioi-thieu/{{ d.wp_id }}">Xem kiểm tra nội dung đã có</a></p>
   {% if not product.web %}<p class="warn">Không còn thấy sản phẩm này trong dữ liệu web (đã xóa hoặc chưa lấy lại). Kiểm tra trang đích trước khi đăng.</p>
-  {% elif product.stale %}<p class="warn">Sản phẩm trên web đã đổi sau khi tạo bài (tên, mã, ảnh hoặc thông số). Bài và ảnh không tự đổi; xem lại thông số bên dưới nếu cần.</p>{% endif %}
+  {% elif product.stale %}<div class="warn-box card"><p class="warn">Sản phẩm trên web đã đổi sau khi tạo bài (tên, mã, ảnh hoặc thông số). Bản nháp này có thể đã cũ. Bài và ảnh không tự đổi, không tự đăng lại.</p>
+    {% if editable %}<form method="post" action="/bai/{{ item.id }}/theo-san-pham-moi"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">Cập nhật thông số và ảnh theo dữ liệu mới</button>
+      <span class="muted">Phải kiểm lại thông số; bài đã qua nhóm duyệt thì phải duyệt lại.</span></form>
+    {% else %}<p class="muted">Bài đã duyệt / đã đăng giữ nguyên. Muốn làm theo dữ liệu mới thì bấm "Đưa về nháp để sửa".</p>{% endif %}</div>{% endif %}
+  {% if item.purpose == 'CAP_NHAT' and not item.update_ref %}<p class="card muted">Đây là <b>bản đề xuất cập nhật trang sản phẩm</b>. App không ghi đè trang sản phẩm trên web: duyệt xong anh chép nội dung vào trang sản phẩm trong wp-admin rồi bấm "Đánh dấu đã đăng".</p>{% endif %}
   {% if product.found and not product.found.data_ok %}<p class="warn">{{ product.found.note }}</p>{% endif %}
   {% if product.found and product.found.same_purpose %}<p class="warn">Có bài khác cùng sản phẩm, cùng mục đích chưa đăng:
     {% for r in product.found.same_purpose %}<a href="{{ r.link }}">{{ r.title }}</a> ({{ r.status }}{% if r.when %}, {{ r.when }}{% endif %}){{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
@@ -103,7 +107,9 @@
   {% elif item.status in ('APPROVED', 'ON_WEB_DRAFT') %}
     {% if item.channel == 'WEB' %}
       {% if item.status == 'ON_WEB_DRAFT' and item.wp_edit_link %}<p>Bài đã nằm trên web, {% if item.planned_date and item.planned_date > today %}hẹn tự đăng lúc 8:00 ngày {{ item.planned_date.strftime('%d/%m/%Y') }}{% else %}chưa đăng công khai{% endif %}: <a href="{{ item.wp_edit_link }}" target="_blank" rel="noopener">mở trong wp-admin</a>.</p>{% endif %}
-      {% if has_web %}
+      {% if item.purpose == 'CAP_NHAT' and not item.update_ref %}
+      <p>Chép nội dung ở mục Xem trước vào trang sản phẩm trong wp-admin: <a href="{{ item.target_url }}" target="_blank" rel="noopener">{{ item.target_url }}</a>. App không tự ghi đè.</p>
+      {% elif has_web %}
       <form method="post" action="/bai/{{ item.id }}/len-web"><input type="hidden" name="csrf" value="{{ csrf }}"><button>{{ 'Đăng lại lên web' if item.wp_post_id else 'Đăng lên web' }}</button></form>
       <p class="muted">{{ publish_when | capitalize }}</p>
       {% else %}<p class="muted">Chưa có kết nối web. <a href="/khach-hang/{{ item.client_id }}/ket-noi">Nhập kết nối</a> hoặc chép bài đăng tay.</p>{% endif %}
@@ -136,6 +142,14 @@
     <table class="score-detail"><tbody>{% for c in draft_score[1] %}<tr class="{{ 'ok' if c.got >= c.max else 'warn' }}"><td class="muted">{{ c.group }}</td><td>{{ c.name }}</td><td class="num">{{ '%g' % c.got }}/{{ c.max }}</td><td>{{ c.note }}</td></tr>{% endfor %}</tbody></table>
   </details>{% endif %}
   <ul class="plain checks">{% for level, text in checks %}<li class="{{ level }}">{{ '✓' if level == 'ok' else '!' }} {{ text }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+{% if diff %}
+<section class="card" id="thay-doi">
+  <h2>Thay đổi so với bản đang trên web</h2>
+  <p class="muted">So chữ bản cũ (lấy lúc tạo bài) với bản mới. <span class="diff-add">Xanh</span> là thêm, <span class="diff-del">đỏ gạch</span> là bỏ.</p>
+  <div class="diff">{% for op, text in diff %}<div class="diff-{{ op }}">{{ '+ ' if op == 'add' else '− ' if op == 'del' else '' }}{{ text }}</div>{% endfor %}</div>
 </section>
 {% endif %}
 

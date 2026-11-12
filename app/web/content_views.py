@@ -175,6 +175,13 @@ def _product_ctx(session, item):
             "specs_text": product_post.specs_form(item)}
 
 
+def _diff(item):
+    if not (item.update_ref or item.purpose == "CAP_NHAT"):
+        return []
+    from .. import product_post
+    return product_post.changes(item)
+
+
 def _item_page(request, session, user, item_id, **extra):
     item = content_svc.get_item(session, user, item_id)
     base = str(request.base_url).rstrip("/")
@@ -188,7 +195,7 @@ def _item_page(request, session, user, item_id, **extra):
                   editable=item.status in content_svc.EDITABLE, worker_seen=content_svc.worker_seen(session, content_svc.writer_of(item)),
                   matches=[] if item.product_ref else web_index.similar(session, item.client_id, item.title,
                                                                         exclude_item_id=item.id),
-                  product=_product_ctx(session, item),
+                  product=_product_ctx(session, item), diff=_diff(item),
                   inline=inline_images.panel(session, item),
                   keywords=keyword_svc.choices(session, item.client_id, item.keyword_id),
                   now=datetime.now(timezone.utc), **extra)
