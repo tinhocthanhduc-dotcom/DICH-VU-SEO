@@ -63,3 +63,18 @@ Tab **Kế hoạch** của mỗi khách:
 - Mô tả Google và từ khóa chính được ghi thẳng vào Yoast (thanhduc.vn cần plugin thanhduc-tools từ 1.8.5.3). Web chưa
   cho ghi thì lịch sử bài có dòng "Web chưa cho ghi mô tả Google vào Yoast", mô tả vẫn nằm ở Tóm tắt.
 - Migration 0026 (`content_items.update_backup`).
+
+# Tự tạo liên kết nội bộ
+
+Trang **Bài trên web → Liên kết nội bộ**, khối "Đề xuất chèn link":
+
+- Máy tìm trong bài viết cũ một cụm chữ **đang có sẵn** nói đúng chủ đề bài khác (từ khóa chính, từ khóa Google cho bài
+  đó hiện, phần đầu tiêu đề) mà bài cũ chưa link tới. Không viết thêm chữ; bỏ qua chữ trong tiêu đề mục và trong link có sẵn.
+- Bài mồ côi, bài ít bài trỏ tới (gồm bài mới đăng) được ưu tiên. Mỗi bài đích tối đa 3 đề xuất, mỗi bài nguồn tối đa
+  3 link mới. Đề xuất tự tìm lại sau mỗi lần "Lấy bài từ web"; nút "Tìm đề xuất mới" tìm ngay (không gọi mạng).
+- Tick dòng đúng ý → **Chèn lên web các dòng đã tick** (chỉ Chủ, tối đa 30 link/lần, cần kết nối web). App lấy bản gốc
+  của bài trên web, chèn link, chỉ thay phần nội dung. Bài đã đổi chữ không còn cụm đó thì bỏ qua.
+- "Đã chèn gần đây": mỗi bài một dòng, nút **Hoàn tác** gỡ đúng các thẻ link app đã chèn (giữ chữ và mọi chỗ người sửa sau).
+- Bỏ qua / hoàn tác rồi thì không đề xuất lại cặp bài đó.
+- Link plugin web tự thêm lúc hiển thị (bài → danh mục/sản phẩm cùng mã máy) không nằm trong nội dung bài nên không đụng tới.
+- Migration 0027 (`link_batches`, `link_suggestions`).

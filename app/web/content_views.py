@@ -10,7 +10,7 @@ from .. import clients as client_svc
 from .. import content as content_svc
 from .. import keywords as keyword_svc
 from .. import inline_images, internal_links, markdown
-from .. import content_plan, opportunities, overview, planner, seo_score, web_index
+from .. import content_plan, link_suggest, opportunities, overview, planner, seo_score, web_index
 from ..db import get_session
 from ..errors import BusinessError
 from ..web_publish import today_vn
@@ -295,7 +295,7 @@ async def web_items_sync(request: Request, client_id: int, user: User = Depends(
 
 
 @router.get("/khach-hang/{client_id}/lien-ket", response_class=HTMLResponse)
-def internal_links_page(request: Request, client_id: int, loc: str = "", user: User = Depends(web_user),
+def internal_links_page(request: Request, client_id: int, loc: str = "", ok: str = "", loi: str = "", user: User = Depends(web_user),
                         session: Session = Depends(get_session)):
     client, host, rows = internal_links.overview(session, user, client_id)
     total = len(rows)
@@ -306,7 +306,46 @@ def internal_links_page(request: Request, client_id: int, loc: str = "", user: U
     elif loc == "chua-link":
         rows = [r for r in rows if r.out == 0 and r.item.kind != "product"]
     return render(request, "internal_links.jinja", user, client=client, host=host, rows=rows, loc=loc, total=total,
-                  no_out=no_out, orphans=orphans)
+                  no_out=no_out, orphans=orphans, pending=link_suggest.pending(session, client.id),
+                  batches=link_suggest.batches(session, client.id), message=ok or None, error=loi or None,
+                  has_conn=session.get(WebConnection, client.id) is not None, APPLY_MAX=link_suggest.APPLY_MAX,
+                  highlight=link_suggest.highlight)
+
+
+@router.post("/khach-hang/{client_id}/lien-ket/de-xuat")
+async def link_suggestions_act(request: Request, client_id: int, user: User = Depends(web_user),
+                               session: Session = Depends(get_session)):
+    """Tìm đề xuất mới / chèn các dòng đã tick lên web / bỏ qua các dòng đã tick."""
+    form = await checked_form(request)
+    client = client_svc.get_client(session, user, client_id)
+    ids = [int(x) for x in form.getlist("ids") if str(x).isdigit()]
+    do = form.get("do", "")
+    base = f"/khach-hang/{client_id}/lien-ket"
+    try:
+        if do == "tim":
+            n = link_suggest.refresh(session, client)
+            session.commit()
+            return _back(f"{base}?ok=Có {n} đề xuất chèn link đang chờ duyệt.")
+        if do == "bo-qua":
+            return _back(f"{base}?ok=Đã bỏ qua {link_suggest.skip(session, user, client_id, ids)} đề xuất.")
+        if do == "chen":
+            done, missed = link_suggest.apply(session, user, client_id, ids)
+            note = f" {missed} link không chèn được vì bài trên web đã đổi chữ." if missed else ""
+            return _back(f"{base}?ok=Đã chèn {done} link lên web.{note}")
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _back(f"{base}?loi={e.message}")
+    raise BusinessError("BAD_ACTION", "Chọn việc cần làm.")
+
+
+@router.post("/khach-hang/{client_id}/lien-ket/hoan-tac/{batch_id}")
+async def link_batch_undo(request: Request, client_id: int, batch_id: int, user: User = Depends(web_user),
+                          session: Session = Depends(get_session)):
+    await checked_form(request)
+    n = link_suggest.undo(session, user, batch_id)
+    return _back(f"/khach-hang/{client_id}/lien-ket?ok=Đã gỡ {n} link app đã chèn.")
 
 
 # ---------- Điểm SEO bài trên web ----------
