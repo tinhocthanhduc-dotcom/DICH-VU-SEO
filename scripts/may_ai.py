@@ -221,6 +221,11 @@ def viec_alt(may: str = "codex") -> int:
     return _viec_co_anh("/ai/alt/viec", may, "alt")
 
 
+def viec_danh_gia(may: str = "codex") -> int:
+    """Soạn câu trả lời đánh giá Google (bản nháp, người duyệt rồi tự chép lên Google)."""
+    return _viec_co_anh("/ai/danh-gia/viec", may, "đánh giá")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Máy viết bài trên Z2")
     ap.add_argument("--may", choices=sorted(MAY), default="codex")
@@ -236,6 +241,7 @@ def main(argv=None) -> int:
             mot_luot(may)
             viec_chu_anh(may)
             viec_alt(may)
+            viec_danh_gia(may)
             if may == "codex":  # chỉ Codex vẽ được ảnh (image_gen của gói ChatGPT)
                 ve_anh_z2.mot_luot(call, codex_bin(), log)
         except LoiApp as exc:

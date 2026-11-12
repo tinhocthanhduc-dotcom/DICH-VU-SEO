@@ -521,3 +521,27 @@ class ReviewSnapshot(Base):
     note: Mapped[str] = mapped_column(String(300), default="")
     created_by: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+REPLY_STATUSES = {"CHO_MAY": "Chờ máy soạn", "DANG_SOAN": "Máy đang soạn", "CHO_DUYET": "Chờ duyệt",
+                  "DA_DANG": "Đã đăng lên Google", "LOI": "Máy không soạn được"}
+
+
+class ReviewReply(Base):
+    """Một đánh giá Google người dán vào; máy AI trên Z2 soạn câu trả lời, người duyệt rồi tự chép lên Google."""
+    __tablename__ = "review_replies"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), index=True)
+    author: Mapped[str] = mapped_column(String(120), default="")     # tên người đánh giá
+    stars: Mapped[int] = mapped_column(Integer)                      # 1–5
+    review_text: Mapped[str] = mapped_column(Text, default="")       # có thể trống (chỉ chấm sao)
+    reply: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(12), default="CHO_MAY")
+    ai_tries: Mapped[int] = mapped_column(Integer, default=0)
+    ai_error: Mapped[str] = mapped_column(Text, default="")
+    ai_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    client: Mapped[Client] = relationship()
