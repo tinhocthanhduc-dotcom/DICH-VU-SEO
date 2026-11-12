@@ -179,3 +179,12 @@ Làm theo ảnh mẫu HP Laser 108w anh Tuấn gửi. Code: `app/image_specs.py`
   hoặc đứng) rồi in tên to màu chính + //// khẩu hiệu ////; không có thì in nguyên logo. Logo JPG nền trắng tự thành
   nền trong suốt khi tải lên. "Logo hãng" (`maker_logos`): tải logo HP, Canon… một lần, in cạnh tên máy thay hình tròn.
 - Máy trắng: quầng nền xám xanh sau sản phẩm + tăng tương phản nhẹ cho đỡ lóa.
+
+## Bộ ảnh sản phẩm (đợt 1, 12/11/2026)
+
+Xưởng ảnh → **Bộ ảnh sản phẩm** (`/xuong-anh/bo`): tìm sản phẩm trên web khách → **Làm bộ ảnh**.
+
+- Mỗi sản phẩm có một **hồ sơ thông số** (`product_sets.py`, bảng `product_sheets`): nhãn, giá trị, nguồn (Web / Hãng / Nhập tay) và ô **Đã xác nhận**. Ảnh 03 chỉ in tối đa 5 dòng đã xác nhận đầu tiên; chưa xác nhận dòng nào thì chưa ghép ảnh 03.
+- Bộ = các phiếu Xưởng ảnh cùng mã lô `BO-…`, mỗi phiếu một ô `set_slot`: 01 sản phẩm nền trắng (mẫu `ANH_SP`), 03 thông số (mẫu `THONG_SO`, nút liên hệ "Liên hệ tư vấn" hoặc "Yêu cầu báo giá"). Ô 02, 04, 05 làm ở đợt 2; máy không dựng ảnh mặt sau, không đoán mã mực.
+- Cỡ 1080 × 1080, ảnh ghép của bộ lưu PNG. Duyệt cả bộ rồi **Tải cả bộ**: zip gồm `png/` và `webp/` tên `<tên-file>-01-san-pham` … `-05-muc-tuong-thich`, ảnh tổng hợp `-tong-hop.jpg`, file nguồn `-nguon.json`.
+- Chữ "Phí giao hàng…" trong khẩu hiệu thương hiệu không in lên ảnh thông số.

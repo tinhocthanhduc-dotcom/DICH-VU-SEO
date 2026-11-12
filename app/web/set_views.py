@@ -1,0 +1,136 @@
+"""Trang Bộ ảnh sản phẩm: chọn sản phẩm trên web → hồ sơ thông số có nguồn → 5 ảnh cùng khung → tải cả bộ."""
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from sqlalchemy.orm import Session
+
+from .. import clients as client_svc
+from .. import product_sets as sets
+from .. import studio
+from ..db import get_session
+from ..errors import BusinessError
+from ..models import User, WebConnection
+from . import checked_form, render, web_user
+
+router = APIRouter(include_in_schema=False)
+
+
+def _back(url: str) -> RedirectResponse:
+    return RedirectResponse(url, status_code=303)
+
+
+def _int(value) -> int | None:
+    return int(value) if str(value or "").isdigit() else None
+
+
+@router.get("/xuong-anh/bo", response_class=HTMLResponse)
+def set_list(request: Request, khach: str = "", q: str = "", bo: str = "", user: User = Depends(web_user),
+             session: Session = Depends(get_session)):
+    if bo and _int(khach):  # từ phiếu ảnh quay về bộ của nó
+        for sheet in sets.sheets(session, user, _int(khach)):
+            if sheet.batch == bo:
+                return _back(f"/xuong-anh/bo/{sheet.id}")
+    clients = client_svc.list_clients(session, user)
+    client_id = _int(khach) or (clients[0].id if len(clients) == 1 else None)
+    client = client_svc.get_client(session, user, client_id) if client_id else None
+    ctx = dict(clients=clients, client=client, q=q, products=None, product_error="", rows=[], has_web=False)
+    if client:
+        ctx["rows"] = sets.sheets(session, user, client.id)
+        ctx["has_web"] = session.get(WebConnection, client.id) is not None
+        if ctx["has_web"] and q.strip():
+            try:
+                ctx["products"] = studio.products(session, user, client.id, q)
+            except BusinessError as e:
+                ctx["product_error"] = e.message
+    return render(request, "product_sets.jinja", user, **ctx)
+
+
+@router.post("/xuong-anh/bo/tao")
+async def set_create(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    form = await checked_form(request)
+    product = {k: str(form.get(k, "")) for k in ("id", "name", "text", "image", "url", "specs")}
+    sheet = sets.create_set(session, user, _int(form.get("client_id")) or 0, product)
+    return _back(f"/xuong-anh/bo/{sheet.id}")
+
+
+def _page(request, session, user, sheet_id, http_status=200, **extra):
+    sheet = sets.get_sheet(session, user, sheet_id)
+    rows = sets.overview(session, sheet)
+    ok, why = sets.ready_to_download(rows)
+    return render(request, "product_set.jinja", user, http_status=http_status, sheet=sheet, rows=rows,
+                  can_download=ok, download_note=why, CTAS=sets.CTAS, SOURCES=sets.SOURCES,
+                  MAX_ON_IMAGE=sets.MAX_ON_IMAGE, on_image=sets.confirmed(sheet), **extra)
+
+
+@router.get("/xuong-anh/bo/{sheet_id}", response_class=HTMLResponse)
+def set_page(request: Request, sheet_id: int, ok: str = "", user: User = Depends(web_user),
+             session: Session = Depends(get_session)):
+    return _page(request, session, user, sheet_id, notice=ok)
+
+
+@router.post("/xuong-anh/bo/{sheet_id}/thong-so")
+async def set_save(request: Request, sheet_id: int, user: User = Depends(web_user),
+                   session: Session = Depends(get_session)):
+    form = await checked_form(request)
+    data = {k: [str(v) for v in form.getlist(k)] for k in ("label", "value", "source", "ok")}
+    data.update({k: str(form.get(k, "")) for k in ("file_slug", "cta", "move")})
+    try:
+        sets.save_sheet(session, user, sheet_id, data)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _page(request, session, user, sheet_id, http_status=400, error=e.message)
+    return _back(f"/xuong-anh/bo/{sheet_id}#thong-so")
+
+
+@router.post("/xuong-anh/bo/{sheet_id}/o/{slot}")
+async def set_add_slot(request: Request, sheet_id: int, slot: str, user: User = Depends(web_user),
+                       session: Session = Depends(get_session)):
+    await checked_form(request)
+    try:
+        sets.add_slot(session, user, sheet_id, slot)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _page(request, session, user, sheet_id, http_status=400, error=e.message)
+    return _back(f"/xuong-anh/bo/{sheet_id}#bo-anh")
+
+
+@router.post("/xuong-anh/bo/{sheet_id}/duyet")
+async def set_approve(request: Request, sheet_id: int, user: User = Depends(web_user),
+                      session: Session = Depends(get_session)):
+    """Duyệt cả bộ: khách nội bộ duyệt một lần (ảnh vào Thư viện); khách ngoài là bước Nhóm duyệt."""
+    await checked_form(request)
+    sheet = sets.get_sheet(session, user, sheet_id)
+    ids = [r["project"].id for r in sets.overview(session, sheet) if r["project"] and r["project"].status != "DONE"]
+    action = "approve_publish" if sheet.client.package == "NOI_BO" else "team_ok"
+    try:
+        done, skipped = studio.batch_action(session, user, action, ids)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _page(request, session, user, sheet_id, http_status=400, error=e.message)
+    note = f"Đã duyệt {done} ảnh." + (" Bỏ qua: " + "; ".join(skipped) if skipped else "")
+    return _back(f"/xuong-anh/bo/{sheet_id}?ok={quote(note)}#bo-anh")
+
+
+@router.get("/xuong-anh/bo/{sheet_id}/tong-hop.jpg")
+def set_contact(sheet_id: int, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    return Response(sets.contact_jpeg(session, user, sheet_id), media_type="image/jpeg",
+                    headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@router.get("/xuong-anh/bo/{sheet_id}/tai")
+def set_download(sheet_id: int, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    try:
+        data, name = sets.zip_set(session, user, sheet_id)
+    except BusinessError as e:
+        if e.code != "NOT_APPROVED":
+            raise
+        raise BusinessError("NOT_APPROVED", e.message, status=403)
+    return Response(data, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})

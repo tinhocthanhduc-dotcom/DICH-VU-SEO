@@ -429,6 +429,9 @@ class MediaProject(Base):
     maker: Mapped[str] = mapped_column(String(40), default="")
     # Sửa nhanh ảnh web (mẫu Giữ nguyên / Chỉ logo): phóng, xoay, dời ảnh và chỗ đặt logo, xem app/image_frame.py
     frame: Mapped[dict] = mapped_column(JSONB, default=dict)
+    # Bộ ảnh sản phẩm (app/product_sets.py): số thứ tự ảnh trong bộ "01".."05" (batch = mã bộ), chữ trên nút liên hệ
+    set_slot: Mapped[str] = mapped_column(String(2), default="")
+    cta: Mapped[str] = mapped_column(String(30), default="")
     history: Mapped[list] = mapped_column(JSONB, default=list)     # [{at, actor, action, note}]
     created_by: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -439,6 +442,30 @@ class MediaProject(Base):
     review: Mapped[MediaReview | None] = relationship(back_populates="projects")
     assets: Mapped[list["MediaAsset"]] = relationship(order_by="MediaAsset.id", back_populates="project")
     image_jobs: Mapped[list[ImageJob]] = relationship(order_by="ImageJob.id", cascade="all, delete-orphan")
+
+
+class ProductSheet(Base):
+    """Hồ sơ sản phẩm cho bộ ảnh: thông số kèm nguồn, người duyệt tick "đã xác nhận" thì mới in lên ảnh."""
+    __tablename__ = "product_sheets"
+    __table_args__ = (UniqueConstraint("client_id", "product_ref", name="uq_product_sheet"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), index=True)
+    product_ref: Mapped[str] = mapped_column(String(30))            # mã sản phẩm WooCommerce
+    title: Mapped[str] = mapped_column(String(300))
+    url: Mapped[str] = mapped_column(String(500), default="")
+    text: Mapped[str] = mapped_column(Text, default="")
+    photo: Mapped[str] = mapped_column(String(200), default="")     # ảnh sản phẩm chính (tư liệu gốc)
+    file_slug: Mapped[str] = mapped_column(String(80), default="")  # đầu tên file: hp-laser-108w
+    cta: Mapped[str] = mapped_column(String(10), default="TU_VAN")  # product_sets.CTAS
+    rows: Mapped[list] = mapped_column(JSONB, default=list)         # [{label, value, source, ok}]
+    batch: Mapped[str] = mapped_column(String(30), default="")      # mã bộ ảnh đang làm (media_projects.batch)
+    history: Mapped[list] = mapped_column(JSONB, default=list)
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+
+    client: Mapped[Client] = relationship()
 
 
 class MediaAsset(Base):

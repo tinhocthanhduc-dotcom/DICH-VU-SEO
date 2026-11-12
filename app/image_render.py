@@ -42,6 +42,7 @@ class Design:
     short_name: str = ""   # tên in to cạnh biểu tượng logo, vd "Thành Đức"
     tagline: str = ""      # khẩu hiệu ngắn dưới tên, vd "Máy tính - Máy in - Mực in"
     maker_logo: Image.Image | None = None  # logo hãng (HP, Canon...) anh tải lên
+    cta: str = ""          # chữ trên nút chân trang mẫu Thông số; trống = "Liên hệ tư vấn"
     frame: dict | None = None  # sửa nhanh ảnh web (mẫu Giữ nguyên / Chỉ logo): app/image_frame.py
 
 
@@ -418,6 +419,18 @@ def _giu_nguyen(d: Design, canvas: Image.Image, draw, primary, accent):
         canvas.paste(contain(d.photo1, d.width, d.height), (0, 0))
 
 
+def _anh_sp(d: Design, canvas: Image.Image, draw, primary, accent):
+    """Ảnh 01 của bộ ảnh sản phẩm: ảnh thật cắt lề trắng thừa, đặt giữa khung trắng, máy chiếm ~86% cạnh dài."""
+    if d.photo1 is None:
+        return
+    from .image_specs import _trim_white
+    im = _trim_white(d.photo1.convert("RGB"))
+    box = round(min(d.width, d.height) * 0.86)
+    k = min(box / im.width, box / im.height)
+    im = im.resize((max(1, round(im.width * k)), max(1, round(im.height * k))), Image.LANCZOS)
+    canvas.paste(im, ((d.width - im.width) // 2, (d.height - im.height) // 2))
+
+
 def _sp_nen(d: Design, canvas: Image.Image, draw, primary, accent):
     """Sản phẩm thật (tách nền) đặt lên nền AI vẽ: banner, bìa, bài mạng xã hội. AI không vẽ sản phẩm.
 
@@ -493,7 +506,7 @@ def _top_shade(w: int, h: int, color) -> Image.Image:
     return out
 
 
-LAYOUTS = {"CHI_LOGO": _chi_logo, "GIU_NGUYEN": _giu_nguyen, "SAN_PHAM": _san_pham, "TRUOC_SAU": _truoc_sau, "MEO": _meo, "UU_DAI": _uu_dai,
+LAYOUTS = {"ANH_SP": _anh_sp, "CHI_LOGO": _chi_logo, "GIU_NGUYEN": _giu_nguyen, "SAN_PHAM": _san_pham, "TRUOC_SAU": _truoc_sau, "MEO": _meo, "UU_DAI": _uu_dai,
            "SP_NEN": _sp_nen}
 
 

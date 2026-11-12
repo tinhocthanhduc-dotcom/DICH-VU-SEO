@@ -15,7 +15,8 @@ from .web import image_views  # noqa: E402
 app.include_router(image_views.router)
 from .web import inline_views  # noqa: E402
 app.include_router(inline_views.router)
-from .web import studio_views  # noqa: E402
+from .web import set_views, studio_views  # noqa: E402
+app.include_router(set_views.router)  # trước studio_views: /xuong-anh/bo không bị hiểu là /xuong-anh/{project_id}
 app.include_router(studio_views.router)
 from .web import product_views  # noqa: E402
 app.include_router(product_views.router)

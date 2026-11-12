@@ -1,0 +1,100 @@
+{% extends "base.jinja" %}
+{% block title %}Bộ ảnh: {{ sheet.title }}{% endblock %}
+{% block head %}
+<style>
+.bo-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px}
+.bo-cell{border:1px solid #e4e7ec;border-radius:10px;overflow:hidden;background:#fff;display:flex;flex-direction:column}
+.bo-cell .bo-img{aspect-ratio:1/1;background:#f2f4f7;display:flex;align-items:center;justify-content:center;text-align:center;padding:0}
+.bo-cell .bo-img img{width:100%;height:100%;object-fit:contain;display:block}
+.bo-cell .bo-wait{padding:16px;color:#667085;font-size:.9rem}
+.bo-cell .bo-cap{padding:10px 12px;font-size:.9rem;display:flex;flex-direction:column;gap:4px}
+.bo-cell code{font-size:.78rem;word-break:break-all}
+.bo-specs td{vertical-align:middle}
+.bo-specs input[type=text]{width:100%}
+.bo-specs .ok{text-align:center}
+.bo-specs tr.on{background:#ecfdf3}
+.bo-move button{padding:2px 8px;min-width:0}
+.bo-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+</style>
+{% endblock %}
+{% block content %}
+{% set c = sheet.client %}
+<p class="crumb"><a href="/xuong-anh?khach={{ c.id }}">Xưởng ảnh</a> › <a href="/xuong-anh/bo?khach={{ c.id }}">Bộ ảnh sản phẩm</a> › {{ c.code }} {{ c.name }}</p>
+<div class="head">
+  <h1>{{ sheet.title }}</h1>
+  {% if sheet.url %}<a class="button secondary" href="{{ sheet.url }}" target="_blank" rel="noopener">Mở trang sản phẩm</a>{% endif %}
+</div>
+{% if error %}<p class="error alert">{{ error }}</p>{% endif %}
+{% if notice %}<p class="ok alert">{{ notice }}</p>{% endif %}
+
+<section class="card" id="bo-anh">
+  <h2>Bộ 5 ảnh <span class="muted">1080 × 1080 · {% if sheet.batch %}bộ {{ sheet.batch }}{% endif %}</span></h2>
+  <div class="bo-grid">
+  {% for r in rows %}
+    <div class="bo-cell">
+      <div class="bo-img">
+        {% if r.asset %}<a href="/media/{{ r.asset.id }}" target="_blank" rel="noopener"><img src="/media/{{ r.asset.id }}" alt="{{ r.label }}" loading="lazy"></a>
+        {% else %}<div class="bo-wait">{{ r.note }}</div>{% endif %}
+      </div>
+      <div class="bo-cap">
+        <b>{{ r.slot }} · {{ r.label }}</b>
+        <code>{{ r.file }}</code>
+        {% if r.project %}
+          <span><a href="/xuong-anh/{{ r.project.id }}">Phiếu #{{ r.project.id }}</a> <span class="pill">{{ MEDIA_STATUSES[r.project.status] }}</span></span>
+        {% elif r.template %}
+          <form method="post" action="/xuong-anh/bo/{{ sheet.id }}/o/{{ r.slot }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">Tạo lại phiếu</button></form>
+        {% else %}<span class="muted">Đợt 2</span>{% endif %}
+      </div>
+    </div>
+  {% endfor %}
+  </div>
+  <div class="bo-actions" style="margin-top:16px">
+    <form method="post" action="/xuong-anh/bo/{{ sheet.id }}/duyet"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button>{{ 'Duyệt cả bộ (vào Thư viện)' if c.package == 'NOI_BO' else 'Nhóm duyệt cả bộ' }}</button></form>
+    <a class="button secondary" href="/xuong-anh/bo/{{ sheet.id }}/tong-hop.jpg" target="_blank" rel="noopener">Xem ảnh tổng hợp</a>
+    {% if can_download %}<a class="button" href="/xuong-anh/bo/{{ sheet.id }}/tai">Tải cả bộ (PNG + WebP + tổng hợp)</a>
+    {% else %}<span class="muted">{{ download_note }}</span>{% endif %}
+  </div>
+</section>
+
+<section class="card" id="thong-so">
+  <h2>Hồ sơ thông số</h2>
+  <p class="muted">Tick <b>Đã xác nhận</b> cho dòng đã đối chiếu với hãng hoặc anh chắc chắn. Ảnh 03 in tối đa {{ MAX_ON_IMAGE }} dòng đã xác nhận đầu tiên (đổi thứ tự bằng ▲ ▼). Không ghi giá, bảo hành, ưu đãi lên ảnh.</p>
+  <form method="post" action="/xuong-anh/bo/{{ sheet.id }}/thong-so">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="table-wrap"><table class="bo-specs">
+      <tr><th>Nhãn</th><th>Giá trị</th><th>Nguồn</th><th class="ok">Đã xác nhận</th><th></th></tr>
+      {% for r in sheet.rows %}
+      <tr class="{{ 'on' if r.ok }}">
+        <td><input type="text" name="label" value="{{ r.label }}" maxlength="60"></td>
+        <td><input type="text" name="value" value="{{ r.value }}" maxlength="120"></td>
+        <td><input type="text" name="source" value="{{ r.source }}" maxlength="60" list="nguon"></td>
+        <td class="ok"><input type="checkbox" name="ok" value="{{ loop.index0 }}" {% if r.ok %}checked{% endif %} aria-label="Đã xác nhận"></td>
+        <td class="bo-move"><button class="secondary-btn" name="move" value="up:{{ loop.index0 }}" title="Lên">▲</button><button class="secondary-btn" name="move" value="down:{{ loop.index0 }}" title="Xuống">▼</button><button class="secondary-btn" name="move" value="drop:{{ loop.index0 }}" title="Bỏ dòng">✕</button></td>
+      </tr>
+      {% endfor %}
+      {% set n = sheet.rows | length %}
+      <tr>
+        <td><input type="text" name="label" placeholder="Nhãn mới, vd Kết nối" maxlength="60"></td>
+        <td><input type="text" name="value" placeholder="Giá trị, vd USB 2.0 • Wi-Fi" maxlength="120"></td>
+        <td><input type="text" name="source" value="Nhập tay" maxlength="60" list="nguon"></td>
+        <td class="ok"><input type="checkbox" name="ok" value="{{ n }}" aria-label="Đã xác nhận"></td><td></td>
+      </tr>
+    </table></div>
+    <datalist id="nguon">{% for s in SOURCES %}<option value="{{ s }}">{% endfor %}</datalist>
+    <div class="grid two" style="margin-top:12px">
+      <label>Lời mời trên nút <select name="cta">{% for k, v in CTAS.items() %}<option value="{{ k }}" {% if sheet.cta == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+      <label>Tên file (không dấu) <input type="text" name="file_slug" value="{{ sheet.file_slug }}" maxlength="80"></label>
+    </div>
+    <p class="muted">Đang in lên ảnh 03: {% if on_image %}{% for v, l in on_image %}<b>{{ l }}</b> {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}{% else %}chưa có dòng nào.{% endif %}</p>
+    <button>Lưu và ghép lại ảnh 03</button>
+  </form>
+</section>
+
+{% if sheet.history %}
+<section class="card">
+  <h2>Nhật ký</h2>
+  <ul class="muted">{% for h in sheet.history[:10] %}<li>{{ h.at[:16].replace('T', ' ') }} · {{ h.actor }}: {{ h.action }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+{% endblock %}

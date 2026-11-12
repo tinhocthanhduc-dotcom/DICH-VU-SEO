@@ -527,7 +527,7 @@ def _footer(canvas: Image.Image, d: Design, box, primary, navy, s: float) -> Non
     note_h = round(min(h * 0.2, 30 * s))
     by = y0 + (h - bh - note_h - h * 0.04) / 2
     draw.rounded_rectangle((bx0, by, bx1, by + bh), radius=bh / 2, fill=primary)
-    lab = fit(draw, "Liên hệ tư vấn", "ExtraBold", bw - bh * 1.3, bh * 0.7, round(bh * 0.46), round(12 * s), 1.0)
+    lab = fit(draw, d.cta or "Liên hệ tư vấn", "ExtraBold", bw - bh * 1.3, bh * 0.7, round(bh * 0.46), round(12 * s), 1.0)
     lw = max(_width(draw, ln, lab.font) for ln in lab.lines)
     chev = round(bh * 0.44)
     gx = bx0 + (bw - lw - chev * 0.9) / 2
@@ -535,7 +535,8 @@ def _footer(canvas: Image.Image, d: Design, box, primary, navy, s: float) -> Non
     canvas.alpha_composite(icon("chevron-right", chev, text_on(primary)),
                            (round(gx + lw + chev * 0.1), round(by + (bh - chev) / 2)))
     draw = ImageDraw.Draw(canvas)
-    sub = fit(draw, "Tư vấn sản phẩm • Yêu cầu báo giá", "Regular", bw, note_h, round(note_h * 0.8), round(10 * s))
+    sub_text = "Gọi hoặc nhắn Zalo" if d.cta and "báo giá" in d.cta.lower() else "Tư vấn sản phẩm • Yêu cầu báo giá"
+    sub = fit(draw, sub_text, "Regular", bw, note_h, round(note_h * 0.8), round(10 * s))
     draw_block(draw, sub, bx0, by + bh + h * 0.04, soft, "center", bw)
 
 
