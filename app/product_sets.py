@@ -28,7 +28,7 @@ from .images import check_text, path_of, save_photo
 from .models import MediaAsset, MediaProject, ProductSheet, User
 
 SIZE = "VUONG"  # anh Tuấn chốt 12/11/2026: bộ ảnh sản phẩm là ảnh vuông 1080 × 1080
-MAX_ON_IMAGE = 5  # ảnh 03 tối đa 5 ô thông số để chữ đủ to khi xem trên điện thoại
+MAX_ON_IMAGE = 8  # như mẫu Thông số cũ: 5 ô cột phải + 3 ô hàng dưới (anh Tuấn 12/11/2026)
 MAX_ROWS = 30
 CTAS = {"TU_VAN": "Liên hệ tư vấn", "BAO_GIA": "Yêu cầu báo giá"}
 SOURCES = ("Web", "Hãng", "Nhập tay")

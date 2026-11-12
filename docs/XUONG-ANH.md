@@ -184,7 +184,7 @@ Làm theo ảnh mẫu HP Laser 108w anh Tuấn gửi. Code: `app/image_specs.py`
 
 Xưởng ảnh → **Bộ ảnh sản phẩm** (`/xuong-anh/bo`): tìm sản phẩm trên web khách → **Làm bộ ảnh**.
 
-- Mỗi sản phẩm có một **hồ sơ thông số** (`product_sets.py`, bảng `product_sheets`): nhãn, giá trị, nguồn (Web / Hãng / Nhập tay) và ô **Đã xác nhận**. Ảnh 03 chỉ in tối đa 5 dòng đã xác nhận đầu tiên; chưa xác nhận dòng nào thì chưa ghép ảnh 03.
+- Mỗi sản phẩm có một **hồ sơ thông số** (`product_sets.py`, bảng `product_sheets`): nhãn, giá trị, nguồn (Web / Hãng / Nhập tay) và ô **Đã xác nhận**. Ảnh 03 in tối đa 8 dòng (như mẫu Thông số cũ) đã xác nhận đầu tiên; chưa xác nhận dòng nào thì chưa ghép ảnh 03.
 - Bộ = các phiếu Xưởng ảnh cùng mã lô `BO-…`, mỗi phiếu một ô `set_slot`: 01 sản phẩm nền trắng (mẫu `ANH_SP`), 03 thông số (mẫu `THONG_SO`, nút liên hệ "Liên hệ tư vấn" hoặc "Yêu cầu báo giá"). Ô 02, 04, 05: xem mục đợt 2 dưới.
 - Cỡ 1080 × 1080, ảnh ghép của bộ lưu PNG. Duyệt cả bộ rồi **Tải cả bộ**: zip gồm `png/` và `webp/` tên `<tên-file>-01-san-pham` … `-05-muc-tuong-thich`, ảnh tổng hợp `-tong-hop.jpg`, file nguồn `-nguon.json`.
 - Chữ "Phí giao hàng…" trong khẩu hiệu thương hiệu không in lên ảnh thông số.
@@ -207,5 +207,5 @@ Cùng khung với ảnh 03 (đầu logo + tên máy, chân web + hotline + nút 
 ### Bộ ảnh sản phẩm: mẫu cố định theo ô, Codex soạn ảnh 04
 
 - Mỗi ô trong bộ giữ đúng mẫu (01 Ảnh sản phẩm, 02 Kết nối, 03 Thông số, 04 Chọn mua, 05 Mực). Phiếu lẻ không đổi được mẫu hay chỗ đăng; phiếu nào lỡ lệch mẫu thì lần lưu hồ sơ sau tự về đúng mẫu.
-- Ảnh 03 chỉ in các dòng thông số đã tick "Đã xác nhận" (tối đa 5).
+- Ảnh 03 chỉ in các dòng thông số đã tick "Đã xác nhận" (tối đa 8, như mẫu cũ).
 - Ảnh 04: khi có thông số đã xác nhận mà ảnh 04 chưa có chữ, app tự giao **Codex trên Z2** soạn (việc `CHON_MUA` qua `/ai/anh/chu?may=codex`, luôn là Codex). Lệnh chỉ chứa thông số đã xác nhận; câu trả lời có "rẻ nhất/tốt nhất…" bị trả lại. Chữ vào hồ sơ, ảnh ghép lại nhưng vẫn chờ người duyệt. Nút "Nhờ Codex soạn lại" ở trang bộ ảnh.

@@ -69,7 +69,7 @@ def test_tao_bo_chi_in_thong_so_da_xac_nhan(db, owner, noi_bo):
     assert len(sheet.rows) == len(form["label"]) and sheet.file_slug == "hp-laser-108w"
     db.expire_all()
     p03 = db.get(MediaProject, p03.id)
-    assert len(p03.specs) == min(5, len(form["label"])) and p03.cta == "Yêu cầu báo giá"
+    assert len(p03.specs) == min(8, len(form["label"])) and p03.cta == "Yêu cầu báo giá"
     assert product_sets.latest_image(p03) is not None
     d = images._design(p03, "THONG_SO", "VUONG", p03.headline, "", "", True, p03.photo1, "")
     assert d.cta == "Yêu cầu báo giá"
