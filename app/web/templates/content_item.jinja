@@ -96,7 +96,10 @@
 
 {% if checks %}
 <section class="card">
-  <h2>Kiểm tra nhanh</h2>
+  <h2>Kiểm tra nhanh{% if draft_score %} · <span class="score score-{{ 'tot' if draft_score[0] >= 80 else 'kha' if draft_score[0] >= 50 else 'kem' }}">Điểm SEO dự kiến {{ draft_score[0] }}/100</span>{% endif %}</h2>
+  {% if draft_score %}<details><summary>Điểm từng mục (cùng thang với trang Điểm SEO)</summary>
+    <table class="score-detail"><tbody>{% for c in draft_score[1] %}<tr class="{{ 'ok' if c.got >= c.max else 'warn' }}"><td class="muted">{{ c.group }}</td><td>{{ c.name }}</td><td class="num">{{ '%g' % c.got }}/{{ c.max }}</td><td>{{ c.note }}</td></tr>{% endfor %}</tbody></table>
+  </details>{% endif %}
   <ul class="plain checks">{% for level, text in checks %}<li class="{{ level }}">{{ '✓' if level == 'ok' else '!' }} {{ text }}</li>{% endfor %}</ul>
 </section>
 {% endif %}

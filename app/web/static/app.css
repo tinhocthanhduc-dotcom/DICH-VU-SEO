@@ -421,3 +421,13 @@ main:has(.wi) { max-width: 1320px; }
 .opps li > div:first-child { flex: 1 1 auto; min-width: 0; }
 @media (max-width: 600px) { .opps li { flex-direction: column; } }
 .opps .actions { flex: 0 0 230px; } .opps .actions button { white-space: nowrap; } @media (max-width: 600px) { .opps .actions { flex-basis: auto; } }
+/* Điểm SEO */
+.score { display: inline-block; min-width: 2.4em; text-align: center; padding: 2px 6px; border-radius: 6px; font-weight: 700; }
+.score-tot { background: #d1fadf; color: #05603a; }
+.score-kha { background: #fef0c7; color: #93370d; }
+.score-kem { background: #fee4e2; color: #912018; }
+a.score-tot, a.score-kha, a.score-kem { background: none; }
+.score-detail { margin-top: 6px; font-size: .9rem; }
+.score-detail td { padding: 3px 8px; }
+.score-detail tr.warn td:nth-child(3) { color: #b42318; font-weight: 600; }
+.score-list .checks li { font-size: .9rem; }
