@@ -1,0 +1,73 @@
+{% extends "base.jinja" %}
+{% block title %}Đánh giá Google · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'review' %}{% include "_client_tabs.jinja" %}
+<div class="head"><h1>Đánh giá Google</h1></div>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<p class="muted">Đánh giá nhiều và mới giúp khách hiện cao trên Google Maps khi người gần đó tìm dịch vụ.
+  Cách ra đánh giá nhiều nhất: thợ/nhân viên hỏi trực tiếp lúc xong việc và đưa thẻ QR, sau đó gửi tin Zalo kèm link.
+  Mời mọi khách, không chỉ khách hài lòng (Google cấm lọc khách), và không tặng quà đổi đánh giá.</p>
+
+<div class="card">
+  <h2>1. Link xin đánh giá</h2>
+  <form method="post" action="/khach-hang/{{ client.id }}/danh-gia/link" class="wrap">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input name="review_link" value="{{ client.review_link }}" placeholder="https://g.page/r/.../review" style="min-width:320px">
+    <button>Lưu link</button>
+  </form>
+  <p class="muted">Lấy ở Google: mở hồ sơ doanh nghiệp → <b>Xin đánh giá</b> (Tăng số lượng bài đánh giá) → chép đường liên kết.</p>
+</div>
+
+{% if client.review_link %}
+<div class="card">
+  <h2>2. Mã QR và thẻ in cho thợ</h2>
+  <div class="wrap" style="align-items:center;gap:16px">
+    <img src="{{ qr }}" alt="Mã QR đánh giá Google" width="150" height="150" style="image-rendering:pixelated">
+    <div>
+      <p><a class="button" href="/khach-hang/{{ client.id }}/danh-gia/in" target="_blank">In thẻ cảm ơn (4 thẻ / tờ A4)</a></p>
+      <p><a class="button secondary" href="/khach-hang/{{ client.id }}/danh-gia/qr.png">Tải ảnh QR (PNG nét)</a></p>
+      <p class="muted">Thợ mang theo vài thẻ, xong việc đưa khách và nói: "Anh/chị quét giúp em đánh giá trên Google nhé". Có thể dán thẻ lên quầy hoặc lên máy vừa sửa.</p>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>3. Tin Zalo mẫu</h2>
+  <p class="muted">Bấm chép rồi dán vào Zalo gửi khách. Đọc lại, sửa tên khách nếu cần trước khi gửi.</p>
+  {% for m in messages %}
+  <h3>{{ m.title }}</h3>
+  <textarea rows="4" readonly id="tin-{{ loop.index }}">{{ m.text }}</textarea>
+  <button type="button" class="secondary-btn" onclick="var t=document.getElementById('tin-{{ loop.index }}');t.select();navigator.clipboard&&navigator.clipboard.writeText(t.value);this.textContent='Đã chép'">Chép tin</button>
+  {% endfor %}
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>4. Theo dõi số đánh giá</h2>
+  <p class="muted">Mỗi tuần (hoặc ít nhất cuối tháng) xem hồ sơ trên Google rồi ghi lại số sao và tổng số đánh giá. Báo cáo tháng tự so với tháng trước.</p>
+  <form method="post" action="/khach-hang/{{ client.id }}/danh-gia/ghi-so" class="wrap">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Ngày <input type="date" name="taken_on" value="{{ today }}" max="{{ today }}"></label>
+    <label>Số sao <input name="rating" inputmode="decimal" placeholder="4,7" size="4" required></label>
+    <label>Tổng số đánh giá <input name="count" inputmode="numeric" placeholder="15" size="5" required></label>
+    <label>Ghi chú <input name="note" maxlength="300" placeholder="vd: 2 đánh giá mới từ khách sửa máy"></label>
+    <button>Ghi</button>
+  </form>
+  {% if snaps %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Ngày</th><th class="num">Sao</th><th class="num">Đánh giá</th><th class="num">Tăng</th><th>Ghi chú</th><th></th></tr></thead>
+    <tbody>
+    {% for s in snaps %}{% set older = snaps[loop.index] if loop.index < snaps|length else None %}
+      <tr><td class="nowrap">{{ s.taken_on.strftime('%d/%m/%Y') }}</td><td class="num">{{ '%.1f' % s.rating }}</td>
+        <td class="num">{{ s.count }}</td><td class="num">{% if older %}{{ '%+d' % (s.count - older.count) }}{% endif %}</td>
+        <td>{{ s.note }}</td>
+        <td><form method="post" action="/khach-hang/{{ client.id }}/danh-gia/xoa-so" onsubmit="return confirm('Xóa dòng này?')">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ s.id }}">
+          <button class="secondary-btn">Xóa</button></form></td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+</div>
+{% endblock %}

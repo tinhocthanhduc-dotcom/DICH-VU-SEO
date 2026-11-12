@@ -66,6 +66,7 @@ class Client(Base):
     ga4_property: Mapped[str] = mapped_column(String(30), default="")  # GA4: mã thuộc tính (dãy số)
     gsc_scanned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # lần tìm việc tối ưu
     gsc_scan_error: Mapped[str] = mapped_column(Text, default="")
+    review_link: Mapped[str] = mapped_column(String(300), default="")  # link xin đánh giá Google (g.page/r/.../review)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now())
@@ -506,3 +507,17 @@ class SeoOpportunity(Base):
     found_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     client: Mapped[Client] = relationship()
+
+
+class ReviewSnapshot(Base):
+    """Số sao + số đánh giá Google của khách, ghi tay theo ngày (Google không cho đọc miễn phí)."""
+    __tablename__ = "review_snapshots"
+    __table_args__ = (UniqueConstraint("client_id", "taken_on", name="review_snapshots_client_day"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), index=True)
+    taken_on: Mapped[date] = mapped_column(Date)
+    rating: Mapped[float] = mapped_column(Float)     # 1.0–5.0
+    count: Mapped[int] = mapped_column(Integer)      # tổng số đánh giá
+    note: Mapped[str] = mapped_column(String(300), default="")
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

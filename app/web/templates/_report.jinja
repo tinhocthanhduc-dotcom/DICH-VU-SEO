@@ -98,6 +98,18 @@ so với {{ d.prev_range[0] | dmy }} – {{ d.prev_range[1] | dmy }}. Lấy lúc
 </div>
 {% endif %}
 
+{% if d.reviews %}{% set rv = d.reviews %}
+<div class="card">
+  <h2>Đánh giá trên Google</h2>
+  <div class="stats">
+    <div><b>{{ '%.1f' % rv.rating }}</b><span>số sao</span>{% if rv.prev_rating is not none %}{{ delta(rv.rating, rv.prev_rating) }}{% endif %}</div>
+    <div><b>{{ rv.count | n }}</b><span>tổng đánh giá</span>{% if rv.prev_count is not none %}{{ delta(rv.count, rv.prev_count) }}{% endif %}</div>
+    {% if rv.new is not none %}<div><b>{{ '%+d' % rv.new }}</b><span>đánh giá mới trong tháng</span></div>{% endif %}
+  </div>
+  <p class="muted">Số ghi ngày {{ rv.on | dmy }}.</p>
+</div>
+{% endif %}
+
 {% if d.work %}
 <div class="card">
   <h2>Việc nhóm đã làm trong tháng</h2>
