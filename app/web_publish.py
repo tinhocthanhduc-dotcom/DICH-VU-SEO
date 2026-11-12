@@ -344,6 +344,15 @@ class WordPress:
         self._call("PUT", path, json={"description": swap_inline(str(p.get("description") or ""), old_src,
                                                                  old_media_id, new)})
 
+    def product_image_ids(self, product_id: str) -> list[int]:
+        """Mã ảnh sản phẩm theo thứ tự trên web (ảnh đầu là ảnh đại diện, sau là album)."""
+        p = self._call("GET", f"wc/v3/products/{int(product_id)}", params={"context": "edit"})
+        return [int(im["id"]) for im in p.get("images") or [] if im.get("id")]
+
+    def set_product_images(self, product_id: str, ids: list[int]) -> None:
+        """Đặt lại toàn bộ ảnh sản phẩm theo thứ tự: ảnh đầu là ảnh đại diện. Ảnh gỡ ra vẫn còn trong thư viện."""
+        self._call("PUT", f"wc/v3/products/{int(product_id)}", json={"images": [{"id": int(i)} for i in ids]})
+
     def add_image(self, kind: str, item_id: str, slot: str, new: dict) -> None:
         """Thêm ảnh vào mục đang thiếu: ảnh đại diện (bài, sản phẩm) hoặc cuối album sản phẩm."""
         if kind == "POST":

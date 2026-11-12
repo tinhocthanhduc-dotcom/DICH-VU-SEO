@@ -57,8 +57,25 @@ textarea{width:100%}
       <button>{{ 'Duyệt cả bộ (vào Thư viện)' if c.package == 'NOI_BO' else 'Nhóm duyệt cả bộ' }}</button></form>
     <a class="button secondary" href="/xuong-anh/bo/{{ sheet.id }}/tong-hop.jpg" target="_blank" rel="noopener">Xem ảnh tổng hợp</a>
     {% if can_download %}<a class="button" href="/xuong-anh/bo/{{ sheet.id }}/tai">Tải cả bộ (PNG + WebP + tổng hợp)</a>
+    <a class="button secondary" href="/xuong-anh/bo/{{ sheet.id }}/tai-zalo">Tải bộ gửi Zalo (JPG nhẹ)</a>
     {% else %}<span class="muted">{{ download_note }}</span>{% endif %}
   </div>
+</section>
+
+<section class="card" id="web">
+  <h2>Trang sản phẩm trên web</h2>
+  {% if web.new %}
+    <p>Đã đưa {{ web.new | length }} ảnh lên lúc {{ web.at[:16].replace('T', ' ') }} ({{ web.by }}): ảnh 01 là ảnh đại diện, các ảnh sau đứng đầu album{% if web.drop_old %}, ảnh cũ đã gỡ khỏi album{% else %}, ảnh cũ để sau{% endif %}.</p>
+    {% if user.role == 'owner' %}<form method="post" action="/xuong-anh/bo/{{ sheet.id }}/hoan-tac-web"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">Hoàn tác: đặt lại ảnh cũ</button></form>{% endif %}
+  {% elif can_download %}
+    {% if user.role == 'owner' %}
+    <form method="post" action="/xuong-anh/bo/{{ sheet.id }}/len-web"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <p class="muted">Tải các ảnh đã duyệt (WebP, có alt) lên trang sản phẩm theo thứ tự 01–05: ảnh 01 làm ảnh đại diện. Hoàn tác được.</p>
+      <label><input type="checkbox" name="drop_old" value="1"> Gỡ ảnh cũ khỏi album (ảnh vẫn còn trong thư viện WordPress)</label>
+      <button>Đưa bộ ảnh lên trang sản phẩm</button>
+    </form>
+    {% else %}<p class="muted">Tài khoản Chủ mới đưa ảnh lên web được.</p>{% endif %}
+  {% else %}<p class="muted">Duyệt cả bộ rồi mới đưa lên web được.</p>{% endif %}
 </section>
 
 <section class="card" id="thong-so">
