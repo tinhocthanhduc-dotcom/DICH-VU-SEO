@@ -32,3 +32,22 @@ Bài nháp trong app được chấm cùng thang (khối "Kiểm tra nhanh" ở 
 - Nút "Chấm lại" ở tab Điểm SEO (không gọi mạng).
 
 Chỉ đọc web, không sửa gì trên web. Sau khi cập nhật Z2, bấm "Lấy bài từ web" một lần để app lấy thân bài và mô tả Yoast.
+
+# Kế hoạch nội dung không trùng bài cũ
+
+Tab **Kế hoạch** của mỗi khách:
+
+- **Bảng dịch vụ × khu vực**: bài viết trên web xếp theo dịch vụ (lấy từ Hồ sơ thương hiệu, mỗi dòng một dịch vụ) và khu
+  vực (danh sách khu vực, khu vực đứng đầu được ưu tiên). Ô "·" là chưa có bài.
+- **Từ khóa đã có bài chưa** (cũng hiện ở cột "Trên web" của tab Từ khóa):
+  - *Sửa bài cũ*: Google đang cho một trang của mình hiện với đúng từ khóa đó, tiêu đề bài đã có đủ chữ của từ khóa, hoặc
+    tiêu đề giống từ 60%. Viết thêm bài mới sẽ thành hai bài tự tranh nhau, nên app tạo **bài cập nhật** bài cũ.
+  - *Đã có trong lịch*: trong app đã có bài chưa đăng giống chủ đề.
+  - *Viết mới*: chưa có bài.
+- **Tự lập lịch tuần** (n8n sáng Thứ 2 hoặc nút "Lập lịch tuần sau ngay"): từ 2 bài/tuần thì 1 bài là sửa bài cũ (từ 5
+  bài/tuần thì 2), cần kết nối web. Bài sửa chọn theo thứ tự: bài đang giữ từ khóa Đã chọn, rồi bài điểm SEO dưới 50 ở
+  khu vực ưu tiên. Bài vừa sửa trong 90 ngày không chọn lại. Còn lại viết mới: khu vực ưu tiên trước, trong cùng khu
+  vực thì ô còn ít bài trước.
+- Bài sửa dựa trên nội dung đã lấy về (không gọi web), yêu cầu cho máy viết liệt kê các mục bị trừ điểm. Vẫn qua duyệt;
+  duyệt xong mới thay nội dung bài cũ, giữ đường dẫn.
+- "Đưa thành bài vào lịch" ở tab Từ khóa: từ khóa đã có bài trên web thì tạo bài sửa bài cũ thay vì bài mới.

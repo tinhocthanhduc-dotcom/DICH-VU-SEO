@@ -1,9 +1,13 @@
-"""Tự lập lịch tuần (Đợt 3 rút gọn quy trình): mỗi khách đặt số bài web mỗi tuần, máy rải bài vào tuần sau.
+"""Tự lập lịch tuần: mỗi khách đặt số bài web mỗi tuần, máy rải bài vào tuần sau.
 
-Nguồn bài, theo thứ tự: (1) bài web đã có trong app nhưng chưa có ngày đăng, (2) từ khóa "Đã chọn" chưa thành bài,
-khu vực đứng đầu hồ sơ thương hiệu được ưu tiên (Thành Đức: Bình Tân trước). Ngày đăng rải đều Thứ 2 – Thứ 7
-(3 bài: Thứ 2, Thứ 4, Thứ 6), bỏ qua ngày đã có bài. Bài mới tạo đi qua quét trùng và tự vào hàng chờ viết như bài
-tạo tay. Lập lịch không duyệt, không đăng: mọi bài vẫn chờ người bấm Duyệt.
+Nguồn bài, theo thứ tự:
+ (1) bài web đã có trong app nhưng chưa có ngày đăng;
+ (2) sửa bài cũ (từ 2 bài/tuần thì 1 bài, từ 5 bài/tuần thì 2 bài): bài trên web đang giữ từ khóa Đã chọn, rồi bài
+     điểm SEO thấp ở khu vực ưu tiên. Cần kết nối web. Xem content_plan.update_candidates;
+ (3) từ khóa "Đã chọn" CHƯA có bài trên web và trong app: khu vực đứng đầu hồ sơ thương hiệu trước (Thành Đức: Bình Tân),
+     trong cùng khu vực thì chủ đề web còn ít bài trước. Từ khóa web đã có bài thì không viết bài mới (tránh hai bài
+     tự tranh một từ khóa) mà để sửa bài cũ ở (2).
+Ngày đăng rải đều Thứ 2 – Thứ 7, bỏ qua ngày đã có bài. Lập lịch không duyệt, không đăng: mọi bài vẫn chờ người bấm Duyệt.
 """
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -11,10 +15,10 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import content
+from . import content, content_plan
 from .clients import get_client
 from .content import _event
-from .models import ContentItem, Keyword, User
+from .models import ContentItem, User, WebConnection
 
 WEEK_DAYS = 6  # Thứ 2 đến Thứ 7
 
@@ -40,16 +44,6 @@ def _slots(week_start: date, n: int, used: set[date]) -> list[date]:
         if d not in used and d not in out:
             out.append(d)
     return out
-
-
-def _keywords(session: Session, client) -> list[Keyword]:
-    used = select(ContentItem.keyword_id).where(ContentItem.client_id == client.id,
-                                                ContentItem.keyword_id.is_not(None))
-    rows = list(session.scalars(select(Keyword).where(Keyword.client_id == client.id, Keyword.status == "CHOSEN",
-                                                      Keyword.id.not_in(used)).order_by(Keyword.id)))
-    areas = list(client.brand.areas or []) if client.brand else []
-    rank = {a: i for i, a in enumerate(areas)}
-    return sorted(rows, key=lambda k: (rank.get(k.area, len(areas)), k.id))
 
 
 def plan_week(session: Session, user: User, client_id: int, week_start: date) -> Planned:
@@ -78,7 +72,20 @@ def plan_week(session: Session, user: User, client_id: int, week_start: date) ->
         slots.remove(day)
     session.commit()
 
-    for kw, day in zip(_keywords(session, client), list(slots)):
+    plan = content_plan.build(session, client, week_start)
+    if slots and session.get(WebConnection, client.id) is not None:
+        done = sum(1 for i in planned if i.update_ref)
+        for cand in plan.updates[:max(0, content_plan.updates_per_week(n) - done)]:
+            if not slots:
+                break
+            day = slots.pop(len(slots) // 2)  # bài sửa nằm giữa tuần
+            item = content_plan.create_update_from_web(session, user, client, cand.web,
+                                                       cand.keyword.id if cand.keyword else None, cand.reason, day)
+            _event(item, "Tự lập lịch", f"Sửa bài cũ, xếp vào ngày {day:%d/%m/%Y}")
+            out.items.append(item)
+        session.commit()
+
+    for (kw, _svc, _area), day in zip(plan.new, list(slots)):
         title = kw.keyword[:1].upper() + kw.keyword[1:]
         item = content.create_item(session, user, client.id, title, "WEB", day.isoformat(), keyword_id=kw.id)
         out.items.append(item)

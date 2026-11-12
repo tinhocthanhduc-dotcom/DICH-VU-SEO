@@ -45,13 +45,17 @@
   </div>
   <div class="table-wrap">
   <table>
-    <thead><tr><th><input type="checkbox" onclick="document.querySelectorAll('input[name=ids]').forEach(c=>c.checked=this.checked)"></th><th>Từ khóa</th><th>Khu vực</th><th>Nguồn</th><th>Trạng thái</th><th></th></tr></thead>
+    <thead><tr><th><input type="checkbox" onclick="document.querySelectorAll('input[name=ids]').forEach(c=>c.checked=this.checked)"></th><th>Từ khóa</th><th>Khu vực</th><th>Nguồn</th><th>Trạng thái</th><th>Trên web</th><th></th></tr></thead>
     <tbody>
     {% for k in rows %}
       <tr class="{{ 'muted' if k.status == 'SKIPPED' }}">
         <td><input type="checkbox" name="ids" value="{{ k.id }}"></td>
         <td>{{ k.keyword }}</td><td>{{ k.area }}</td><td>{{ KEYWORD_SOURCES[k.source] }}</td>
         <td>{{ KEYWORD_STATUSES[k.status] }}</td>
+        <td>{% set c = covers[k.id] %}{% if c.where == 'WEB' %}<span class="tag tag-paused" title="{{ c.how }}">{{ c.action }}</span>
+            <a href="{{ c.web.link }}" target="_blank" rel="noopener" title="{{ c.how }}">{{ c.web.title | truncate(50) }}</a>{% if c.web.score is not none %} <span class="score score-{{ 'tot' if c.web.score >= 80 else 'kha' if c.web.score >= 50 else 'kem' }}">{{ c.web.score }}</span>{% endif %}
+          {% elif c.where == 'APP' %}<span class="tag" title="{{ c.how }}">Đã có trong lịch</span> <a href="/bai/{{ c.app.id }}">{{ c.app.title | truncate(50) }}</a>
+          {% else %}<span class="tag tag-active">Viết mới</span>{% endif %}</td>
         <td><a href="{{ search_link(k.keyword) }}" target="_blank" rel="noopener">Xem Google</a></td>
       </tr>
     {% endfor %}
@@ -60,7 +64,9 @@
   </div>
   {% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
 </form>
-<p class="muted">{{ rows.total }} từ khóa. Bấm "Xem Google" để xem ai đang đứng đầu trước khi chọn.</p>
+<p class="muted">{{ rows.total }} từ khóa. Bấm "Xem Google" để xem ai đang đứng đầu trước khi chọn.
+  Cột "Trên web": từ khóa web đã có bài thì "Đưa thành bài vào lịch" sẽ tạo bài <b>sửa bài cũ</b> (giữ đường dẫn) chứ không viết bài mới,
+  để hai bài không tự tranh nhau một từ khóa. Xem tổng thể ở <a href="/khach-hang/{{ client.id }}/ke-hoach">Kế hoạch</a>.</p>
 {% else %}
 <p class="muted">Chưa có từ khóa. Nhập vài từ gốc ở trên để lấy gợi ý.</p>
 {% endif %}

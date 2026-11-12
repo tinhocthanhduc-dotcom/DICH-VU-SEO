@@ -1,0 +1,68 @@
+{% extends "base.jinja" %}
+{% block title %}Kế hoạch nội dung · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'plan' %}{% include "_client_tabs.jinja" %}
+<div class="head">
+  <h1>Kế hoạch nội dung</h1>
+  <div class="actions"><a class="button secondary" href="/khach-hang/{{ client.id }}/tu-khoa">Từ khóa</a>
+    <a class="button secondary" href="/khach-hang/{{ client.id }}/lich">Lịch</a></div>
+</div>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+<p class="muted">Xếp bài trên web theo dịch vụ × khu vực để thấy chỗ còn trống, và chia từ khóa Đã chọn thành
+  <b>viết mới</b> (chưa có bài) hoặc <b>sửa bài cũ</b> (web đã có bài cho từ khóa đó: viết thêm sẽ thành hai bài tự tranh nhau).
+  {% if client.weekly_posts %}Tự lập lịch: {{ client.weekly_posts }} bài/tuần, trong đó {{ per_update }} bài sửa bài cũ{% if not has_conn %} (cần <a href="/khach-hang/{{ client.id }}/ket-noi">kết nối web</a> mới sửa được bài cũ){% endif %}, còn lại viết mới theo thứ tự dưới đây.
+  {% else %}Tự lập lịch đang tắt.{% endif %}
+  {% if not client.brand or not client.brand.services %}Hồ sơ thương hiệu chưa có danh sách dịch vụ nên mọi bài vào hàng "Khác": thêm ở <a href="/khach-hang/{{ client.id }}/thuong-hieu">Hồ sơ thương hiệu</a>, mỗi dòng một dịch vụ.{% endif %}</p>
+
+<section class="card">
+  <h2>Bài viết trên web theo dịch vụ × khu vực</h2>
+  <div class="table-wrap">
+  <table class="plan-grid">
+    <thead><tr><th>Dịch vụ</th>{% for a in cols %}<th class="num">{{ a or 'Chung' }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for s in services %}
+      <tr><td>{{ s }}</td>{% for a in cols %}{% set cell = plan.cells.get((s, a), []) %}
+        <td class="num {{ 'gap' if not cell }}" title="{% for w in cell[:8] %}{{ w.title }}&#10;{% endfor %}">{{ cell | length if cell else '·' }}</td>{% endfor %}</tr>
+    {% endfor %}</tbody>
+  </table>
+  </div>
+  <p class="muted">Ô "·" là chưa có bài: ưu tiên viết ở các ô này, khu vực bên trái trước. Rê chuột lên số để xem tên bài.</p>
+</section>
+
+<section class="card">
+  <h2>Sửa bài cũ ({{ plan.updates | length }})</h2>
+  <p class="muted">Bài đang giữ từ khóa Đã chọn lên trước, rồi bài điểm SEO dưới 50 ở khu vực ưu tiên. Bài vừa sửa trong 90 ngày không hiện.
+    Bài cập nhật vẫn qua duyệt; duyệt xong mới thay nội dung bài cũ, giữ đường dẫn.</p>
+  {% if plan.updates %}
+  <div class="table-wrap"><table>
+    <thead><tr><th class="num">Điểm</th><th>Bài trên web</th><th>Vì sao</th><th></th></tr></thead>
+    <tbody>{% for u in plan.updates[:20] %}
+      <tr><td class="num">{% if u.web.score is not none %}<span class="score score-{{ 'tot' if u.web.score >= 80 else 'kha' if u.web.score >= 50 else 'kem' }}">{{ u.web.score }}</span>{% endif %}</td>
+        <td><a href="{{ u.web.link }}" target="_blank" rel="noopener">{{ u.web.title }}</a></td>
+        <td class="muted">{{ u.reason }}</td>
+        <td>{% if has_conn %}<form method="post" action="/khach-hang/{{ client.id }}/ke-hoach/sua-bai">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="web_id" value="{{ u.web.id }}">
+          <input type="hidden" name="keyword_id" value="{{ u.keyword.id if u.keyword else '' }}"><input type="hidden" name="reason" value="{{ u.reason }}">
+          <button class="secondary-btn">Tạo bài sửa</button></form>{% endif %}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="ok">Chưa có bài cũ nào cần sửa.</p>{% endif %}
+</section>
+
+<section class="card">
+  <h2>Viết mới ({{ plan.new | length }})</h2>
+  <p class="muted">Từ khóa Đã chọn chưa có bài trên web và trong app, theo thứ tự máy sẽ xếp lịch: khu vực ưu tiên trước, ô còn ít bài trước.</p>
+  {% if plan.new %}
+  <ol>{% for kw, svc, area in plan.new[:30] %}<li>{{ kw.keyword }} <span class="muted">· {{ svc }}{% if area %} · {{ area }}{% endif %}</span></li>{% endfor %}</ol>
+  {% else %}<p class="muted">Hết từ khóa để viết mới. Vào <a href="/khach-hang/{{ client.id }}/tu-khoa">Từ khóa</a> lấy thêm gợi ý và đánh dấu Đã chọn.</p>{% endif %}
+</section>
+
+{% if plan.in_app or plan.has_page %}
+<section class="card">
+  <h2>Không xếp thêm</h2>
+  <ul class="plain">
+  {% for kw, c in plan.in_app %}<li>{{ kw.keyword }} <span class="muted">· đã có trong lịch:</span> <a href="/bai/{{ c.app.id }}">{{ c.app.title }}</a></li>{% endfor %}
+  {% for kw, c in plan.has_page %}<li>{{ kw.keyword }} <span class="muted">· web đã có {{ WEB_KINDS[c.web.kind] | lower }}:</span> <a href="{{ c.web.link }}" target="_blank" rel="noopener">{{ c.web.title }}</a></li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}
