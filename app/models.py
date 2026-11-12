@@ -175,6 +175,8 @@ class ContentItem(Base):
     # Bài cập nhật bài cũ đang có trên web ("post:123" / "page:45"): duyệt xong thì thay nội dung bài đó, không tạo bài mới.
     update_ref: Mapped[str] = mapped_column(String(30), default="")
     update_source: Mapped[str] = mapped_column(Text, default="")   # chữ của bài cũ lúc tạo, gửi máy viết lại
+    # Bản cũ trên web ngay trước khi thay (title/content/excerpt/featured_media/at), để bấm Hoàn tác; restored_at khi đã trả lại.
+    update_backup: Mapped[dict] = mapped_column(JSONB, default=dict)
     dup_note: Mapped[str] = mapped_column(Text, default="")  # lúc tạo thấy có thể trùng bài nào (không tự viết)
     ai_error: Mapped[str] = mapped_column(Text, default="")
     ai_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

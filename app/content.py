@@ -581,14 +581,17 @@ def push_to_web(session: Session, user: User, item_id: int, http=None) -> Conten
         wp = wordpress_for(session, item.client_id, http)
         from .inline_images import featured_media, web_html
         featured = featured_media(session, wp, item)
+        meta = wp.seo_meta(item.meta_description, item.keyword.keyword if item.keyword else "")
         if item.update_ref:  # bài cập nhật: thay nội dung bài cũ đang đăng, giữ đường dẫn
             kind, wp_id = item.update_ref.split(":")
+            if not item.update_backup:  # giữ bản cũ để Hoàn tác (lần đăng lại sau lỗi không ghi đè bản gốc)
+                item.update_backup = {**wp.post_raw(kind, int(wp_id)), "at": datetime.now(timezone.utc).isoformat()}
             post = wp.update_live(kind, int(wp_id), item.title, web_html(session, wp, item), item.meta_description,
-                                  featured)
+                                  featured, meta=meta)
             post["status"] = "updated"
         else:
             post = wp.publish_post(item.wp_post_id, item.title, web_html(session, wp, item), item.meta_description,
-                                   featured, item.planned_date)
+                                   featured, item.planned_date, meta=meta)
     except BusinessError as e:
         # Ghi lại lỗi vào lịch sử bài để lần sau mở bài vẫn thấy vì sao chưa đăng được (trang lỗi chỉ hiện một lần).
         session.rollback()
@@ -597,6 +600,9 @@ def push_to_web(session: Session, user: User, item_id: int, http=None) -> Conten
         session.commit()
         raise
     item.wp_post_id = int(post["id"])
+    if meta and not wp.seo_meta_saved(post, item.meta_description):
+        _event(item, "Yoast", "Web chưa cho ghi mô tả Google vào Yoast",
+               "Mô tả vẫn ở phần Tóm tắt. Web cần mở ô Yoast cho app ghi (thanhduc.vn: plugin thanhduc-tools từ 1.8.5.3).")
     conn = session.get(WebConnection, item.client_id)
     item.wp_edit_link = f"{conn.wp_url}/wp-admin/post.php?post={item.wp_post_id}&action=edit"
     link = str(post.get("link") or item.wp_edit_link)
@@ -615,6 +621,26 @@ def push_to_web(session: Session, user: User, item_id: int, http=None) -> Conten
         _event(item, user.full_name, f"Đưa lên web, web để ở trạng thái \"{status}\"", item.wp_edit_link)
     audit.log(session, user.id, "content.push_web", item.client_id, content_id=item.id, wp_post_id=item.wp_post_id,
               wp_status=str(post.get("status", "")))
+    session.commit()
+    return item
+
+
+def undo_update(session: Session, user: User, item_id: int, http=None) -> ContentItem:
+    """Trả lại bài cũ trên web đúng như trước khi bài cập nhật này thay vào (chỉ Chủ)."""
+    item = get_item(session, user, item_id)
+    _owner(user)
+    b = item.update_backup or {}
+    if not item.update_ref or item.status != "PUBLISHED" or not b.get("content"):
+        raise BusinessError("NO_BACKUP", "Bài này không có bản cũ để trả lại.")
+    if b.get("restored_at"):
+        raise BusinessError("ALREADY_RESTORED", "Đã trả lại bài cũ rồi.")
+    kind, wp_id = item.update_ref.split(":")
+    wp = wordpress_for(session, item.client_id, http)
+    wp.update_live(kind, int(wp_id), b.get("title", ""), b["content"], b.get("excerpt", ""),
+                   b.get("featured_media") or None)
+    item.update_backup = {**b, "restored_at": datetime.now(timezone.utc).isoformat()}
+    _event(item, user.full_name, "Hoàn tác: trả lại bài cũ trên web", "Nội dung, tiêu đề, tóm tắt về như trước khi thay")
+    audit.log(session, user.id, "content.undo_update", item.client_id, content_id=item.id)
     session.commit()
     return item
 
