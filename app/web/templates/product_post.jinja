@@ -72,9 +72,22 @@
       <p class="muted small">Trang sản phẩm WooCommerce: app chưa ghi được lên web nên chỉ soạn đề xuất, duyệt xong anh chép vào wp-admin.
         Bài viết / trang: duyệt xong app thay đúng bài cũ (giữ đường dẫn, có Hoàn tác).</p>
     </div>
-    <div class="pp-option off">
+    <div class="pp-option{{ ' warn-box' if near_c }}" id="chu-de-khac">
       <h3>C. Viết chủ đề khác</h3>
-      <p class="muted">Chưa làm (đợt sau): bài web góc mới (tư vấn, so sánh, hướng dẫn), có cảnh báo gần bài cũ.</p>
+      <p class="muted">Bài web mới với góc khác (vd. "{{ model or w.title }} phù hợp văn phòng nào?"), không viết lại trang
+        sản phẩm. Bài tự dẫn link nội bộ về trang sản phẩm.</p>
+      {% set c = form_c or {} %}
+      {% if error_c %}<p class="error">{{ error_c }}</p>{% endif %}
+      <form method="post" action="/khach-hang/{{ client.id }}/gioi-thieu/{{ w.wp_id }}/chu-de-khac">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>Tiêu đề / chủ đề <input name="title" value="{{ c.title or '' }}" placeholder="{{ model or w.title }} phù hợp văn phòng nào?"></label>
+        <label>Mục đích / góc nội dung <select name="angle"><option value="">Chọn</option>{% for a in PRODUCT_ANGLES %}<option {% if c.angle == a %}selected{% endif %}>{{ a }}</option>{% endfor %}</select></label>
+        <label>Hoặc ghi góc khác <input name="angle_text" value="{{ c.angle_text or '' }}" placeholder="Ví dụ: chi phí in mỗi trang cho văn phòng 10 người"></label>
+        <label>Ngày dự kiến <input type="date" name="planned_date" value="{{ c.planned_date or '' }}"></label>
+        {% if near_c %}<label class="warn">Lý do vẫn viết mới (bắt buộc vì gần bài đã có)
+          <input name="reason" value="{{ c.reason or '' }}" placeholder="Ví dụ: bài cũ nói máy khác, bài này so sánh 2 máy"></label>{% endif %}
+        <button class="secondary-btn">Tạo bài web</button>
+      </form>
     </div>
   </div>
 </section>

@@ -32,7 +32,10 @@ from .models import CHANNELS, CONTENT_STATUSES, WEB_KINDS, Client, ContentItem, 
 PURPOSES = {
     "QUANG_BA": "Quảng bá trang sản phẩm đang có (Facebook / Zalo)",
     "CAP_NHAT": "Đề xuất cập nhật trang cũ",
+    "CHU_DE_KHAC": "Bài web chủ đề khác về sản phẩm",
 }
+ANGLES = ["Tư vấn chọn máy", "So sánh với máy khác", "Hướng dẫn sử dụng", "Lỗi thường gặp và cách xử lý",
+          "Mực, linh kiện đi kèm"]
 SOCIAL = ("FACEBOOK", "ZALO")
 OPEN = ("IDEA", "DRAFT", "TEAM_OK", "CLIENT_REVIEW", "CHANGES", "APPROVED", "ON_WEB_DRAFT")  # chưa đăng
 _VN = timezone(timedelta(hours=7))
@@ -382,6 +385,11 @@ def prompt_lines(item: ContentItem) -> list[str]:
         if is_proposal_only(item):
             lines += ["", "ĐÂY LÀ BẢN ĐỀ XUẤT CẬP NHẬT MÔ TẢ TRANG SẢN PHẨM (người duyệt sẽ chép vào trang sản phẩm):",
                       "MÔ TẢ ĐANG CÓ TRÊN WEB:", item.update_source or "(trang sản phẩm chưa có mô tả)", ""]
+    elif item.purpose == "CHU_DE_KHAC":
+        lines += ["- Đây KHÔNG phải trang sản phẩm: viết đúng góc nội dung trong \"Yêu cầu thêm\", không chép lại "
+                  "mô tả sản phẩm.",
+                  f"- Chèn 1–2 link Markdown về trang sản phẩm ({item.target_url}) ở chỗ nhắc tới máy, chữ gắn link là "
+                  "tên máy."]
     else:
         lines += ["- Mục đích: giới thiệu sản phẩm, mời khách bấm xem chi tiết ở trang sản phẩm trên.",
                   f"- Cuối bài ghi link trang sản phẩm đúng như trên: {item.target_url}"]
@@ -391,7 +399,11 @@ def prompt_lines(item: ContentItem) -> list[str]:
 def ensure_link(item: ContentItem) -> None:
     """Máy viết quên link trang sản phẩm thì thêm một dòng cuối bài (bài cập nhật trang cũ thì không)."""
     if item.purpose != "CAP_NHAT" and item.target_url and item.body and item.target_url.rstrip("/") not in item.body:
-        item.body = item.body.rstrip() + f"\n\n👉 Xem chi tiết: {item.target_url}"
+        if item.channel == "WEB":
+            name = (item.product_data or {}).get("name") or "sản phẩm"
+            item.body = item.body.rstrip() + f"\n\nXem chi tiết sản phẩm: [{name}]({item.target_url})"
+        else:
+            item.body = item.body.rstrip() + f"\n\n👉 Xem chi tiết: {item.target_url}"
 
 
 def _codes_in(item: ContentItem) -> set[str]:
@@ -599,5 +611,69 @@ def refresh_from_web(session: Session, user: User, item_id: int, http=None) -> C
     n = rerender_specs(item, user.full_name)
     _back_to_draft(item, user.full_name, "Cập nhật theo dữ liệu sản phẩm mới trên web"
                    + (f", ghép lại {n} ảnh" if n else "") + "; cần kiểm lại thông số")
+    session.commit()
+    return item
+
+
+# ---------- Đợt 3: bài web chủ đề khác ----------
+
+@dataclass
+class Near:
+    title: str
+    link: str
+    where: str
+    why: str
+
+
+def near_existing(session: Session, client: Client, w: WebItem, title: str) -> list[Near]:
+    """Bài đã có mà tiêu đề mới vẫn gần: trùng tiêu đề theo chữ (mức "có thể trùng" của quét trùng), hoặc gần như
+    chép lại tên trang sản phẩm. Cùng model khác ý thì không tính."""
+    out: list[Near] = []
+    if _title_score(title, w.title) >= web_index.DUP_SCORE:
+        out.append(Near(w.title, w.link, "Trên web · Sản phẩm", "Tiêu đề gần như tên trang sản phẩm: dễ thành trang trùng"))
+    for m in web_index.similar(session, client.id, title, limit=5):
+        if m.is_dup and m.link != w.link:
+            out.append(Near(m.title, m.link, m.where, f"Tiêu đề giống {round(m.score * 100)}%"))
+    return out
+
+
+def write_new_topic(session: Session, user: User, client_id: int, wp_id: int, title: str, angle: str,
+                    planned_date: str = "", confirm_reason: str = "") -> ContentItem:
+    """Bài web mới với góc khác về sản phẩm (tư vấn, so sánh, hướng dẫn...), dẫn link nội bộ về trang sản phẩm.
+    Vẫn gần nội dung cũ thì phải ghi lý do viết mới."""
+    from . import content as content_svc
+    from .models import WRITERS
+    client = get_client(session, user, client_id)
+    w = product_of(session, client.id, int(wp_id))
+    title, angle = " ".join((title or "").split()), " ".join((angle or "").split())
+    if not angle:
+        raise BusinessError("ANGLE_REQUIRED", "Ghi rõ mục đích hoặc góc nội dung mới (vd. tư vấn chọn máy cho văn phòng).")
+    if not title:
+        raise BusinessError("TITLE_REQUIRED", "Nhập tiêu đề / chủ đề bài mới.")
+    web_index.sync_if_stale(session, client)
+    near = near_existing(session, client, w, title)
+    reason = " ".join((confirm_reason or "").split())
+    if near and not reason:
+        raise BusinessError("NEAR_EXISTING", "Chủ đề này vẫn gần nội dung đã có: "
+                            + "; ".join(f"{n.title} ({n.why})" for n in near[:3])
+                            + ". Đổi tiêu đề / góc viết, hoặc ghi lý do vẫn viết mới.")
+    maker = maker_of(w.title)
+    item = ContentItem(client_id=client.id, title=title[:300], channel="WEB", purpose="CHU_DE_KHAC",
+                       planned_date=content_svc._parse_date(planned_date), product_ref=f"product:{w.wp_id}",
+                       target_url=w.link, product_data=snapshot(w), maker=maker,
+                       specs=tidy_specs(list(w.specs or []), w.title, maker),
+                       request_note=f"Góc nội dung: {angle}. Dẫn link nội bộ về trang sản phẩm {w.title}: {w.link}")
+    session.add(item)
+    content_svc._event(item, user.full_name, "Tạo bài web chủ đề khác về sản phẩm",
+                       f"Góc: {angle} · trang sản phẩm {w.link}"
+                       + ("\nGần bài đã có: " + "; ".join(f"{n.title} ({n.link})" for n in near) if near else "")
+                       + (f"\nLý do vẫn viết mới: {reason}" if near else ""))
+    if near:
+        item.dup_note = ("\n".join(f"{n.title} ({n.where})" for n in near) + f"\nĐã xác nhận viết mới: {reason}")[:2000]
+    if client.auto_write:
+        item.ai_status, item.ai_changed_at = "QUEUED", func.now()
+        content_svc._event(item, user.full_name, f"Tự gửi {WRITERS[client.ai_writer]} viết")
+    session.flush()
+    audit.log(session, user.id, "content.product_topic", client.id, content_id=item.id, wp_id=w.wp_id)
     session.commit()
     return item

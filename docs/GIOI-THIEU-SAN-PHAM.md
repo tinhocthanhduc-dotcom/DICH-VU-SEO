@@ -33,3 +33,13 @@ Code: `app/product_post.py`, `app/web/product_views.py`. Migration `0028`.
 
 Sản phẩm trên web đổi (tên, SKU, link, ảnh, thông số) sau khi tạo bài thì trang bài báo "đã đổi"; bài và ảnh không
 tự sửa, không tự đăng lại.
+
+## C. Viết chủ đề khác
+
+- Bắt buộc tiêu đề và mục đích / góc nội dung (chọn sẵn: tư vấn chọn máy, so sánh, hướng dẫn, lỗi thường gặp, mực
+  linh kiện, hoặc tự ghi). Ví dụ trang sản phẩm "HP M42625dn" khác bài tư vấn "HP M42625dn phù hợp văn phòng nào?".
+- Cùng model mà khác ý thì không chặn. Tiêu đề vẫn gần bài đã có (mức "có thể trùng" của quét trùng) hoặc gần như
+  chép tên trang sản phẩm thì app báo bài gần và **bắt ghi lý do viết mới**; lý do lưu vào lịch sử bài.
+- Máy viết nhận góc nội dung, dữ liệu sản phẩm, lệnh không chép mô tả sản phẩm và chèn link Markdown về trang sản
+  phẩm; quên link thì app thêm "Xem chi tiết sản phẩm: [tên](link)". Thiếu link thì chưa gửi duyệt được.
+- Duyệt xong là bài web mới bình thường (Duyệt và đăng / Đăng lên web như mọi bài).
