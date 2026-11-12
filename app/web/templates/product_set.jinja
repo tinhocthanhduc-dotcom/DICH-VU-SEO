@@ -49,7 +49,7 @@ textarea{width:100%}
           <form method="post" action="/xuong-anh/bo/{{ sheet.id }}/lam-lai/{{ r.slot }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">Làm lại ảnh {{ r.slot }}</button></form>{% endif %}
         {% elif r.note.startswith('Đã đủ') %}
           <form method="post" action="/xuong-anh/bo/{{ sheet.id }}/o/{{ r.slot }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">Tạo lại phiếu</button></form>
-        {% elif r.slot in ('02', '04', '05') %}<a href="#anh-{{ r.slot }}">Nhập nội dung ảnh {{ r.slot }}</a>{% endif %}
+        {% elif r.slot in ('04', '05') %}<a href="#anh-{{ r.slot }}">Nhập nội dung ảnh {{ r.slot }}</a>{% endif %}
       </div>
     </div>
   {% endfor %}
@@ -123,22 +123,6 @@ textarea{width:100%}
   <input type="hidden" name="csrf" value="{{ csrf }}">
 {% endmacro %}
 
-{{ open_form('02', 'Mặt sau và cổng kết nối', True) }}
-  <p class="muted">Dùng ảnh chụp thật mặt sau đúng model, thấy rõ cổng. Máy không dựng mặt sau từ ảnh mặt trước. Bấm lên ảnh để đặt điểm, rồi gõ tên cổng ngắn (vd "Cổng USB 2.0", "Nguồn điện"). Tối đa {{ MAX_POINTS }} điểm.</p>
-  <label>Ảnh mặt sau {% if ports.photo %}(đã có, chọn file mới để thay){% endif %} <input type="file" name="photo" accept="image/*"></label>
-  {% if ports.photo %}
-  <div class="bo-pick" id="bo-pick"><img src="/xuong-anh/bo/{{ sheet.id }}/anh/02" alt="Ảnh mặt sau máy">{% for p in ports.points or [] %}<span class="bo-dot" style="left:{{ p.x }}%;top:{{ p.y }}%">{{ loop.index }}</span>{% endfor %}</div>
-  {% endif %}
-  <div class="table-wrap"><table class="bo-specs" id="bo-points">
-    <tr><th>#</th><th>Ngang %</th><th>Dọc %</th><th>Chú thích</th></tr>
-    {% for i in range(MAX_POINTS) %}{% set p = (ports.points or [])[i] if i < (ports.points or []) | length else {} %}
-    <tr><td>{{ i + 1 }}</td><td><input type="text" name="point_x" value="{{ p.x if p else '' }}" size="5"></td><td><input type="text" name="point_y" value="{{ p.y if p else '' }}" size="5"></td><td><input type="text" name="point_label" value="{{ p.label if p else '' }}" maxlength="40"></td></tr>
-    {% endfor %}
-  </table></div>
-  <button>Lưu và ghép ảnh 02</button>
-  </form>
-</section>
-
 {{ open_form('04', 'Tư vấn chọn mua') }}
   <p class="muted">Codex trên Z2 soạn chữ ảnh này từ các thông số đã xác nhận (tự giao khi anh tick xác nhận thông số). Anh xem lại, sửa nếu cần rồi lưu; ảnh vẫn phải duyệt mới dùng. Mỗi dòng một ý ngắn, tối đa 4 dòng mỗi khối, không dùng "rẻ nhất", "tốt nhất", "tiết kiệm nhất"….{% if choose_suggested %} <b>Chưa có chữ của Codex: đang hiện gợi ý theo luật từ thông số.</b>{% endif %}</p>
   {% if codex4 %}<p class="{{ 'error' if codex4.ai_status == 'FAILED' else 'ok' }} alert">{% if codex4.ai_status == 'FAILED' %}Codex chưa soạn được: {{ codex4.ai_error }}{% elif codex4.ai_status == 'RUNNING' %}Codex trên Z2 đang soạn chữ ảnh 04…{% else %}Đang chờ Codex trên Z2 nhận việc soạn chữ ảnh 04.{% endif %}</p>{% endif %}
@@ -171,28 +155,6 @@ textarea{width:100%}
   </form>
 </section>
 
-<script>
-(function () {
-  const box = document.getElementById('bo-pick');
-  if (!box) return;
-  box.addEventListener('click', function (e) {
-    const r = box.querySelector('img').getBoundingClientRect();
-    const x = ((e.clientX - r.left) / r.width * 100).toFixed(1), y = ((e.clientY - r.top) / r.height * 100).toFixed(1);
-    const xs = document.querySelectorAll('#bo-points input[name=point_x]');
-    const ys = document.querySelectorAll('#bo-points input[name=point_y]');
-    const ls = document.querySelectorAll('#bo-points input[name=point_label]');
-    for (let i = 0; i < xs.length; i++) {
-      if (!xs[i].value) {
-        xs[i].value = x; ys[i].value = y; ls[i].focus();
-        const dot = document.createElement('span');
-        dot.className = 'bo-dot'; dot.style.left = x + '%'; dot.style.top = y + '%'; dot.textContent = i + 1;
-        box.appendChild(dot);
-        return;
-      }
-    }
-  });
-})();
-</script>
 
 {% if sheet.history %}
 <section class="card">

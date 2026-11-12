@@ -35,18 +35,18 @@ SOURCES = ("Web", "Hãng", "Nhập tay")
 # Ô trong bộ: số → (đuôi tên file, tên ô, mẫu Xưởng ảnh)
 SLOTS = {
     "01": ("san-pham", "Ảnh sản phẩm", "ANH_SP"),
-    "02": ("ket-noi", "Mặt sau và cổng kết nối", "KET_NOI"),
+    "02": ("gioi-thieu", "Ảnh giới thiệu (có khung)", "KHUNG_SP"),  # anh Tuấn 12/11: bỏ ô mặt sau
     "03": ("thong-so", "Giới thiệu thông số", "THONG_SO"),
     "04": ("chon-mua", "Tư vấn chọn mua", "CHON_MUA"),
     "05": ("muc-tuong-thich", "Mực tương thích", "MUC"),
 }
 WAITING = {
     "01": "Chưa có ảnh sản phẩm từ web.",
-    "02": "Cần ảnh chụp thật mặt sau máy (thấy rõ cổng) và ít nhất một chú thích: nhập ở mục Ảnh 02 bên dưới.",
+    "02": "Chưa có ảnh sản phẩm từ web.",
     "04": "Nhập ít nhất một dòng ở mục Ảnh 04 bên dưới (có sẵn gợi ý từ thông số đã xác nhận).",
     "05": "Cần ảnh hộp mực thật và tên mực đã xác nhận: nhập ở mục Ảnh 05 bên dưới.",
 }
-EXTRA_KEY = {"02": "ports", "04": "choose", "05": "toner"}
+EXTRA_KEY = {"04": "choose", "05": "toner"}
 MAX_POINTS, MAX_LINES, MAX_TONER_ROWS = 6, 4, 5
 # Ảnh tư vấn không dùng lời so sánh tuyệt đối khi không có căn cứ (anh Tuấn dặn 12/11/2026)
 _SUPERLATIVE = re.compile(r"\b(rẻ|tốt|bền|tiết kiệm|nhanh|mạnh|xịn|êm|đẹp)\s+nhất\b|\bsố\s*1\b|\bhàng\s+đầu\b"
@@ -114,10 +114,8 @@ def section(sheet: ProductSheet, slot: str) -> dict:
 def ready(sheet: ProductSheet, slot: str) -> bool:
     """Ô đủ tư liệu thật để làm phiếu chưa."""
     data = section(sheet, slot)
-    if slot == "01":
+    if slot in ("01", "02"):
         return bool(sheet.photo)
-    if slot == "02":
-        return bool(data.get("photo")) and any(p.get("label") for p in data.get("points") or [])
     if slot == "04":
         return any(data.get(k) for k in ("fit", "features", "notes"))
     if slot == "05":
@@ -239,13 +237,15 @@ def _sync(p: MediaProject, sheet: ProductSheet) -> None:
     """Chép dữ liệu từ hồ sơ sang phiếu: ảnh gốc, thông số, nội dung mẫu, chữ nút liên hệ."""
     slot = p.set_slot
     data = section(sheet, slot)
-    p.photo1 = data.get("photo", "") if slot in ("02", "05") else sheet.photo if slot in ("01", "03") else ""
+    p.photo1 = data.get("photo", "") if slot == "05" else sheet.photo if slot in ("01", "02", "03") else ""
     p.cta = CTAS.get(sheet.cta, CTAS["TU_VAN"])
     p.template = SLOTS[slot][2]  # mẫu của ô cố định: lỡ đổi ở phiếu lẻ thì lần chép sau đặt lại
     if p.template == "THONG_SO":
         p.specs = confirmed(sheet)
         head = (sheet.extra or {}).get("head") or {}  # dòng dưới tên máy + khẩu hiệu dải đỏ như mẫu HP 108w
         p.subline, p.tag = head.get("subline", ""), head.get("tag", "")
+    elif p.template == "KHUNG_SP":
+        p.specs, p.layout, p.subline, p.tag = [], {}, "", ""
     elif slot in EXTRA_KEY:
         p.layout = {k: v for k, v in data.items() if k != "photo"}
 
@@ -472,9 +472,9 @@ def _lines(value, limit: int = 90) -> list[str]:
 
 def save_slot(session: Session, user: User, sheet_id: int, slot: str, form: dict,
               photo: bytes | None = None) -> ProductSheet:
-    """Lưu nội dung ảnh 02 / 04 / 05 vào hồ sơ rồi ghép lại (hoặc tạo phiếu khi vừa đủ tư liệu).
+    """Lưu nội dung ảnh 04 / 05 vào hồ sơ rồi ghép lại (hoặc tạo phiếu khi vừa đủ tư liệu).
 
-    02: photo + point_x/point_y/point_label (list). 04: fit/features/notes (mỗi dòng một ý).
+    04: fit/features/notes (mỗi dòng một ý).
     05: photo + oem, compat, note, row_label/row_oem/row_compat (list)."""
     sheet = get_sheet(session, user, sheet_id)
     if slot not in EXTRA_KEY:
@@ -483,22 +483,9 @@ def save_slot(session: Session, user: User, sheet_id: int, slot: str, form: dict
     if photo:
         from .studio import save_raw
         data["photo"] = save_raw(session, sheet.client_id, user.full_name, photo,
-                                 "ảnh mặt sau máy" if slot == "02" else "ảnh hộp mực", sheet.title).file
+                                 "ảnh hộp mực", sheet.title).file
     texts: list[str] = []
-    if slot == "02":
-        xs, ys, labels = (list(form.get(k) or []) for k in ("point_x", "point_y", "point_label"))
-        points = []
-        for x, y, lab in zip(xs, ys, labels):
-            lab = _clean(lab, 40)
-            try:
-                fx, fy = float(str(x).replace(",", ".")), float(str(y).replace(",", "."))
-            except ValueError:
-                continue
-            if lab and 0 <= fx <= 100 and 0 <= fy <= 100:
-                points.append({"x": round(fx, 1), "y": round(fy, 1), "label": lab})
-        data["points"] = points[:MAX_POINTS]
-        texts = [p["label"] for p in data["points"]]
-    elif slot == "04":
+    if slot == "04":
         for k in ("fit", "features", "notes"):
             data[k] = _lines(form.get(k))
             texts += data[k]

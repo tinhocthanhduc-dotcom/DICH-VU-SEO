@@ -64,7 +64,7 @@ def _page(request, session, user, sheet_id, http_status=200, **extra):
     p4 = next((r["project"] for r in rows if r["slot"] == "04"), None)
     return render(request, "product_set.jinja", user, http_status=http_status, sheet=sheet, rows=rows,
                   can_download=ok, download_note=why, CTAS=sets.CTAS, SOURCES=sets.SOURCES,
-                  MAX_ON_IMAGE=sets.MAX_ON_IMAGE, on_image=sets.confirmed(sheet), ports=sets.section(sheet, "02"),
+                  MAX_ON_IMAGE=sets.MAX_ON_IMAGE, on_image=sets.confirmed(sheet),
                   choose=sets.section(sheet, "04") or sets.suggest_choose(sheet),
                   choose_suggested=not sets.section(sheet, "04"), toner=sets.section(sheet, "05"),
                   MAX_POINTS=sets.MAX_POINTS, MAX_TONER_ROWS=sets.MAX_TONER_ROWS, web=sets.web_state(sheet),

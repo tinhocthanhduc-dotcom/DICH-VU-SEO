@@ -193,7 +193,7 @@ Xưởng ảnh → **Bộ ảnh sản phẩm** (`/xuong-anh/bo`): tìm sản ph�
 
 Cùng khung với ảnh 03 (đầu logo + tên máy, chân web + hotline + nút liên hệ), vẽ ở `app/image_set.py`. Nội dung nhập ở trang bộ ảnh, lưu trong `product_sheets.extra`, chép sang `media_projects.layout` (migration 0030). Ô chưa đủ tư liệu thật thì chưa tạo phiếu.
 
-- **02 Kết nối** (`KET_NOI`): tải ảnh chụp thật mặt sau, bấm lên ảnh để đặt điểm (tối đa 6), gõ chú thích. Không có ảnh thật thì không làm.
+- **02 Ảnh giới thiệu** (`KHUNG_SP`, từ 12/11/2026 thay ô mặt sau): ảnh sản phẩm thật trong khung như mẫu Thông số (logo, logo hãng, tên máy, chân trang web/hotline/nút liên hệ), không có ô thông số. Tự làm ngay khi tạo bộ. Mẫu Kết nối (`KET_NOI`) đã bỏ, phiếu cũ vẫn mở được.
 - **04 Chọn mua** (`CHON_MUA`): 3 khối Phù hợp với / Đặc điểm khi dùng / Lưu ý trước khi mua, mỗi khối tối đa 4 dòng. Lần đầu hiện gợi ý theo luật từ thông số đã xác nhận. Chặn "rẻ nhất", "tốt nhất", "tiết kiệm nhất", "số 1"…
 - **05 Mực tương thích** (`MUC`): ảnh hộp mực thật, tên mực chính hãng / tương thích có nhãn phân biệt, bảng so sánh tối đa 5 dòng; ô trống in "—".
 - Phiếu đã duyệt mà sửa nội dung: hồ sơ vẫn lưu, báo phải đưa phiếu về "Đang làm" rồi lưu lại để ghép bản mới.

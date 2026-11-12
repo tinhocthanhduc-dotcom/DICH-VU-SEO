@@ -515,7 +515,7 @@ def render(d: Design) -> Image.Image:
     primary, accent = palette(d.colors)
     canvas = Image.new("RGBA", (d.width, d.height), WHITE + (255,))
     draw = ImageDraw.Draw(canvas)
-    if d.template == "THONG_SO":
+    if d.template in ("THONG_SO", "KHUNG_SP"):  # KHUNG_SP: cùng khung, không ô thông số
         from .image_specs import render_thong_so
         render_thong_so(d, canvas, draw, primary, accent)
     elif d.template in ("KET_NOI", "CHON_MUA", "MUC"):
