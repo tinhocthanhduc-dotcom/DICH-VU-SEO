@@ -36,12 +36,14 @@ TEMPLATES = {
                  ""),
     "GIU_NGUYEN": ("Giữ nguyên ảnh (ảnh web)", "Ảnh gốc đặt vừa khung trên nền trắng, không logo, không chữ: dùng khi "
                    "thay hoặc thêm ảnh trên web bằng ảnh có sẵn", 1, ""),
+    "ANH_SP": ("Ảnh sản phẩm nền trắng (bộ ảnh)", "Ảnh sản phẩm thật, cắt bỏ lề trắng thừa rồi đặt giữa khung trắng, "
+               "máy chiếm phần lớn khung, không logo, không chữ: ảnh 01 của bộ ảnh sản phẩm", 1, ""),
 }
-NO_TEXT = {"CHI_LOGO", "GIU_NGUYEN"}
+NO_TEXT = {"CHI_LOGO", "GIU_NGUYEN", "ANH_SP"}
 CUT_TEMPLATES = {"SAN_PHAM", "CHI_LOGO", "SP_NEN", "THONG_SO"}  # mẫu sản phẩm: ảnh 1 được tách nền (khóa sản phẩm thật)
 # Mẫu nền sáng: ảnh sản phẩm chụp sẵn trên nền trắng thì giữ nguyên ảnh gốc, không tách (máy in màu trắng trên nền
 # trắng tách hay bị khoét mất thân máy, nhìn lóa). Chỉ mẫu đặt lên nền AI (SP_NEN) mới bắt buộc tách.
-KEEP_WHITE = {"SAN_PHAM", "CHI_LOGO", "THONG_SO"}
+KEEP_WHITE = {"SAN_PHAM", "CHI_LOGO", "THONG_SO", "ANH_SP"}
 # Cỡ có sẵn theo chỗ đăng: mã (tối đa 10 ký tự) → (tên, rộng, cao). Cỡ tùy chỉnh lưu dạng "1600x900".
 SIZES = {
     "NGANG": ("Ảnh đại diện bài web", 1200, 630),
@@ -317,8 +319,11 @@ def _design(item: ContentItem, template: str, size: str, headline: str, subline:
     if template == "THONG_SO":
         from .image_specs import footer_note_of, maker_of, website_of
         maker = getattr(item, "maker", "") or maker_of(headline)
+        note = brand.tagline.upper() if brand.tagline else footer_note_of(brand.services)
+        if "PHÍ GIAO" in note.upper():  # anh Tuấn dặn: không đưa "Phí giao hàng báo riêng" vào ảnh
+            note = ""
         extra = dict(specs=list(getattr(item, "specs", None) or []), maker=maker, website=website_of(client.website),
-                     footer_note=brand.tagline.upper() if brand.tagline else footer_note_of(brand.services),
+                     footer_note=note, cta=getattr(item, "cta", "") or "",
                      short_name=brand.short_name, tagline=brand.tagline,
                      maker_logo=_load(maker_logo_file(brand, maker)))
     return Design(template=template, width=w, height=h, headline=headline, subline=subline, tag=tag,

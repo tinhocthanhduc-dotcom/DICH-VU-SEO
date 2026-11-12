@@ -7,6 +7,7 @@
 {% set has_text = p.template not in IMAGE_NO_TEXT %}
 {% set internal = p.client.package == 'NOI_BO' %}
 <p class="crumb"><a href="/xuong-anh?khach={{ p.client_id }}">Xưởng ảnh</a> › {{ p.client.code }} {{ p.client.name }}{% if p.batch %} › <a href="/xuong-anh?khach={{ p.client_id }}&lo={{ p.batch }}">lô {{ p.batch[:12] }}</a>{% endif %}</p>
+{% if p.set_slot %}<p><a class="button secondary" href="/xuong-anh/bo?khach={{ p.client_id }}&bo={{ p.batch }}">‹ Quay lại bộ ảnh sản phẩm (ảnh {{ p.set_slot }})</a></p>{% endif %}
 {% if p.source_type == 'BAI_VIET' and p.source_ref %}<p><a class="button secondary" href="/bai/{{ p.source_ref }}#anh-trong-bai">‹ Quay lại bài: {{ p.source_title }}</a></p>{% endif %}
 <div class="head studio-head">
   <div>

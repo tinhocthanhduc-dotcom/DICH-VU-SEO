@@ -1,0 +1,54 @@
+{% extends "base.jinja" %}
+{% block title %}Bộ ảnh sản phẩm{% endblock %}
+{% block content %}
+<p class="crumb"><a href="/xuong-anh{% if client %}?khach={{ client.id }}{% endif %}">Xưởng ảnh</a> › Bộ ảnh sản phẩm</p>
+<div class="head"><h1>Bộ ảnh sản phẩm</h1></div>
+<p class="muted">Mỗi sản phẩm một bộ 5 ảnh vuông 1080 × 1080 cùng khung: 01 sản phẩm, 02 mặt sau và cổng kết nối, 03 thông số, 04 tư vấn chọn mua, 05 mực tương thích. Thông số chỉ in lên ảnh khi đã tick xác nhận. Duyệt xong tải cả bộ PNG + WebP đúng tên file, kèm ảnh tổng hợp.</p>
+
+<form method="get" class="filters">
+  <select name="khach" onchange="this.form.submit()"><option value="">Chọn khách</option>{% for c in clients %}<option value="{{ c.id }}" {% if client and c.id == client.id %}selected{% endif %}>{{ c.code }} {{ c.name }}</option>{% endfor %}</select>
+  {% if client and has_web %}<input name="q" value="{{ q }}" placeholder="Tìm sản phẩm trên web, ví dụ: HP 108w"><button class="secondary-btn">Tìm</button>{% endif %}
+</form>
+
+{% if client %}
+  {% if not has_web %}<p class="muted">Khách chưa có kết nối web. <a href="/khach-hang/{{ client.id }}/ket-noi">Nhập kết nối WordPress</a> để lấy sản phẩm WooCommerce.</p>{% endif %}
+  {% if product_error %}<p class="error">{{ product_error }}</p>{% endif %}
+  {% if products %}
+  <section class="card">
+    <h2>Kết quả tìm trên web</h2>
+    <div class="table-wrap"><table>
+      {% for pr in products %}
+      <tr>
+        <td style="width:72px">{% if pr.image %}<img src="{{ pr.image }}" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:64px;border-radius:6px">{% endif %}</td>
+        <td><b>{{ pr.name }}</b><br><span class="muted">{{ pr.text[:140] }}</span></td>
+        <td style="width:150px">
+          <form method="post" action="/xuong-anh/bo/tao">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="client_id" value="{{ client.id }}">
+            {% for k in ('id', 'name', 'text', 'image', 'url', 'specs') %}<input type="hidden" name="{{ k }}" value="{{ pr[k] or '' }}">{% endfor %}
+            <button>Làm bộ ảnh</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </table></div>
+  </section>
+  {% elif products is not none %}<p class="muted">Không thấy sản phẩm nào.</p>{% endif %}
+
+  <section class="card">
+    <h2>Bộ ảnh đã làm <span class="muted">({{ rows | length }})</span></h2>
+    {% if rows %}
+    <div class="table-wrap"><table>
+      <tr><th>Sản phẩm</th><th>Tên file</th><th>Thông số đã xác nhận</th><th>Cập nhật</th></tr>
+      {% for s in rows %}
+      <tr>
+        <td><a href="/xuong-anh/bo/{{ s.id }}">{{ s.title }}</a></td>
+        <td><code>{{ s.file_slug }}</code></td>
+        <td>{{ s.rows | selectattr('ok') | list | length }} / {{ s.rows | length }}</td>
+        <td class="muted">{{ s.updated_at.strftime('%d/%m/%Y') if s.updated_at else '' }}</td>
+      </tr>
+      {% endfor %}
+    </table></div>
+    {% else %}<p class="muted">Chưa có bộ nào. Tìm sản phẩm ở ô trên rồi bấm "Làm bộ ảnh".</p>{% endif %}
+  </section>
+{% endif %}
+{% endblock %}

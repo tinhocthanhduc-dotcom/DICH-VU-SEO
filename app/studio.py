@@ -321,7 +321,8 @@ def render_preview(session: Session, p: MediaProject, actor: str) -> list[MediaA
         out = render(_design(p, p.template, size, p.headline, p.subline, p.tag, p.show_phone, p.photo1, p.photo2,
                              p.background if p.template in ("SP_NEN", "THONG_SO") else ""))
         a = MediaAsset(client_id=p.client_id, kind="ANH", template=p.template, size=size,
-                       file=_save(out, p.client_id, "anh"), headline=p.headline, status="DRAFT", created_by=actor)
+                       file=_save(out, p.client_id, "anh", "PNG" if p.set_slot else "JPEG"), headline=p.headline,
+                       status="DRAFT", created_by=actor)
         p.assets.append(a)
         made.append(a)
     _log(p, actor, f"Ghép thử {len(made)} cỡ")
