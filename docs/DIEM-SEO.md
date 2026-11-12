@@ -51,3 +51,15 @@ Tab **Kế hoạch** của mỗi khách:
 - Bài sửa dựa trên nội dung đã lấy về (không gọi web), yêu cầu cho máy viết liệt kê các mục bị trừ điểm. Vẫn qua duyệt;
   duyệt xong mới thay nội dung bài cũ, giữ đường dẫn.
 - "Đưa thành bài vào lịch" ở tab Từ khóa: từ khóa đã có bài trên web thì tạo bài sửa bài cũ thay vì bài mới.
+
+# Chuẩn SEO bài cũ
+
+- Tab **Điểm SEO** (Bài viết / Trang): tick bài rồi bấm **Chuẩn SEO các bài đã tick** (tối đa 10 bài mỗi lần; cần kết
+  nối web). Mỗi bài thành một bài cập nhật trong Lịch (mục Chưa xếp ngày; tự lập lịch xếp những bài này trước). Yêu cầu
+  cho máy viết liệt kê đúng các mục bị trừ điểm. Bài đang sửa hiện nhãn "Đang sửa", không tạo trùng.
+- Trang bài cập nhật: "Bài cũ 35 → Điểm SEO bản mới 82/100" để thấy bản mới tốt hơn trước khi duyệt.
+- Duyệt xong: app **lưu bản cũ** (tiêu đề, nội dung, tóm tắt, ảnh đại diện) rồi mới thay. Bài đã thay có nút
+  **Hoàn tác: trả lại bài cũ trên web** (chỉ Chủ, một lần).
+- Mô tả Google và từ khóa chính được ghi thẳng vào Yoast (thanhduc.vn cần plugin thanhduc-tools từ 1.8.5.3). Web chưa
+  cho ghi thì lịch sử bài có dòng "Web chưa cho ghi mô tả Google vào Yoast", mô tả vẫn nằm ở Tóm tắt.
+- Migration 0026 (`content_items.update_backup`).

@@ -10,6 +10,7 @@
   </div>
 </div>
 {% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
 <p class="muted">Mỗi bài được chấm thang 100: nội dung, tiêu đề và mô tả Google, từ khóa, ảnh, link nội bộ,
   hiệu quả trên Google 28 ngày, độ mới, và có tranh từ khóa với bài khác của mình không. Mục nào chưa đủ dữ liệu thì không tính.
   Bài điểm thấp nằm trên cùng: sửa từ trên xuống.
@@ -64,15 +65,27 @@
 </form>
 
 {% if rows %}
+{% set fixable = has_conn and loai in ('post', 'page') %}
+<form method="post" action="/khach-hang/{{ client.id }}/diem-seo/chuan-seo" id="chuan-seo">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+{% if fixable %}
+<div class="filters sticky">
+  <button>Chuẩn SEO các bài đã tick</button>
+  <span class="muted">Tối đa {{ FIX_MAX }} bài mỗi lần. Máy viết lại theo đúng các mục bị trừ điểm, giữ đường dẫn. Duyệt xong mới thay bài trên web, có nút Hoàn tác.</span>
+</div>
+{% elif loai in ('post', 'page') %}<p class="muted">Cần <a href="/khach-hang/{{ client.id }}/ket-noi">kết nối web</a> để dùng nút Chuẩn SEO bài cũ.</p>{% endif %}
 <div class="table-wrap">
 <table class="score-list">
-  <thead><tr><th class="num">Điểm</th><th>Bài</th><th class="c-hide">Từ khóa chính</th><th class="c-hide">Google 28 ngày</th><th>Nên sửa trước</th></tr></thead>
+  <thead><tr>{% if fixable %}<th><input type="checkbox" title="Chọn cả trang" onclick="for (const b of document.querySelectorAll('#chuan-seo input[name=ids]')) b.checked = this.checked"></th>{% endif %}<th class="num">Điểm</th><th>Bài</th><th class="c-hide">Từ khóa chính</th><th class="c-hide">Google 28 ngày</th><th>Nên sửa trước</th></tr></thead>
   <tbody>
   {% for r in rows %}
+  {% set open = busy.get(r.kind ~ ':' ~ r.wp_id) %}
   <tr>
+    {% if fixable %}<td>{% if not open %}<input type="checkbox" name="ids" value="{{ r.id }}">{% endif %}</td>{% endif %}
     <td class="num"><span class="score score-{{ level(r.score) }}">{{ r.score }}</span></td>
     <td><a href="{{ r.link }}" target="_blank" rel="noopener">{{ r.title }}</a>
       {% if area_of[r.id] %}<span class="tag">{{ area_of[r.id] }}</span>{% endif %}
+      {% if open %}<a class="tag tag-paused" href="/bai/{{ open.id }}">Đang sửa: {{ CONTENT_STATUSES[open.status] }}</a>{% endif %}
       <details><summary>Xem điểm từng mục</summary>
         <table class="score-detail"><tbody>
         {% for c in r.score_detail %}<tr class="{{ 'ok' if c.got >= c.max else 'warn' }}"><td class="muted">{{ c.group }}</td><td>{{ c.name }}</td><td class="num">{{ '%g' % c.got }}/{{ c.max }}</td><td>{{ c.note }}</td></tr>{% endfor %}
@@ -86,6 +99,7 @@
   </tbody>
 </table>
 </div>
+</form>
 {% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
 {% else %}<p class="muted">Không có bài nào khớp bộ lọc.</p>{% endif %}
 {% endif %}

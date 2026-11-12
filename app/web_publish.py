@@ -130,10 +130,12 @@ class WordPress:
             return ""
 
     def publish_post(self, post_id: int | None, title: str, html: str, excerpt: str,
-                     featured_media: int | None = None, when: date | None = None) -> dict:
+                     featured_media: int | None = None, when: date | None = None, meta: dict | None = None) -> dict:
         """Đăng bài đã có người duyệt trong app: ngày đăng là hôm nay hoặc đã qua thì đăng ngay,
         ngày trong tương lai thì hẹn giờ (WordPress tự đăng lúc 8:00 ngày đó). Bài đã đăng công khai thì không ghi đè."""
         payload = {"title": title, "content": html, "excerpt": excerpt}
+        if meta:
+            payload["meta"] = meta
         if featured_media:
             payload["featured_media"] = int(featured_media)
         if when and when > today_vn():
@@ -157,11 +159,38 @@ class WordPress:
         text = html.unescape(_TAGS.sub(" ", raw))
         return "\n".join(" ".join(line.split()) for line in text.splitlines() if line.strip())
 
+    def post_raw(self, kind: str, post_id: int) -> dict:
+        """Bản gốc của bài / trang đang đăng (chưa qua bộ lọc giao diện), để lưu lại trước khi thay."""
+        p = self._call("GET", f"wp/v2/{_ENDPOINT[kind]}/{int(post_id)}", params={"context": "edit"})
+
+        def raw(field: str) -> str:
+            v = p.get(field)
+            if isinstance(v, dict):
+                return str(v.get("raw") if v.get("raw") is not None else v.get("rendered", ""))
+            return str(v or "")
+        return {"title": raw("title"), "content": raw("content"), "excerpt": raw("excerpt"),
+                "featured_media": int(p.get("featured_media") or 0)}
+
+    @staticmethod
+    def seo_meta(description: str, keyword: str = "") -> dict:
+        """Ô Yoast gửi kèm khi đăng/cập nhật: mô tả Google + từ khóa chính. Web chưa mở hai ô này (plugin thanhduc-tools
+        từ 1.8.5.3 mới mở) thì WordPress bỏ qua, không báo lỗi; xem seo_meta_saved() để biết đã ghi chưa."""
+        meta = {"_yoast_wpseo_metadesc": description} if description else {}
+        if description and keyword:
+            meta["_yoast_wpseo_focuskw"] = keyword
+        return meta
+
+    @staticmethod
+    def seo_meta_saved(post: dict, description: str) -> bool:
+        return (post.get("meta") or {}).get("_yoast_wpseo_metadesc") == description
+
     def update_live(self, kind: str, post_id: int, title: str, html_body: str, excerpt: str,
-                    featured_media: int | None = None) -> dict:
+                    featured_media: int | None = None, meta: dict | None = None) -> dict:
         """Thay nội dung bài / trang đang đăng bằng bản cập nhật đã có người duyệt. Giữ đường dẫn và ngày đăng;
         WordPress tự lưu bản cũ trong Bản sửa đổi (Revisions) nên khôi phục được trong wp-admin."""
         payload = {"title": title, "content": html_body}
+        if meta:
+            payload["meta"] = meta
         if kind == "post":
             payload["excerpt"] = excerpt
         if featured_media:

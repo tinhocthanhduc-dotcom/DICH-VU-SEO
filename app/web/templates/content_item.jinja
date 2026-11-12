@@ -7,7 +7,7 @@
   <span class="tag st-{{ item.status | lower }}">{{ CONTENT_STATUSES[item.status] }}</span>
 </div>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
-{% if item.update_ref %}<p class="card muted">Đây là <b>bài cập nhật</b> cho bài cũ đang có trên web{% set old = item.request_note.rsplit('Bài cũ: ', 1)[-1].strip() %}{% if old.startswith('http') %}: <a href="{{ old }}" target="_blank" rel="noopener">{{ old }}</a>{% endif %}. Duyệt xong app thay nội dung bài cũ, giữ đường dẫn; bản cũ khôi phục được trong wp-admin (Bản sửa đổi).</p>{% endif %}
+{% if item.update_ref %}<p class="card muted">Đây là <b>bài cập nhật</b> cho bài cũ đang có trên web{% set old = item.request_note.rsplit('Bài cũ: ', 1)[-1].strip() %}{% if old.startswith('http') %}: <a href="{{ old }}" target="_blank" rel="noopener">{{ old }}</a>{% endif %}. Duyệt xong app thay nội dung bài cũ, giữ đường dẫn; app lưu bản cũ, bấm Hoàn tác là trả lại (wp-admin cũng còn Bản sửa đổi).</p>{% endif %}
 
 {% set dups = matches | selectattr("is_dup") | list %}
 {% if editable and (item.dup_note or dups) and item.ai_status not in ('QUEUED', 'RUNNING') and not item.body %}
@@ -88,6 +88,12 @@
     </form>
   {% elif item.status == 'PUBLISHED' %}
     <p class="ok">Bài đã đăng.{% if item.wp_edit_link %} <a href="{{ item.wp_edit_link }}" target="_blank" rel="noopener">Mở trong wp-admin</a>{% endif %}</p>
+    {% if item.update_ref and item.update_backup.content %}
+      {% if item.update_backup.restored_at %}<p class="muted">Đã hoàn tác: bài trên web đã trả về bản cũ.</p>
+      {% elif user.is_owner %}<form method="post" action="/bai/{{ item.id }}/hoan-tac" onsubmit="return confirm('Trả bài trên web về đúng bản cũ trước khi thay?')">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">Hoàn tác: trả lại bài cũ trên web</button>
+        <span class="muted">App đã lưu bản cũ lúc thay ({{ item.update_backup.at[:10] }}).</span></form>{% endif %}
+    {% endif %}
   {% endif %}
   {% if item.status in ('TEAM_OK', 'CLIENT_REVIEW', 'APPROVED', 'ON_WEB_DRAFT') %}
   <form method="post" action="/bai/{{ item.id }}/ve-nhap" class="inline-block"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Đưa về nháp để sửa</button></form>
@@ -96,7 +102,7 @@
 
 {% if checks %}
 <section class="card">
-  <h2>Kiểm tra nhanh{% if draft_score %} · <span class="score score-{{ 'tot' if draft_score[0] >= 80 else 'kha' if draft_score[0] >= 50 else 'kem' }}">Điểm SEO dự kiến {{ draft_score[0] }}/100</span>{% endif %}</h2>
+  <h2>Kiểm tra nhanh{% if draft_score %} · {% if old_web and old_web.score is not none %}<span class="score score-{{ 'tot' if old_web.score >= 80 else 'kha' if old_web.score >= 50 else 'kem' }}" title="Điểm bài cũ trên web">Bài cũ {{ old_web.score }}</span> → {% endif %}<span class="score score-{{ 'tot' if draft_score[0] >= 80 else 'kha' if draft_score[0] >= 50 else 'kem' }}">Điểm SEO {{ 'bản mới' if old_web else 'dự kiến' }} {{ draft_score[0] }}/100</span>{% endif %}</h2>
   {% if draft_score %}<details><summary>Điểm từng mục (cùng thang với trang Điểm SEO)</summary>
     <table class="score-detail"><tbody>{% for c in draft_score[1] %}<tr class="{{ 'ok' if c.got >= c.max else 'warn' }}"><td class="muted">{{ c.group }}</td><td>{{ c.name }}</td><td class="num">{{ '%g' % c.got }}/{{ c.max }}</td><td>{{ c.note }}</td></tr>{% endfor %}</tbody></table>
   </details>{% endif %}

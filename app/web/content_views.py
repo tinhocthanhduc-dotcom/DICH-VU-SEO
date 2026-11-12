@@ -3,6 +3,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import clients as client_svc
@@ -13,7 +14,7 @@ from .. import content_plan, opportunities, overview, planner, seo_score, web_in
 from ..db import get_session
 from ..errors import BusinessError
 from ..web_publish import today_vn
-from ..models import CHANNELS, CONTENT_STATUSES, WRITERS, KEYWORD_SOURCES, KEYWORD_STATUSES, WEB_KINDS, User, WebConnection, WebItem
+from ..models import CHANNELS, CONTENT_STATUSES, WRITERS, KEYWORD_SOURCES, KEYWORD_STATUSES, WEB_KINDS, ContentItem, User, WebConnection, WebItem
 from . import Page, checked_form, form_data, render, templates, web_user
 
 router = APIRouter(include_in_schema=False)
@@ -153,13 +154,23 @@ async def calendar_add(request: Request, client_id: int, user: User = Depends(we
 
 # ---------- Bài viết ----------
 
+def _old_web(session, item):
+    """Bài cũ trên web mà bài cập nhật này sẽ thay (để so điểm trước/sau)."""
+    if not item.update_ref:
+        return None
+    kind, wp_id = item.update_ref.split(":")
+    return session.scalar(select(WebItem).where(WebItem.client_id == item.client_id, WebItem.kind == kind,
+                                                WebItem.wp_id == int(wp_id)))
+
+
 def _item_page(request, session, user, item_id, **extra):
     item = content_svc.get_item(session, user, item_id)
     base = str(request.base_url).rstrip("/")
     review_url = f"{base}/duyet/{item.review_token}" if item.review_token else ""
     has_web = session.get(WebConnection, item.client_id) is not None
     return render(request, "content_item.jinja", user, item=item, writer=content_svc.writer_of(item),
-                  checks=content_svc.checks(item), draft_score=seo_score.score_draft(item), review_url=review_url, has_web=has_web,
+                  checks=content_svc.checks(item), draft_score=seo_score.score_draft(item), old_web=_old_web(session, item),
+                  review_url=review_url, has_web=has_web,
                   blockers=content_svc.publish_blockers(session, item),
                   publish_when=content_svc.publish_when(item, has_web), today=today_vn(),
                   editable=item.status in content_svc.EDITABLE, worker_seen=content_svc.worker_seen(session, content_svc.writer_of(item)),
@@ -204,6 +215,7 @@ router.post("/bai/{item_id}/ve-nhap")(_guard(lambda s, u, i, f: content_svc.back
 router.post("/bai/{item_id}/da-dang")(_guard(lambda s, u, i, f: content_svc.mark_published(s, u, i, f.get("note", ""))))
 router.post("/bai/{item_id}/duyet-dang")(_guard(lambda s, u, i, f: content_svc.approve_and_publish(s, u, i)))
 router.post("/bai/{item_id}/len-web")(_guard(lambda s, u, i, f: content_svc.push_to_web(s, u, i)))
+router.post("/bai/{item_id}/hoan-tac")(_guard(lambda s, u, i, f: content_svc.undo_update(s, u, i)))
 
 
 # ---------- Kết nối web ----------
@@ -304,7 +316,7 @@ SCORE_LEVELS = {"kem": "Cần sửa gấp (dưới 50)", "kha": "Nên sửa (50�
 
 @router.get("/khach-hang/{client_id}/diem-seo", response_class=HTMLResponse)
 def seo_score_page(request: Request, client_id: int, loai: str = "post", muc: str = "", khu: str = "", tim: str = "",
-                   ok: str = "", user: User = Depends(web_user), session: Session = Depends(get_session)):
+                   ok: str = "", loi: str = "", user: User = Depends(web_user), session: Session = Depends(get_session)):
     from ..clients import plain
     client, rows = web_index.items(session, user, client_id)
     dups = seo_score.dup_pairs(rows)
@@ -325,6 +337,8 @@ def seo_score_page(request: Request, client_id: int, loai: str = "post", muc: st
         need = plain(tim).split()
         rows = [r for r in rows if all(w in plain(f"{r.title} {r.slug.replace('-', ' ')}") for w in need)]
     rows.sort(key=lambda r: (r.score, r.id))
+    busy = {i.update_ref: i for i in session.scalars(select(ContentItem).where(
+        ContentItem.client_id == client.id, ContentItem.update_ref != "", ContentItem.status != "PUBLISHED"))}
     conflicts, seen = [], set()  # mỗi cặp bài tranh nhau chỉ hiện một lần
     for r in rows:
         for c in r.conflicts or []:
@@ -335,7 +349,36 @@ def seo_score_page(request: Request, client_id: int, loai: str = "post", muc: st
     return render(request, "seo_scores.jinja", user, client=client, rows=Page(request, rows), counts=counts, loai=loai,
                   muc=muc, khu=khu, tim=tim, areas=areas, area_of=area_of, levels=levels, avg=avg, conflicts=conflicts,
                   dups=dups, SCORE_LEVELS=SCORE_LEVELS, issues=seo_score.issues, level=seo_score.level,
-                  message=ok or None)
+                  busy=busy, has_conn=session.get(WebConnection, client.id) is not None, FIX_MAX=FIX_MAX,
+                  message=ok or None, error=loi or None)
+
+
+FIX_MAX = 10  # mỗi lần bấm tối đa 10 bài, để máy viết kịp và người duyệt không bị ngợp
+
+
+@router.post("/khach-hang/{client_id}/diem-seo/chuan-seo")
+async def seo_fix_old_posts(request: Request, client_id: int, user: User = Depends(web_user),
+                            session: Session = Depends(get_session)):
+    """Nút "Chuẩn SEO bài cũ": mỗi bài đã tick thành một bài cập nhật trong Lịch (chưa có ngày), máy viết lại theo
+    đúng các mục bị trừ điểm. Vẫn qua duyệt; duyệt xong mới thay nội dung bài trên web, có nút Hoàn tác."""
+    form = await checked_form(request)
+    client = client_svc.get_client(session, user, client_id)
+    ids = [int(x) for x in form.getlist("ids") if str(x).isdigit()][:FIX_MAX]
+    if not ids:
+        return _back(f"/khach-hang/{client_id}/diem-seo?loi=Chưa tick bài nào.")
+    busy = {i.update_ref for i in session.scalars(select(ContentItem).where(
+        ContentItem.client_id == client.id, ContentItem.update_ref != "", ContentItem.status != "PUBLISHED"))}
+    made = []
+    for wid in ids:
+        w = session.get(WebItem, wid)
+        if w is None or w.client_id != client.id or f"{w.kind}:{w.wp_id}" in busy:
+            continue
+        reason = f"Điểm SEO {w.score}/100" if w.score is not None else ""
+        made.append(content_plan.create_update_from_web(session, user, client, w, None, reason))
+    if len(made) == 1:
+        return _back(f"/bai/{made[0].id}")
+    return _back(f"/khach-hang/{client_id}/diem-seo?ok=Đã tạo {len(made)} bài chuẩn SEO, nằm ở mục Chưa xếp ngày của Lịch "
+                 f"(tự lập lịch sẽ xếp trước). Máy viết xong thì duyệt như bài thường.")
 
 
 @router.post("/khach-hang/{client_id}/diem-seo/cham-lai")
