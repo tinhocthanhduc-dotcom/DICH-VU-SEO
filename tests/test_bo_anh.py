@@ -423,3 +423,40 @@ def test_anh_03_da_duyet_khi_chua_co_thong_so_thi_lam_lai(db, owner, noi_bo):
     assert new03.tag.startswith("Gọn cho") and new03.subline.startswith("Máy in laser")
     assert product_sets.latest_image(new03) is not None
     assert not {r["slot"]: r for r in product_sets.overview(db, sheet)}["03"]["stale"]
+
+
+def test_anh_goc_rieng_cho_tung_o_va_anh_album_tren_web(db, owner, noi_bo):
+    from app.models import MediaAsset
+    pr = _product(db, owner, noi_bo)
+    base = pr["image"].rsplit("/", 1)[0]
+    pr["gallery"] = f"{base}/hp108w-2.jpg\n{base}/hp108w-3.jpg\nhttp://khong-an-toan/x.jpg"
+    sheet = product_sets.create_set(db, owner, noi_bo.id, pr, http=_shop())
+    assert len(sheet.extra["web_photos"]) == 2   # chỉ link https
+    album = [a for a in db.query(MediaAsset).filter(MediaAsset.client_id == noi_bo.id).all()
+             if "album" in (a.description or "")]
+    assert len(album) == 2
+    # Ảnh 03 chọn ảnh album riêng ở phiếu lẻ: lưu hồ sơ không đặt lại; ảnh 01 vẫn là ảnh đại diện
+    p03 = product_sets.set_projects(db, sheet)["03"]
+    studio.update_project(db, owner, p03.id, {"headline": p03.headline, "photo1_asset": str(album[0].id)})
+    product_sets.save_sheet(db, owner, sheet.id, {"label": ["Kết nối"], "value": ["USB 2.0 • Wi-Fi"],
+                                                  "source": ["Hãng"], "ok": ["0"]})
+    db.expire_all()
+    p = product_sets.set_projects(db, product_sets.get_sheet(db, owner, sheet.id))
+    assert p["03"].photo1 == album[0].file and p["01"].photo1 == sheet.photo and p["02"].photo1 == sheet.photo
+    # Tạo lại bộ không tải album lần nữa
+    product_sets.create_set(db, owner, noi_bo.id, pr, http=_shop())
+    assert len([a for a in db.query(MediaAsset).all() if "album" in (a.description or "")]) == 2
+
+
+def test_anh_05_chi_can_bang_mau(db, owner, noi_bo):
+    pr = _product(db, owner, noi_bo)
+    sheet = product_sets.create_set(db, owner, noi_bo.id, pr, http=_shop())
+    with pytest.raises(BusinessError) as e:   # chưa có ảnh hộp mực: lưu nhưng báo rõ
+        product_sets.save_slot(db, owner, sheet.id, "05", {"oem": "", "compat": "", "note": "",
+                                                           "row_label": ["HP 110A"], "row_oem": ["HP"], "row_compat": [""]})
+    assert e.value.code == "NOT_READY"
+    product_sets.save_slot(db, owner, sheet.id, "05", {"oem": "", "compat": "", "note": "",
+                                                       "row_label": ["HP 110A"], "row_oem": ["HP"], "row_compat": [""]},
+                           photo=_png((900, 900), (20, 20, 20)))
+    p05 = product_sets.set_projects(db, sheet)["05"]
+    assert p05.layout["rows"] == [["HP 110A", "HP", ""]] and product_sets.latest_image(p05) is not None

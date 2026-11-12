@@ -25,7 +25,7 @@
         {% for pr in products %}
         <tr>
           <td><input type="checkbox" name="ids" value="{{ pr.id }}">
-            {% for k in ('name', 'text', 'image', 'url', 'specs') %}<input type="hidden" name="{{ k }}_{{ pr.id }}" value="{{ pr[k] or '' }}">{% endfor %}</td>
+            {% for k in ('name', 'text', 'image', 'gallery', 'url', 'specs') %}<input type="hidden" name="{{ k }}_{{ pr.id }}" value="{{ pr[k] or '' }}">{% endfor %}</td>
           <td style="width:72px">{% if pr.image %}<img src="{{ pr.image }}" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:64px;border-radius:6px">{% endif %}</td>
           <td><b>{{ pr.name }}</b><br><span class="muted">{{ pr.text[:140] }}</span></td>
         </tr>
