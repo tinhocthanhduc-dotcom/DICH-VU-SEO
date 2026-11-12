@@ -14,6 +14,10 @@
 .bo-specs .ok{text-align:center}
 .bo-specs tr.on{background:#ecfdf3}
 .bo-move button{padding:2px 8px;min-width:0}
+.bo-pick{position:relative;display:inline-block;max-width:100%;cursor:crosshair;margin:10px 0}
+.bo-pick img{max-width:100%;max-height:480px;display:block;border-radius:8px}
+.bo-dot{position:absolute;transform:translate(-50%,-50%);width:28px;height:28px;border-radius:50%;background:#E31B23;color:#fff;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center;border:2px solid #fff;pointer-events:none}
+textarea{width:100%}
 .bo-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 </style>
 {% endblock %}
@@ -41,9 +45,9 @@
         <code>{{ r.file }}</code>
         {% if r.project %}
           <span><a href="/xuong-anh/{{ r.project.id }}">Phiếu #{{ r.project.id }}</a> <span class="pill">{{ MEDIA_STATUSES[r.project.status] }}</span></span>
-        {% elif r.template %}
+        {% elif r.note.startswith('Đã đủ') %}
           <form method="post" action="/xuong-anh/bo/{{ sheet.id }}/o/{{ r.slot }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">Tạo lại phiếu</button></form>
-        {% else %}<span class="muted">Đợt 2</span>{% endif %}
+        {% elif r.slot in ('02', '04', '05') %}<a href="#anh-{{ r.slot }}">Nhập nội dung ảnh {{ r.slot }}</a>{% endif %}
       </div>
     </div>
   {% endfor %}
@@ -90,6 +94,82 @@
     <button>Lưu và ghép lại ảnh 03</button>
   </form>
 </section>
+
+{% macro open_form(slot, title, multipart=False) %}
+<section class="card" id="anh-{{ slot }}">
+  <h2>Ảnh {{ slot }} · {{ title }}</h2>
+  <form method="post" action="/xuong-anh/bo/{{ sheet.id }}/noi-dung/{{ slot }}"{% if multipart %} enctype="multipart/form-data"{% endif %}>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+{% endmacro %}
+
+{{ open_form('02', 'Mặt sau và cổng kết nối', True) }}
+  <p class="muted">Dùng ảnh chụp thật mặt sau đúng model, thấy rõ cổng. Máy không dựng mặt sau từ ảnh mặt trước. Bấm lên ảnh để đặt điểm, rồi gõ tên cổng ngắn (vd "Cổng USB 2.0", "Nguồn điện"). Tối đa {{ MAX_POINTS }} điểm.</p>
+  <label>Ảnh mặt sau {% if ports.photo %}(đã có, chọn file mới để thay){% endif %} <input type="file" name="photo" accept="image/*"></label>
+  {% if ports.photo %}
+  <div class="bo-pick" id="bo-pick"><img src="/xuong-anh/bo/{{ sheet.id }}/anh/02" alt="Ảnh mặt sau máy">{% for p in ports.points or [] %}<span class="bo-dot" style="left:{{ p.x }}%;top:{{ p.y }}%">{{ loop.index }}</span>{% endfor %}</div>
+  {% endif %}
+  <div class="table-wrap"><table class="bo-specs" id="bo-points">
+    <tr><th>#</th><th>Ngang %</th><th>Dọc %</th><th>Chú thích</th></tr>
+    {% for i in range(MAX_POINTS) %}{% set p = (ports.points or [])[i] if i < (ports.points or []) | length else {} %}
+    <tr><td>{{ i + 1 }}</td><td><input type="text" name="point_x" value="{{ p.x if p else '' }}" size="5"></td><td><input type="text" name="point_y" value="{{ p.y if p else '' }}" size="5"></td><td><input type="text" name="point_label" value="{{ p.label if p else '' }}" maxlength="40"></td></tr>
+    {% endfor %}
+  </table></div>
+  <button>Lưu và ghép ảnh 02</button>
+  </form>
+</section>
+
+{{ open_form('04', 'Tư vấn chọn mua') }}
+  <p class="muted">Mỗi dòng một ý ngắn, tối đa 4 dòng mỗi khối. Không dùng "rẻ nhất", "tốt nhất", "tiết kiệm nhất"… khi không có căn cứ.{% if choose_suggested %} <b>Đang hiện gợi ý từ thông số đã xác nhận, anh sửa lại rồi lưu.</b>{% endif %}</p>
+  <div class="grid two">
+    <label>Phù hợp với<textarea name="fit" rows="4">{{ (choose.fit or []) | join('\n') }}</textarea></label>
+    <label>Đặc điểm khi dùng<textarea name="features" rows="4">{{ (choose.features or []) | join('\n') }}</textarea></label>
+  </div>
+  <label>Lưu ý trước khi mua<textarea name="notes" rows="3">{{ (choose.notes or []) | join('\n') }}</textarea></label>
+  <button>Lưu và ghép ảnh 04</button>
+  </form>
+</section>
+
+{{ open_form('05', 'Mực tương thích', True) }}
+  <p class="muted">Dùng ảnh hộp mực thật đúng loại. Chỉ ghi mã mực, số trang đã xác nhận; ô để trống sẽ in "—", máy không tự điền.</p>
+  <label>Ảnh hộp mực {% if toner.photo %}(đã có, chọn file mới để thay){% endif %} <input type="file" name="photo" accept="image/*"></label>
+  {% if toner.photo %}<img src="/xuong-anh/bo/{{ sheet.id }}/anh/05" alt="Ảnh hộp mực" style="max-width:220px;border-radius:8px">{% endif %}
+  <div class="grid two">
+    <label>Mực chính hãng <input type="text" name="oem" value="{{ toner.oem or '' }}" maxlength="80" placeholder="vd HP 110A (W1112A)"></label>
+    <label>Mực tương thích <input type="text" name="compat" value="{{ toner.compat or '' }}" maxlength="80" placeholder="vd Hộp mực 110A tương thích có chip"></label>
+  </div>
+  <div class="table-wrap"><table class="bo-specs">
+    <tr><th>Nhãn</th><th>Chính hãng</th><th>Tương thích</th></tr>
+    {% for i in range(MAX_TONER_ROWS) %}{% set r = (toner.rows or [])[i] if i < (toner.rows or []) | length else ['', '', ''] %}
+    <tr><td><input type="text" name="row_label" value="{{ r[0] }}" maxlength="40"{% if i == 0 and not r[0] %} placeholder="vd Mã mực"{% endif %}></td><td><input type="text" name="row_oem" value="{{ r[1] }}" maxlength="60"></td><td><input type="text" name="row_compat" value="{{ r[2] }}" maxlength="60"></td></tr>
+    {% endfor %}
+  </table></div>
+  <label>Ghi chú nhỏ (không bắt buộc) <input type="text" name="note" value="{{ toner.note or '' }}" maxlength="140"></label>
+  <button>Lưu và ghép ảnh 05</button>
+  </form>
+</section>
+
+<script>
+(function () {
+  const box = document.getElementById('bo-pick');
+  if (!box) return;
+  box.addEventListener('click', function (e) {
+    const r = box.querySelector('img').getBoundingClientRect();
+    const x = ((e.clientX - r.left) / r.width * 100).toFixed(1), y = ((e.clientY - r.top) / r.height * 100).toFixed(1);
+    const xs = document.querySelectorAll('#bo-points input[name=point_x]');
+    const ys = document.querySelectorAll('#bo-points input[name=point_y]');
+    const ls = document.querySelectorAll('#bo-points input[name=point_label]');
+    for (let i = 0; i < xs.length; i++) {
+      if (!xs[i].value) {
+        xs[i].value = x; ys[i].value = y; ls[i].focus();
+        const dot = document.createElement('span');
+        dot.className = 'bo-dot'; dot.style.left = x + '%'; dot.style.top = y + '%'; dot.textContent = i + 1;
+        box.appendChild(dot);
+        return;
+      }
+    }
+  });
+})();
+</script>
 
 {% if sheet.history %}
 <section class="card">

@@ -12,6 +12,7 @@ from ..db import get_session
 from ..errors import BusinessError
 from ..models import User, WebConnection
 from . import checked_form, render, web_user
+from .image_views import _file
 
 router = APIRouter(include_in_schema=False)
 
@@ -60,7 +61,10 @@ def _page(request, session, user, sheet_id, http_status=200, **extra):
     ok, why = sets.ready_to_download(rows)
     return render(request, "product_set.jinja", user, http_status=http_status, sheet=sheet, rows=rows,
                   can_download=ok, download_note=why, CTAS=sets.CTAS, SOURCES=sets.SOURCES,
-                  MAX_ON_IMAGE=sets.MAX_ON_IMAGE, on_image=sets.confirmed(sheet), **extra)
+                  MAX_ON_IMAGE=sets.MAX_ON_IMAGE, on_image=sets.confirmed(sheet), ports=sets.section(sheet, "02"),
+                  choose=sets.section(sheet, "04") or sets.suggest_choose(sheet),
+                  choose_suggested=not sets.section(sheet, "04"), toner=sets.section(sheet, "05"),
+                  MAX_POINTS=sets.MAX_POINTS, MAX_TONER_ROWS=sets.MAX_TONER_ROWS, **extra)
 
 
 @router.get("/xuong-anh/bo/{sheet_id}", response_class=HTMLResponse)
@@ -83,6 +87,23 @@ async def set_save(request: Request, sheet_id: int, user: User = Depends(web_use
         session.rollback()
         return _page(request, session, user, sheet_id, http_status=400, error=e.message)
     return _back(f"/xuong-anh/bo/{sheet_id}#thong-so")
+
+
+@router.post("/xuong-anh/bo/{sheet_id}/noi-dung/{slot}")
+async def set_save_slot(request: Request, sheet_id: int, slot: str, user: User = Depends(web_user),
+                        session: Session = Depends(get_session)):
+    form = await checked_form(request)
+    data = {k: [str(v) for v in form.getlist(k)] for k in ("point_x", "point_y", "point_label", "row_label",
+                                                           "row_oem", "row_compat")}
+    data.update({k: str(form.get(k, "")) for k in ("fit", "features", "notes", "oem", "compat", "note")})
+    try:
+        sets.save_slot(session, user, sheet_id, slot, data, await _file(form, "photo"))
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _page(request, session, user, sheet_id, http_status=400, error=e.message)
+    return _back(f"/xuong-anh/bo/{sheet_id}#anh-{slot}")
 
 
 @router.post("/xuong-anh/bo/{sheet_id}/o/{slot}")
@@ -134,3 +155,13 @@ def set_download(sheet_id: int, user: User = Depends(web_user), session: Session
         raise BusinessError("NOT_APPROVED", e.message, status=403)
     return Response(data, media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@router.get("/xuong-anh/bo/{sheet_id}/anh/{slot}")
+def set_slot_photo(sheet_id: int, slot: str, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    """Ảnh gốc đã tải cho ảnh 02 (mặt sau) / 05 (hộp mực): để bấm chọn điểm chú thích."""
+    from .image_views import _image_response
+    rel = sets.section(sets.get_sheet(session, user, sheet_id), slot).get("photo", "")
+    if not rel:
+        raise BusinessError("NOT_FOUND", "Chưa có ảnh.", status=404)
+    return _image_response(rel)

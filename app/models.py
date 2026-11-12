@@ -432,6 +432,7 @@ class MediaProject(Base):
     # Bộ ảnh sản phẩm (app/product_sets.py): số thứ tự ảnh trong bộ "01".."05" (batch = mã bộ), chữ trên nút liên hệ
     set_slot: Mapped[str] = mapped_column(String(2), default="")
     cta: Mapped[str] = mapped_column(String(30), default="")
+    layout: Mapped[dict] = mapped_column(JSONB, default=dict)  # nội dung mẫu Kết nối / Chọn mua / Mực (app/image_set.py)
     history: Mapped[list] = mapped_column(JSONB, default=list)     # [{at, actor, action, note}]
     created_by: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -459,6 +460,8 @@ class ProductSheet(Base):
     cta: Mapped[str] = mapped_column(String(10), default="TU_VAN")  # product_sets.CTAS
     rows: Mapped[list] = mapped_column(JSONB, default=list)         # [{label, value, source, ok}]
     batch: Mapped[str] = mapped_column(String(30), default="")      # mã bộ ảnh đang làm (media_projects.batch)
+    # Nội dung ảnh 02/04/05: {"ports": {photo, points}, "choose": {fit, features, notes}, "toner": {photo, oem, ...}}
+    extra: Mapped[dict] = mapped_column(JSONB, default=dict)
     history: Mapped[list] = mapped_column(JSONB, default=list)
     created_by: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

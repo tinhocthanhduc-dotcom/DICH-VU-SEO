@@ -4,7 +4,8 @@ Bộ = các phiếu Xưởng ảnh cùng mã lô (media_projects.batch = "BO-…
 Thông số in lên ảnh lấy từ hồ sơ sản phẩm (product_sheets): mỗi dòng có nguồn, chỉ dòng người duyệt đã tick
 "đã xác nhận" mới in. Không dựng ảnh mặt sau, không đoán mã mực: ô nào thiếu tư liệu thật thì để trống và báo.
 
-Đợt 1 làm ảnh 01 (sản phẩm nền trắng) và 03 (thông số). Ảnh 02, 04, 05 là các mẫu của đợt 2.
+Ảnh 01 sản phẩm nền trắng, 03 thông số; 02 cổng kết nối, 04 chọn mua, 05 mực tương thích (app/image_set.py) lấy
+nội dung người duyệt nhập ở hồ sơ (product_sheets.extra). Ô chưa đủ tư liệu thì chưa tạo phiếu.
 """
 import io
 import json
@@ -31,19 +32,25 @@ MAX_ON_IMAGE = 5  # ảnh 03 tối đa 5 ô thông số để chữ đủ to khi
 MAX_ROWS = 30
 CTAS = {"TU_VAN": "Liên hệ tư vấn", "BAO_GIA": "Yêu cầu báo giá"}
 SOURCES = ("Web", "Hãng", "Nhập tay")
-# Ô trong bộ: số → (đuôi tên file, tên ô, mẫu Xưởng ảnh; None = mẫu chưa có, làm ở đợt 2)
+# Ô trong bộ: số → (đuôi tên file, tên ô, mẫu Xưởng ảnh)
 SLOTS = {
     "01": ("san-pham", "Ảnh sản phẩm", "ANH_SP"),
-    "02": ("ket-noi", "Mặt sau và cổng kết nối", None),
+    "02": ("ket-noi", "Mặt sau và cổng kết nối", "KET_NOI"),
     "03": ("thong-so", "Giới thiệu thông số", "THONG_SO"),
-    "04": ("chon-mua", "Tư vấn chọn mua", None),
-    "05": ("muc-tuong-thich", "Mực tương thích", None),
+    "04": ("chon-mua", "Tư vấn chọn mua", "CHON_MUA"),
+    "05": ("muc-tuong-thich", "Mực tương thích", "MUC"),
 }
 WAITING = {
-    "02": "Cần ảnh chụp thật mặt sau máy (thấy rõ cổng). Mẫu chú thích cổng làm ở đợt 2.",
-    "04": "Mẫu tư vấn chọn mua làm ở đợt 2, chữ soạn từ thông số đã xác nhận.",
-    "05": "Cần ảnh hộp mực thật và mã mực đã xác nhận. Mẫu mực tương thích làm ở đợt 2.",
+    "01": "Chưa có ảnh sản phẩm từ web.",
+    "02": "Cần ảnh chụp thật mặt sau máy (thấy rõ cổng) và ít nhất một chú thích: nhập ở mục Ảnh 02 bên dưới.",
+    "04": "Nhập ít nhất một dòng ở mục Ảnh 04 bên dưới (có sẵn gợi ý từ thông số đã xác nhận).",
+    "05": "Cần ảnh hộp mực thật và tên mực đã xác nhận: nhập ở mục Ảnh 05 bên dưới.",
 }
+EXTRA_KEY = {"02": "ports", "04": "choose", "05": "toner"}
+MAX_POINTS, MAX_LINES, MAX_TONER_ROWS = 6, 4, 5
+# Ảnh tư vấn không dùng lời so sánh tuyệt đối khi không có căn cứ (anh Tuấn dặn 12/11/2026)
+_SUPERLATIVE = re.compile(r"\b(rẻ|tốt|bền|tiết kiệm|nhanh|mạnh|xịn|êm|đẹp)\s+nhất\b|\bsố\s*1\b|\bhàng\s+đầu\b"
+                          r"|\bnhất\s+(thị trường|hiện nay)\b", re.I)
 WEBP_QUALITY = 82
 
 
@@ -90,6 +97,57 @@ def _clean(value, limit: int) -> str:
 def rows_from_specs(specs: list, source: str) -> list[dict]:
     return [{"label": _clean(lab, 60), "value": _clean(val, 120), "source": source, "ok": False}
             for val, lab in specs if _clean(val, 120)]
+
+
+def check_claims(*texts: str) -> None:
+    for t in texts:
+        m = _SUPERLATIVE.search(t or "")
+        if m:
+            raise BusinessError("SUPERLATIVE", f"Không dùng lời so sánh tuyệt đối \"{m.group(0)}\" trên ảnh khi chưa "
+                                               "có căn cứ. Viết đặc điểm cụ thể thay vào.")
+
+
+def section(sheet: ProductSheet, slot: str) -> dict:
+    return dict((sheet.extra or {}).get(EXTRA_KEY.get(slot, ""), {}) or {})
+
+
+def ready(sheet: ProductSheet, slot: str) -> bool:
+    """Ô đủ tư liệu thật để làm phiếu chưa."""
+    data = section(sheet, slot)
+    if slot == "01":
+        return bool(sheet.photo)
+    if slot == "02":
+        return bool(data.get("photo")) and any(p.get("label") for p in data.get("points") or [])
+    if slot == "04":
+        return any(data.get(k) for k in ("fit", "features", "notes"))
+    if slot == "05":
+        return bool(data.get("photo")) and bool(data.get("oem") or data.get("compat"))
+    return True
+
+
+def suggest_choose(sheet: ProductSheet) -> dict:
+    """Gợi ý chữ ảnh 04 từ thông số đã xác nhận (theo luật, không AI): người duyệt sửa rồi mới lưu."""
+    fit, features, notes = [], [], []
+    for r in sheet.rows or []:
+        if not r.get("ok"):
+            continue
+        lab, val = r.get("label", "").lower(), r.get("value", "")
+        if "trang" in lab and ("tháng" in val.lower() or "khuyên" in lab or "khuyến" in lab):
+            fit.append(f"Nhu cầu in khoảng {val}")
+        elif "hai mặt" in lab or "2 mặt" in lab:
+            (notes if val.strip().lower() in ("không", "no", "thủ công") else features).append(
+                "Không in hai mặt tự động" if val.strip().lower() in ("không", "no") else f"In hai mặt: {val}")
+        elif "kết nối" in lab:
+            features.append(f"Kết nối {val}")
+        elif "chức năng" in lab or "loại máy" in lab:
+            features.append(val[:1].upper() + val[1:])
+        elif "di động" in lab or "điện thoại" in lab:
+            features.append(f"In từ điện thoại: {val}")
+        elif "tốc độ" in lab:
+            features.append(f"Tốc độ in {val}")
+    if "đen trắng" in sheet.title.lower() and not any("đen trắng" in x.lower() for x in features):
+        notes.append("Chỉ in đen trắng")
+    return {"fit": fit[:MAX_LINES], "features": features[:MAX_LINES], "notes": notes[:MAX_LINES]}
 
 
 def confirmed(sheet: ProductSheet) -> list[list[str]]:
@@ -155,8 +213,8 @@ def create_set(session: Session, user: User, client_id: int, product: dict, http
         _log(sheet, user.full_name, f"Mở bộ ảnh {sheet.batch}")
         current = {}
     session.flush()
-    for slot in ("01", "03"):
-        if slot not in current:
+    for slot in SLOTS:
+        if slot not in current and ready(sheet, slot):
             _new_slot(session, user, sheet, slot)
     session.commit()
     return sheet
@@ -169,7 +227,6 @@ def _new_slot(session: Session, user: User, sheet: ProductSheet, slot: str) -> M
              "SAN_PHAM")
     p.template, p.sizes, p.batch, p.set_slot = SLOTS[slot][2], [SIZE], sheet.batch, slot
     p.headline, p.subline, p.tag, p.show_phone = sheet.title[:200], "", "", True
-    p.photo1 = sheet.photo
     _sync(p, sheet)
     plog(p, user.full_name, f"Ảnh {slot} của bộ ảnh {sheet.batch}")
     session.add(p)
@@ -179,9 +236,15 @@ def _new_slot(session: Session, user: User, sheet: ProductSheet, slot: str) -> M
 
 
 def _sync(p: MediaProject, sheet: ProductSheet) -> None:
+    """Chép dữ liệu từ hồ sơ sang phiếu: ảnh gốc, thông số, nội dung mẫu, chữ nút liên hệ."""
+    slot = p.set_slot
+    data = section(sheet, slot)
+    p.photo1 = data.get("photo", "") if slot in ("02", "05") else sheet.photo if slot in ("01", "03") else ""
+    p.cta = CTAS.get(sheet.cta, CTAS["TU_VAN"])
     if p.template == "THONG_SO":
         p.specs = confirmed(sheet)
-        p.cta = CTAS.get(sheet.cta, CTAS["TU_VAN"])
+    elif slot in EXTRA_KEY:
+        p.layout = {k: v for k, v in data.items() if k != "photo"}
 
 
 def _render(session: Session, p: MediaProject, actor: str) -> None:
@@ -240,22 +303,95 @@ class _Probe:
         self.client = sheet.client
 
 
-def _refresh(session: Session, user: User, sheet: ProductSheet) -> None:
+def _refresh(session: Session, user: User, sheet: ProductSheet, slots=("03",)) -> list[str]:
+    """Hồ sơ đổi: phiếu còn đang làm thì chép lại và ghép lại; ô vừa đủ tư liệu thì tạo phiếu. Trả về ô đã khóa
+    (phiếu đã duyệt, phải bấm "Làm lại" mới đổi)."""
     from .studio import EDITABLE, _back_to_draft
-    p = set_projects(session, sheet).get("03")
-    if p is None or p.status not in EDITABLE:
-        return
-    before = (list(p.specs or []), p.cta)
-    _sync(p, sheet)
-    if (list(p.specs or []), p.cta) != before or not [a for a in p.assets if a.kind == "ANH"]:
-        _back_to_draft(session, p, user.full_name, "Thông số trong hồ sơ sản phẩm đổi")
-        _render(session, p, user.full_name)
+    projects = set_projects(session, sheet)
+    locked = []
+    for slot in slots:
+        p = projects.get(slot)
+        if p is None:
+            if sheet.batch and ready(sheet, slot):
+                _new_slot(session, user, sheet, slot)
+            continue
+        if p.status not in EDITABLE:
+            locked.append(slot)
+            continue
+        before = (list(p.specs or []), p.cta, dict(p.layout or {}), p.photo1)
+        _sync(p, sheet)
+        if (list(p.specs or []), p.cta, dict(p.layout or {}), p.photo1) != before \
+                or not [a for a in p.assets if a.kind == "ANH"]:
+            _back_to_draft(session, p, user.full_name, "Nội dung trong hồ sơ sản phẩm đổi")
+            _render(session, p, user.full_name)
+    return locked
+
+
+def _lines(value, limit: int = 90) -> list[str]:
+    raw = value if isinstance(value, list) else str(value or "").splitlines()
+    return [_clean(x, limit) for x in raw if _clean(x, limit)][:MAX_LINES]
+
+
+def save_slot(session: Session, user: User, sheet_id: int, slot: str, form: dict,
+              photo: bytes | None = None) -> ProductSheet:
+    """Lưu nội dung ảnh 02 / 04 / 05 vào hồ sơ rồi ghép lại (hoặc tạo phiếu khi vừa đủ tư liệu).
+
+    02: photo + point_x/point_y/point_label (list). 04: fit/features/notes (mỗi dòng một ý).
+    05: photo + oem, compat, note, row_label/row_oem/row_compat (list)."""
+    sheet = get_sheet(session, user, sheet_id)
+    if slot not in EXTRA_KEY:
+        raise BusinessError("BAD_SLOT", "Ô ảnh này không có nội dung để nhập.")
+    data = section(sheet, slot)
+    if photo:
+        from .studio import save_raw
+        data["photo"] = save_raw(session, sheet.client_id, user.full_name, photo,
+                                 "ảnh mặt sau máy" if slot == "02" else "ảnh hộp mực", sheet.title).file
+    texts: list[str] = []
+    if slot == "02":
+        xs, ys, labels = (list(form.get(k) or []) for k in ("point_x", "point_y", "point_label"))
+        points = []
+        for x, y, lab in zip(xs, ys, labels):
+            lab = _clean(lab, 40)
+            try:
+                fx, fy = float(str(x).replace(",", ".")), float(str(y).replace(",", "."))
+            except ValueError:
+                continue
+            if lab and 0 <= fx <= 100 and 0 <= fy <= 100:
+                points.append({"x": round(fx, 1), "y": round(fy, 1), "label": lab})
+        data["points"] = points[:MAX_POINTS]
+        texts = [p["label"] for p in data["points"]]
+    elif slot == "04":
+        for k in ("fit", "features", "notes"):
+            data[k] = _lines(form.get(k))
+            texts += data[k]
+    else:
+        data.update(oem=_clean(form.get("oem"), 80), compat=_clean(form.get("compat"), 80),
+                    note=_clean(form.get("note"), 140))
+        rows = []
+        for lab, oem, comp in zip(*(list(form.get(k) or []) for k in ("row_label", "row_oem", "row_compat"))):
+            if _clean(lab, 40):
+                rows.append([_clean(lab, 40), _clean(oem, 60), _clean(comp, 60)])
+        data["rows"] = rows[:MAX_TONER_ROWS]
+        texts = [data["oem"], data["compat"], data["note"]] + [v for r in rows for v in r]
+    check_claims(*texts)
+    if texts:
+        check_text(_Probe(sheet), *texts)
+    sheet.extra = {**(sheet.extra or {}), EXTRA_KEY[slot]: data}
+    _log(sheet, user.full_name, f"Sửa nội dung ảnh {slot}")
+    if not sheet.batch:
+        sheet.batch = f"BO-{datetime.now():%y%m%d}-{secrets.token_hex(2)}"
+    locked = _refresh(session, user, sheet, (slot,))
+    session.commit()
+    if locked:
+        raise BusinessError("LOCKED", f"Đã lưu nội dung, nhưng ảnh {slot} đã duyệt nên chưa ghép lại. Mở phiếu bấm "
+                                      "\"Về đang làm\" rồi lưu lại ở đây để ghép bản mới.")
+    return sheet
 
 
 def add_slot(session: Session, user: User, sheet_id: int, slot: str) -> ProductSheet:
     """Làm lại một ô đã xóa phiếu (chỉ các ô có mẫu)."""
     sheet = get_sheet(session, user, sheet_id)
-    if slot not in SLOTS or SLOTS[slot][2] is None:
+    if slot not in SLOTS or not ready(sheet, slot):
         raise BusinessError("NOT_READY", WAITING.get(slot, "Ô này chưa làm được."))
     if slot in set_projects(session, sheet):
         raise BusinessError("EXISTS", f"Ảnh {slot} đã có phiếu.")
@@ -283,6 +419,8 @@ def overview(session: Session, sheet: ProductSheet) -> list[dict]:
         elif a is None:
             note = ("Tick xác nhận ít nhất một thông số để ghép ảnh."
                     if template == "THONG_SO" and not p.specs else "Chưa ghép được, mở phiếu để xem lý do.")
+        if p is None and sheet.batch and ready(sheet, slot):
+            note = "Đã đủ tư liệu, bấm Tạo lại phiếu."
         out.append({"slot": slot, "key": key, "label": label, "template": template, "project": p, "asset": a,
                     "file": f"{sheet.file_slug}-{slot}-{key}", "note": note})
     return out
@@ -366,7 +504,8 @@ def source_json(sheet: ProductSheet, rows: list[dict]) -> dict:
         "anh": [{"so": r["slot"], "ten": r["label"], "file": r["file"], "mau": r["template"],
                  "phieu": r["project"].id if r["project"] else None,
                  "chu_lon": r["project"].headline if r["project"] else "",
-                 "o_thong_so": list(r["project"].specs or []) if r["project"] else []} for r in rows],
+                 "o_thong_so": list(r["project"].specs or []) if r["project"] else [],
+                 "noi_dung": dict(r["project"].layout or {}) if r["project"] else {}} for r in rows],
     }
 
 

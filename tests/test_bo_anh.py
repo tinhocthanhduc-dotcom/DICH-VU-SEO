@@ -105,7 +105,7 @@ def test_trang_bo_anh_duyet_va_tai_ve(browser, db, owner, noi_bo):
     assert "Bộ ảnh sản phẩm" in browser.get(f"/xuong-anh?khach={noi_bo.id}").text
     assert sheet.title in browser.get(f"/xuong-anh/bo?khach={noi_bo.id}").text
     page = browser.get(f"/xuong-anh/bo/{sheet.id}").text
-    assert "hp-laser-108w-03-thong-so" in page and 'name="ok"' in page and "Đợt 2" in page
+    assert "hp-laser-108w-03-thong-so" in page and 'name="ok"' in page and 'id="anh-02"' in page
     p01 = product_sets.set_projects(db, sheet)["01"]
     assert "Quay lại bộ ảnh" in browser.get(f"/xuong-anh/{p01.id}").text
     r = browser.get(f"/xuong-anh/bo?khach={noi_bo.id}&bo={sheet.batch}", follow_redirects=False)
@@ -140,3 +140,109 @@ def test_trang_bo_anh_duyet_va_tai_ve(browser, db, owner, noi_bo):
     assert again.id == sheet.id and again.batch != old_batch
     assert set(product_sets.set_projects(db, again)) == {"01", "03"}
     assert [r["label"] for r in again.rows][:2] == ["Tốc độ in", "Kết nối"]
+
+
+def _png(size=(1200, 800), color=(60, 60, 64)):
+    buf = io.BytesIO()
+    Image.new("RGB", size, color).save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_mau_ket_noi_chon_mua_muc_ve_duoc():
+    base = dict(width=1080, height=1080, headline="Máy in laser đen trắng HP 108W", phone="0888 304 668",
+                brand_name="Thành Đức", colors=["#E31B23", "#102A4C"], maker="HP", website="thanhduc.vn")
+    photo = Image.new("RGB", (1200, 800), (60, 60, 64))
+    for template, layout, ph in (
+            ("KET_NOI", {"points": [{"x": 20, "y": 50, "label": "Cổng USB 2.0"}] * 6}, photo),
+            ("KET_NOI", {"points": []}, photo),
+            ("CHON_MUA", {"fit": ["Văn phòng nhỏ " * 8], "features": ["Kết nối Wi-Fi"] * 4, "notes": ["Không in hai mặt"]},
+             None),
+            ("CHON_MUA", {}, None),
+            ("MUC", {"oem": "HP 110A (W1112A)", "compat": "", "rows": [["Mã mực", "W1112A", ""]], "note": "x"}, photo),
+            ("MUC", {}, None)):
+        out = render(Design(template=template, layout=layout, photo1=ph, **base))
+        assert out.size == (1080, 1080)
+        assert out.getpixel((2, 1077)) == (16, 42, 76)   # chân trang chung với mẫu Thông số
+    big = render(Design(template="MUC", layout={"rows": [["Số trang", "", ""]]}, photo1=photo, **base))
+    assert big.size == (1080, 1080)
+
+
+def test_khong_dung_loi_so_sanh_tuyet_doi():
+    product_sets.check_claims("In nhanh, gọn", "Phù hợp văn phòng nhỏ")
+    for bad in ("Máy rẻ nhất phân khúc", "Mực tiết kiệm nhất", "Thương hiệu số 1", "Tốt nhất hiện nay"):
+        with pytest.raises(BusinessError) as e:
+            product_sets.check_claims(bad)
+        assert e.value.code == "SUPERLATIVE"
+
+
+def test_nhap_noi_dung_anh_02_04_05(browser, db, owner, noi_bo):
+    pr = _product(db, owner, noi_bo)
+    sheet = product_sets.create_set(db, owner, noi_bo.id, pr, http=_shop())
+    assert set(product_sets.set_projects(db, sheet)) == {"01", "03"}   # 02, 04, 05 chưa đủ tư liệu thật
+    rows = {r["slot"]: r for r in product_sets.overview(db, sheet)}
+    assert "mặt sau" in rows["02"]["note"] and rows["05"]["project"] is None
+
+    # Gợi ý chữ ảnh 04 từ thông số đã xác nhận (chưa lưu)
+    product_sets.save_sheet(db, owner, sheet.id, {
+        "label": ["Kết nối", "In hai mặt", "Số trang khuyên dùng"], "value": ["USB 2.0 • Wi-Fi", "Không", "100–1.500 trang/tháng"],
+        "source": ["Hãng"] * 3, "ok": ["0", "1", "2"]})
+    hint = product_sets.suggest_choose(sheet)
+    assert "Kết nối USB 2.0 • Wi-Fi" in hint["features"] and "Không in hai mặt tự động" in hint["notes"]
+    assert hint["fit"] == ["Nhu cầu in khoảng 100–1.500 trang/tháng"]
+    assert product_sets.set_projects(db, sheet).get("04") is None
+
+    with pytest.raises(BusinessError) as e:
+        product_sets.save_slot(db, owner, sheet.id, "04", {"fit": "Rẻ nhất thị trường", "features": "", "notes": ""})
+    assert e.value.code == "SUPERLATIVE"
+    db.rollback()
+    product_sets.save_slot(db, owner, sheet.id, "04", {"fit": "Văn phòng nhỏ\n\nGia đình", "features": "Kết nối Wi-Fi",
+                                                       "notes": "Không in hai mặt tự động"})
+    p04 = product_sets.set_projects(db, sheet)["04"]
+    assert p04.template == "CHON_MUA" and p04.layout["fit"] == ["Văn phòng nhỏ", "Gia đình"]
+    assert product_sets.latest_image(p04) is not None
+
+    # Ảnh 02: phải có ảnh thật mặt sau và ít nhất một chú thích
+    product_sets.save_slot(db, owner, sheet.id, "02", {"point_x": ["25", "x"], "point_y": ["50", "1"],
+                                                       "point_label": ["Cổng USB 2.0", "Sai"]})
+    assert product_sets.set_projects(db, sheet).get("02") is None   # chưa có ảnh: không dựng
+    product_sets.save_slot(db, owner, sheet.id, "02", {"point_x": ["25", "70"], "point_y": ["50", "52"],
+                                                       "point_label": ["Cổng USB 2.0", "Nguồn điện"]}, photo=_png())
+    p02 = product_sets.set_projects(db, sheet)["02"]
+    assert p02.template == "KET_NOI" and p02.photo1 and len(p02.layout["points"]) == 2
+    assert "photo" not in p02.layout and product_sets.latest_image(p02) is not None
+
+    # Ảnh 05: ảnh hộp mực + tên mực; ô trống giữ trống
+    product_sets.save_slot(db, owner, sheet.id, "05", {"oem": "HP 110A (W1112A)", "compat": "", "note": "",
+                                                       "row_label": ["Mã mực", ""], "row_oem": ["W1112A", "x"],
+                                                       "row_compat": ["", ""]}, photo=_png((900, 900), (20, 20, 20)))
+    p05 = product_sets.set_projects(db, sheet)["05"]
+    assert p05.template == "MUC" and p05.layout["rows"] == [["Mã mực", "W1112A", ""]]
+
+    browser.login("tuan")
+    page = browser.get(f"/xuong-anh/bo/{sheet.id}").text
+    assert 'id="bo-pick"' in page and "W1112A" in page and "Văn phòng nhỏ" in page
+    assert browser.get(f"/xuong-anh/bo/{sheet.id}/anh/02").status_code == 200
+    r = browser.submit(f"/xuong-anh/bo/{sheet.id}/noi-dung/04", {"fit": "Tốt nhất", "features": "", "notes": ""},
+                       page=f"/xuong-anh/bo/{sheet.id}")
+    assert r.status_code == 400 and "so sánh tuyệt đối" in r.text
+    r = browser.submit(f"/xuong-anh/bo/{sheet.id}/noi-dung/05", {"oem": "HP 110A", "compat": "Mực 110A có chip",
+                                                                 "row_label": "Mã mực", "row_oem": "W1112A",
+                                                                 "row_compat": "110A"},
+                       page=f"/xuong-anh/bo/{sheet.id}", files={"photo": ("muc.png", _png(), "image/png")})
+    assert r.status_code == 303
+
+    # Duyệt cả bộ rồi tải: đủ 5 ảnh PNG + WebP
+    browser.submit(f"/xuong-anh/bo/{sheet.id}/thong-so", {"label": ["Kết nối"], "value": ["USB 2.0 • Wi-Fi"],
+                                                         "source": ["Hãng"], "ok": ["0"], "cta": "TU_VAN",
+                                                         "file_slug": "hp-laser-108w"}, page=f"/xuong-anh/bo/{sheet.id}")
+    browser.submit(f"/xuong-anh/bo/{sheet.id}/duyet", {}, page=f"/xuong-anh/bo/{sheet.id}")
+    r = browser.get(f"/xuong-anh/bo/{sheet.id}/tai")
+    assert r.status_code == 200
+    names = zipfile.ZipFile(io.BytesIO(r.content)).namelist()
+    assert sum(n.startswith("png/") for n in names) == 5 and "webp/hp-laser-108w-05-muc-tuong-thich.webp" in names
+
+    # Đã duyệt: sửa nội dung thì lưu được nhưng báo phải đưa phiếu về đang làm
+    db.expire_all()
+    with pytest.raises(BusinessError) as e:
+        product_sets.save_slot(db, owner, sheet.id, "04", {"fit": "Gia đình", "features": "", "notes": ""})
+    assert e.value.code == "LOCKED"

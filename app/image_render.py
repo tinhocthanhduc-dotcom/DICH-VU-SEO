@@ -42,6 +42,7 @@ class Design:
     short_name: str = ""   # tên in to cạnh biểu tượng logo, vd "Thành Đức"
     tagline: str = ""      # khẩu hiệu ngắn dưới tên, vd "Máy tính - Máy in - Mực in"
     maker_logo: Image.Image | None = None  # logo hãng (HP, Canon...) anh tải lên
+    layout: dict | None = None  # nội dung mẫu Kết nối / Chọn mua / Mực tương thích (app/image_set.py)
     cta: str = ""          # chữ trên nút chân trang mẫu Thông số; trống = "Liên hệ tư vấn"
     frame: dict | None = None  # sửa nhanh ảnh web (mẫu Giữ nguyên / Chỉ logo): app/image_frame.py
 
@@ -517,6 +518,9 @@ def render(d: Design) -> Image.Image:
     if d.template == "THONG_SO":
         from .image_specs import render_thong_so
         render_thong_so(d, canvas, draw, primary, accent)
+    elif d.template in ("KET_NOI", "CHON_MUA", "MUC"):
+        from .image_set import render_set
+        render_set(d, canvas, draw, primary, accent)
     else:
         LAYOUTS[d.template](d, canvas, draw, primary, accent)
     return canvas.convert("RGB")
