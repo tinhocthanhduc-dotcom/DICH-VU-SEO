@@ -38,6 +38,12 @@ TEMPLATES = {
                    "thay hoặc thêm ảnh trên web bằng ảnh có sẵn", 1, ""),
     "ANH_SP": ("Ảnh sản phẩm nền trắng (bộ ảnh)", "Ảnh sản phẩm thật, cắt bỏ lề trắng thừa rồi đặt giữa khung trắng, "
                "máy chiếm phần lớn khung, không logo, không chữ: ảnh 01 của bộ ảnh sản phẩm", 1, ""),
+    "KET_NOI": ("Mặt sau và cổng kết nối (bộ ảnh)", "Ảnh chụp thật mặt sau máy + điểm đánh số và chú thích cổng, "
+                "cùng khung với mẫu Thông số: ảnh 02 của bộ ảnh sản phẩm", 1, ""),
+    "CHON_MUA": ("Tư vấn chọn mua (bộ ảnh)", "Ba khối Phù hợp với / Đặc điểm khi dùng / Lưu ý trước khi mua, chữ người "
+                 "duyệt nhập: ảnh 04 của bộ ảnh sản phẩm", 0, ""),
+    "MUC": ("Mực tương thích (bộ ảnh)", "Ảnh hộp mực thật + bảng phân biệt chính hãng / tương thích, ô trống để trống: "
+            "ảnh 05 của bộ ảnh sản phẩm", 1, ""),
 }
 NO_TEXT = {"CHI_LOGO", "GIU_NGUYEN", "ANH_SP"}
 CUT_TEMPLATES = {"SAN_PHAM", "CHI_LOGO", "SP_NEN", "THONG_SO"}  # mẫu sản phẩm: ảnh 1 được tách nền (khóa sản phẩm thật)
@@ -316,7 +322,7 @@ def _design(item: ContentItem, template: str, size: str, headline: str, subline:
     from .image_frame import FRAME_TEMPLATES
     if template in FRAME_TEMPLATES and getattr(item, "frame", None):
         extra["frame"] = dict(item.frame)
-    if template == "THONG_SO":
+    if template in ("THONG_SO", "KET_NOI", "CHON_MUA", "MUC"):
         from .image_specs import footer_note_of, maker_of, website_of
         maker = getattr(item, "maker", "") or maker_of(headline)
         note = brand.tagline.upper() if brand.tagline else footer_note_of(brand.services)
@@ -326,6 +332,10 @@ def _design(item: ContentItem, template: str, size: str, headline: str, subline:
                      footer_note=note, cta=getattr(item, "cta", "") or "",
                      short_name=brand.short_name, tagline=brand.tagline,
                      maker_logo=_load(maker_logo_file(brand, maker)))
+        if template != "THONG_SO":
+            from .image_set import SECTION
+            extra.update(layout=dict(getattr(item, "layout", None) or {}), specs=[])
+            subline = subline or SECTION[template]
     return Design(template=template, width=w, height=h, headline=headline, subline=subline, tag=tag,
                   phone=client.phone if show_phone else "", brand_name=client.name, colors=list(brand.colors or []),
                   logo=_load(brand.logo_file), photo1=_load(photo1), photo2=_load(photo2),

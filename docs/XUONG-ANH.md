@@ -185,6 +185,15 @@ Làm theo ảnh mẫu HP Laser 108w anh Tuấn gửi. Code: `app/image_specs.py`
 Xưởng ảnh → **Bộ ảnh sản phẩm** (`/xuong-anh/bo`): tìm sản phẩm trên web khách → **Làm bộ ảnh**.
 
 - Mỗi sản phẩm có một **hồ sơ thông số** (`product_sets.py`, bảng `product_sheets`): nhãn, giá trị, nguồn (Web / Hãng / Nhập tay) và ô **Đã xác nhận**. Ảnh 03 chỉ in tối đa 5 dòng đã xác nhận đầu tiên; chưa xác nhận dòng nào thì chưa ghép ảnh 03.
-- Bộ = các phiếu Xưởng ảnh cùng mã lô `BO-…`, mỗi phiếu một ô `set_slot`: 01 sản phẩm nền trắng (mẫu `ANH_SP`), 03 thông số (mẫu `THONG_SO`, nút liên hệ "Liên hệ tư vấn" hoặc "Yêu cầu báo giá"). Ô 02, 04, 05 làm ở đợt 2; máy không dựng ảnh mặt sau, không đoán mã mực.
+- Bộ = các phiếu Xưởng ảnh cùng mã lô `BO-…`, mỗi phiếu một ô `set_slot`: 01 sản phẩm nền trắng (mẫu `ANH_SP`), 03 thông số (mẫu `THONG_SO`, nút liên hệ "Liên hệ tư vấn" hoặc "Yêu cầu báo giá"). Ô 02, 04, 05: xem mục đợt 2 dưới.
 - Cỡ 1080 × 1080, ảnh ghép của bộ lưu PNG. Duyệt cả bộ rồi **Tải cả bộ**: zip gồm `png/` và `webp/` tên `<tên-file>-01-san-pham` … `-05-muc-tuong-thich`, ảnh tổng hợp `-tong-hop.jpg`, file nguồn `-nguon.json`.
 - Chữ "Phí giao hàng…" trong khẩu hiệu thương hiệu không in lên ảnh thông số.
+
+### Đợt 2: ảnh 02, 04, 05 (12/11/2026)
+
+Cùng khung với ảnh 03 (đầu logo + tên máy, chân web + hotline + nút liên hệ), vẽ ở `app/image_set.py`. Nội dung nhập ở trang bộ ảnh, lưu trong `product_sheets.extra`, chép sang `media_projects.layout` (migration 0030). Ô chưa đủ tư liệu thật thì chưa tạo phiếu.
+
+- **02 Kết nối** (`KET_NOI`): tải ảnh chụp thật mặt sau, bấm lên ảnh để đặt điểm (tối đa 6), gõ chú thích. Không có ảnh thật thì không làm.
+- **04 Chọn mua** (`CHON_MUA`): 3 khối Phù hợp với / Đặc điểm khi dùng / Lưu ý trước khi mua, mỗi khối tối đa 4 dòng. Lần đầu hiện gợi ý theo luật từ thông số đã xác nhận. Chặn "rẻ nhất", "tốt nhất", "tiết kiệm nhất", "số 1"…
+- **05 Mực tương thích** (`MUC`): ảnh hộp mực thật, tên mực chính hãng / tương thích có nhãn phân biệt, bảng so sánh tối đa 5 dòng; ô trống in "—".
+- Phiếu đã duyệt mà sửa nội dung: hồ sơ vẫn lưu, báo phải đưa phiếu về "Đang làm" rồi lưu lại để ghép bản mới.
