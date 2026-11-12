@@ -33,6 +33,7 @@ from .models import Client, ContentItem, Keyword, WebItem
 GOOD, FAIR = 80, 50                 # từ 80 là tốt, dưới 50 là cần sửa gấp
 CONFLICT_MIN_IMPR = 10              # mỗi trang phải được hiện từ 10 lần cho từ khóa đó mới tính là đang tranh
 CONFLICT_MAX_POS = 50
+QUERIES_KEPT = 30                   # mỗi trang giữ 30 từ khóa Google cho hiện nhiều nhất (để biết từ khóa nào đã có bài)
 DUP_TITLE = web_index.DUP_SCORE     # hai bài viết giống tiêu đề từ mức này coi là trùng chủ đề
 
 # Độ dài (chữ) đạt đủ / đạt một nửa, theo loại.
@@ -208,7 +209,7 @@ def _app_keywords(session: Session, client_id: int) -> dict[str, str]:
     return out
 
 
-def _weights(groups: list[set[str]]):
+def weights(groups: list[set[str]]):
     n = len(groups) + 1
     df: dict[str, int] = {}
     for ws in groups:
@@ -221,7 +222,7 @@ def dup_pairs(items: list[WebItem]) -> list[tuple[float, WebItem, WebItem]]:
     """Bài viết có tiêu đề gần như cùng chủ đề (cách tính giống quét trùng trước khi viết)."""
     posts = [w for w in items if w.kind == "post"]
     words = [web_index.words(w.title + " " + w.slug.replace("-", " ")) for w in posts]
-    weight = _weights(words)
+    weight = weights(words)
     out = []
     for i in range(len(posts)):
         for j in range(i + 1, len(posts)):
@@ -277,12 +278,15 @@ def apply_gsc(session: Session, client: Client, rows: list[dict], page_rows: lis
     by_url = {internal_links.norm(w.link, host): w for w in items if w.link}
     pages = {internal_links.norm(r["keys"][0], host): r for r in page_rows}
     top: dict[str, tuple[int, str]] = {}
+    queries: dict[str, list[list]] = {}
     by_query: dict[str, dict[str, dict]] = {}
     for r in rows:
         query, url = r["keys"][0], internal_links.norm(r["keys"][1], host)
         imp = int(r.get("impressions", 0))
         if url in by_url and imp > top.get(url, (-1, ""))[0]:
             top[url] = (imp, query)
+        if url in by_url and imp:
+            queries.setdefault(url, []).append([query[:200], imp, round(float(r.get("position", 0)), 1)])
         if url in by_url and imp >= CONFLICT_MIN_IMPR and float(r.get("position", 99)) <= CONFLICT_MAX_POS:
             by_query.setdefault(query, {})[url] = r
     conflicts: dict[str, list[dict]] = {}
@@ -299,7 +303,8 @@ def apply_gsc(session: Session, client: Client, rows: list[dict], page_rows: lis
     for url, w in by_url.items():
         p = pages.get(url)
         w.gsc = {"at": day, "impr": int(p.get("impressions", 0)) if p else 0, "clicks": int(p.get("clicks", 0)) if p else 0,
-                 "pos": round(float(p.get("position", 0)), 1) if p else 0, "query": top.get(url, (0, ""))[1][:300]}
+                 "pos": round(float(p.get("position", 0)), 1) if p else 0, "query": top.get(url, (0, ""))[1][:300],
+                 "queries": sorted(queries.get(url, []), key=lambda q: -q[1])[:QUERIES_KEPT]}
         w.conflicts = sorted(conflicts.get(url, []), key=lambda c: -c["impr"])[:5]
     session.flush()
 

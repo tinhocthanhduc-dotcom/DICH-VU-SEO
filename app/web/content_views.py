@@ -9,11 +9,11 @@ from .. import clients as client_svc
 from .. import content as content_svc
 from .. import keywords as keyword_svc
 from .. import inline_images, internal_links, markdown
-from .. import opportunities, overview, planner, seo_score, web_index
+from .. import content_plan, opportunities, overview, planner, seo_score, web_index
 from ..db import get_session
 from ..errors import BusinessError
 from ..web_publish import today_vn
-from ..models import CHANNELS, CONTENT_STATUSES, WRITERS, KEYWORD_SOURCES, KEYWORD_STATUSES, WEB_KINDS, User, WebConnection
+from ..models import CHANNELS, CONTENT_STATUSES, WRITERS, KEYWORD_SOURCES, KEYWORD_STATUSES, WEB_KINDS, User, WebConnection, WebItem
 from . import Page, checked_form, form_data, render, templates, web_user
 
 router = APIRouter(include_in_schema=False)
@@ -40,8 +40,11 @@ def _keyword_page(request, session, user, client_id, status="", area="", **extra
     client = client_svc.get_client(session, user, client_id)
     rows = keyword_svc.list_keywords(session, user, client_id, status, area)
     areas = sorted({k.area for k in keyword_svc.list_keywords(session, user, client_id) if k.area})
-    return render(request, "keywords.jinja", user, client=client, rows=Page(request, rows), status=status, area=area, areas=areas,
-                  **extra)
+    page = Page(request, rows)
+    cov = content_plan.Coverage(session, client)
+    covers = {k.id: cov.match(k.keyword) for k in page}  # chỉ dòng đang xem: từ khóa đã có bài trên web chưa
+    return render(request, "keywords.jinja", user, client=client, rows=page, status=status, area=area, areas=areas,
+                  covers=covers, **extra)
 
 
 @router.get("/khach-hang/{client_id}/tu-khoa", response_class=HTMLResponse)
@@ -87,10 +90,19 @@ async def keyword_bulk(request: Request, client_id: int, user: User = Depends(we
         return _back(f"/khach-hang/{client_id}/tu-khoa")
     if action == "len-lich":
         channel = str(form.get("channel", "WEB"))
+        client = client_svc.get_client(session, user, client_id)
+        cov = content_plan.Coverage(session, client) if channel == "WEB" else None
+        has_conn = session.get(WebConnection, client.id) is not None
         for kid in ids:
             kw = keyword_svc.get_keyword(session, user, client_id, kid)
-            content_svc.create_item(session, user, client_id, kw.keyword[:1].upper() + kw.keyword[1:], channel,
-                                    "", keyword_id=kw.id)
+            c = cov.match(kw.keyword) if cov else None
+            if c and c.where == "WEB" and c.web.kind in content_plan.UPDATABLE and has_conn:
+                # Web đã có bài cho từ khóa này: sửa bài cũ thay vì viết bài mới tranh từ khóa với nó.
+                content_plan.create_update_from_web(session, user, client, c.web, kw.id,
+                                                    f"Từ khóa “{kw.keyword}” đã có bài này ({c.how.lower()})")
+            else:
+                content_svc.create_item(session, user, client_id, kw.keyword[:1].upper() + kw.keyword[1:], channel,
+                                        "", keyword_id=kw.id)
             kw.status = "CHOSEN"
         session.commit()
         return _back(f"/khach-hang/{client_id}/lich")
@@ -334,6 +346,34 @@ async def seo_score_rescore(request: Request, client_id: int, user: User = Depen
     n = seo_score.rescore(session, client)
     session.commit()
     return _back(f"/khach-hang/{client_id}/diem-seo?ok=Đã chấm lại {n} bài từ dữ liệu đã lấy về.")
+
+
+# ---------- Kế hoạch nội dung ----------
+
+@router.get("/khach-hang/{client_id}/ke-hoach", response_class=HTMLResponse)
+def content_plan_page(request: Request, client_id: int, ok: str = "", user: User = Depends(web_user),
+                      session: Session = Depends(get_session)):
+    client = client_svc.get_client(session, user, client_id)
+    plan = content_plan.build(session, client, today_vn())
+    services = [n for n, _ in plan.topics.services] + [content_plan.OTHER]
+    cols = plan.topics.areas + [""]
+    return render(request, "content_plan.jinja", user, client=client, plan=plan, services=services, cols=cols,
+                  per_update=content_plan.updates_per_week(client.weekly_posts or 0),
+                  has_conn=session.get(WebConnection, client.id) is not None, message=ok or None)
+
+
+@router.post("/khach-hang/{client_id}/ke-hoach/sua-bai")
+async def content_plan_update(request: Request, client_id: int, user: User = Depends(web_user),
+                              session: Session = Depends(get_session)):
+    """Đưa một bài cũ trên web vào Lịch thành bài cập nhật (chưa có ngày, người xếp sau)."""
+    form = await checked_form(request)
+    client = client_svc.get_client(session, user, client_id)
+    w = session.get(WebItem, int(form.get("web_id", "0") or 0))
+    if w is None or w.client_id != client.id:
+        raise BusinessError("NOT_FOUND", "Không thấy bài này trên web.", status=404)
+    kid = int(form.get("keyword_id") or 0) or None
+    item = content_plan.create_update_from_web(session, user, client, w, kid, str(form.get("reason", ""))[:300])
+    return _back(f"/bai/{item.id}")
 
 
 # ---------- Khách duyệt bài (không cần đăng nhập) ----------
