@@ -137,20 +137,11 @@ textarea{width:100%}
   {% if on_image %}<form method="post" action="/xuong-anh/bo/{{ sheet.id }}/codex-04" style="margin-top:8px"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">{{ 'Nhờ Codex soạn lại' if not choose_suggested else 'Nhờ Codex soạn' }}</button></form>{% endif %}
 </section>
 
-{{ open_form('05', 'Mực tương thích', True) }}
-  <p class="muted">Dùng ảnh hộp mực thật đúng loại. Chỉ ghi mã mực, số trang đã xác nhận; ô để trống sẽ in "—", máy không tự điền.</p>
+{{ open_form('05', 'Hộp mực dùng cho máy', True) }}
+  <p class="muted">Dùng ảnh hộp mực thật đúng loại, ghi tên mực đã xác nhận. Ảnh chỉ in ảnh hộp mực, tên mực và ghi chú ngắn.</p>
   <label>Ảnh hộp mực {% if toner.photo %}(đã có, chọn file mới để thay){% endif %} <input type="file" name="photo" accept="image/*"></label>
   {% if toner.photo %}<img src="/xuong-anh/bo/{{ sheet.id }}/anh/05" alt="Ảnh hộp mực" style="max-width:220px;border-radius:8px">{% endif %}
-  <div class="grid two">
-    <label>Mực chính hãng <input type="text" name="oem" value="{{ toner.oem or '' }}" maxlength="80" placeholder="vd HP 110A (W1112A)"></label>
-    <label>Mực tương thích <input type="text" name="compat" value="{{ toner.compat or '' }}" maxlength="80" placeholder="vd Hộp mực 110A tương thích có chip"></label>
-  </div>
-  <div class="table-wrap"><table class="bo-specs">
-    <tr><th>Nhãn</th><th>Chính hãng</th><th>Tương thích</th></tr>
-    {% for i in range(MAX_TONER_ROWS) %}{% set r = (toner.rows or [])[i] if i < (toner.rows or []) | length else ['', '', ''] %}
-    <tr><td><input type="text" name="row_label" value="{{ r[0] }}" maxlength="40"{% if i == 0 and not r[0] %} placeholder="vd Mã mực"{% endif %}></td><td><input type="text" name="row_oem" value="{{ r[1] }}" maxlength="60"></td><td><input type="text" name="row_compat" value="{{ r[2] }}" maxlength="60"></td></tr>
-    {% endfor %}
-  </table></div>
+  <label>Tên mực <input type="text" name="oem" value="{{ toner.oem or '' }}" maxlength="80" placeholder="vd HP 110A (W1112A)"></label>
   <label>Ghi chú nhỏ (không bắt buộc) <input type="text" name="note" value="{{ toner.note or '' }}" maxlength="140"></label>
   <button>Lưu và ghép ảnh 05</button>
   </form>

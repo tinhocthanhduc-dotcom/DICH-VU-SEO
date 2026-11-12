@@ -216,7 +216,7 @@ def test_nhap_noi_dung_anh_02_04_05(browser, db, owner, noi_bo):
                                                        "row_label": ["Mã mực", ""], "row_oem": ["W1112A", "x"],
                                                        "row_compat": ["", ""]}, photo=_png((900, 900), (20, 20, 20)))
     p05 = product_sets.set_projects(db, sheet)["05"]
-    assert p05.template == "MUC" and p05.layout["rows"] == [["Mã mực", "W1112A", ""]]
+    assert p05.template == "MUC" and p05.layout["oem"] == "HP 110A (W1112A)" and p05.layout["rows"] == []
 
     browser.login("tuan")
     page = browser.get(f"/xuong-anh/bo/{sheet.id}").text
@@ -448,15 +448,15 @@ def test_anh_goc_rieng_cho_tung_o_va_anh_album_tren_web(db, owner, noi_bo):
     assert len([a for a in db.query(MediaAsset).all() if "album" in (a.description or "")]) == 2
 
 
-def test_anh_05_chi_can_bang_mau(db, owner, noi_bo):
+def test_anh_05_gon_chi_anh_va_ten_muc(db, owner, noi_bo):
     pr = _product(db, owner, noi_bo)
     sheet = product_sets.create_set(db, owner, noi_bo.id, pr, http=_shop())
     with pytest.raises(BusinessError) as e:   # chưa có ảnh hộp mực: lưu nhưng báo rõ
-        product_sets.save_slot(db, owner, sheet.id, "05", {"oem": "", "compat": "", "note": "",
-                                                           "row_label": ["HP 110A"], "row_oem": ["HP"], "row_compat": [""]})
+        product_sets.save_slot(db, owner, sheet.id, "05", {"oem": "HP 110A (W1112A)", "note": ""})
     assert e.value.code == "NOT_READY"
-    product_sets.save_slot(db, owner, sheet.id, "05", {"oem": "", "compat": "", "note": "",
-                                                       "row_label": ["HP 110A"], "row_oem": ["HP"], "row_compat": [""]},
-                           photo=_png((900, 900), (20, 20, 20)))
+    product_sets.save_slot(db, owner, sheet.id, "05", {"oem": "HP 110A (W1112A)", "note": "Dùng cho HP Laser 108w",
+                                                       "compat": "bỏ qua", "row_label": ["x"], "row_oem": ["y"],
+                                                       "row_compat": ["z"]}, photo=_png((900, 900), (20, 20, 20)))
     p05 = product_sets.set_projects(db, sheet)["05"]
-    assert p05.layout["rows"] == [["HP 110A", "HP", ""]] and product_sets.latest_image(p05) is not None
+    assert p05.layout["oem"] == "HP 110A (W1112A)" and p05.layout["compat"] == "" and p05.layout["rows"] == []
+    assert product_sets.latest_image(p05) is not None
