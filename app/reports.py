@@ -240,6 +240,10 @@ def highlights(data: dict) -> list[str]:
             out.append(f"Khách liên hệ từ web {n(ct['total'])} lần{change}: {parts}.")
         elif c["key_events"]:
             out.append(f"{n(c['key_events'])} lượt khách liên hệ / chuyển đổi ghi nhận trên web.")
+    rv = data.get("reviews") or {}
+    if rv:
+        extra = f", thêm {rv['new']} đánh giá mới trong tháng" if rv.get("new") else ""
+        out.append(f"Google Maps: {str(rv['rating']).replace('.', ',')} sao trên {n(rv['count'])} đánh giá{extra}.")
     w = data.get("work") or {}
     if w:
         out.append(f"Nhóm đã hoàn thành {len(w.get('approved', []))} bài được duyệt, {len(w.get('published', []))} bài "
@@ -274,6 +278,10 @@ def fetch(session: Session, user: User, client_id: int, month: date, google: Goo
             except BusinessError as e:
                 data["ga4"] = {"error": e.message}
     data["work"] = _work(session, client.id, cur)
+    from .reviews import month_summary
+    rv = month_summary(session, client.id, cur[0], cur[1])
+    if rv:
+        data["reviews"] = rv
     data["highlights"] = highlights(data)
 
     report = session.scalar(select(MonthlyReport).where(MonthlyReport.client_id == client.id,

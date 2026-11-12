@@ -21,6 +21,8 @@ from .web import editor_views  # noqa: E402
 app.include_router(editor_views.router)
 from .web import report_views  # noqa: E402
 app.include_router(report_views.router)
+from .web import review_views  # noqa: E402
+app.include_router(review_views.router)
 from . import image_ai_api  # noqa: E402
 app.include_router(image_ai_api.router)
 from . import alt_api  # noqa: E402

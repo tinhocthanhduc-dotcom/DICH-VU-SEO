@@ -1,0 +1,84 @@
+"""Đánh giá Google của khách: link + mã QR + thẻ in cho thợ + tin Zalo mẫu + ghi số sao theo ngày."""
+from datetime import datetime
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from sqlalchemy.orm import Session
+
+from .. import clients as client_svc
+from .. import reviews
+from ..db import get_session
+from ..errors import BusinessError
+from ..models import User
+from . import form_data, render, web_user
+
+router = APIRouter(include_in_schema=False)
+
+
+def _page(request, session, user, client_id, **extra):
+    client = client_svc.get_client(session, user, client_id)
+    snaps = reviews.snapshots(session, client.id)
+    return render(request, "reviews.jinja", user, client=client, snaps=snaps,
+                  messages=reviews.messages(client) if client.review_link else [],
+                  qr=reviews.qr_data_uri(client.review_link, 6) if client.review_link else "",
+                  today=datetime.now(reviews.VN).date().isoformat(), **extra)
+
+
+def _back(client_id: int, msg: str) -> RedirectResponse:
+    return RedirectResponse(f"/khach-hang/{client_id}/danh-gia?ok=" + quote(msg), status_code=303)
+
+
+@router.get("/khach-hang/{client_id}/danh-gia", response_class=HTMLResponse)
+def review_page(request: Request, client_id: int, ok: str = "", user: User = Depends(web_user),
+                session: Session = Depends(get_session)):
+    return _page(request, session, user, client_id, message=ok)
+
+
+@router.post("/khach-hang/{client_id}/danh-gia/{action}")
+async def review_action(request: Request, client_id: int, action: str, user: User = Depends(web_user),
+                        session: Session = Depends(get_session)):
+    form = await form_data(request)
+    try:
+        if action == "link":
+            reviews.save_link(session, user, client_id, form.get("review_link", ""))
+            msg = "Đã lưu link đánh giá."
+        elif action == "ghi-so":
+            s = reviews.add_snapshot(session, user, client_id, form.get("rating", ""), form.get("count", ""),
+                                     form.get("taken_on", ""), form.get("note", ""))
+            msg = f"Đã ghi {s.rating:g} sao, {s.count} đánh giá ngày {s.taken_on:%d/%m/%Y}."
+        elif action == "xoa-so":
+            reviews.delete_snapshot(session, user, int(form.get("id", "0") or 0))
+            msg = "Đã xóa dòng."
+        else:
+            raise BusinessError("NOT_FOUND", "Không có thao tác này.", status=404)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _page(request, session, user, client_id, error=e.message, http_status=400)
+    return _back(client_id, msg)
+
+
+def _need_link(session, user, client_id):
+    client = client_svc.get_client(session, user, client_id)
+    if not client.review_link:
+        raise BusinessError("NO_LINK", "Khách chưa có link đánh giá.", status=404)
+    return client
+
+
+@router.get("/khach-hang/{client_id}/danh-gia/qr.png")
+def review_qr(client_id: int, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    client = _need_link(session, user, client_id)
+    return Response(reviews.qr_png(client.review_link, 20), media_type="image/png",
+                    headers={"Content-Disposition": f'attachment; filename="qr-danh-gia-{client.code}.png"'})
+
+
+@router.get("/khach-hang/{client_id}/danh-gia/in", response_class=HTMLResponse)
+def review_print(request: Request, client_id: int, user: User = Depends(web_user),
+                 session: Session = Depends(get_session)):
+    client = _need_link(session, user, client_id)
+    brand = client.brand
+    color = (brand.colors[0] if brand and brand.colors else "") or "#c8102e"
+    return render(request, "review_print.jinja", user, client=client, shop=reviews.display_name(client),
+                  qr=reviews.qr_data_uri(client.review_link, 12), color=color, phone=client.phone)
