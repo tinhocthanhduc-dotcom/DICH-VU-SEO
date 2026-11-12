@@ -554,3 +554,42 @@ class ReviewReply(Base):
     done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     client: Mapped[Client] = relationship()
+
+
+# Tự tạo liên kết nội bộ (Đợt 4 kế hoạch nội dung).
+LINK_STATUSES = {"NEW": "Đề xuất", "APPLIED": "Đã chèn", "SKIPPED": "Bỏ qua", "UNDONE": "Đã hoàn tác"}
+
+
+class LinkBatch(Base):
+    """Một lần chèn link lên một bài trên web (đã có người duyệt). Hoàn tác là gỡ đúng các link đã chèn."""
+    __tablename__ = "link_batches"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), index=True)
+    source_ref: Mapped[str] = mapped_column(String(30))        # "post:12"
+    source_title: Mapped[str] = mapped_column(String(500), default="")
+    source_link: Mapped[str] = mapped_column(String(1000), default="")
+    applied_by: Mapped[str] = mapped_column(String(120), default="")
+    applied_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    undone_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    links: Mapped[list["LinkSuggestion"]] = relationship(back_populates="batch", order_by="LinkSuggestion.id")
+
+
+class LinkSuggestion(Base):
+    """Đề xuất: trong bài nguồn có cụm chữ `anchor` nói đúng chủ đề bài đích, nên biến cụm đó thành link."""
+    __tablename__ = "link_suggestions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), index=True)
+    source_id: Mapped[int | None] = mapped_column(ForeignKey("web_items.id", ondelete="CASCADE"), nullable=True)
+    target_id: Mapped[int | None] = mapped_column(ForeignKey("web_items.id", ondelete="CASCADE"), nullable=True)
+    anchor: Mapped[str] = mapped_column(String(200))
+    context: Mapped[str] = mapped_column(Text, default="")     # câu chứa cụm chữ, để người duyệt đọc
+    target_link: Mapped[str] = mapped_column(String(1000), default="")
+    inserted: Mapped[str] = mapped_column(Text, default="")    # đúng thẻ <a> đã chèn, để gỡ khi hoàn tác
+    status: Mapped[str] = mapped_column(String(10), default="NEW")
+    batch_id: Mapped[int | None] = mapped_column(ForeignKey("link_batches.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    source: Mapped[WebItem | None] = relationship(foreign_keys=[source_id])
+    target: Mapped[WebItem | None] = relationship(foreign_keys=[target_id])
+    batch: Mapped[LinkBatch | None] = relationship(back_populates="links")

@@ -432,3 +432,4 @@ a.score-tot, a.score-kha, a.score-kem { background: none; }
 .score-detail tr.warn td:nth-child(3) { color: #b42318; font-weight: 600; }
 .score-list .checks li { font-size: .9rem; }
 .plan-grid td.gap { color: var(--muted); background: #fff8e6; }
+.anchor { color: var(--primary); }

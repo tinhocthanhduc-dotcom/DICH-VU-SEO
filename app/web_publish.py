@@ -184,6 +184,10 @@ class WordPress:
     def seo_meta_saved(post: dict, description: str) -> bool:
         return (post.get("meta") or {}).get("_yoast_wpseo_metadesc") == description
 
+    def update_body(self, kind: str, post_id: int, html_body: str) -> dict:
+        """Chỉ thay nội dung (giữ tiêu đề, tóm tắt, ảnh): dùng khi chèn / gỡ link nội bộ đã có người duyệt."""
+        return self._call("POST", f"wp/v2/{_ENDPOINT[kind]}/{int(post_id)}", json={"content": html_body})
+
     def update_live(self, kind: str, post_id: int, title: str, html_body: str, excerpt: str,
                     featured_media: int | None = None, meta: dict | None = None) -> dict:
         """Thay nội dung bài / trang đang đăng bằng bản cập nhật đã có người duyệt. Giữ đường dẫn và ngày đăng;

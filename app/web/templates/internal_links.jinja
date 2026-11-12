@@ -11,6 +11,51 @@
   Số liệu theo lần <a href="/khach-hang/{{ client.id }}/tren-web">Lấy bài từ web</a> gần nhất{% if client.web_synced_at %} ({{ client.web_synced_at | vn_time }}){% endif %}.
   Bài mới máy viết sẽ tự chèn link theo danh sách này.</p>
 
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<section class="card">
+  <h2>Đề xuất chèn link ({{ pending | length }})</h2>
+  <p class="muted">Máy tìm trong bài cũ một cụm chữ <b>đang có sẵn</b> nói đúng chủ đề bài khác (từ khóa chính, từ khóa Google, phần đầu tiêu đề)
+    rồi đề xuất biến cụm đó thành link. Không viết thêm chữ. Bài mồ côi và bài mới đăng được ưu tiên. Mỗi bài nhận tối đa 3 link mới.
+    Tick dòng đúng ý rồi bấm chèn: app ghi thẳng lên web, mỗi bài một lần, có nút Hoàn tác gỡ đúng các link đã chèn.</p>
+  <form method="post" action="/khach-hang/{{ client.id }}/lien-ket/de-xuat" id="de-xuat">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if pending %}
+    <div class="table-wrap"><table>
+      <thead><tr><th><input type="checkbox" title="Chọn tất cả" onclick="for (const b of document.querySelectorAll('#de-xuat input[name=ids]')) b.checked = this.checked"></th><th>Trong bài</th><th>Câu sẽ có link</th><th>Link tới bài</th></tr></thead>
+      <tbody>{% for s in pending %}
+        <tr><td><input type="checkbox" name="ids" value="{{ s.id }}"></td>
+          <td><a href="{{ s.source.link }}" target="_blank" rel="noopener">{{ s.source.title }}</a></td>
+          <td class="muted">{{ highlight(s) | safe }}</td>
+          <td><a href="{{ s.target.link }}" target="_blank" rel="noopener">{{ s.target.title }}</a></td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+    {% endif %}
+    <div class="actions wrap" style="margin-top:10px">
+      {% if pending %}
+        {% if user.is_owner and has_conn %}<button name="do" value="chen">Chèn lên web các dòng đã tick (tối đa {{ APPLY_MAX }})</button>
+        {% elif not has_conn %}<span class="muted">Cần <a href="/khach-hang/{{ client.id }}/ket-noi">kết nối web</a> để chèn.</span>
+        {% else %}<span class="muted">Tài khoản Chủ duyệt chèn.</span>{% endif %}
+        <button name="do" value="bo-qua" class="secondary-btn">Bỏ qua các dòng đã tick</button>
+      {% endif %}
+      <button name="do" value="tim" class="secondary-btn">Tìm đề xuất mới</button>
+    </div>
+  </form>
+</section>
+
+{% if batches %}
+<section class="card">
+  <h2>Đã chèn gần đây</h2>
+  <ul class="plain">{% for b in batches %}
+    <li><a href="{{ b.source_link }}" target="_blank" rel="noopener">{{ b.source_title }}</a>:
+      {% for s in b.links %}<span class="tag">{{ s.anchor }} → {{ s.target.title if s.target else s.target_link }}</span> {% endfor %}
+      <span class="muted">· {{ b.applied_by }} · {{ b.applied_at | vn_time }}</span>
+      {% if b.undone_at %}<span class="muted">· đã hoàn tác</span>
+      {% elif user.is_owner %}<form method="post" action="/khach-hang/{{ client.id }}/lien-ket/hoan-tac/{{ b.id }}" class="inline-block"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Hoàn tác</button></form>{% endif %}
+    </li>{% endfor %}</ul>
+</section>
+{% endif %}
+
 {% if not total %}
 <p class="warn-box card">Chưa có dữ liệu. Bấm <a href="/khach-hang/{{ client.id }}/tren-web">Lấy bài từ web</a> trước.</p>
 {% else %}
@@ -35,6 +80,6 @@
   </tbody>
 </table>
 </div>
-<p class="muted">Cách sửa bài cũ: mở bài trong wp-admin, chèn link tới bài "Gợi ý nối với" ở đoạn liên quan; với bài mồ côi thì mở bài gợi ý và chèn link trỏ về nó. Sửa xong bấm Lấy bài từ web để cập nhật số.</p>
+<p class="muted">Bài không có đề xuất tự động (không tìm được cụm chữ phù hợp): mở bài trong wp-admin, chèn link tới bài "Gợi ý nối với" ở đoạn liên quan. Sửa xong bấm Lấy bài từ web để cập nhật số.</p>
 {% endif %}
 {% endblock %}

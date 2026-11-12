@@ -181,8 +181,10 @@ def sync_client(session: Session, user: User | None, client_id: int, http=None, 
     mark_live_from_web(session, client.id, {r["wp_id"] for r in found.get("post", [])})
     client.web_synced_at, client.web_sync_error = now, ""
     session.flush()
+    from .link_suggest import refresh as refresh_links
     from .seo_score import rescore
     rescore(session, client)
+    refresh_links(session, client)
     counts = {k: len(v) for k, v in found.items()}
     if user is not None:
         audit.log(session, user.id, "web.sync", client.id, **counts)
