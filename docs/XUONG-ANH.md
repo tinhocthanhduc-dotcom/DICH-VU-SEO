@@ -203,3 +203,9 @@ Cùng khung với ảnh 03 (đầu logo + tên máy, chân web + hotline + nút 
 - **Đưa bộ ảnh lên trang sản phẩm** (chỉ tài khoản Chủ, sau khi duyệt cả bộ): tải từng ảnh lên thư viện WordPress dạng WebP, tên file chuẩn, alt "Tên máy - tên ảnh"; đặt ảnh 01 làm ảnh đại diện, 02–05 đầu album, ảnh cũ để sau (hoặc tick gỡ khỏi album). Lưu danh sách ảnh cũ trong `product_sheets.extra.web`; **Hoàn tác** đặt lại đúng danh sách cũ, nếu ai đó đã sửa ảnh trên web sau đó thì không đụng.
 - **Làm nhiều sản phẩm một lượt**: ở trang Bộ ảnh sản phẩm tìm rồi tick nhiều sản phẩm (tối đa 20). Danh sách bộ có cột ảnh đã duyệt / đã ghép và nhãn "Đã lên web".
 - **Tải bộ gửi Zalo**: zip ảnh JPG 1080 nhẹ, đúng tên, chỉ khi cả bộ đã duyệt.
+
+### Bộ ảnh sản phẩm: mẫu cố định theo ô, Codex soạn ảnh 04
+
+- Mỗi ô trong bộ giữ đúng mẫu (01 Ảnh sản phẩm, 02 Kết nối, 03 Thông số, 04 Chọn mua, 05 Mực). Phiếu lẻ không đổi được mẫu hay chỗ đăng; phiếu nào lỡ lệch mẫu thì lần lưu hồ sơ sau tự về đúng mẫu.
+- Ảnh 03 chỉ in các dòng thông số đã tick "Đã xác nhận" (tối đa 5).
+- Ảnh 04: khi có thông số đã xác nhận mà ảnh 04 chưa có chữ, app tự giao **Codex trên Z2** soạn (việc `CHON_MUA` qua `/ai/anh/chu?may=codex`, luôn là Codex). Lệnh chỉ chứa thông số đã xác nhận; câu trả lời có "rẻ nhất/tốt nhất…" bị trả lại. Chữ vào hồ sơ, ảnh ghép lại nhưng vẫn chờ người duyệt. Nút "Nhờ Codex soạn lại" ở trang bộ ảnh.

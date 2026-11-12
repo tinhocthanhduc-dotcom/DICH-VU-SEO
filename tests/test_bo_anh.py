@@ -189,7 +189,8 @@ def test_nhap_noi_dung_anh_02_04_05(browser, db, owner, noi_bo):
     hint = product_sets.suggest_choose(sheet)
     assert "Kết nối USB 2.0 • Wi-Fi" in hint["features"] and "Không in hai mặt tự động" in hint["notes"]
     assert hint["fit"] == ["Nhu cầu in khoảng 100–1.500 trang/tháng"]
-    assert product_sets.set_projects(db, sheet).get("04") is None
+    p04 = product_sets.set_projects(db, sheet)["04"]   # có thông số đã xác nhận: tự giao Codex soạn ảnh 04
+    assert p04.ai_task == "CHON_MUA" and p04.ai_status == "QUEUED" and product_sets.latest_image(p04) is None
 
     with pytest.raises(BusinessError) as e:
         product_sets.save_slot(db, owner, sheet.id, "04", {"fit": "Rẻ nhất thị trường", "features": "", "notes": ""})
@@ -345,3 +346,51 @@ def test_lam_nhieu_san_pham_va_tai_zalo(browser, db, owner, noi_bo):
     assert Image.open(io.BytesIO(z.read("hp-laser-108w-01-san-pham.jpg"))).format == "JPEG"
     page = browser.get(f"/xuong-anh/bo/{sheet.id}").text
     assert "Đưa bộ ảnh lên trang sản phẩm" in page and "Tải bộ gửi Zalo" in page
+
+
+def test_codex_soan_anh_04_va_khoa_mau_theo_o(db, owner, noi_bo):
+    from app import studio_auto
+    pr = _product(db, owner, noi_bo)
+    sheet = product_sets.create_set(db, owner, noi_bo.id, pr, http=_shop())
+    # Phiếu ảnh 01 lỡ bị đổi sang mẫu Thông số: lưu hồ sơ thì về lại đúng mẫu Ảnh sản phẩm
+    p01 = product_sets.set_projects(db, sheet)["01"]
+    p01.template = "THONG_SO"
+    db.commit()
+    product_sets.save_sheet(db, owner, sheet.id, {
+        "label": ["Kết nối", "In hai mặt"], "value": ["USB 2.0 • Wi-Fi • Wi-Fi Direct", "Thủ công"],
+        "source": ["Hãng", "Hãng"], "ok": ["0", "1"]})
+    db.expire_all()
+    p01 = db.get(MediaProject, p01.id)
+    assert p01.template == "ANH_SP" and product_sets.latest_image(p01) is not None
+    studio.update_project(db, owner, p01.id, {"template": "THONG_SO", "headline": p01.headline})
+    assert p01.template == "ANH_SP"
+    with pytest.raises(BusinessError):
+        studio.set_purpose(db, owner, p01.id, "BANNER")
+    db.rollback()
+
+    # Ảnh 04: Codex trên Z2 nhận việc, lệnh chỉ có thông số đã xác nhận
+    p04 = product_sets.set_projects(db, sheet)["04"]
+    assert studio_auto.take(db, "claude") == []
+    jobs = studio_auto.take(db, "codex")
+    assert [j["id"] for j in jobs] == [p04.id] and jobs[0]["loai"] == "CHON_MUA"
+    assert "Wi-Fi Direct" in jobs[0]["lenh"] and "rẻ nhất" in jobs[0]["lenh"]
+
+    # Trả lời có so sánh tuyệt đối: không nhận, báo lỗi trên phiếu
+    with pytest.raises(BusinessError):
+        studio_auto.submit(db, p04.id, json.dumps({"phu_hop": ["Máy rẻ nhất cho gia đình"]}))
+    db.expire_all()
+    p04 = db.get(MediaProject, p04.id)
+    assert p04.ai_status == "FAILED" and product_sets.latest_image(p04) is None
+
+    # Nhờ soạn lại, lần này đạt: chữ vào hồ sơ, ghép ảnh 04, phiếu vẫn chờ người duyệt
+    product_sets.ask_choose(db, owner, sheet.id)
+    assert studio_auto.take(db, "codex")[0]["id"] == p04.id
+    studio_auto.submit(db, p04.id, json.dumps({"phu_hop": ["Văn phòng nhỏ", "Gia đình"],
+                                               "dac_diem": ["In từ điện thoại qua Wi-Fi Direct"],
+                                               "luu_y": ["In hai mặt bằng tay"]}, ensure_ascii=False))
+    db.expire_all()
+    p04 = db.get(MediaProject, p04.id)
+    sheet = product_sets.get_sheet(db, owner, sheet.id)
+    assert product_sets.section(sheet, "04")["fit"] == ["Văn phòng nhỏ", "Gia đình"]
+    assert p04.layout["notes"] == ["In hai mặt bằng tay"] and p04.status == "DRAFT" and not p04.ai_task
+    assert product_sets.latest_image(p04) is not None

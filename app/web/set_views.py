@@ -61,13 +61,14 @@ def _page(request, session, user, sheet_id, http_status=200, **extra):
     sheet = sets.get_sheet(session, user, sheet_id)
     rows = sets.overview(session, sheet)
     ok, why = sets.ready_to_download(rows)
+    p4 = next((r["project"] for r in rows if r["slot"] == "04"), None)
     return render(request, "product_set.jinja", user, http_status=http_status, sheet=sheet, rows=rows,
                   can_download=ok, download_note=why, CTAS=sets.CTAS, SOURCES=sets.SOURCES,
                   MAX_ON_IMAGE=sets.MAX_ON_IMAGE, on_image=sets.confirmed(sheet), ports=sets.section(sheet, "02"),
                   choose=sets.section(sheet, "04") or sets.suggest_choose(sheet),
                   choose_suggested=not sets.section(sheet, "04"), toner=sets.section(sheet, "05"),
                   MAX_POINTS=sets.MAX_POINTS, MAX_TONER_ROWS=sets.MAX_TONER_ROWS, web=sets.web_state(sheet),
-                  **extra)
+                  codex4=p4 if p4 is not None and p4.ai_task == sets.CHOOSE_TASK else None, **extra)
 
 
 @router.post("/xuong-anh/bo/tao-nhieu")
@@ -105,6 +106,9 @@ def _sheet_step(fn, anchor="#bo-anh"):
 router.post("/xuong-anh/bo/{sheet_id}/len-web")(_sheet_step(
     lambda s, u, i, f: sets.publish(s, u, i, drop_old=f.get("drop_old") == "1") and "Đã đưa bộ ảnh lên trang sản phẩm.",
     "#web"))
+router.post("/xuong-anh/bo/{sheet_id}/codex-04")(_sheet_step(
+    lambda s, u, i, f: sets.ask_choose(s, u, i) and "Đã giao Codex trên Z2 soạn chữ ảnh 04, vài phút sau tải lại trang.",
+    "#anh-04"))
 router.post("/xuong-anh/bo/{sheet_id}/hoan-tac-web")(_sheet_step(
     lambda s, u, i, f: sets.undo_publish(s, u, i) and "Đã đặt lại ảnh cũ của sản phẩm trên web.", "#web"))
 
