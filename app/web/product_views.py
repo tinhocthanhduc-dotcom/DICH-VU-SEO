@@ -10,7 +10,8 @@ from ..models import CHANNELS, User, WebConnection
 from . import Page, form_data, render, templates, web_user
 
 router = APIRouter(include_in_schema=False)
-templates.env.globals.update(PRODUCT_PURPOSES=product_post.PURPOSES, product_blockers=product_post.blockers)
+templates.env.globals.update(PRODUCT_PURPOSES=product_post.PURPOSES, product_blockers=product_post.blockers,
+                             PRODUCT_ANGLES=product_post.ANGLES)
 
 
 def _back(url: str) -> RedirectResponse:
@@ -76,6 +77,23 @@ async def product_propose_update(request: Request, client_id: int, wp_id: int, u
             raise
         session.rollback()
         return _detail(request, session, user, client_id, wp_id, http_status=400, error=e.message, form_b=form)
+    return _back(f"/bai/{item.id}")
+
+
+@router.post("/khach-hang/{client_id}/gioi-thieu/{wp_id}/chu-de-khac")
+async def product_new_topic(request: Request, client_id: int, wp_id: int, user: User = Depends(web_user),
+                            session: Session = Depends(get_session)):
+    form = await form_data(request)
+    angle = form.get("angle_text", "").strip() or form.get("angle", "")
+    try:
+        item = product_post.write_new_topic(session, user, client_id, wp_id, form.get("title", ""), angle,
+                                            form.get("planned_date", ""), form.get("reason", ""))
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _detail(request, session, user, client_id, wp_id, http_status=400, error_c=e.message, form_c=form,
+                       near_c=e.code == "NEAR_EXISTING")
     return _back(f"/bai/{item.id}")
 
 

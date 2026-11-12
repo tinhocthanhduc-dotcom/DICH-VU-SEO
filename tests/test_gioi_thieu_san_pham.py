@@ -269,7 +269,7 @@ def test_trang_chon_san_pham_va_tao_bai(db, owner, td, m42, browser):
     assert "M42625dn" in page and "M42625fdn" in page
     page = browser.get(f"/khach-hang/{td.id}/gioi-thieu/{m42.wp_id}").text
     assert "Trang của sản phẩm này" in page and "Model gần giống, là sản phẩm khác" in page
-    assert "Quảng bá trang hiện có" in page and "Chưa làm (đợt sau)" in page
+    assert "Quảng bá trang hiện có" in page and "Viết chủ đề khác" in page and "Đề xuất cập nhật trang cũ" in page
     r = browser.submit(f"/khach-hang/{td.id}/gioi-thieu/{m42.wp_id}/tao", {"channel": "FACEBOOK",
                        "planned_date": "2026-11-20", "purpose": "QUANG_BA"}, page=f"/khach-hang/{td.id}/gioi-thieu")
     assert r.status_code == 303 and r.headers["location"].startswith("/bai/")
@@ -382,3 +382,53 @@ def test_trang_de_xuat_cap_nhat(db, owner, td, m42, browser):
                        {"target": "product:501", "note": "Thêm in 2 mặt"}, page=f"/khach-hang/{td.id}/gioi-thieu")
     assert r.status_code == 303
     assert "bản đề xuất cập nhật trang sản phẩm" in browser.get(r.headers["location"]).text
+
+
+# ---------- Đợt 3: bài web chủ đề khác ----------
+
+def test_bai_web_chu_de_khac_dan_link_ve_trang_san_pham(db, owner, td, m42):
+    with pytest.raises(BusinessError) as e:
+        product_post.write_new_topic(db, owner, td.id, m42.wp_id, "HP M42625dn phù hợp văn phòng nào?", "")
+    assert e.value.code == "ANGLE_REQUIRED"
+    db.rollback()
+    # Cùng model với trang sản phẩm nhưng khác mục đích: không bị chặn
+    item = product_post.write_new_topic(db, owner, td.id, m42.wp_id, "HP M42625dn phù hợp văn phòng nào?",
+                                        "Tư vấn chọn máy", "2026-11-25")
+    assert item.channel == "WEB" and item.purpose == "CHU_DE_KHAC" and item.target_url == URL and not item.dup_note
+    p = content.build_prompt(item)
+    assert "Tư vấn chọn máy" in p and "không chép lại mô tả sản phẩm" in p and URL in p
+    item.ai_status = "RUNNING"
+    db.commit()
+    content.ai_submit(db, item.id, "TIÊU ĐỀ: HP M42625dn phù hợp văn phòng nào?\nMÔ TẢ: x\nNỘI DUNG:\n## Văn phòng 10 người\n\nMáy hợp.")
+    assert f"]({URL})" in item.body                       # máy quên link thì app thêm link Markdown
+    assert not any("link" in b for b in product_post.blockers(item))
+
+
+def test_chu_de_van_gan_bai_cu_thi_phai_ghi_ly_do(db, owner, td, m42):
+    _post(db, td, 30, "So sánh máy in HP M42625dn và Canon iR 2206", "so-sanh-hp-m42625dn-canon-ir2206")
+    with pytest.raises(BusinessError) as e:
+        product_post.write_new_topic(db, owner, td.id, m42.wp_id, "So sánh máy in HP M42625dn và Canon iR 2206",
+                                     "So sánh với máy khác")
+    assert e.value.code == "NEAR_EXISTING" and "So sánh máy in HP M42625dn" in e.value.message
+    db.rollback()
+    with pytest.raises(BusinessError) as e:   # gần như chép lại tên trang sản phẩm
+        product_post.write_new_topic(db, owner, td.id, m42.wp_id, "Máy in HP LaserJet M42625dn", "Tư vấn chọn máy")
+    assert e.value.code == "NEAR_EXISTING"
+    db.rollback()
+    item = product_post.write_new_topic(db, owner, td.id, m42.wp_id, "So sánh máy in HP M42625dn và Canon iR 2206",
+                                        "So sánh với máy khác", confirm_reason="Bài cũ viết năm 2023, đã lỗi thời")
+    assert "Đã xác nhận viết mới: Bài cũ viết năm 2023" in item.dup_note
+    assert any("Lý do vẫn viết mới" in ev.note for ev in item.events)
+
+
+def test_trang_viet_chu_de_khac(db, owner, td, m42, browser):
+    _post(db, td, 30, "So sánh máy in HP M42625dn và Canon iR 2206", "so-sanh-hp-m42625dn-canon-ir2206")
+    browser.login("tuan")
+    page = f"/khach-hang/{td.id}/gioi-thieu"
+    r = browser.submit(f"{page}/{m42.wp_id}/chu-de-khac", {"title": "So sánh máy in HP M42625dn và Canon iR 2206",
+                       "angle": "So sánh với máy khác"}, page=page)
+    assert r.status_code == 400 and "Lý do vẫn viết mới" in r.text
+    r = browser.submit(f"{page}/{m42.wp_id}/chu-de-khac", {"title": "So sánh máy in HP M42625dn và Canon iR 2206",
+                       "angle": "So sánh với máy khác", "reason": "Bài cũ đã lỗi thời"}, page=page)
+    assert r.status_code == 303
+    assert db.query(ContentItem).filter_by(purpose="CHU_DE_KHAC").count() == 1
