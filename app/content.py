@@ -113,6 +113,8 @@ def update_plan(session: Session, user: User, item_id: int, title: str, channel:
     item = get_item(session, user, item_id)
     if channel not in CHANNELS:
         raise BusinessError("BAD_CHANNEL", "Kênh không hợp lệ.")
+    if item.purpose == "QUANG_BA" and channel not in ("FACEBOOK", "ZALO"):
+        raise BusinessError("BAD_CHANNEL", "Bài quảng bá trang sản phẩm chỉ đăng Facebook hoặc Zalo, không thành bài web mới.")
     title = " ".join((title or "").split())
     if not title:
         raise BusinessError("TITLE_REQUIRED", "Cần nhập tiêu đề.")
@@ -183,6 +185,9 @@ def build_prompt(item: ContentItem) -> str:
         ]
     else:
         lines += ["- Câu ngắn, dễ đọc trên điện thoại, 1–3 biểu tượng cảm xúc là đủ, kết bằng lời mời liên hệ."]
+    if item.product_ref:
+        from .product_post import prompt_lines
+        lines += prompt_lines(item)
     session = object_session(item)
     related = web_index.similar(session, item.client_id, item.title, exclude_item_id=item.id, web_only=True) \
         if session is not None else []
@@ -353,6 +358,9 @@ def ai_submit(session: Session, item_id: int, text: str) -> ContentItem:
         session.commit()
         raise
     item.ai_status, item.ai_error = None, ""
+    if item.product_ref:  # bài giới thiệu sản phẩm: máy quên link trang sản phẩm thì thêm cuối bài
+        from .product_post import ensure_link
+        ensure_link(item)
     if item.channel == "WEB":
         from .inline_images import auto_fill
         n = auto_fill(session, item)
@@ -432,6 +440,8 @@ def team_approve(session: Session, user: User, item_id: int) -> ContentItem:
     item = get_item(session, user, item_id)
     _owner(user)
     _need(item, "DRAFT")
+    from .product_post import require_ready
+    require_ready(item)
     item.status = "TEAM_OK"
     item.ai_status, item.ai_error = None, ""  # đã duyệt bản này thì không để Codex ghi đè
     _event(item, user.full_name, "Nhóm duyệt")
@@ -664,6 +674,8 @@ def approve_and_publish(session: Session, user: User, item_id: int, http=None) -
     if item.client.package != "NOI_BO":
         raise BusinessError("NOT_INTERNAL", "Khách ngoài phải qua đủ hai lớp: Nhóm duyệt rồi khách duyệt.")
     _need(item, "DRAFT", "TEAM_OK")
+    from .product_post import require_ready
+    require_ready(item)
     item.status = "APPROVED"
     item.review_token = None
     item.ai_status, item.ai_error = None, ""  # đã duyệt bản này thì không để máy ghi đè

@@ -163,6 +163,18 @@ def _old_web(session, item):
                                                 WebItem.wp_id == int(wp_id)))
 
 
+def _product_ctx(session, item):
+    """Bài giới thiệu sản phẩm: kiểm tra nội dung đã có theo sản phẩm (thay cho quét trùng theo tiêu đề)."""
+    if not item.product_ref:
+        return None
+    from .. import product_post
+    w = session.scalar(select(WebItem).where(WebItem.client_id == item.client_id, WebItem.kind == "product",
+                                             WebItem.wp_id == int(item.product_ref.split(":")[1])))
+    found = product_post.check(session, item.client, w, item.purpose, item.channel, exclude_item_id=item.id) if w else None
+    return {"web": w, "found": found, "stale": product_post.stale(session, item), "blockers": product_post.blockers(item),
+            "specs_text": product_post.specs_form(item)}
+
+
 def _item_page(request, session, user, item_id, **extra):
     item = content_svc.get_item(session, user, item_id)
     base = str(request.base_url).rstrip("/")
@@ -174,7 +186,9 @@ def _item_page(request, session, user, item_id, **extra):
                   blockers=content_svc.publish_blockers(session, item),
                   publish_when=content_svc.publish_when(item, has_web), today=today_vn(),
                   editable=item.status in content_svc.EDITABLE, worker_seen=content_svc.worker_seen(session, content_svc.writer_of(item)),
-                  matches=web_index.similar(session, item.client_id, item.title, exclude_item_id=item.id),
+                  matches=[] if item.product_ref else web_index.similar(session, item.client_id, item.title,
+                                                                        exclude_item_id=item.id),
+                  product=_product_ctx(session, item),
                   inline=inline_images.panel(session, item),
                   keywords=keyword_svc.choices(session, item.client_id, item.keyword_id),
                   now=datetime.now(timezone.utc), **extra)

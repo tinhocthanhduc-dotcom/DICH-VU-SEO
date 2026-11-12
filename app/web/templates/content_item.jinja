@@ -29,7 +29,30 @@
 </details>
 {% endif %}
 
-<section class="card steps{{ ' warn-box' if blockers }}">
+{% if product %}{% set d = item.product_data or {} %}
+<section class="card" id="san-pham">
+  <h2>Sản phẩm: {{ d.name or item.title }}</h2>
+  <p>{{ PRODUCT_PURPOSES.get(item.purpose, 'Bài gắn sản phẩm') }}.{% if d.model %} Model <b>{{ d.model }}</b>.{% endif %}{% if d.sku %} Mã {{ d.sku }}.{% endif %}
+    Trang đích: <a href="{{ item.target_url }}" target="_blank" rel="noopener">{{ item.target_url }}</a>
+    · <a href="/khach-hang/{{ item.client_id }}/gioi-thieu/{{ d.wp_id }}">Xem kiểm tra nội dung đã có</a></p>
+  {% if not product.web %}<p class="warn">Không còn thấy sản phẩm này trong dữ liệu web (đã xóa hoặc chưa lấy lại). Kiểm tra trang đích trước khi đăng.</p>
+  {% elif product.stale %}<p class="warn">Sản phẩm trên web đã đổi sau khi tạo bài (tên, mã, ảnh hoặc thông số). Bài và ảnh không tự đổi; xem lại thông số bên dưới nếu cần.</p>{% endif %}
+  {% if product.found and not product.found.data_ok %}<p class="warn">{{ product.found.note }}</p>{% endif %}
+  {% if product.found and product.found.same_purpose %}<p class="warn">Có bài khác cùng sản phẩm, cùng mục đích chưa đăng:
+    {% for r in product.found.same_purpose %}<a href="{{ r.link }}">{{ r.title }}</a> ({{ r.status }}{% if r.when %}, {{ r.when }}{% endif %}){{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+  <form method="post" action="/bai/{{ item.id }}/thong-so">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Thông số dùng chung cho ảnh và bài (mỗi dòng "giá trị | nhãn", tối đa 8 dòng; chỉ ghi thông số đúng như trên web)
+      <textarea name="specs" rows="6" {{ '' if editable else 'readonly' }}>{{ product.specs_text }}</textarea></label>
+    <label class="check"><input type="checkbox" name="checked" value="1" {{ 'checked' if item.specs_checked }} {{ '' if editable else 'disabled' }}> Đã kiểm thông số (đúng model, không thiếu chữ, không có giá / bảo hành tự thêm)</label>
+    {% if editable %}<button class="secondary-btn">Lưu thông số</button>
+    <span class="muted">Đổi thông số thì ảnh mẫu Thông số tự ghép lại và bài phải duyệt lại.</span>
+    {% else %}<p class="muted">Muốn sửa thông số thì bấm "Đưa về nháp để sửa".</p>{% endif %}
+  </form>
+</section>
+{% endif %}
+
+<section class="card steps{{ ' warn-box' if blockers or (product and product.blockers and item.status in ('IDEA', 'DRAFT', 'CHANGES')) }}">
   <h2>Bước tiếp theo</h2>
   {% if blockers %}
   <div class="blockers">
@@ -41,6 +64,11 @@
     <p>{% if item.ai_status in ('QUEUED', 'RUNNING') %}Máy trên Z2 đang viết, xong sẽ hiện ở đây để anh/chị đọc và duyệt.{% else %}Chọn máy rồi bấm "Viết bài" ở mục Máy viết bên dưới.{% endif %}</p>
   {% elif item.status in ('DRAFT', 'CHANGES') %}
     {% if item.status == 'CHANGES' %}<p class="error">Khách yêu cầu sửa: {{ item.client_feedback }}</p>{% endif %}
+    {% if product and product.blockers %}
+    <div class="blockers"><b>Vì sao chưa gửi duyệt được</b>
+      <ul class="plain">{% for b in product.blockers %}<li>! {{ b }}</li>{% endfor %}</ul></div>
+    {% endif %}
+    {% if not (product and product.blockers) %}
     {% if item.client.package == 'NOI_BO' %}
     <p>Đọc lại bài và ảnh, sửa nếu cần.{% if user.is_owner %} Ổn thì bấm Duyệt và đăng: {{ publish_when }}{% else %} Chủ sẽ duyệt.{% endif %}</p>
     {% if user.is_owner and item.status == 'DRAFT' %}
@@ -50,6 +78,7 @@
     <p>Đọc lại bài, sửa nếu cần.{% if user.is_owner %} Ổn thì bấm Nhóm duyệt.{% else %} Chủ sẽ duyệt.{% endif %}</p>
     {% if user.is_owner and item.status == 'DRAFT' %}
     <form method="post" action="/bai/{{ item.id }}/nhom-duyet"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Nhóm duyệt</button></form>
+    {% endif %}
     {% endif %}
     {% endif %}
   {% elif item.status == 'TEAM_OK' and user.is_owner %}
@@ -114,7 +143,15 @@
 <section class="card">
   <h2>Xem trước</h2>
   {% if item.meta_description %}<p class="muted">Mô tả Google: {{ item.meta_description }}</p>{% endif %}
+  {% if product and item.images %}
+  <div class="pp-side">
+    <div>{% for im in item.images %}<a href="/anh/{{ im.id }}" target="_blank" rel="noopener"><img src="/anh/{{ im.id }}" alt="{{ im.headline }}"></a>{% endfor %}
+      <p class="muted">Người duyệt xem cả ảnh và bài. Sửa ảnh hay bài sau khi duyệt thì phải duyệt lại.</p></div>
+    <article class="preview">{{ item.body | md | safe }}</article>
+  </div>
+  {% else %}
   <article class="preview">{{ item.body | md | safe }}</article>
+  {% endif %}
   {% if item.channel != 'WEB' %}
   <details><summary>Bản để chép</summary><textarea rows="10" readonly onclick="this.select()">{{ item.body | plain_text }}</textarea></details>
   {% endif %}
@@ -244,7 +281,7 @@
   <form method="post" action="/bai/{{ item.id }}/anh" enctype="multipart/form-data" class="grid">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label class="wide">Mẫu
-      <select name="template">{% for k, v in IMAGE_TEMPLATES.items() %}<option value="{{ k }}" {% if (f.template or ('UU_DAI' if item.channel != 'WEB' else 'MEO')) == k %}selected{% endif %}>{{ v[0] }}: {{ v[1] }}</option>{% endfor %}</select>
+      <select name="template">{% for k, v in IMAGE_TEMPLATES.items() %}<option value="{{ k }}" {% if (f.template or ('THONG_SO' if item.product_ref else 'UU_DAI' if item.channel != 'WEB' else 'MEO')) == k %}selected{% endif %}>{{ v[0] }}: {{ v[1] }}</option>{% endfor %}</select>
     </label>
     <div class="wide">Cỡ ảnh (chọn nhiều cỡ được)
       {% for k, v in IMAGE_SIZES.items() %}

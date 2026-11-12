@@ -374,6 +374,20 @@ def _make(item: ContentItem, actor: str, template: str, sizes: list[str], headli
     return made
 
 
+def rerender_specs(item: ContentItem, actor: str) -> int:
+    """Thông số của bài giới thiệu sản phẩm đổi: ghép lại các ảnh mẫu Thông số (giữ ảnh gốc, cỡ, chữ)."""
+    n = 0
+    for im in item.images:
+        if im.template != "THONG_SO":
+            continue
+        out = render(_design(item, im.template, im.size, im.headline, im.subline, im.tag, im.show_phone, im.photo1,
+                             im.photo2))
+        old, im.file = im.file, _save(out, item.client_id, "anh")
+        _remove(old)
+        n += 1
+    return n
+
+
 def create_images(session: Session, user: User, item_id: int, template: str, sizes: list[str], headline: str,
                   subline: str = "", tag: str = "", show_phone: bool = True, photo1: bytes | None = None,
                   photo2: bytes | None = None, reuse_from: int | None = None) -> list[ContentImage]:

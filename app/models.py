@@ -178,6 +178,15 @@ class ContentItem(Base):
     # Bản cũ trên web ngay trước khi thay (title/content/excerpt/featured_media/at), để bấm Hoàn tác; restored_at khi đã trả lại.
     update_backup: Mapped[dict] = mapped_column(JSONB, default=dict)
     dup_note: Mapped[str] = mapped_column(Text, default="")  # lúc tạo thấy có thể trùng bài nào (không tự viết)
+    # Bài giới thiệu sản phẩm (app/product_post.py): mục đích, sản phẩm trên web ("product:<mã WP>"), trang đích,
+    # dữ liệu sản phẩm lúc tạo (tên, model, SKU, ảnh, link), thông số dùng chung cho ảnh và bài, đã kiểm thông số chưa.
+    purpose: Mapped[str] = mapped_column(String(15), default="")
+    product_ref: Mapped[str] = mapped_column(String(30), default="")
+    target_url: Mapped[str] = mapped_column(String(1000), default="")
+    product_data: Mapped[dict] = mapped_column(JSONB, default=dict)
+    specs: Mapped[list] = mapped_column(JSONB, default=list)
+    maker: Mapped[str] = mapped_column(String(40), default="")
+    specs_checked: Mapped[bool] = mapped_column(Boolean, default=False)
     ai_error: Mapped[str] = mapped_column(Text, default="")
     ai_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -231,6 +240,8 @@ class WebItem(Base):
     title: Mapped[str] = mapped_column(String(500))
     slug: Mapped[str] = mapped_column(String(300), default="")
     link: Mapped[str] = mapped_column(String(1000), default="")
+    sku: Mapped[str] = mapped_column(String(100), default="")          # mã sản phẩm WooCommerce (trống nếu web không ghi)
+    specs: Mapped[list] = mapped_column(JSONB, default=list)            # thông số sản phẩm [[giá trị, nhãn]]
     excerpt: Mapped[str] = mapped_column(Text, default="")
     featured_image: Mapped[str] = mapped_column(String(1000), default="")   # ảnh đại diện
     gallery: Mapped[list[str]] = mapped_column(JSONB, default=list)          # ảnh album sản phẩm
