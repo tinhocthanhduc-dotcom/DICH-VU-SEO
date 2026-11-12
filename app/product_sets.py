@@ -44,7 +44,7 @@ WAITING = {
     "01": "Chưa có ảnh sản phẩm từ web.",
     "02": "Chưa có ảnh sản phẩm từ web.",
     "04": "Nhập ít nhất một dòng ở mục Ảnh 04 bên dưới (có sẵn gợi ý từ thông số đã xác nhận).",
-    "05": "Cần ảnh hộp mực thật và tên mực đã xác nhận: nhập ở mục Ảnh 05 bên dưới.",
+    "05": "Cần ảnh hộp mực thật và tên mực (ô Mực chính hãng / tương thích hoặc ít nhất một dòng trong bảng): nhập ở mục Ảnh 05 bên dưới.",
 }
 EXTRA_KEY = {"04": "choose", "05": "toner"}
 MAX_POINTS, MAX_LINES, MAX_TONER_ROWS = 6, 4, 5
@@ -119,7 +119,7 @@ def ready(sheet: ProductSheet, slot: str) -> bool:
     if slot == "04":
         return any(data.get(k) for k in ("fit", "features", "notes"))
     if slot == "05":
-        return bool(data.get("photo")) and bool(data.get("oem") or data.get("compat"))
+        return bool(data.get("photo")) and bool(data.get("oem") or data.get("compat") or data.get("rows"))
     return True
 
 
@@ -545,6 +545,8 @@ def save_slot(session: Session, user: User, sheet_id: int, slot: str, form: dict
         sheet.batch = f"BO-{datetime.now():%y%m%d}-{secrets.token_hex(2)}"
     locked = _refresh(session, user, sheet, (slot,))
     session.commit()
+    if not ready(sheet, slot):
+        raise BusinessError("NOT_READY", "Đã lưu, nhưng chưa ghép được ảnh " + slot + ". " + WAITING.get(slot, ""))
     if locked:
         raise BusinessError("LOCKED", f"Đã lưu nội dung, nhưng ảnh {slot} đã duyệt nên chưa ghép lại. Mở phiếu bấm "
                                       "\"Về đang làm\" rồi lưu lại ở đây để ghép bản mới.")

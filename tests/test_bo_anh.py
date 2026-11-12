@@ -446,3 +446,17 @@ def test_anh_goc_rieng_cho_tung_o_va_anh_album_tren_web(db, owner, noi_bo):
     # Tạo lại bộ không tải album lần nữa
     product_sets.create_set(db, owner, noi_bo.id, pr, http=_shop())
     assert len([a for a in db.query(MediaAsset).all() if "album" in (a.description or "")]) == 2
+
+
+def test_anh_05_chi_can_bang_mau(db, owner, noi_bo):
+    pr = _product(db, owner, noi_bo)
+    sheet = product_sets.create_set(db, owner, noi_bo.id, pr, http=_shop())
+    with pytest.raises(BusinessError) as e:   # chưa có ảnh hộp mực: lưu nhưng báo rõ
+        product_sets.save_slot(db, owner, sheet.id, "05", {"oem": "", "compat": "", "note": "",
+                                                           "row_label": ["HP 110A"], "row_oem": ["HP"], "row_compat": [""]})
+    assert e.value.code == "NOT_READY"
+    product_sets.save_slot(db, owner, sheet.id, "05", {"oem": "", "compat": "", "note": "",
+                                                       "row_label": ["HP 110A"], "row_oem": ["HP"], "row_compat": [""]},
+                           photo=_png((900, 900), (20, 20, 20)))
+    p05 = product_sets.set_projects(db, sheet)["05"]
+    assert p05.layout["rows"] == [["HP 110A", "HP", ""]] and product_sets.latest_image(p05) is not None
