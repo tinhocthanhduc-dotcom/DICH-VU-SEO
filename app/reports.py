@@ -121,6 +121,41 @@ def _gsc(g: Google, site: str, cur: tuple[date, date], prev: tuple[date, date], 
             "queries": queries, "pages": pages, "tracked": tracked_rows}
 
 
+# Sự kiện liên hệ do plugin web gửi (THANHDUC-WORDPRESS conversion-tracking) + tên GA4 phổ biến.
+CONTACT_EVENTS = {"bam_goi": "Bấm gọi", "bam_zalo": "Bấm Zalo", "gui_bao_gia": "Gửi báo giá",
+                  "dat_hang_web": "Đặt hàng web", "generate_lead": "Gửi form liên hệ", "purchase": "Mua hàng"}
+
+
+def _contacts(g: Google, prop: str, cur: tuple[date, date], prev: tuple[date, date]) -> dict:
+    """Đếm lượt bấm gọi/Zalo/báo giá/đặt hàng (eventCount, không cần đánh dấu sự kiện chính)."""
+    def dr(r):
+        return [{"startDate": r[0].isoformat(), "endDate": r[1].isoformat()}]
+
+    only = {"filter": {"fieldName": "eventName", "inListFilter": {"values": list(CONTACT_EVENTS)}}}
+
+    def by_event(r):
+        rows = g.ga4_report(prop, {"dateRanges": dr(r), "dimensions": [{"name": "eventName"}],
+                                   "metrics": [{"name": "eventCount"}], "dimensionFilter": only})
+        return {row["dims"][0]: int(row["mets"][0]) for row in rows if row["dims"][0] in CONTACT_EVENTS}
+
+    now, before = by_event(cur), by_event(prev)
+    events = [{"name": k, "label": label, "count": now.get(k, 0), "prev": before.get(k, 0)}
+              for k, label in CONTACT_EVENTS.items() if now.get(k) or before.get(k)]
+    pages: dict[str, dict] = {}
+    if now:
+        rows = g.ga4_report(prop, {"dateRanges": dr(cur), "dimensions": [{"name": "pagePath"}, {"name": "eventName"}],
+                                   "metrics": [{"name": "eventCount"}], "dimensionFilter": only,
+                                   "orderBys": [{"metric": {"metricName": "eventCount"}, "desc": True}], "limit": 200})
+        for row in rows:
+            page, ev = row["dims"]
+            p = pages.setdefault(page, {"page": page, "total": 0, "bam_goi": 0, "bam_zalo": 0, "khac": 0})
+            c = int(row["mets"][0])
+            p["total"] += c
+            p[ev if ev in ("bam_goi", "bam_zalo") else "khac"] += c
+    top = sorted(pages.values(), key=lambda p: -p["total"])[:10]
+    return {"total": sum(now.values()), "prev_total": sum(before.values()), "events": events, "pages": top}
+
+
 def _ga4(g: Google, prop: str, cur: tuple[date, date], prev: tuple[date, date]) -> dict:
     def dr(r):
         return [{"startDate": r[0].isoformat(), "endDate": r[1].isoformat()}]
@@ -144,7 +179,7 @@ def _ga4(g: Google, prop: str, cur: tuple[date, date], prev: tuple[date, date]) 
                                 "metrics": [{"name": "sessions"}, {"name": "keyEvents"}],
                                 "dimensionFilter": organic_filter,
                                 "orderBys": [{"metric": {"metricName": "sessions"}, "desc": True}], "limit": 10})
-    return {"cur": channels(cur), "prev": channels(prev),
+    return {"cur": channels(cur), "prev": channels(prev), "contacts": _contacts(g, prop, cur, prev),
             "events": [{"name": r["dims"][0], "count": int(r["mets"][0])} for r in events if r["mets"][0] > 0],
             "pages": [{"page": r["dims"][0], "sessions": int(r["mets"][0]), "key_events": int(r["mets"][1])}
                       for r in pages]}
@@ -197,7 +232,13 @@ def highlights(data: dict) -> list[str]:
         pct = _pct(c["organic"], p["organic"])
         change = "" if pct is None else f" ({'+' if pct >= 0 else ''}{pct}%)"
         out.append(f"{n(c['sessions'])} lượt truy cập web, {n(c['organic'])} lượt từ Google{change}.")
-        if c["key_events"]:
+        ct = ga.get("contacts") or {}
+        if ct.get("total"):
+            parts = ", ".join(f"{n(e['count'])} {e['label'].lower()}" for e in ct["events"] if e["count"])
+            pct = _pct(ct["total"], ct.get("prev_total", 0))
+            change = "" if pct is None else f" ({'+' if pct >= 0 else ''}{pct}% so với tháng trước)"
+            out.append(f"Khách liên hệ từ web {n(ct['total'])} lần{change}: {parts}.")
+        elif c["key_events"]:
             out.append(f"{n(c['key_events'])} lượt khách liên hệ / chuyển đổi ghi nhận trên web.")
     w = data.get("work") or {}
     if w:

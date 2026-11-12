@@ -58,6 +58,18 @@ class FakeGoogle:
             if dim == "sessionDefaultChannelGroup":
                 rows = [{"dimensionValues": [{"value": "Organic Search"}], "metricValues": [{"value": "300" if nov else "200"}, {"value": "12"}]},
                         {"dimensionValues": [{"value": "Direct"}], "metricValues": [{"value": "100"}, {"value": "3"}]}]
+            elif "dimensionFilter" in body and body["dimensionFilter"]["filter"]["fieldName"] == "eventName":
+                assert "bam_goi" in body["dimensionFilter"]["filter"]["inListFilter"]["values"]
+                if dim == "pagePath":
+                    rows = [{"dimensionValues": [{"value": "/nap-muc/"}, {"value": "bam_goi"}], "metricValues": [{"value": "6"}]},
+                            {"dimensionValues": [{"value": "/nap-muc/"}, {"value": "gui_bao_gia"}], "metricValues": [{"value": "1"}]},
+                            {"dimensionValues": [{"value": "/"}, {"value": "bam_zalo"}], "metricValues": [{"value": "4"}]}]
+                elif nov:
+                    rows = [{"dimensionValues": [{"value": "bam_goi"}], "metricValues": [{"value": "6"}]},
+                            {"dimensionValues": [{"value": "bam_zalo"}], "metricValues": [{"value": "4"}]},
+                            {"dimensionValues": [{"value": "gui_bao_gia"}], "metricValues": [{"value": "2"}]}]
+                else:
+                    rows = [{"dimensionValues": [{"value": "bam_goi"}], "metricValues": [{"value": "8"}]}]
             elif dim == "eventName":
                 rows = [{"dimensionValues": [{"value": "goi_dien"}], "metricValues": [{"value": "15"}]},
                         {"dimensionValues": [{"value": "page_view"}], "metricValues": [{"value": "0"}]}]
@@ -136,8 +148,13 @@ def test_lay_so_lieu_gsc_ga4_va_viec_da_lam(db, owner, tiem):
     assert g["tracked"][1]["position"] is None
     assert a["cur"] == {"sessions": 400, "organic": 300, "key_events": 15} and a["prev"]["organic"] == 200
     assert a["events"] == [{"name": "goi_dien", "count": 15}]
+    ct = a["contacts"]
+    assert (ct["total"], ct["prev_total"]) == (12, 8)
+    assert [(e["name"], e["count"], e["prev"]) for e in ct["events"]] == [("bam_goi", 6, 8), ("bam_zalo", 4, 0), ("gui_bao_gia", 2, 0)]
+    assert ct["pages"][0] == {"page": "/nap-muc/", "total": 7, "bam_goi": 6, "bam_zalo": 0, "khac": 1}
     assert [x["title"] for x in w["published"]] == ["Nạp mực Bình Tân"] == [x["title"] for x in w["approved"]]
     text = " ".join(r.data["highlights"])
+    assert "Khách liên hệ từ web 12 lần (+50% so với tháng trước): 6 bấm gọi, 4 bấm zalo, 2 gửi báo giá." in text
     assert "120 lần, tăng 20%" in text and "2 từ khóa đang ở trang 1" in text and "+50%" in text
 
     # Lấy lại: ghi đè số liệu, giữ nhận xét.
@@ -185,3 +202,11 @@ def test_viec_hom_nay_nhac_bao_cao_chua_gui(db, owner, tiem):
     reports.share(db, owner, r.id)
     assert dashboard.build(db, owner, "https://x", today=date(2026, 11, 5)).reports_due == []
     assert dashboard.build(db, owner, "https://x", today=date(2026, 11, 2)).reports_due == []
+
+
+def test_bao_cao_hien_khach_lien_he_tu_web(browser, db, owner, tiem):
+    reports.save_sources(db, owner, tiem.id, "sc-domain:tiema.vn", "412345678")
+    r = reports.fetch(db, owner, tiem.id, date(2026, 11, 1), google=_google(FakeGoogle()), today=date(2026, 11, 30))
+    reports.share(db, owner, r.id)
+    page = browser.get(f"/xem-bao-cao/{r.share_token}").text
+    assert "Khách liên hệ từ web" in page and "Bấm Zalo" in page and "Trang khách bấm liên hệ" in page
