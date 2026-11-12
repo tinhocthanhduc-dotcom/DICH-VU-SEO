@@ -45,6 +45,8 @@ textarea{width:100%}
         <code>{{ r.file }}</code>
         {% if r.project %}
           <span><a href="/xuong-anh/{{ r.project.id }}">Phiếu #{{ r.project.id }}</a> <span class="pill">{{ MEDIA_STATUSES[r.project.status] }}</span></span>
+          {% if r.stale %}<span class="error small">{{ r.note }}</span>
+          <form method="post" action="/xuong-anh/bo/{{ sheet.id }}/lam-lai/{{ r.slot }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">Làm lại ảnh {{ r.slot }}</button></form>{% endif %}
         {% elif r.note.startswith('Đã đủ') %}
           <form method="post" action="/xuong-anh/bo/{{ sheet.id }}/o/{{ r.slot }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">Tạo lại phiếu</button></form>
         {% elif r.slot in ('02', '04', '05') %}<a href="#anh-{{ r.slot }}">Nhập nội dung ảnh {{ r.slot }}</a>{% endif %}
@@ -106,6 +108,8 @@ textarea{width:100%}
     <div class="grid two" style="margin-top:12px">
       <label>Lời mời trên nút <select name="cta">{% for k, v in CTAS.items() %}<option value="{{ k }}" {% if sheet.cta == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
       <label>Tên file (không dấu) <input type="text" name="file_slug" value="{{ sheet.file_slug }}" maxlength="80"></label>
+      <label>Dòng dưới tên máy (ảnh 03) <input type="text" name="subline" value="{{ head.subline or '' }}" maxlength="80" placeholder="vd Máy in laser đen trắng • USB &amp; Wi-Fi"></label>
+      <label>Khẩu hiệu dải đỏ (ảnh 03) <input type="text" name="tag" value="{{ head.tag or '' }}" maxlength="60" placeholder="vd Gọn cho bàn làm việc. Linh hoạt kết nối."></label>
     </div>
     <p class="muted">Đang in lên ảnh 03: {% if on_image %}{% for v, l in on_image %}<b>{{ l }}</b> {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}{% else %}chưa có dòng nào.{% endif %}</p>
     <button>Lưu và ghép lại ảnh 03</button>

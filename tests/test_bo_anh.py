@@ -394,3 +394,33 @@ def test_codex_soan_anh_04_va_khoa_mau_theo_o(db, owner, noi_bo):
     assert product_sets.section(sheet, "04")["fit"] == ["Văn phòng nhỏ", "Gia đình"]
     assert p04.layout["notes"] == ["In hai mặt bằng tay"] and p04.status == "DRAFT" and not p04.ai_task
     assert product_sets.latest_image(p04) is not None
+
+
+def test_anh_03_da_duyet_khi_chua_co_thong_so_thi_lam_lai(db, owner, noi_bo):
+    pr = _product(db, owner, noi_bo)
+    sheet = product_sets.create_set(db, owner, noi_bo.id, pr, http=_shop())
+    p03 = product_sets.set_projects(db, sheet)["03"]
+    # Chưa tick thông số: không cho ghép ảnh 03 trống ô từ phiếu lẻ
+    with pytest.raises(BusinessError) as e:
+        studio.render_preview(db, p03, "x")
+    assert e.value.code == "NO_SPECS"
+    db.rollback()
+    # Giả lập ảnh 03 cũ đã duyệt lúc chưa có thông số
+    p03.status = "DONE"
+    db.commit()
+    product_sets.save_sheet(db, owner, sheet.id, {
+        "label": ["Tốc độ in", "Kết nối"], "value": ["20 trang/phút", "USB 2.0 • Wi-Fi"], "source": ["Hãng"] * 2,
+        "ok": ["0", "1"], "subline": "Máy in laser đen trắng • USB & Wi-Fi",
+        "tag": "Gọn cho bàn làm việc. Linh hoạt kết nối."})
+    row = {r["slot"]: r for r in product_sets.overview(db, sheet)}["03"]
+    assert row["stale"] and "Làm lại" in row["note"]
+    with pytest.raises(BusinessError):
+        product_sets.save_sheet(db, owner, sheet.id, {"label": ["A"], "value": ["B"], "source": ["Hãng"], "ok": ["0"],
+                                                      "tag": "Máy in tốt nhất"})
+    db.rollback()
+    product_sets.redo_slot(db, owner, sheet.id, "03")
+    new03 = product_sets.set_projects(db, sheet)["03"]
+    assert new03.id != p03.id and new03.specs == [["20 trang/phút", "Tốc độ in"], ["USB 2.0 • Wi-Fi", "Kết nối"]]
+    assert new03.tag.startswith("Gọn cho") and new03.subline.startswith("Máy in laser")
+    assert product_sets.latest_image(new03) is not None
+    assert not {r["slot"]: r for r in product_sets.overview(db, sheet)}["03"]["stale"]

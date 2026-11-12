@@ -215,7 +215,7 @@
         <input type="hidden" name="template" value="{{ p.template }}">
         {% else %}
         <label>Mẫu
-          <select name="template">{% for k, v in IMAGE_TEMPLATES.items() %}<option value="{{ k }}" {% if (f.template or p.template) == k %}selected{% endif %}>{{ v[0] }}</option>{% endfor %}</select>
+          <select name="template">{% for k, v in IMAGE_TEMPLATES.items() if k in IMAGE_PICK or k == p.template %}<option value="{{ k }}" {% if (f.template or p.template) == k %}selected{% endif %}>{{ v[0] }}{% if k not in IMAGE_PICK %} (mẫu cũ, đã bỏ){% endif %}</option>{% endfor %}</select>
         </label>
         {% endif %}
         <p class="muted small">{{ IMAGE_TEMPLATES[p.template][1] }}</p>

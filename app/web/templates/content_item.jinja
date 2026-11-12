@@ -295,7 +295,7 @@
   <form method="post" action="/bai/{{ item.id }}/anh" enctype="multipart/form-data" class="grid">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label class="wide">Mẫu
-      <select name="template">{% for k, v in IMAGE_TEMPLATES.items() %}<option value="{{ k }}" {% if (f.template or ('THONG_SO' if item.product_ref else 'UU_DAI' if item.channel != 'WEB' else 'MEO')) == k %}selected{% endif %}>{{ v[0] }}: {{ v[1] }}</option>{% endfor %}</select>
+      <select name="template">{% for k, v in IMAGE_PICK.items() %}<option value="{{ k }}" {% if (f.template or ('THONG_SO' if item.product_ref else 'MEO')) == k %}selected{% endif %}>{{ v[0] }}: {{ v[1] }}</option>{% endfor %}</select>
     </label>
     <div class="wide">Cỡ ảnh (chọn nhiều cỡ được)
       {% for k, v in IMAGE_SIZES.items() %}
