@@ -601,21 +601,26 @@ def ready_to_download(rows: list[dict]) -> tuple[bool, str]:
 
 # ---------- Đưa cả bộ lên web ----------
 
+def approved_rows(rows: list[dict]) -> list[dict]:
+    """Ảnh đã duyệt xong (vào Thư viện) theo thứ tự ô: chỉ những ảnh này mới được đưa lên web."""
+    return [r for r in rows if r["project"] is not None and r["project"].status == "DONE" and r["asset"] is not None]
+
+
 def web_state(sheet: ProductSheet) -> dict:
     return dict((sheet.extra or {}).get("web") or {})
 
 
 def publish(session: Session, user: User, sheet_id: int, drop_old: bool = False, http=None) -> ProductSheet:
-    """Đưa bộ đã duyệt lên trang sản phẩm: ảnh 01 làm ảnh đại diện, 02–05 đầu album theo thứ tự; ảnh cũ để sau
+    """Đưa các ảnh đã duyệt lên trang sản phẩm (không cần đủ bộ): ảnh đầu (thường là 01) làm ảnh đại diện, các ảnh
+    sau đầu album theo thứ tự; ảnh cũ để sau
     (hoặc gỡ khỏi album nếu `drop_old`, ảnh vẫn còn trong thư viện WordPress). Ghi danh sách ảnh cũ để hoàn tác."""
     from .alt_seo import clean_alt
     from .studio import _owner
     sheet = get_sheet(session, user, sheet_id)
     _owner(user)
-    rows = [r for r in overview(session, sheet) if r["asset"] is not None]
-    ok, why = ready_to_download(overview(session, sheet))
-    if not ok:
-        raise BusinessError("NOT_APPROVED", why)
+    rows = approved_rows(overview(session, sheet))  # không cần đủ bộ (anh Tuấn 13/11): ảnh nào đã duyệt thì đưa ảnh đó
+    if not rows:
+        raise BusinessError("NOT_APPROVED", "Chưa có ảnh nào được duyệt. Duyệt ít nhất một ảnh rồi mới đưa lên web.")
     if web_state(sheet).get("new"):
         raise BusinessError("ALREADY", "Bộ ảnh này đã đưa lên web. Bấm Hoàn tác trước nếu muốn đưa lại.")
     wp = wordpress_for(session, sheet.client_id, http)

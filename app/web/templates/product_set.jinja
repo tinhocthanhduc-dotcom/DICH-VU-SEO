@@ -70,15 +70,15 @@ textarea{width:100%}
   {% if web.new %}
     <p>Đã đưa {{ web.new | length }} ảnh lên lúc {{ web.at[:16].replace('T', ' ') }} ({{ web.by }}): ảnh 01 là ảnh đại diện, các ảnh sau đứng đầu album{% if web.drop_old %}, ảnh cũ đã gỡ khỏi album{% else %}, ảnh cũ để sau{% endif %}.</p>
     {% if user.role == 'owner' %}<form method="post" action="/xuong-anh/bo/{{ sheet.id }}/hoan-tac-web"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">Hoàn tác: đặt lại ảnh cũ</button></form>{% endif %}
-  {% elif can_download %}
+  {% elif approved %}
     {% if user.role == 'owner' %}
     <form method="post" action="/xuong-anh/bo/{{ sheet.id }}/len-web"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <p class="muted">Tải các ảnh đã duyệt (WebP, có alt) lên trang sản phẩm theo thứ tự 01–05: ảnh 01 làm ảnh đại diện. Hoàn tác được.</p>
+      <p class="muted">Sẽ đưa {{ approved | length }} ảnh đã duyệt: {% for r in approved %}<b>{{ r.slot }}</b>{% if not loop.last %}, {% endif %}{% endfor %} (WebP, có alt). Không cần đủ bộ; ảnh chưa duyệt không đưa lên. Ảnh đầu tiên làm ảnh đại diện{% if approved[0].slot != '01' %} (ảnh 01 chưa duyệt){% endif %}. Hoàn tác được.</p>
       <label><input type="checkbox" name="drop_old" value="1"> Gỡ ảnh cũ khỏi album (ảnh vẫn còn trong thư viện WordPress)</label>
       <button>Đưa bộ ảnh lên trang sản phẩm</button>
     </form>
     {% else %}<p class="muted">Tài khoản Chủ mới đưa ảnh lên web được.</p>{% endif %}
-  {% else %}<p class="muted">Duyệt cả bộ rồi mới đưa lên web được.</p>{% endif %}
+  {% else %}<p class="muted">Duyệt ít nhất một ảnh (thường là ảnh 01) rồi mới đưa lên web được.</p>{% endif %}
 </section>
 
 <section class="card" id="thong-so">

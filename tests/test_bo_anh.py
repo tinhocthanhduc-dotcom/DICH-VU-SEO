@@ -460,3 +460,20 @@ def test_anh_05_gon_chi_anh_va_ten_muc(db, owner, noi_bo):
     p05 = product_sets.set_projects(db, sheet)["05"]
     assert p05.layout["oem"] == "HP 110A (W1112A)" and p05.layout["compat"] == "" and p05.layout["rows"] == []
     assert product_sets.latest_image(p05) is not None
+
+
+def test_dua_len_web_khong_can_du_bo(db, owner, noi_bo):
+    from app import studio as st
+    state = {"images": [11, 12], "uploads": []}
+    http = _woo(state)
+    pr = studio.products(db, owner, noi_bo.id, "108w", http=http)[0]
+    sheet = product_sets.create_set(db, owner, noi_bo.id, pr, http=http)
+    with pytest.raises(BusinessError) as e:   # chưa duyệt ảnh nào: không đưa
+        product_sets.publish(db, owner, sheet.id, http=http)
+    assert e.value.code == "NOT_APPROVED"
+    db.rollback()
+    p01 = product_sets.set_projects(db, sheet)["01"]
+    assert st.batch_action(db, owner, "approve_publish", [p01.id])[0] == 1
+    product_sets.publish(db, owner, sheet.id, http=http)   # chỉ ảnh 01 đã duyệt, 02/03 chưa duyệt không đưa
+    assert state["images"] == [501, 11, 12] and len(state["uploads"]) == 1
+    assert 'filename="hp-laser-108w-01-san-pham.webp"' in state["uploads"][0][1]
