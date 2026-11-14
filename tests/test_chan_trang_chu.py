@@ -197,10 +197,13 @@ def test_danh_muc_bi_loc_html_thi_bao_va_thay_lai_duoc(db, owner, td):
     item = content.approve_and_publish(db, owner, item.id, http=web(True))
     actions = [e.action for e in item.events]
     assert any("lọc mất định dạng" in a and "tiêu đề phụ" in a and "danh sách" in a for a in actions)
-    # Web đã cập nhật plugin: đưa về nháp rồi duyệt lại, bản gốc trước lần thay đầu vẫn giữ để hoàn tác
+    # Anh bấm Hoàn tác trước, rồi đưa về nháp: vẫn sửa được, duyệt lại thì thay tiếp
+    item = content.undo_update(db, owner, item.id, http=web(False))
+    assert saved["desc"] == "<p>Mô tả cũ danh mục.</p>" and item.update_backup["restored_at"]
     item = content.back_to_draft(db, owner, item.id)
-    assert item.status == "DRAFT"
+    assert item.status == "DRAFT" and item.status in content.EDITABLE
     item = content.approve_and_publish(db, owner, item.id, http=web(False))
     assert "<h2" in saved["desc"] and item.update_backup["content"] == "<p>Mô tả cũ danh mục.</p>"
+    assert "restored_at" not in item.update_backup
     db.expire_all()
     assert not any("lọc mất" in e.action for e in db.get(ContentItem, item.id).events[:2])
