@@ -180,7 +180,8 @@ def scan(session: Session, client: Client, http=None) -> dict:
         session.commit()  # web lỗi: hẹn ngày mai quét lại, không hỏi liên tục
         raise
     usage = _usage(session, client.id)
-    by_wp = {w.wp_id: w for w in session.scalars(select(WebItem).where(WebItem.client_id == client.id))}
+    by_wp = {w.wp_id: w for w in session.scalars(select(WebItem).where(WebItem.client_id == client.id,
+                                                                       WebItem.kind != "product_cat"))}  # mã danh mục khác bảng bài
     have = {r.wp_media_id: r for r in session.scalars(select(ImageAlt).where(ImageAlt.client_id == client.id))}
     now, keep, counts = _now(), set(), {"tong": 0, "can_sua": 0}
     for m in media:

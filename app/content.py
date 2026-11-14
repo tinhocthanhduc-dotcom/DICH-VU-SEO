@@ -752,9 +752,12 @@ def retarget(session: Session, user: User, item_id: int, url: str, http=None) ->
         cat = wordpress_for(session, item.client_id, http).category_by_link(url)
         if cat is not None:
             return _retarget_category(session, user, item, cat)
-        raise BusinessError("NOT_ON_WEB", "Link này không có trong Bài trên web của app (chỉ thay được bài viết và trang; "
-                            "danh mục sản phẩm, trang lọc thì không). Vào tab Bài trên web bấm Lấy lại rồi thử lại, hoặc "
+        raise BusinessError("NOT_ON_WEB", "Link này không có trong Bài trên web của app (chỉ thay được bài viết, trang và mô tả danh mục "
+                            "sản phẩm; trang lọc thì không). Vào tab Bài trên web bấm Lấy lại rồi thử lại, hoặc "
                             "bấm Chuyển thành bài mới.")
+    if w.kind == "product_cat":
+        return _retarget_category(session, user, item, {"id": w.wp_id, "name": w.title, "link": w.link,
+                                                        "description": w.content})
     bad = problem(w.kind, w.link, w.content)
     if bad:
         raise BusinessError("NOT_UPDATABLE", bad)

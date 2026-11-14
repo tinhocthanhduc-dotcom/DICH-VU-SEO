@@ -207,3 +207,16 @@ def test_danh_muc_bi_loc_html_thi_bao_va_thay_lai_duoc(db, owner, td):
     assert "restored_at" not in item.update_backup
     db.expire_all()
     assert not any("lọc mất" in e.action for e in db.get(ContentItem, item.id).events[:2])
+
+
+def test_bai_moi_co_o_thay_vao_trang_co_san(browser, db, owner, td):
+    item = ContentItem(client_id=td.id, title="Máy in A3 cũ tại Bình Tân", channel="WEB", status="DRAFT",
+                       body="## Máy in A3 cũ\n\nBài.")
+    db.add(item)
+    db.commit()
+    browser.login("tuan")
+    page = browser.get(f"/bai/{item.id}").text
+    assert "Viết bài này để thay vào một trang có sẵn trên web" in page and f"/bai/{item.id}/doi-bai-cu" in page
+    item.status = "PUBLISHED"
+    db.commit()
+    assert "thay-trang-co-san" not in browser.get(f"/bai/{item.id}").text
