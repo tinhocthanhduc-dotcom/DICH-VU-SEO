@@ -18,6 +18,9 @@ from .errors import BusinessError
 from . import planner, team
 from .models import TEAM_ROLES, Client, ContentItem, User
 from .web_publish import today_vn
+from zoneinfo import ZoneInfo
+
+VN = ZoneInfo("Asia/Ho_Chi_Minh")
 
 router = APIRouter(prefix="/n8n", tags=["n8n"])
 
@@ -64,6 +67,27 @@ def _image_lines(base: str, session: Session, owner: User) -> list[str]:
     return out
 
 
+def _auto_lines(base: str, ar) -> list[str]:
+    out = []
+    if ar.published:
+        out.append(f"Đội AI đã tự đăng ({len(ar.published)}):")
+        out += [f"- {t.client.code} · {t.title}{_link(base, t)}" for t in ar.published[:MAX_LINES]]
+    if ar.upcoming:
+        out.append(f"Đội AI sẽ tự đăng nếu anh không bấm Hoãn ({len(ar.upcoming)}):")
+        out += [f"- {t.client.code} · {team.KINDS_SHORT.get(t.kind, '')}{t.title}, sau {at.astimezone(VN):%H:%M %d/%m}: "
+                f"{base}/doi-ai?khach={t.client_id}#phieu-{t.id}" for t, at in ar.upcoming[:MAX_LINES]]
+        if len(ar.upcoming) > MAX_LINES:
+            out.append(f"- và {len(ar.upcoming) - MAX_LINES} việc khác: {base}/doi-ai")
+    if ar.failed:
+        out.append(f"Đội AI tự đăng không được ({len(ar.failed)}), anh xem: {base}/doi-ai")
+    return out
+
+
+def _link(base: str, t) -> str:
+    path = team.link(t)
+    return f": {base}{path}" if path else ""
+
+
 def _owner(session: Session) -> User | None:
     """n8n làm việc dưới tên tài khoản Chủ đầu tiên (thấy mọi khách)."""
     return session.scalar(select(User).where(User.role == "owner", User.active).order_by(User.id))
@@ -75,6 +99,7 @@ def summary(session: Session, base: str, now: datetime | None = None) -> dict:
     owner = _owner(session)
     if owner is None:
         return {"so_viec": 0, "co_tin": False, "tin": ""}
+    ar = team.autopublish(session, owner, now)  # đăng việc đã báo trước và đến hạn, báo trước việc sắp đến hạn
     t = dashboard.build(session, owner, base, today=today_vn(), now=now)
     blocks = [
         _lines(base, "Chờ anh duyệt", t.to_review, now, mark_old=True),
@@ -84,6 +109,7 @@ def summary(session: Session, base: str, now: datetime | None = None) -> dict:
         _lines(base, "Máy viết bị lỗi", t.ai_failed, now),
         _lines(base, "Quá ngày đăng mà chưa duyệt xong", t.overdue, now),
         _image_lines(base, session, owner),
+        _auto_lines(base, ar),
     ]
     extra = []
     if t.to_send:
@@ -109,7 +135,7 @@ def summary(session: Session, base: str, now: datetime | None = None) -> dict:
     blocks = [b for b in blocks if b]
     if not blocks:
         return {"so_viec": 0, "co_tin": False, "tin": ""}
-    total = t.total + len(images_waiting(session, owner))
+    total = t.total + len(images_waiting(session, owner)) + len(ar.upcoming)
     head = f"Dịch vụ SEO: {total} việc đang chờ"
     text = "\n\n".join([head] + ["\n".join(b) for b in blocks] + [f"Mở app: {base}/"])
     return {"so_viec": total, "co_tin": True, "tin": text[:1900]}

@@ -174,6 +174,8 @@ def build_prompt(item: ContentItem) -> str:
         lines += ["", "ĐÂY LÀ BẢN SỬA. Khách đã đọc bản dưới đây và góp ý:", item.client_feedback,
                   "Giữ những phần khách không nhắc tới, sửa đúng theo góp ý.", "", "BẢN KHÁCH ĐÃ ĐỌC:",
                   f"TIÊU ĐỀ: {item.title}", item.body, ""]
+    from .cross_check import rewrite_lines
+    lines += rewrite_lines(item)
     if item.channel == "WEB":
         lines += [
             "- Viết cho người đang tìm trên Google: trả lời đúng câu hỏi của họ ngay đoạn đầu, rồi mới giới thiệu dịch vụ.",
@@ -369,6 +371,8 @@ def ai_submit(session: Session, item_id: int, text: str) -> ContentItem:
     if item.channel == "WEB" and item.client.auto_write and not item.images:
         from .image_jobs import auto_featured
         auto_featured(item)
+    from .cross_check import queue as queue_cross_check
+    queue_cross_check(item)  # Đội AI: máy kia soát chéo
     session.commit()
     return item
 

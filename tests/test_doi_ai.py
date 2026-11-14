@@ -163,9 +163,14 @@ def test_anh_dai_dien_giao_theo_han_muc(db, owner, td, monkeypatch):
 
 def test_cai_dat_chi_chu_va_kiem_so(db, owner, td, make_user):
     with pytest.raises(BusinessError):
-        team.save_settings(db, owner, td.id, {"weekly_posts": "3", "anh_dd": "50", "bo_anh": "1"})
-    c = team.save_settings(db, owner, td.id, {"weekly_posts": "3", "anh_dd": "1", "bo_anh": "0"})
-    assert c.weekly_posts == 3 and team.quota(c) == {"anh_dd": 1, "bo_anh": 0}
+        team.save_settings(db, owner, td.id, {"weekly_posts": "3", "anh_dd": "50", "bo_anh": "1", "link": "5"})
+    with pytest.raises(BusinessError):  # chờ quá ngắn
+        team.save_settings(db, owner, td.id, {"weekly_posts": "3", "anh_dd": "1", "bo_anh": "0", "link": "5",
+                                              "cho_sua": "1"})
+    c = team.save_settings(db, owner, td.id, {"weekly_posts": "3", "anh_dd": "1", "bo_anh": "0", "link": "5",
+                                              "tu_dang": "1", "cho_sua": "24", "cho_moi": "48", "diem_moi": "75"})
+    assert c.weekly_posts == 3 and team.quota(c) == {"anh_dd": 1, "bo_anh": 0, "link": 5}
+    assert team.auto(c) == {"tu_dang": 1, "cho_sua": 24, "cho_moi": 48, "diem_moi": 75}
     ed = make_user("bientap")
     with pytest.raises(BusinessError) as e:
         team.set_on(db, ed, td.id, False)
