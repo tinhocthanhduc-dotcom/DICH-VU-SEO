@@ -14,6 +14,26 @@ from .models import CHANNELS, Client, ContentEvent, ContentItem, Keyword, User, 
 from .web_publish import today_vn
 
 
+def short_error(text: str, limit: int = 220) -> str:
+    """Lỗi web có khi kèm cả trang HTML: bỏ thẻ, lấy tiêu đề trang lỗi nếu có, cắt ngắn."""
+    import html as _html
+    import re as _re
+    t = text or ""
+    title = _re.search(r"(?is)<title>(.*?)(</title>|$)", t)
+    head = t[:t.find("<")] if "<" in t else t
+    if title and title.group(1).strip():
+        t = head.rstrip(" :(") + " (trang lỗi: " + title.group(1).strip()[:80] + ")"
+    t = " ".join(_html.unescape(_re.sub(r"<[^>]*>?", " ", t)).split())
+    return t if len(t) <= limit else t[:limit].rsplit(" ", 1)[0] + "…"
+
+
+def _when(dt) -> str:
+    if not dt:
+        return ""
+    from zoneinfo import ZoneInfo
+    return " lúc " + dt.astimezone(ZoneInfo("Asia/Ho_Chi_Minh")).strftime("%H:%M ngày %d/%m")
+
+
 @dataclass
 class Step:
     label: str
@@ -133,7 +153,9 @@ def _setup(session: Session, client: Client) -> list[Step]:
 
     conn = session.get(WebConnection, cid)
     if conn and client.web_sync_error:
-        steps.append(Step("Kết nối WordPress", False, f"Đã nhập nhưng lần lấy bài gần nhất bị lỗi: {client.web_sync_error}",
+        steps.append(Step("Kết nối WordPress", False,
+                          f"Đã nhập nhưng lần lấy bài{_when(client.web_synced_at)} bị lỗi: {short_error(client.web_sync_error)} "
+                          "Web chạy lại bình thường thì bấm Kiểm tra kết nối (hoặc Lấy bài từ web) để xóa cảnh báo này.",
                           f"{base}/ket-noi", "Kiểm tra kết nối"))
     else:
         steps.append(Step("Kết nối WordPress", bool(conn),
@@ -250,5 +272,7 @@ def warnings(session: Session, client: Client) -> list[tuple[str, str, str]]:
                     steps["Từ khóa đã chọn"].url, steps["Từ khóa đã chọn"].action))
     web = steps["Kết nối WordPress"]
     if not web.done:
-        out.append(("Kết nối web chưa dùng được: bài web duyệt xong sẽ không tự lên web. " + web.detail, web.url, web.action))
+        head = ("Web của khách vừa bị lỗi khi app vào lấy bài: đăng bài có thể không được. " if client.web_sync_error else
+                "Kết nối web chưa dùng được: bài web duyệt xong sẽ không tự lên web. ")
+        out.append((head + web.detail, web.url, web.action))
     return out
