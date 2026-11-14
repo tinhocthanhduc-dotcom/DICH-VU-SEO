@@ -171,6 +171,11 @@ def _recently_updated(session: Session, client_id: int, today: date) -> set[str]
     return {ref for ref, status, created in rows if status != "PUBLISHED" or created >= since}
 
 
+def _guard(w: WebItem) -> str:
+    from .update_guard import problem
+    return problem(w.kind, w.link, w.content)
+
+
 def update_candidates(session: Session, client: Client, cov: Coverage, keywords: list[Keyword],
                       today: date) -> list[UpdateCandidate]:
     """Thứ tự: bài đang giữ từ khóa đã chọn (điểm thấp trước), rồi bài điểm dưới 50 ở khu vực ưu tiên."""
@@ -181,7 +186,7 @@ def update_candidates(session: Session, client: Client, cov: Coverage, keywords:
     held = []
     for kw in keywords:
         c = cov.match(kw.keyword)
-        if c.where == "WEB" and c.web.kind in UPDATABLE:
+        if c.where == "WEB" and c.web.kind == "post" and not _guard(c.web):
             held.append((c.web.score if c.web.score is not None else 100, kw.id, c.web, kw, c.how))
     for _score, _kid, w, kw, how in sorted(held, key=lambda x: (x[0], x[1])):
         ref = f"{w.kind}:{w.wp_id}"
@@ -219,8 +224,10 @@ def create_update_from_web(session: Session, user: User, client: Client, w: WebI
                            reason: str = "", planned: date | None = None) -> ContentItem:
     """Bài cập nhật trong Lịch cho một bài cũ trên web, dựa trên nội dung đã lấy về (không gọi web)."""
     from .errors import BusinessError
-    if w.kind not in UPDATABLE:
-        raise BusinessError("NOT_UPDATABLE", "Chỉ sửa được bài viết và trang. Sản phẩm sửa trong wp-admin.")
+    from .update_guard import problem
+    bad = problem(w.kind, w.link, w.content)
+    if bad:
+        raise BusinessError("NOT_UPDATABLE", bad)
     if session.get(WebConnection, client.id) is None:
         raise BusinessError("NO_CONNECTION", "Cần kết nối web để thay nội dung bài cũ. Vào Kết nối web để nhập.")
     return content.create_item(session, user, client.id, w.title, "WEB", planned.isoformat() if planned else "",

@@ -573,6 +573,10 @@ def publish_blockers(session: Session, item: ContentItem) -> list[tuple[str, str
         return []
     out = []
     base = f"/khach-hang/{item.client_id}"
+    from .update_guard import for_item
+    bad = for_item(session, item)
+    if bad:
+        out.append((bad, f"/bai/{item.id}#thanh-bai-moi"))
     if session.get(WebConnection, item.client_id) is None:
         out.append(("Khách chưa có kết nối web nên app không đăng thẳng được: duyệt xong bài chỉ chuyển Đã duyệt, phải chép tay lên web.",
                     f"{base}/ket-noi"))
@@ -597,12 +601,21 @@ def push_to_web(session: Session, user: User, item_id: int, http=None) -> Conten
     try:
         wp = wordpress_for(session, item.client_id, http)
         from .inline_images import featured_media, web_html
-        featured = featured_media(session, wp, item)
-        meta = wp.seo_meta(item.meta_description, item.keyword.keyword if item.keyword else "")
+        is_cat = item.update_ref.startswith("product_cat:")
+        featured = None if is_cat else featured_media(session, wp, item)
+        meta = {} if is_cat else wp.seo_meta(item.meta_description, item.keyword.keyword if item.keyword else "")
         if item.update_ref:  # bài cập nhật: thay nội dung bài cũ đang đăng, giữ đường dẫn
+            from .update_guard import for_item, problem
+            bad = for_item(session, item)
+            if bad:
+                raise BusinessError("PROTECTED_PAGE", bad)
             kind, wp_id = item.update_ref.split(":")
+            live = wp.post_raw(kind, int(wp_id))  # đối chiếu lần cuối với web thật: đúng trang nào, dựng bằng gì
+            bad = problem(kind, live.get("link", "") or "x/x", live.get("content", ""))
+            if bad:
+                raise BusinessError("PROTECTED_PAGE", bad)
             if not item.update_backup:  # giữ bản cũ để Hoàn tác (lần đăng lại sau lỗi không ghi đè bản gốc)
-                item.update_backup = {**wp.post_raw(kind, int(wp_id)), "at": datetime.now(timezone.utc).isoformat()}
+                item.update_backup = {**live, "at": datetime.now(timezone.utc).isoformat()}
             post = wp.update_live(kind, int(wp_id), item.title, web_html(session, wp, item), item.meta_description,
                                   featured, meta=meta)
             post["status"] = "updated"
@@ -621,12 +634,17 @@ def push_to_web(session: Session, user: User, item_id: int, http=None) -> Conten
         _event(item, "Yoast", "Web chưa cho ghi mô tả Google vào Yoast",
                "Mô tả vẫn ở phần Tóm tắt. Web cần mở ô Yoast cho app ghi (thanhduc.vn: plugin thanhduc-tools từ 1.8.5.3).")
     conn = session.get(WebConnection, item.client_id)
-    item.wp_edit_link = f"{conn.wp_url}/wp-admin/post.php?post={item.wp_post_id}&action=edit"
+    item.wp_edit_link = (f"{conn.wp_url}/wp-admin/term.php?taxonomy=product_cat&tag_ID={item.wp_post_id}"
+                         if item.update_ref.startswith("product_cat:") else
+                         f"{conn.wp_url}/wp-admin/post.php?post={item.wp_post_id}&action=edit")
     link = str(post.get("link") or item.wp_edit_link)
     status = post.get("status")
     if status == "updated":
         item.status = "PUBLISHED"
         _event(item, user.full_name, "Cập nhật bài cũ trên web", link)
+        if item.update_ref.startswith("product_cat:"):
+            _event(item, "Yoast", "Mô tả Google của danh mục sửa tay trong wp-admin (Sản phẩm → Danh mục → Yoast)",
+                   item.meta_description)
     elif status == "publish":
         item.status = "PUBLISHED"
         _event(item, user.full_name, "Đăng lên web", link)
@@ -662,6 +680,74 @@ def undo_update(session: Session, user: User, item_id: int, http=None) -> Conten
     return item
 
 
+def to_new_post(session: Session, user: User, item_id: int) -> ContentItem:
+    """Bài cập nhật trỏ nhầm (trang chủ, trang hệ thống...): bỏ liên kết bài cũ, giữ nội dung đã viết thành bài mới."""
+    item = get_item(session, user, item_id)
+    if not item.update_ref or item.status == "PUBLISHED":
+        raise BusinessError("NOT_UPDATE", "Bài này không phải bài cập nhật đang chờ đăng.")
+    old = item.update_ref
+    item.update_ref, item.update_source, item.update_backup = "", "", {}
+    item.title = re.sub(r"\s+[–|-]\s+(Tin Học )?Thành Đức.*$", "", item.title, flags=re.I)[:300] or item.title
+    _event(item, user.full_name, "Chuyển thành bài mới", f"Bỏ liên kết bài cũ {old}; bài sẽ đăng thành bài viết riêng.")
+    audit.log(session, user.id, "content.to_new_post", item.client_id, content_id=item.id, old=old)
+    session.commit()
+    return item
+
+
+def _retarget_category(session: Session, user: User, item: ContentItem, cat: dict) -> ContentItem:
+    from .content_plan import SOURCE_CHARS, _source
+    from .update_guard import problem
+    bad = problem("product_cat", str(cat.get("link") or ""), str(cat.get("description") or ""))
+    if bad:
+        raise BusinessError("NOT_UPDATABLE", bad)
+    old, link = item.update_ref, str(cat.get("link") or "")
+    item.update_ref, item.update_backup = f"product_cat:{int(cat['id'])}", {}
+    item.update_source = _source(str(cat.get("description") or ""))[:SOURCE_CHARS]
+    head = item.request_note.rsplit("Bài cũ: ", 1)[0] if "Bài cũ: " in item.request_note else (item.request_note + " ")
+    item.request_note = (head + "Bài cũ: " + link).strip()
+    _event(item, user.full_name, "Đổi bài cũ cần cập nhật",
+           f"{old or 'bài mới'} → danh mục sản phẩm \"{cat.get('name', '')}\" {link} (thay phần mô tả danh mục, "
+           "giữ tên và danh sách sản phẩm)")
+    audit.log(session, user.id, "content.retarget", item.client_id, content_id=item.id, old=old, new=item.update_ref)
+    session.commit()
+    return item
+
+
+def retarget(session: Session, user: User, item_id: int, url: str, http=None) -> ContentItem:
+    """Bài cập nhật trỏ nhầm bài cũ: anh dán đúng link bài cũ trên web, app đổi sang bài đó (đối chiếu Bài trên web)."""
+    from .models import WebItem
+    from .update_guard import problem
+    item = get_item(session, user, item_id)
+    if item.channel != "WEB" or item.status == "PUBLISHED":
+        raise BusinessError("NOT_UPDATE", "Chỉ đổi bài cũ cho bài web chưa đăng.")
+    url = (url or "").strip()
+    key = url.split("#")[0].split("?")[0].rstrip("/").lower()
+    if not key.startswith("http"):
+        raise BusinessError("BAD_URL", "Dán đầy đủ link bài cũ trên web, vd https://thanhduc.vn/may-in-cu/.")
+    w = next((x for x in session.scalars(select(WebItem).where(WebItem.client_id == item.client_id))
+              if x.link.rstrip("/").lower() == key), None)
+    if w is None:  # có thể là danh mục sản phẩm (vd /may-in-cu/): thay phần mô tả danh mục
+        cat = wordpress_for(session, item.client_id, http).category_by_link(url)
+        if cat is not None:
+            return _retarget_category(session, user, item, cat)
+        raise BusinessError("NOT_ON_WEB", "Link này không có trong Bài trên web của app (chỉ thay được bài viết và trang; "
+                            "danh mục sản phẩm, trang lọc thì không). Vào tab Bài trên web bấm Lấy lại rồi thử lại, hoặc "
+                            "bấm Chuyển thành bài mới.")
+    bad = problem(w.kind, w.link, w.content)
+    if bad:
+        raise BusinessError("NOT_UPDATABLE", bad)
+    old = item.update_ref
+    from .content_plan import SOURCE_CHARS, _source
+    item.update_ref, item.update_backup = f"{w.kind}:{w.wp_id}", {}
+    item.update_source = _source(w.content)[:SOURCE_CHARS]
+    head = item.request_note.rsplit("Bài cũ: ", 1)[0] if "Bài cũ: " in item.request_note else (item.request_note + " ")
+    item.request_note = (head + "Bài cũ: " + w.link).strip()
+    _event(item, user.full_name, "Đổi bài cũ cần cập nhật", f"{old or 'bài mới'} → {w.link}")
+    audit.log(session, user.id, "content.retarget", item.client_id, content_id=item.id, old=old, new=item.update_ref)
+    session.commit()
+    return item
+
+
 def publish_when(item: ContentItem, has_web: bool) -> str:
     """Câu báo bấm duyệt thì bài lên web lúc nào, hiện cạnh nút."""
     if item.channel != "WEB" or not has_web:
@@ -684,7 +770,11 @@ def approve_and_publish(session: Session, user: User, item_id: int, http=None) -
         raise BusinessError("NOT_INTERNAL", "Khách ngoài phải qua đủ hai lớp: Nhóm duyệt rồi khách duyệt.")
     _need(item, "DRAFT", "TEAM_OK")
     from .product_post import require_ready
+    from .update_guard import for_item
     require_ready(item)
+    bad = for_item(session, item)
+    if bad:
+        raise BusinessError("PROTECTED_PAGE", bad)
     item.status = "APPROVED"
     item.review_token = None
     item.ai_status, item.ai_error = None, ""  # đã duyệt bản này thì không để máy ghi đè

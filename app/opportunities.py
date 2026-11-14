@@ -19,6 +19,7 @@ from .clients import get_client, plain
 from .errors import BusinessError
 from .google_api import Google
 from .models import Client, ContentEvent, ContentItem, Keyword, SeoOpportunity, User, WebConnection, WebItem
+from .update_guard import problem
 from .web_publish import today_vn
 
 DAYS = 28
@@ -126,7 +127,8 @@ def scan(session: Session, client: Client, google: Google | None = None, today: 
         o.query, o.clicks, o.impressions = f.query[:300], f.clicks, f.impressions
         o.ctr, o.position = round(f.ctr, 4), round(f.position, 1)
         o.title = (w.title if w else "")[:500]
-        o.wp_ref = f"{w.kind}:{w.wp_id}" if w else ""
+        # chỉ bài viết thường mới thành bài cập nhật được: trang chủ, trang, sản phẩm thì sửa tay trong wp-admin
+        o.wp_ref = f"{w.kind}:{w.wp_id}" if w and w.kind == "post" and not problem(w.kind, w.link, w.content) else ""
     for key, o in have.items():
         if o.status == "NEW" and key not in seen:
             session.delete(o)  # số liệu mới không còn thấy: bỏ gợi ý cũ
@@ -211,6 +213,11 @@ def create_update(session: Session, user: User, opp_id: int, http=None) -> Conte
     if session.get(WebConnection, client.id) is None:
         raise BusinessError("NO_CONNECTION", "Cần kết nối web để thay nội dung bài cũ. Vào Kết nối web để nhập.")
     kind, wp_id = o.wp_ref.split(":")
+    w = session.scalar(select(WebItem).where(WebItem.client_id == client.id, WebItem.kind == kind,
+                                             WebItem.wp_id == int(wp_id)))
+    bad = problem(kind, w.link if w else o.page, w.content if w else "")
+    if bad:
+        raise BusinessError("NOT_UPDATABLE", bad)
     wp = content.wordpress_for(session, client.id, http)
     source = wp.post_text(kind, int(wp_id))
     note = advice(o) + f" Bài cũ: {o.page}"
