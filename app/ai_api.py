@@ -46,3 +46,24 @@ def submit(item_id: int, body: Answer, session: Session = Depends(get_session)):
 def fail(item_id: int, body: Failure, session: Session = Depends(get_session)):
     content.ai_fail(session, item_id, body.ly_do)
     return {"ok": True}
+
+
+# ---------- Soát chéo bài web (Đội AI đợt 2) ----------
+
+@router.get("/soat/viec", dependencies=[Depends(worker_key)])
+def take_checks(may: str = "codex", session: Session = Depends(get_session)):
+    from . import cross_check
+    return cross_check.take(session, may)
+
+
+@router.post("/soat/viec/{item_id}/tra-loi", dependencies=[Depends(worker_key)])
+def submit_check(item_id: int, body: Answer, session: Session = Depends(get_session)):
+    from . import cross_check
+    return cross_check.submit(session, item_id, body.tra_loi)
+
+
+@router.post("/soat/viec/{item_id}/loi", dependencies=[Depends(worker_key)])
+def fail_check(item_id: int, body: Failure, session: Session = Depends(get_session)):
+    from . import cross_check
+    cross_check.fail(session, item_id, body.ly_do)
+    return {"ok": True}

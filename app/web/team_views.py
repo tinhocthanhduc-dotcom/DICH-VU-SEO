@@ -35,7 +35,10 @@ def _page(request, session, user, khach: int | None, tuan: str = "", http_status
         except ValueError:
             week = weeks[0] if weeks else team.plan_week_of(today_vn())
         tasks = team.tasks(session, client.id, week)
-        ctx.update(week=week, weeks=weeks, quota=team.quota(client), next_week=team.plan_week_of(today_vn()),
+        ctx.update(auto=team.auto(client), AUTO_LABELS=team.AUTO_LABELS, brief=team.brief(session, client, week),
+                   due=lambda t: team.due_at(session, t, client) if team.auto(client)["tu_dang"]
+                   and client.package == "NOI_BO" else None, AUTO_KINDS=team.AUTO_KINDS,
+                   week=week, weeks=weeks, quota=team.quota(client), next_week=team.plan_week_of(today_vn()),
                    by_role={r: [t for t in tasks if t.role == r] for r in TEAM_ROLES},
                    count={s: sum(1 for t in tasks if t.status == s) for s in TEAM_STATUSES})
     return render(request, "team.jinja", user, http_status=http_status, **ctx)
@@ -67,6 +70,10 @@ async def team_action(request: Request, client_id: int, action: str, user: User 
             r = team.run_client(session, user, client_id, force=True)
             msg = f"Trưởng nhóm đã giao {len(r.made)} việc mới cho tuần {r.week:%d/%m}." + (
                 " " + " ".join(r.notes) if r.notes else "")
+        elif action in ("hoan", "bo-hoan"):
+            team.set_hold(session, user, int(form.get("id", "0") or 0), action == "hoan")
+            msg = ("Đã hoãn: việc này không tự đăng, chờ anh duyệt tay." if action == "hoan"
+                   else "Đã bỏ hoãn: Zalo sẽ báo lại trước khi tự đăng.")
         elif action == "bo-phieu":
             team.skip(session, user, int(form.get("id", "0") or 0))
             msg = "Đã bỏ phiếu."
@@ -78,5 +85,5 @@ async def team_action(request: Request, client_id: int, action: str, user: User 
         session.rollback()
         return RedirectResponse(f"/doi-ai?khach={client_id}&loi=" + quote(e.message), status_code=303)
     week = form.get("tuan", "")
-    return RedirectResponse(f"/doi-ai?khach={client_id}" + (f"&tuan={week}" if week and action == "bo-phieu" else "")
+    return RedirectResponse(f"/doi-ai?khach={client_id}" + (f"&tuan={week}" if week and action in ("bo-phieu", "hoan", "bo-hoan") else "")
                             + "&ok=" + quote(msg), status_code=303)

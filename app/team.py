@@ -30,9 +30,19 @@ from .models import (OPPORTUNITY_KINDS, TEAM_KINDS, Client, ContentItem, ImageJo
 from .web_publish import today_vn
 
 ACTOR = "Trưởng nhóm AI"
-QUOTA = {"anh_dd": 3, "bo_anh": 2}           # mặc định mỗi tuần, anh sửa ở trang Đội AI
-QUOTA_LABELS = {"anh_dd": "Ảnh đại diện cho bài trên web", "bo_anh": "Bộ ảnh sản phẩm"}
-QUOTA_MAX = 10
+QUOTA = {"anh_dd": 3, "bo_anh": 2, "link": 10}   # mặc định mỗi tuần, anh sửa ở trang Đội AI
+QUOTA_LABELS = {"anh_dd": "Ảnh đại diện cho bài trên web", "bo_anh": "Bộ ảnh sản phẩm", "link": "Link nội bộ chèn vào bài cũ"}
+QUOTA_MAX = {"anh_dd": 10, "bo_anh": 10, "link": 30}
+# Tự đăng có hẹn giờ (anh Tuấn chốt 14/11/2026): tắt mặc định; giờ chờ và điểm SEO tối thiểu chỉnh ở trang Đội AI.
+AUTO = {"tu_dang": 0, "cho_sua": 24, "cho_moi": 48, "diem_moi": 70}
+AUTO_LABELS = {"cho_sua": "Bài sửa, ảnh đại diện, link nội bộ: tự đăng sau (giờ)",
+               "cho_moi": "Bài web mới: tự đăng sau (giờ), chỉ khi đạt soát chéo",
+               "diem_moi": "Điểm SEO tối thiểu của bài mới"}
+AUTO_RANGE = {"tu_dang": (0, 1), "cho_sua": (4, 240), "cho_moi": (12, 336), "diem_moi": (40, 100)}
+AUTO_KINDS = {"BAI_SUA": "cho_sua", "ANH_DD": "cho_sua", "LINK": "cho_sua", "BAI_MOI": "cho_moi"}
+KINDS_SHORT = {"BAI_SUA": "Bài sửa: ", "BAI_MOI": "Bài mới: ", "ANH_DD": "Ảnh đại diện: ", "LINK": ""}
+NOTICE_HOURS = 16       # tin Zalo 8:00 / 16:00: báo trước việc sẽ đến hạn trước lần nhắn sau
+NOTICE_MIN_HOURS = 1    # báo rồi ít nhất 1 giờ mới được tự đăng
 RESCAN_HOURS = 20
 FINAL = ("XONG", "BO")
 DESIGN_DAYS = 3                               # việc ảnh: hạn 3 ngày sau khi giao
@@ -45,6 +55,14 @@ def quota(client: Client) -> dict[str, int]:
         if k in q and isinstance(v, int):
             q[k] = v
     return q
+
+
+def auto(client: Client) -> dict[str, int]:
+    a = dict(AUTO)
+    for k, v in (client.team_quota or {}).items():
+        if k in a and isinstance(v, int):
+            a[k] = v
+    return a
 
 
 def plan_week_of(today: date) -> date:
@@ -259,6 +277,26 @@ def _product_sets(session: Session, user: User, run: Run, n: int, today: date) -
         session.commit()
 
 
+def _links(session: Session, user: User, run: Run, n: int, today: date) -> None:
+    """Đề xuất chèn link nội bộ (cụm chữ có sẵn trong bài cũ → bài liên quan): gom thành một phiếu mỗi tuần."""
+    from . import link_suggest
+    c = run.client
+    if n <= 0 or session.get(WebConnection, c.id) is None:
+        return
+    link_suggest.refresh(session, c)
+    rows = link_suggest.pending(session, c.id)[:n]
+    if not rows:
+        return
+    t = _task(session, c, run.week, "LINK", "links", f"Chèn {len(rows)} link nội bộ vào bài cũ",
+              f"{len(rows)} cụm chữ có sẵn trong bài cũ nói đúng chủ đề bài khác mà chưa dẫn link (ưu tiên bài ít "
+              "được trỏ tới).", "Bài mồ côi có thêm đường dẫn từ bài khác, Google hiểu nhóm chủ đề tốt hơn.", today,
+              "CHO_DUYET")
+    if t:
+        t.data, t.ready_at = {"ids": [r.id for r in rows]}, datetime.now(timezone.utc)
+        run.made.append(t)
+    session.commit()
+
+
 # ---------- Chạy ----------
 
 def run_client(session: Session, user: User, client_id: int, today: date | None = None, force: bool = False) -> Run:
@@ -273,6 +311,7 @@ def run_client(session: Session, user: User, client_id: int, today: date | None 
     _seo(session, user, run)
     _featured(session, user, run, q["anh_dd"] - _count(session, c, run.week, "ANH_DD"), today)
     _product_sets(session, user, run, q["bo_anh"] - _count(session, c, run.week, "BO_ANH"), today)
+    _links(session, user, run, q["link"], today)
     audit.log(session, user.id, "team.run", c.id, week=run.week.isoformat(), tasks=[t.id for t in run.made])
     session.commit()
     return run
@@ -306,7 +345,7 @@ def _media_state(p: MediaProject) -> tuple[str, str]:
 
 def _state(session: Session, t: TeamTask) -> tuple[str, str]:
     kind, _, rid = t.ref.partition(":")
-    if not rid.isdigit():
+    if kind != "links" and not rid.isdigit():
         return t.status, t.note
     if kind == "content":
         i = session.get(ContentItem, int(rid))
@@ -316,7 +355,15 @@ def _state(session: Session, t: TeamTask) -> tuple[str, str]:
             return "XONG", ""
         if i.ai_status == "FAILED":
             return "LOI", i.ai_error[:300]
+        qc = (i.qc or {}).get("status", "")
+        if qc in ("CHO", "DANG", "VIET_LAI"):
+            from .cross_check import QC_STATUSES
+            return "GIAO", QC_STATUSES[qc]
         if i.status in ("DRAFT", "TEAM_OK", "CLIENT_REVIEW", "CHANGES") and i.ai_status is None:
+            if qc == "KHONG_DAT":
+                return "CHO_DUYET", "Chưa đạt soát chéo: " + "; ".join((i.qc.get("notes") or [])[:3])
+            if qc == "DAT":
+                return "CHO_DUYET", f"Đạt soát chéo, điểm SEO {i.qc.get('score')}/100"
             return "CHO_DUYET", ""
         return "GIAO", ""
     if kind == "media":
@@ -337,6 +384,12 @@ def _state(session: Session, t: TeamTask) -> tuple[str, str]:
         if "LOI" in states:
             return "LOI", "Có ảnh trong bộ máy làm lỗi."
         return "GIAO", ""
+    if kind == "links":
+        from .models import LinkSuggestion
+        ids = (t.data or {}).get("ids") or []
+        left = session.scalars(select(LinkSuggestion.id).where(LinkSuggestion.id.in_(ids or [0]),
+                                                               LinkSuggestion.status == "NEW")).all()
+        return ("CHO_DUYET", t.note) if left else ("XONG", t.note)
     return t.status, t.note
 
 
@@ -348,6 +401,10 @@ def refresh(session: Session, client_ids: list[int]) -> None:
     for t in session.scalars(select(TeamTask).where(TeamTask.client_id.in_(client_ids), TeamTask.status.not_in(FINAL))):
         status, note = _state(session, t)
         if (status, note) != (t.status, t.note):
+            if status == "CHO_DUYET" and t.status != "CHO_DUYET":
+                t.ready_at, t.notified_at = datetime.now(timezone.utc), None  # bắt đầu tính giờ chờ duyệt
+            elif status != "CHO_DUYET":
+                t.ready_at = t.notified_at = None
             t.status, t.note = status, note
             t.done_at = datetime.now(timezone.utc) if status in FINAL else None
             changed = True
@@ -389,8 +446,14 @@ def save_settings(session: Session, user: User, client_id: int, form: dict) -> C
     q = {}
     for k in QUOTA:
         raw = str(form.get(k, "")).strip()
-        if not raw.isdigit() or int(raw) > QUOTA_MAX:
-            raise BusinessError("BAD_QUOTA", f"{QUOTA_LABELS[k]}: nhập số từ 0 đến {QUOTA_MAX}.")
+        if not raw.isdigit() or int(raw) > QUOTA_MAX[k]:
+            raise BusinessError("BAD_QUOTA", f"{QUOTA_LABELS[k]}: nhập số từ 0 đến {QUOTA_MAX[k]}.")
+        q[k] = int(raw)
+    q["tu_dang"] = 1 if str(form.get("tu_dang", "")) in ("1", "on") else 0
+    for k, label in AUTO_LABELS.items():
+        raw, (lo, hi) = str(form.get(k, AUTO[k])).strip(), AUTO_RANGE[k]
+        if not raw.isdigit() or not lo <= int(raw) <= hi:
+            raise BusinessError("BAD_QUOTA", f"{label}: nhập số từ {lo} đến {hi}.")
         q[k] = int(raw)
     weekly = str(form.get("weekly_posts", "")).strip()
     if not weekly.isdigit() or int(weekly) > 14:
@@ -423,4 +486,144 @@ def skip(session: Session, user: User, task_id: int) -> TeamTask:
 
 def link(t: TeamTask) -> str:
     kind, _, rid = t.ref.partition(":")
-    return {"content": f"/bai/{rid}", "media": f"/xuong-anh/{rid}", "sheet": f"/xuong-anh/bo/{rid}"}.get(kind, "")
+    return {"content": f"/bai/{rid}", "media": f"/xuong-anh/{rid}", "sheet": f"/xuong-anh/bo/{rid}",
+            "links": f"/khach-hang/{t.client_id}/lien-ket"}.get(kind, "")
+
+
+# ---------- Tự đăng có hẹn giờ (đợt 2) ----------
+
+def wait_hours(session: Session, t: TeamTask, client: Client) -> int | None:
+    """Số giờ chờ trước khi tự đăng; None = phiếu này không được tự đăng (anh phải duyệt tay)."""
+    key = AUTO_KINDS.get(t.kind)
+    if key is None or t.hold or t.status != "CHO_DUYET" or t.ready_at is None:
+        return None
+    if t.kind in ("BAI_MOI", "BAI_SUA"):
+        from .cross_check import passed
+        item = session.get(ContentItem, int(t.ref.split(":")[1]))
+        if item is None or item.status not in ("DRAFT", "TEAM_OK") or item.ai_status:
+            return None
+        if t.kind == "BAI_MOI" and not passed(item):
+            return None  # bài mới chỉ tự đăng khi máy kia soát đạt và đủ điểm SEO
+        if (item.qc or {}).get("status") == "KHONG_DAT":
+            return None
+    return auto(client)[key]
+
+
+def due_at(session: Session, t: TeamTask, client: Client) -> datetime | None:
+    h = wait_hours(session, t, client)
+    return t.ready_at + timedelta(hours=h) if h is not None else None
+
+
+def _publish(session: Session, owner: User, t: TeamTask, hours: int) -> None:
+    from . import content, link_suggest
+    from .studio_auto import approve_publish
+    kind, _, rid = t.ref.partition(":")
+    if kind == "content":
+        content.approve_and_publish(session, owner, int(rid))
+        item = session.get(ContentItem, int(rid))
+        _event(item, ACTOR, "Tự đăng có hẹn giờ", f"Chờ duyệt {hours} giờ, Zalo đã báo trước, anh không hoãn.")
+    elif kind == "media":
+        approve_publish(session, owner, int(rid))
+    elif kind == "links":
+        from .models import LinkSuggestion
+        ids = list(session.scalars(select(LinkSuggestion.id).where(
+            LinkSuggestion.id.in_((t.data or {}).get("ids") or [0]), LinkSuggestion.status == "NEW")))
+        if ids:
+            link_suggest.apply(session, owner, t.client_id, ids)
+    t.status, t.done_at = "XONG", datetime.now(timezone.utc)
+    t.data = {**(t.data or {}), "auto": True}
+    t.note = f"Đội AI tự đăng sau {hours} giờ chờ duyệt."
+    audit.log(session, owner.id, "team.autopublish", t.client_id, task_id=t.id, ref=t.ref)
+    session.commit()
+
+
+@dataclass
+class AutoRun:
+    published: list[TeamTask] = field(default_factory=list)
+    upcoming: list[tuple[TeamTask, datetime]] = field(default_factory=list)
+    failed: list[TeamTask] = field(default_factory=list)
+
+
+def autopublish(session: Session, owner: User, now: datetime | None = None) -> AutoRun:
+    """Gọi mỗi lần n8n nhắn Zalo (8:00, 16:00): đăng việc đã đến hạn mà lần nhắn trước đã báo, rồi báo trước việc
+    sẽ đến hạn trước lần nhắn sau. Chỉ khách nội bộ, bật Đội AI và bật Tự đăng. Bấm Hoãn là không bao giờ tự đăng."""
+    now = now or datetime.now(timezone.utc)
+    out = AutoRun()
+    clients = [c for c in session.scalars(select(Client).where(Client.team_on, Client.status == "ACTIVE",
+                                                              Client.package == "NOI_BO")) if auto(c)["tu_dang"]]
+    if not clients:
+        return out
+    refresh(session, [c.id for c in clients])
+    for c in clients:
+        for t in session.scalars(select(TeamTask).where(TeamTask.client_id == c.id, TeamTask.status == "CHO_DUYET",
+                                                        TeamTask.kind.in_(list(AUTO_KINDS)), TeamTask.hold.is_(False))
+                                 .order_by(TeamTask.id)).all():
+            due = due_at(session, t, c)
+            if due is None:
+                continue
+            if due <= now and t.notified_at and t.notified_at <= now - timedelta(hours=NOTICE_MIN_HOURS):
+                try:
+                    _publish(session, owner, t, wait_hours(session, t, c))
+                    out.published.append(t)
+                except BusinessError as e:
+                    session.rollback()
+                    t = session.get(TeamTask, t.id)
+                    t.status, t.note = "LOI", f"Tự đăng không được: {e.message}"
+                    session.commit()
+                    out.failed.append(t)
+            elif due <= now + timedelta(hours=NOTICE_HOURS):
+                if t.notified_at is None:
+                    t.notified_at = now
+                out.upcoming.append((t, max(due, t.notified_at + timedelta(hours=NOTICE_MIN_HOURS))))
+    session.commit()
+    return out
+
+
+def set_hold(session: Session, user: User, task_id: int, hold: bool) -> TeamTask:
+    t = session.get(TeamTask, task_id)
+    if t is None:
+        raise BusinessError("NOT_FOUND", "Không thấy phiếu này.", status=404)
+    get_client(session, user, t.client_id)
+    t.hold = hold
+    if not hold:
+        t.notified_at = None  # bỏ hoãn thì phải báo lại trước khi tự đăng
+    audit.log(session, user.id, "team.hold" if hold else "team.unhold", t.client_id, task_id=t.id)
+    session.commit()
+    return t
+
+
+# ---------- Giao ban tuần ----------
+
+def brief(session: Session, client: Client, week: date) -> list[str]:
+    """Bản giao ban ngắn: tuần trước đội làm được gì, anh duyệt bao nhiêu, soát chéo ra sao; tuần này giao gì."""
+    from .models import TEAM_ROLES
+    prev = list(session.scalars(select(TeamTask).where(TeamTask.client_id == client.id,
+                                                       TeamTask.week_start == week - timedelta(days=7))))
+    cur = list(session.scalars(select(TeamTask).where(TeamTask.client_id == client.id, TeamTask.week_start == week)))
+    lines = []
+    if prev:
+        done = [t for t in prev if t.status == "XONG"]
+        auto_n = sum(1 for t in done if (t.data or {}).get("auto"))
+        lines.append(f"Tuần {week - timedelta(days=7):%d/%m}: {len(done)}/{len(prev)} việc xong"
+                     + (f" ({auto_n} tự đăng, {len(done) - auto_n} anh duyệt)" if auto_n else "") + ".")
+        waiting = sum(1 for t in prev if t.status == "CHO_DUYET")
+        bad = sum(1 for t in prev if t.status == "LOI")
+        if waiting or bad:
+            lines.append(f"Còn {waiting} việc chờ duyệt, {bad} việc lỗi từ tuần trước.")
+        items = [session.get(ContentItem, int(t.ref.split(":")[1])) for t in prev if t.ref.startswith("content:")]
+        qcs = [(i.qc or {}).get("status") for i in items if i is not None and (i.qc or {}).get("status")]
+        if qcs:
+            first = sum(1 for i in items if i is not None and (i.qc or {}).get("status") == "DAT"
+                        and not (i.qc or {}).get("tries"))
+            lines.append(f"Soát chéo: {qcs.count('DAT')}/{len(qcs)} bài đạt ({first} bài đạt ngay lần đầu), "
+                         f"{qcs.count('KHONG_DAT')} bài cần anh xem.")
+    if cur:
+        by = {}
+        for t in cur:
+            by[TEAM_ROLES[t.role]] = by.get(TEAM_ROLES[t.role], 0) + 1
+        lines.append(f"Tuần {week:%d/%m}: giao {len(cur)} việc (" + ", ".join(f"{n} {k}" for k, n in by.items()) + ").")
+    a = auto(client)
+    lines.append("Tự đăng: " + (f"bật (bài sửa/ảnh/link sau {a['cho_sua']} giờ, bài mới sau {a['cho_moi']} giờ khi đạt "
+                                f"soát chéo và từ {a['diem_moi']} điểm)." if a["tu_dang"] and client.package == "NOI_BO"
+                                else "tắt, mọi việc chờ anh duyệt."))
+    return lines

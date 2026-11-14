@@ -29,3 +29,36 @@ Mỗi phiếu ghi **vì sao chọn** (số liệu) và **kết quả kỳ vọng
 
 Chi phí thêm: 0đ (dùng gói ChatGPT/Claude đang chạy trên Z2). Cập nhật Z2: `git pull` rồi build lại như thường
 (có migration 0031).
+
+# Đợt 2: soát chéo, tự đăng có hẹn giờ, giao ban
+
+## Soát chéo
+Khách bật Đội AI: máy viết xong một bài web thì **máy kia soát** (Codex viết → Claude soát, và ngược lại) qua cổng
+`/ai/soat/viec` (scripts/may_ai.py đã tự hỏi, chỉ cần `git pull` trên Z2). Máy soát chỉ ra lỗi: sai thông tin kỹ thuật,
+điều thương hiệu cấm, lời khẳng định tuyệt đối, lặp ý, nhồi từ khóa. App chấm thêm điểm SEO dự kiến.
+- Đạt (máy soát đồng ý và đủ điểm tối thiểu): ghi "Đạt soát chéo".
+- Chưa đạt lần đầu: tự gửi máy viết **viết lại một lần** kèm góp ý, xong lại soát.
+- Vẫn chưa đạt: "Chưa đạt, cần anh xem"; bài này không bao giờ tự đăng.
+Cần **cả hai máy** (cron codex và claude) chạy trên Z2. Thiếu máy nào thì bài chờ soát mãi; khi đó đổi máy mặc định
+của khách hoặc bật thêm máy.
+
+## Tự đăng có hẹn giờ (anh Tuấn chốt 14/11/2026)
+Bật ở trang Đội AI (ô "Cho Đội AI tự đăng", chỉ khách nội bộ). Mặc định tắt.
+
+| Việc | Tự đăng sau | Điều kiện |
+|---|---|---|
+| Bài sửa bài cũ | 24 giờ chờ duyệt | Không bị "chưa đạt soát chéo" |
+| Ảnh đại diện bài | 24 giờ | Ảnh đã ghép xong |
+| Link nội bộ (phiếu tuần) | 24 giờ | |
+| Bài web mới | 48 giờ | Đạt soát chéo **và** điểm SEO ≥ mức tối thiểu (mặc định 70) |
+| Bộ ảnh có thông số, tin gửi khách | Không bao giờ | Luôn chờ anh duyệt tay |
+
+Giờ chờ và điểm tối thiểu chỉnh ở trang Đội AI. Tự đăng chạy cùng tin Zalo 8:00 và 16:00 (workflow n8n
+"nhắn việc chờ duyệt" có sẵn): mỗi lần nhắn, app **báo trước** các việc sẽ đến hạn trước lần nhắn sau, kèm link
+về đúng phiếu để bấm **Hoãn**; việc chỉ được tự đăng ở lần nhắn sau đó (đã báo ít nhất 1 giờ). Hoãn thì việc chờ
+anh duyệt tay; bỏ hoãn thì phải báo lại từ đầu. Tự đăng dùng đúng nút "Duyệt và đăng" (bài) / "Duyệt một lần" (ảnh)
+/ "Chèn link" như anh bấm, nên vẫn hoàn tác được như cũ; lịch sử bài ghi "Tự đăng có hẹn giờ".
+
+## Giao ban tuần
+Đầu trang Đội AI: tuần trước xong bao nhiêu việc (tự đăng / anh duyệt), soát chéo đạt bao nhiêu, tuần này giao gì.
+Bản này app tự tổng hợp từ số liệu (không dùng AI).

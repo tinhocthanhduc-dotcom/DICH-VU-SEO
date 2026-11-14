@@ -192,6 +192,8 @@ class ContentItem(Base):
     specs_checked: Mapped[bool] = mapped_column(Boolean, default=False)
     ai_error: Mapped[str] = mapped_column(Text, default="")
     ai_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Soát chéo (app/cross_check.py): {status, by, tries, notes, score, at}; {} = chưa soát
+    qc: Mapped[dict] = mapped_column(JSONB, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now())
@@ -649,6 +651,7 @@ TEAM_KINDS = {
     "BAI_SUA": ("SEO", "Sửa bài cũ"),
     "ANH_DD": ("THIET_KE", "Ảnh đại diện bài"),
     "BO_ANH": ("THIET_KE", "Bộ ảnh sản phẩm"),
+    "LINK": ("SEO", "Chèn link nội bộ"),
 }
 TEAM_STATUSES = {"GIAO": "Đang làm", "CHO_DUYET": "Chờ anh duyệt", "XONG": "Xong", "LOI": "Lỗi, cần xem", "BO": "Đã bỏ"}
 
@@ -669,6 +672,11 @@ class TeamTask(Base):
     status: Mapped[str] = mapped_column(String(10), default="GIAO")  # TEAM_STATUSES
     note: Mapped[str] = mapped_column(Text, default="")              # lỗi / ghi chú lúc theo dõi
     due: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # Tự đăng có hẹn giờ (đợt 2): lúc phiếu sang Chờ duyệt, lúc Zalo đã báo trước, anh bấm Hoãn thì không tự đăng
+    ready_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    hold: Mapped[bool] = mapped_column(Boolean, default=False)
+    data: Mapped[dict] = mapped_column(JSONB, default=dict)          # vd. phiếu link nội bộ: {"ids": [...]}
     done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
