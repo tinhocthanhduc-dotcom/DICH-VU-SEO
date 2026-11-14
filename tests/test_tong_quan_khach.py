@@ -115,3 +115,24 @@ def test_trang_khach_va_lich_hien_viec(browser, db, owner, tiem):
     assert "Bài nháp hiện ở tổng quan" in r.text and "Anh đọc bài, ổn thì bấm Nhóm duyệt" in r.text
     r = browser.get(f"/khach-hang/{tiem.id}/lich")
     assert "Việc tiếp theo" in r.text and "Anh đọc bài, ổn thì bấm Nhóm duyệt" in r.text
+
+
+def test_loi_lay_bai_cu_ghi_gio_gon_va_xoa_khi_kiem_tra_lai(db, owner, tiem, browser, monkeypatch):
+    content.save_connection(db, owner, tiem.id, "https://tiema.vn", "admin", "abcd efgh")
+    tiem.web_sync_error = ("Web của khách đang bị lỗi phía máy chủ. (Chi tiết: lỗi 500: <!DOCTYPE html> <html dir='ltr'>"
+                           "<head><meta charset=\"UTF-8\" /><title>Database Error</title>")
+    tiem.web_synced_at = datetime(2026, 11, 14, 8, 5, tzinfo=timezone.utc)
+    db.commit()
+    text, url, action = [w for w in overview.warnings(db, tiem) if w[2] == "Kiểm tra kết nối"][0]
+    assert "15:05 ngày 14/11" in text and "<!DOCTYPE" not in text and "Database Error" in text
+    assert action == "Kiểm tra kết nối"
+
+    monkeypatch.setattr("app.web_publish.WordPress.whoami", lambda self: "admin")
+    browser.login("tuan")
+    page = f"/khach-hang/{tiem.id}/ket-noi"
+    r = browser.post(page, data={"wp_url": "https://tiema.vn", "wp_user": "admin", "wp_password": "",
+                                 "csrf": browser.csrf(page)}, follow_redirects=False)
+    assert r.status_code == 303
+    db.expire_all()
+    assert db.get(type(tiem), tiem.id).web_sync_error == ""
+    assert not any("lấy bài" in w[0] for w in overview.warnings(db, db.get(type(tiem), tiem.id)))

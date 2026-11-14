@@ -261,6 +261,9 @@ async def connection_save(request: Request, client_id: int, user: User = Depends
         content_svc.save_connection(session, user, client_id, form.get("wp_url", ""), form.get("wp_user", ""),
                                     form.get("wp_password", ""))
         name = content_svc.wordpress_for(session, client_id).whoami()
+        if client.web_sync_error:  # đăng nhập web được rồi: bỏ cảnh báo lỗi cũ của lần lấy bài
+            client.web_sync_error = ""
+            session.commit()
     except BusinessError as e:
         if e.status != 400:
             raise

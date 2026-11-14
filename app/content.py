@@ -585,7 +585,9 @@ def publish_blockers(session: Session, item: ContentItem) -> list[tuple[str, str
         out.append(("Khách chưa có kết nối web nên app không đăng thẳng được: duyệt xong bài chỉ chuyển Đã duyệt, phải chép tay lên web.",
                     f"{base}/ket-noi"))
     elif item.client.web_sync_error:
-        out.append(("Lần gần nhất app vào web của khách bị lỗi, đăng có thể không được: " + item.client.web_sync_error,
+        from .overview import short_error
+        out.append(("Lần gần nhất app vào web của khách bị lỗi, đăng có thể không được: "
+                    + short_error(item.client.web_sync_error) + " Hết lỗi thì bấm Kiểm tra kết nối để xóa cảnh báo.",
                     f"{base}/ket-noi"))
     last = item.events[0] if item.events else None  # events xếp mới nhất trước
     if last is not None and last.action == PUBLISH_FAILED:
@@ -651,6 +653,8 @@ def push_to_web(session: Session, user: User, item_id: int, http=None) -> Conten
                          f"{conn.wp_url}/wp-admin/post.php?post={item.wp_post_id}&action=edit")
     link = str(post.get("link") or item.wp_edit_link)
     status = post.get("status")
+    if item.client.web_sync_error:  # vừa ghi lên web được: lỗi cũ của lần lấy bài không còn đúng
+        item.client.web_sync_error = ""
     if status == "updated":
         item.status = "PUBLISHED"
         _event(item, user.full_name, "Cập nhật bài cũ trên web", link)
