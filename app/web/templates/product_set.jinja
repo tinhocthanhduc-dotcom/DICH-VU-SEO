@@ -19,6 +19,15 @@
 .bo-dot{position:absolute;transform:translate(-50%,-50%);width:28px;height:28px;border-radius:50%;background:#E31B23;color:#fff;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center;border:2px solid #fff;pointer-events:none}
 textarea{width:100%}
 .bo-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.bo-muc{display:grid;grid-template-columns:220px 1fr;gap:16px;align-items:start}
+@media (max-width:640px){.bo-muc{grid-template-columns:1fr}}
+.bo-muc-anh img,.bo-muc-trong{width:220px;max-width:100%;aspect-ratio:1/1;object-fit:contain;border:1px solid #e4e7ec;border-radius:10px;background:#fff;display:flex;align-items:center;justify-content:center}
+.bo-muc-tim{display:flex;flex-direction:column;gap:10px}
+.bo-muc-tim details{border:1px dashed #d0d5dd;border-radius:8px;padding:8px 12px}
+.bo-muc-chon{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.bo-muc-chon form{border:1px solid #e4e7ec;border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;font-size:.85rem;background:#fff}
+.bo-muc-chon form.dang-dung{border-color:#12b76a;background:#ecfdf3}
+.bo-muc-chon img{width:100%;aspect-ratio:1/1;object-fit:contain}
 </style>
 {% endblock %}
 {% block content %}
@@ -142,14 +151,36 @@ textarea{width:100%}
   {% if on_image %}<form method="post" action="/xuong-anh/bo/{{ sheet.id }}/codex-04" style="margin-top:8px"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">{{ 'Nhờ Codex soạn lại' if not choose_suggested else 'Nhờ Codex soạn' }}</button></form>{% endif %}
 </section>
 
-{{ open_form('05', 'Hộp mực dùng cho máy', True) }}
-  <p class="muted">Dùng ảnh hộp mực thật đúng loại, ghi tên mực đã xác nhận. Ảnh chỉ in ảnh hộp mực, tên mực và ghi chú ngắn.</p>
-  <label>Ảnh hộp mực {% if toner.photo %}(đã có, chọn file mới để thay){% endif %} <input type="file" name="photo" accept="image/*"></label>
-  {% if toner.photo %}<img src="/xuong-anh/bo/{{ sheet.id }}/anh/05" alt="Ảnh hộp mực" style="max-width:220px;border-radius:8px">{% endif %}
-  <label>Tên mực <input type="text" name="oem" value="{{ toner.oem or '' }}" maxlength="80" placeholder="vd HP 110A (W1112A)"></label>
-  <label>Ghi chú nhỏ (không bắt buộc) <input type="text" name="note" value="{{ toner.note or '' }}" maxlength="140"></label>
-  <button>Lưu và ghép ảnh 05</button>
-  </form>
+<section class="card" id="anh-05">
+  <h2>Ảnh 05 · Hộp mực dùng cho máy</h2>
+  <p class="muted">App tự tìm sản phẩm hộp mực đúng mã trên web của mình (theo dòng thông số "Mực sử dụng") và lấy ảnh của trang đó. Ảnh chỉ in ảnh hộp mực, tên mực và ghi chú ngắn; vẫn phải duyệt mới dùng.</p>
+  <div class="bo-muc">
+    <div class="bo-muc-anh">
+      {% if toner.photo %}<img src="/xuong-anh/bo/{{ sheet.id }}/anh/05" alt="Ảnh hộp mực">{% else %}<div class="bo-muc-trong muted">Chưa có ảnh hộp mực</div>{% endif %}
+      {% if toner.web %}<p class="muted">Ảnh lấy từ: <a href="{{ toner.web.url }}" target="_blank" rel="noopener">{{ toner.web.name }}</a></p>{% endif %}
+    </div>
+    <form method="post" action="/xuong-anh/bo/{{ sheet.id }}/noi-dung/05" enctype="multipart/form-data" class="bo-muc-tim">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Tên mực {% if toner_hint and not toner.oem %}<span class="muted">(theo thông số)</span>{% endif %}
+        <input type="text" name="oem" value="{{ toner.oem or toner_hint or '' }}" maxlength="80" placeholder="vd HP 110A (W1112A)"></label>
+      <label>Ghi chú nhỏ (không bắt buộc) <input type="text" name="note" value="{{ toner.note or '' }}" maxlength="140"></label>
+      <button formaction="/xuong-anh/bo/{{ sheet.id }}/muc-tu-web">{{ 'Tìm lại ảnh hộp mực trên web' if toner.photo else 'Tự lấy ảnh hộp mực trên web' }}</button>
+      <details><summary>Web chưa có hộp mực này? Tải ảnh từ máy</summary>
+        <p class="muted">Dùng ảnh hộp mực của mình, không dùng ảnh có logo hoặc chữ đóng dấu của cửa hàng khác.</p>
+        <label>Ảnh hộp mực <input type="file" name="photo" accept="image/*"></label>
+      </details>
+      <button class="secondary-btn">Lưu và ghép ảnh 05</button>
+    </form>
+  </div>
+  {% if toner.cands and toner.cands | length > 1 %}
+  <p class="muted" style="margin-top:12px">Web có {{ toner.cands | length }} sản phẩm mực khớp mã. Chọn đúng hộp mực nếu ảnh trên chưa phải:</p>
+  <div class="bo-muc-chon">{% for c in toner.cands %}
+    <form method="post" action="/xuong-anh/bo/{{ sheet.id }}/muc-tu-web" class="{{ 'dang-dung' if toner.web and toner.web.id == c.id else '' }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="pick" value="{{ c.id }}"><input type="hidden" name="oem" value="{{ toner.oem or '' }}">
+      <img src="{{ c.image }}" alt="{{ c.name }}" loading="lazy"><span>{{ c.name }}</span>
+      {% if toner.web and toner.web.id == c.id %}<b>Đang dùng</b>{% else %}<button class="secondary-btn">Dùng ảnh này</button>{% endif %}
+    </form>{% endfor %}
+  </div>{% endif %}
 </section>
 
 
