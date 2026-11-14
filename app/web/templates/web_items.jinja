@@ -18,6 +18,13 @@
   {% if not has_conn %}Chưa có kết nối web: app đọc công khai theo địa chỉ website của khách.{% endif %}
 </p>
 
+<form method="post" action="/khach-hang/{{ client.id }}/viet-lai-trang" class="card filters" id="viet-lai-trang">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="/khach-hang/{{ client.id }}/tren-web">
+  <input type="url" name="url" required placeholder="Dán link trang có sẵn trên web để viết lại, vd https://thanhduc.vn/may-a3-cu/" style="flex:3 1 320px">
+  <button>Viết lại trang này</button>
+  <p class="muted" style="flex-basis:100%;margin:0">Bài viết, trang hoặc danh mục sản phẩm (danh mục chỉ thay phần mô tả). App tạo bài cập nhật lấy tên theo trang, máy viết dựa trên nội dung cũ; duyệt xong mới thay lên web, có Hoàn tác. Không dùng cho trang chủ, giỏ hàng.</p>
+</form>
+
 <form method="get" class="card filters">
   <input name="q" value="{{ q }}" placeholder="Gõ chủ đề định viết để xem đã có bài giống chưa" style="flex:1">
   <button>Quét trùng</button>

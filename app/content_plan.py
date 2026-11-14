@@ -235,6 +235,39 @@ def create_update_from_web(session: Session, user: User, client: Client, w: WebI
                                update_ref=f"{w.kind}:{w.wp_id}", update_source=_source(w.content)[:SOURCE_CHARS])
 
 
+def _by_link(session: Session, client_id: int, key: str) -> WebItem | None:
+    return next((w for w in session.scalars(select(WebItem).where(WebItem.client_id == client_id))
+                 if w.link.split("#")[0].split("?")[0].rstrip("/").lower() == key), None)
+
+
+def create_update_from_url(session: Session, user: User, client: Client, url: str, http=None) -> ContentItem:
+    """Dán link một trang có sẵn trên web (bài viết, trang, danh mục sản phẩm): app tạo bài cập nhật trỏ vào trang đó,
+    lấy tên theo trang và cho máy viết dựa trên nội dung cũ. Trang đã có bài cập nhật đang làm thì mở bài đó."""
+    from .errors import BusinessError
+    url = (url or "").strip()
+    key = url.split("#")[0].split("?")[0].rstrip("/").lower()
+    if not key.startswith("http"):
+        raise BusinessError("BAD_URL", "Dán đầy đủ link trang trên web, vd https://thanhduc.vn/may-a3-cu/.")
+    w = _by_link(session, client.id, key)
+    if w is None:  # trang mới đăng hoặc chưa lấy về: lấy lại danh sách từ web một lần
+        web_index.sync_client(session, user, client.id, http=http, client=client)
+        w = _by_link(session, client.id, key)
+    if w is None:
+        raise BusinessError("NOT_ON_WEB", "Không thấy trang này trong Bài trên web (đã lấy lại từ web). Kiểm tra link "
+                            "đúng trang đang đăng; trang lọc, trang tìm kiếm thì không thay được.")
+    ref = f"{w.kind}:{w.wp_id}"
+    busy = session.scalar(select(ContentItem).where(ContentItem.client_id == client.id, ContentItem.update_ref == ref,
+                                                    ContentItem.status != "PUBLISHED").order_by(ContentItem.id.desc()))
+    if busy is not None:
+        return busy
+    item = create_update_from_web(session, user, client, w, None, "Anh dán link trang để viết lại")
+    title = re.sub(r"\s+[–|-]\s+(Tin Học )?Thành Đức.*$", "", item.title, flags=re.I)[:300]
+    if title and title != item.title:
+        item.title = title
+        session.commit()
+    return item
+
+
 # ---------- Tổng quan kế hoạch ----------
 
 @dataclass

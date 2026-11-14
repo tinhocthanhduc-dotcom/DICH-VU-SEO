@@ -220,3 +220,34 @@ def test_bai_moi_co_o_thay_vao_trang_co_san(browser, db, owner, td):
     item.status = "PUBLISHED"
     db.commit()
     assert "thay-trang-co-san" not in browser.get(f"/bai/{item.id}").text
+
+
+def test_dan_link_trang_de_viet_lai(browser, db, owner, td):
+    _home(db, td)
+    w = _web(db, td)
+    db.add(WebItem(client_id=td.id, kind="product_cat", wp_id=260, title="Máy in A3 cũ – Tin Học Thành Đức",
+                   slug="may-a3-cu", link="https://thanhduc.vn/may-a3-cu/", content="<p>Mô tả A3.</p>"))
+    td.web_synced_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+    db.commit()
+    browser.login("tuan")
+    assert "Viết lại trang này" in browser.get(f"/khach-hang/{td.id}/tren-web").text
+    assert "Viết lại trang này" in browser.get(f"/khach-hang/{td.id}/lich").text
+    csrf = browser.csrf(f"/khach-hang/{td.id}/tren-web")
+    r = browser.post(f"/khach-hang/{td.id}/viet-lai-trang", data={"url": "https://thanhduc.vn/may-a3-cu", "csrf": csrf},
+                     follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/bai/")
+    item = db.query(ContentItem).filter_by(update_ref="product_cat:260").one()
+    assert item.title == "Máy in A3 cũ" and "Mô tả A3." in item.update_source and item.channel == "WEB"
+    # Dán lại link cũ: mở đúng bài đang làm, không tạo bài thứ hai
+    r = browser.post(f"/khach-hang/{td.id}/viet-lai-trang", data={"url": "https://thanhduc.vn/may-a3-cu/", "csrf": csrf},
+                     follow_redirects=False)
+    assert r.headers["location"] == f"/bai/{item.id}"
+    assert db.query(ContentItem).filter_by(update_ref="product_cat:260").count() == 1
+    # Bài viết thường cũng được
+    r = browser.post(f"/khach-hang/{td.id}/viet-lai-trang", data={"url": w.link, "csrf": csrf}, follow_redirects=False)
+    assert db.query(ContentItem).filter_by(update_ref=f"post:{w.wp_id}").count() == 1
+    # Trang chủ: bị chặn, báo lỗi ngay trên trang
+    r = browser.post(f"/khach-hang/{td.id}/viet-lai-trang",
+                     data={"url": HOME, "csrf": csrf, "back": f"/khach-hang/{td.id}/lich"}, follow_redirects=False)
+    assert r.status_code == 303 and "/lich?loi=" in r.headers["location"]
+    assert "trang chủ" in browser.get(r.headers["location"]).text
