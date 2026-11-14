@@ -84,6 +84,11 @@ textarea{width:100%}
 <section class="card" id="thong-so">
   <h2>Hồ sơ thông số</h2>
   <p class="muted">Tick <b>Đã xác nhận</b> cho dòng đã đối chiếu với hãng hoặc anh chắc chắn. Ảnh 03 in tối đa {{ MAX_ON_IMAGE }} dòng đã xác nhận đầu tiên (đổi thứ tự bằng ▲ ▼). Không ghi giá, bảo hành, ưu đãi lên ảnh.</p>
+  <form method="post" action="/xuong-anh/bo/{{ sheet.id }}/lay-thong-so" class="wrap">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="{{ 'secondary-btn' if sheet.rows }}">Lấy thông số từ trang sản phẩm trên web</button>
+    {% if not sheet.rows %}<span class="muted">Hồ sơ chưa có dòng nào: bấm để lấy thông số đang ghi trên web (mô tả, bảng thông số).</span>{% endif %}
+  </form>
   <form method="post" action="/xuong-anh/bo/{{ sheet.id }}/thong-so">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="table-wrap"><table class="bo-specs">

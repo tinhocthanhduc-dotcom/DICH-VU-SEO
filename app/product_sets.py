@@ -232,6 +232,10 @@ def create_set(session: Session, user: User, client_id: int, product: dict, http
                              created_by=user.full_name)
         session.add(sheet)
         _log(sheet, user.full_name, "Tạo hồ sơ từ trang sản phẩm trên web")
+    elif not sheet.rows:  # hồ sơ cũ còn trống thông số: điền từ dữ liệu web lần này
+        sheet.rows = rows_from_specs(tidy_specs(parse_rows(str(product.get("specs", ""))), title), "Web")
+        if sheet.rows:
+            _log(sheet, user.full_name, f"Điền {len(sheet.rows)} dòng thông số từ trang sản phẩm trên web")
     image_url = _clean(product.get("image"), 1000)
     if image_url and not sheet.photo:
         try:
@@ -299,6 +303,44 @@ def _render(session: Session, p: MediaProject, actor: str) -> None:
 
 
 # ---------- Hồ sơ thông số ----------
+
+NO_WEB_SPECS = ("Trang sản phẩm trên web chưa có thông số máy đọc được (thuộc tính sản phẩm WooCommerce, hoặc dòng "
+                "\"Nhãn: giá trị\" / bảng 2 cột trong mô tả). Anh thêm thông số vào trang sản phẩm rồi bấm lại, "
+                "hoặc nhập tay ở bảng dưới.")
+
+
+def web_specs(session: Session, user: User, sheet: ProductSheet, http=None) -> list[list[str]]:
+    """Thông số mới nhất của sản phẩm: hỏi web trước (tìm theo tên, khớp mã), web lỗi thì dùng bản đã lấy về."""
+    from .models import WebItem
+    specs: list[list[str]] = []
+    try:
+        rows = wordpress_for(session, sheet.client_id, http).products(sheet.title)
+        hit = next((p for p in rows if p["id"] == sheet.product_ref), None)
+        if hit is not None:
+            specs = parse_rows(hit.get("specs", ""))
+    except BusinessError as e:
+        if e.status == 403:
+            raise
+    if not specs and sheet.product_ref.isdigit():
+        w = session.scalar(select(WebItem).where(WebItem.client_id == sheet.client_id, WebItem.kind == "product",
+                                                 WebItem.wp_id == int(sheet.product_ref)))
+        specs = [list(x) for x in (w.specs or [])] if w is not None else []
+    return tidy_specs(specs, sheet.title)
+
+
+def refill_from_web(session: Session, user: User, sheet_id: int, http=None) -> int:
+    """Nút "Lấy thông số từ web": thêm các dòng web có mà hồ sơ chưa có (giữ nguyên dòng đã sửa / đã tick)."""
+    sheet = get_sheet(session, user, sheet_id)
+    have = {_clean(r.get("label"), 60).lower() for r in sheet.rows or []}
+    new = [r for r in rows_from_specs(web_specs(session, user, sheet, http), "Web")
+           if r["label"].lower() not in have]
+    if not new and not sheet.rows:
+        raise BusinessError("NO_WEB_SPECS", NO_WEB_SPECS)
+    if new:
+        sheet.rows = (list(sheet.rows or []) + new)[:MAX_ROWS]
+        _log(sheet, user.full_name, f"Lấy thêm {len(new)} dòng thông số từ web")
+    session.commit()
+    return len(new)
 
 def save_sheet(session: Session, user: User, sheet_id: int, form: dict) -> ProductSheet:
     """Lưu bảng thông số + lời mời + tên file, rồi ghép lại ảnh 03 nếu phiếu còn đang làm.

@@ -106,6 +106,11 @@ def _sheet_step(fn, anchor="#bo-anh"):
 router.post("/xuong-anh/bo/{sheet_id}/len-web")(_sheet_step(
     lambda s, u, i, f: sets.publish(s, u, i, drop_old=f.get("drop_old") == "1") and "Đã đưa bộ ảnh lên trang sản phẩm.",
     "#web"))
+router.post("/xuong-anh/bo/{sheet_id}/lay-thong-so")(_sheet_step(
+    lambda s, u, i, f: (lambda n: f"Đã lấy thêm {n} dòng thông số từ web. Anh đối chiếu rồi tick Đã xác nhận; "
+                                  "Codex sẽ tự soạn chữ ảnh 04." if n else
+                        "Web không có thêm dòng thông số nào mới.")(sets.refill_from_web(s, u, i)),
+    "#thong-so"))
 router.post("/xuong-anh/bo/{sheet_id}/codex-04")(_sheet_step(
     lambda s, u, i, f: sets.ask_choose(s, u, i) and "Đã giao Codex trên Z2 soạn chữ ảnh 04, vài phút sau tải lại trang.",
     "#anh-04"))
