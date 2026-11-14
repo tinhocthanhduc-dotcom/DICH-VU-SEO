@@ -652,6 +652,8 @@ TEAM_KINDS = {
     "ANH_DD": ("THIET_KE", "Ảnh đại diện bài"),
     "BO_ANH": ("THIET_KE", "Bộ ảnh sản phẩm"),
     "LINK": ("SEO", "Chèn link nội bộ"),
+    "BAI_MXH": ("MXH", "Bài mạng xã hội"),
+    "DANH_GIA": ("MXH", "Trả lời đánh giá Google"),
 }
 TEAM_STATUSES = {"GIAO": "Đang làm", "CHO_DUYET": "Chờ anh duyệt", "XONG": "Xong", "LOI": "Lỗi, cần xem", "BO": "Đã bỏ"}
 

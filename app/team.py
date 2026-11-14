@@ -14,6 +14,8 @@ Luật chọn việc (đợt 1):
   "Bài web mỗi tuần" của khách.
 - Thiết kế: bài trên web thiếu ảnh đại diện → AI vẽ ảnh đại diện (tối đa anh_dd/tuần); sản phẩm chưa có bộ ảnh, nhiều
   lượt hiện Google trước → làm Bộ ảnh sản phẩm (tối đa bo_anh/tuần).
+- Mạng xã hội (đợt 3): chia sẻ bài web mới lên Facebook/Zalo và Google Business, giới thiệu sản phẩm (tối đa mxh/tuần);
+  mỗi đánh giá Google chưa trả lời một phiếu. Không bao giờ tự đăng.
 """
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -30,9 +32,16 @@ from .models import (OPPORTUNITY_KINDS, TEAM_KINDS, Client, ContentItem, ImageJo
 from .web_publish import today_vn
 
 ACTOR = "Trưởng nhóm AI"
-QUOTA = {"anh_dd": 3, "bo_anh": 2, "link": 10}   # mặc định mỗi tuần, anh sửa ở trang Đội AI
-QUOTA_LABELS = {"anh_dd": "Ảnh đại diện cho bài trên web", "bo_anh": "Bộ ảnh sản phẩm", "link": "Link nội bộ chèn vào bài cũ"}
-QUOTA_MAX = {"anh_dd": 10, "bo_anh": 10, "link": 30}
+QUOTA = {"anh_dd": 3, "bo_anh": 2, "link": 10, "mxh": 3}   # mặc định mỗi tuần, anh sửa ở trang Đội AI
+QUOTA_LABELS = {"anh_dd": "Ảnh đại diện cho bài trên web", "bo_anh": "Bộ ảnh sản phẩm", "link": "Link nội bộ chèn vào bài cũ",
+                "mxh": "Bài mạng xã hội (Facebook/Zalo, Google Business)"}
+QUOTA_MAX = {"anh_dd": 10, "bo_anh": 10, "link": 30, "mxh": 14}
+# Vai Mạng xã hội (đợt 3): thứ tự suất trong tuần, hết nguồn này thì lấy nguồn kia. Không bao giờ tự đăng.
+MXH_SLOTS = (("share", "FACEBOOK"), ("product", "FACEBOOK"), ("share", "GOOGLE"))
+MXH_DAYS = (1, 3, 5)          # Thứ 3, Thứ 5, Thứ 7 của tuần kế hoạch
+SHARE_DAYS = 30               # chia sẻ bài web cập nhật trong 30 ngày
+PRODUCT_REPEAT_DAYS = 60      # một sản phẩm không quảng bá lại trong 60 ngày
+REVIEW_DAYS = 14
 # Tự đăng có hẹn giờ (anh Tuấn chốt 14/11/2026): tắt mặc định; giờ chờ và điểm SEO tối thiểu chỉnh ở trang Đội AI.
 AUTO = {"tu_dang": 0, "cho_sua": 24, "cho_moi": 48, "diem_moi": 70}
 AUTO_LABELS = {"cho_sua": "Bài sửa, ảnh đại diện, link nội bộ: tự đăng sau (giờ)",
@@ -297,6 +306,136 @@ def _links(session: Session, user: User, run: Run, n: int, today: date) -> None:
     session.commit()
 
 
+# ---------- Mạng xã hội (đợt 3) ----------
+
+def _social_links(session: Session, c: Client) -> set[str]:
+    return {u.rstrip("/") for u in session.scalars(select(ContentItem.target_url).where(
+        ContentItem.client_id == c.id, ContentItem.channel != "WEB", ContentItem.target_url != ""))}
+
+
+def _share_sources(session: Session, c: Client, today: date) -> list[WebItem]:
+    """Bài trên web mới đăng / mới cập nhật chưa có bài mạng xã hội dẫn về: mới nhất trước."""
+    since = datetime.combine(today - timedelta(days=SHARE_DAYS), datetime.min.time(), tzinfo=timezone.utc)
+    shared = _social_links(session, c)
+    rows = session.scalars(select(WebItem).where(WebItem.client_id == c.id, WebItem.kind == "post",
+                                                 WebItem.link != "", WebItem.modified_at >= since)
+                           .order_by(WebItem.modified_at.desc()))
+    return [w for w in rows if w.link.rstrip("/") not in shared]
+
+
+def _product_sources(session: Session, c: Client, today: date) -> list[WebItem]:
+    """Sản phẩm nên quảng bá: vừa đưa bộ ảnh lên web trước, rồi nhiều lượt hiện Google; bỏ sản phẩm vừa quảng bá."""
+    since = datetime.combine(today - timedelta(days=PRODUCT_REPEAT_DAYS), datetime.min.time(), tzinfo=timezone.utc)
+    recent = set(session.scalars(select(ContentItem.product_ref).where(
+        ContentItem.client_id == c.id, ContentItem.channel != "WEB", ContentItem.product_ref != "",
+        ContentItem.created_at >= since)))
+    with_set = {s.product_ref for s in session.scalars(select(ProductSheet).where(ProductSheet.client_id == c.id))
+                if (s.extra or {}).get("web")}
+    rows = [w for w in session.scalars(select(WebItem).where(WebItem.client_id == c.id, WebItem.kind == "product",
+                                                              WebItem.link != ""))
+            if f"product:{w.wp_id}" not in recent]
+    rows.sort(key=lambda w: (str(w.wp_id) not in with_set, -int((w.gsc or {}).get("impr") or 0), w.id))
+    return rows
+
+
+def _queue_write(item: ContentItem) -> None:
+    from .models import WRITERS
+    if item.ai_status is None and not item.body:
+        item.ai_status, item.ai_changed_at = "QUEUED", datetime.now(timezone.utc)
+        _event(item, ACTOR, f"Giao {WRITERS[item.client.ai_writer]} viết bài {item.channel.title()}")
+
+
+def _share(session: Session, user: User, run: Run, w: WebItem, channel: str, day: date) -> TeamTask | None:
+    from .models import CHANNELS
+    c = run.client
+    summary = " ".join((w.excerpt or (w.seo or {}).get("description", "")).split())[:600]
+    note = f"Bài {CHANNELS[channel]} giới thiệu bài viết trên web, mời khách bấm đọc: {w.link}"
+    if summary:
+        note += f"\nTóm tắt bài web: {summary}"
+    item = ContentItem(client_id=c.id, title=f"Chia sẻ: {w.title}"[:300], channel=channel, planned_date=day,
+                       target_url=w.link, request_note=note + "\nCuối bài ghi đúng link trên, không tự thêm link khác.")
+    session.add(item)
+    _event(item, ACTOR, "Tạo bài chia sẻ bài web", w.link)
+    session.flush()
+    _queue_write(item)
+    impr = int((w.gsc or {}).get("impr") or 0)
+    reason = f"Bài web cập nhật {w.modified_at:%d/%m}, chưa có bài {CHANNELS[channel]} dẫn về." + (
+        f" Đang có {impr} lượt hiện Google 28 ngày." if impr else "")
+    return _task(session, c, run.week, "BAI_MXH", f"content:{item.id}", item.title, reason,
+                 "Thêm lượt đọc bài web từ mạng xã hội; anh duyệt rồi đăng tay (app không tự đăng bài mạng xã hội).", day)
+
+
+def _promote(session: Session, user: User, run: Run, w: WebItem, day: date) -> TeamTask | None:
+    from . import product_post
+    c = run.client
+    try:
+        item = product_post.start(session, user, c.id, w.wp_id, "FACEBOOK", day.isoformat())
+    except BusinessError as e:
+        if e.status == 403:
+            raise
+        session.rollback()
+        run.notes.append(f"Quảng bá {w.title[:60]}: {e.message}")
+        return None
+    _queue_write(item)
+    impr = int((w.gsc or {}).get("impr") or 0)
+    reason = "Sản phẩm vừa có bộ ảnh trên web" if any(
+        (s.extra or {}).get("web") for s in session.scalars(select(ProductSheet).where(
+            ProductSheet.client_id == c.id, ProductSheet.product_ref == str(w.wp_id)))) else "Sản phẩm đang bán trên web"
+    reason += f", {impr} lượt hiện Google 28 ngày." if impr else ", chưa quảng bá trên mạng xã hội 60 ngày qua."
+    return _task(session, c, run.week, "BAI_MXH", f"content:{item.id}", f"Giới thiệu: {w.title}", reason,
+                 "Khách trên Facebook/Zalo bấm xem trang sản phẩm; anh duyệt rồi đăng tay.", day)
+
+
+def _social(session: Session, user: User, run: Run, n: int) -> None:
+    c = run.client
+    if n <= 0:
+        return
+    shares = _share_sources(session, c, run.week)
+    products = _product_sources(session, c, run.week)
+    used = _count(session, c, run.week, "BAI_MXH")
+    for i in range(used, used + n):
+        source, channel = MXH_SLOTS[i % len(MXH_SLOTS)]
+        day = run.week + timedelta(days=MXH_DAYS[i % len(MXH_DAYS)])
+        order = [source, "product" if source == "share" else "share"]
+        t = None
+        for src in order:
+            if src == "share" and shares:
+                t = _share(session, user, run, shares.pop(0), channel, day)
+            elif src == "product" and products:
+                t = _promote(session, user, run, products.pop(0), day)
+            if t:
+                break
+        if t is None:
+            if not shares and not products:
+                run.notes.append("Mạng xã hội: hết bài web mới và sản phẩm cần quảng bá cho tuần này.")
+                break
+            continue
+        run.made.append(t)
+        session.commit()
+
+
+def _reviews(session: Session, run: Run, today: date) -> None:
+    """Đánh giá Google anh dán vào app (máy trên Z2 soạn trả lời): mỗi đánh giá một phiếu để theo dõi tới khi đăng."""
+    from .models import ReviewReply
+    c = run.client
+    since = datetime.combine(today - timedelta(days=REVIEW_DAYS), datetime.min.time(), tzinfo=timezone.utc)
+    have = set(session.scalars(select(TeamTask.ref).where(TeamTask.client_id == c.id, TeamTask.kind == "DANH_GIA")))
+    for r in session.scalars(select(ReviewReply).where(ReviewReply.client_id == c.id,
+                                                       ReviewReply.status != "DA_DANG",
+                                                       ReviewReply.created_at >= since).order_by(ReviewReply.id)):
+        ref = f"review:{r.id}"
+        if ref in have:
+            continue
+        who = r.author or "Khách"
+        t = _task(session, c, run.week, "DANH_GIA", ref, f"Trả lời đánh giá {r.stars} sao của {who}"[:300],
+                  f"Đánh giá Google {r.stars} sao chưa trả lời." + (" Đánh giá thấp: trả lời sớm, mời liên hệ."
+                                                                     if r.stars <= 3 else ""),
+                  "Khách thấy cửa hàng trả lời; anh đọc, sửa rồi chép lên Google và bấm Đã đăng.", today + timedelta(days=2))
+        if t:
+            run.made.append(t)
+    session.commit()
+
+
 # ---------- Chạy ----------
 
 def run_client(session: Session, user: User, client_id: int, today: date | None = None, force: bool = False) -> Run:
@@ -312,6 +451,8 @@ def run_client(session: Session, user: User, client_id: int, today: date | None 
     _featured(session, user, run, q["anh_dd"] - _count(session, c, run.week, "ANH_DD"), today)
     _product_sets(session, user, run, q["bo_anh"] - _count(session, c, run.week, "BO_ANH"), today)
     _links(session, user, run, q["link"], today)
+    _social(session, user, run, q["mxh"] - _count(session, c, run.week, "BAI_MXH"))
+    _reviews(session, run, today)
     audit.log(session, user.id, "team.run", c.id, week=run.week.isoformat(), tasks=[t.id for t in run.made])
     session.commit()
     return run
@@ -384,6 +525,13 @@ def _state(session: Session, t: TeamTask) -> tuple[str, str]:
         if "LOI" in states:
             return "LOI", "Có ảnh trong bộ máy làm lỗi."
         return "GIAO", ""
+    if kind == "review":
+        from .models import ReviewReply
+        r = session.get(ReviewReply, int(rid))
+        if r is None:
+            return "BO", "Đánh giá đã bị xóa."
+        return {"CHO_MAY": ("GIAO", "Máy trên Z2 đang soạn trả lời."), "CHO_DUYET": ("CHO_DUYET", ""),
+                "DA_DANG": ("XONG", ""), "LOI": ("LOI", r.ai_error[:300])}.get(r.status, (t.status, t.note))
     if kind == "links":
         from .models import LinkSuggestion
         ids = (t.data or {}).get("ids") or []
@@ -444,8 +592,9 @@ def save_settings(session: Session, user: User, client_id: int, form: dict) -> C
         raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ đổi cài đặt Đội AI.", status=403)
     c = get_client(session, user, client_id)
     q = {}
+    cur = quota(c)
     for k in QUOTA:
-        raw = str(form.get(k, "")).strip()
+        raw = str(form.get(k, cur[k])).strip()
         if not raw.isdigit() or int(raw) > QUOTA_MAX[k]:
             raise BusinessError("BAD_QUOTA", f"{QUOTA_LABELS[k]}: nhập số từ 0 đến {QUOTA_MAX[k]}.")
         q[k] = int(raw)
@@ -487,7 +636,7 @@ def skip(session: Session, user: User, task_id: int) -> TeamTask:
 def link(t: TeamTask) -> str:
     kind, _, rid = t.ref.partition(":")
     return {"content": f"/bai/{rid}", "media": f"/xuong-anh/{rid}", "sheet": f"/xuong-anh/bo/{rid}",
-            "links": f"/khach-hang/{t.client_id}/lien-ket"}.get(kind, "")
+            "links": f"/khach-hang/{t.client_id}/lien-ket", "review": f"/khach-hang/{t.client_id}/danh-gia"}.get(kind, "")
 
 
 # ---------- Tự đăng có hẹn giờ (đợt 2) ----------

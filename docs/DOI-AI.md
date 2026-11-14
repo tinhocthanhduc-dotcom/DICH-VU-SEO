@@ -51,7 +51,7 @@ Bật ở trang Đội AI (ô "Cho Đội AI tự đăng", chỉ khách nội b�
 | Ảnh đại diện bài | 24 giờ | Ảnh đã ghép xong |
 | Link nội bộ (phiếu tuần) | 24 giờ | |
 | Bài web mới | 48 giờ | Đạt soát chéo **và** điểm SEO ≥ mức tối thiểu (mặc định 70) |
-| Bộ ảnh có thông số, tin gửi khách | Không bao giờ | Luôn chờ anh duyệt tay |
+| Bộ ảnh có thông số, tin gửi khách, bài mạng xã hội, trả lời đánh giá | Không bao giờ | Luôn chờ anh duyệt tay |
 
 Giờ chờ và điểm tối thiểu chỉnh ở trang Đội AI. Tự đăng chạy cùng tin Zalo 8:00 và 16:00 (workflow n8n
 "nhắn việc chờ duyệt" có sẵn): mỗi lần nhắn, app **báo trước** các việc sẽ đến hạn trước lần nhắn sau, kèm link
@@ -62,3 +62,20 @@ anh duyệt tay; bỏ hoãn thì phải báo lại từ đầu. Tự đăng dùn
 ## Giao ban tuần
 Đầu trang Đội AI: tuần trước xong bao nhiêu việc (tự đăng / anh duyệt), soát chéo đạt bao nhiêu, tuần này giao gì.
 Bản này app tự tổng hợp từ số liệu (không dùng AI).
+
+## Đợt 3: vai Mạng xã hội
+Hạn mức "Bài mạng xã hội" (mặc định 3 bài/tuần, chỉnh ở trang Đội AI). Trưởng nhóm xếp vào Thứ 3, Thứ 5, Thứ 7:
+
+1. **Chia sẻ bài web lên Facebook/Zalo**: bài trên web mới đăng hoặc mới cập nhật trong 30 ngày, chưa có bài mạng xã
+   hội nào dẫn về (mới nhất trước). Bài Facebook dùng chung cho Zalo.
+2. **Giới thiệu sản phẩm (Facebook/Zalo)**: dùng luồng Giới thiệu sản phẩm có sẵn (kèm ảnh mẫu Thông số, dẫn link về
+   trang sản phẩm). Ưu tiên sản phẩm vừa đưa bộ ảnh lên web, rồi sản phẩm nhiều lượt hiện Google; một sản phẩm không
+   quảng bá lại trong 60 ngày.
+3. **Chia sẻ bài web lên Google Business**.
+
+Hết nguồn này thì lấy nguồn kia. Bài được giao máy trên Z2 viết (gói có sẵn, không tốn API) rồi chờ anh duyệt, chép
+lên Facebook/Zalo/Google và bấm Đã đăng. **Không bao giờ tự đăng**, kể cả khi bật tự đăng có hẹn giờ.
+
+**Trả lời đánh giá Google**: mỗi đánh giá anh dán vào app (14 ngày gần nhất, chưa đăng trả lời) có một phiếu để theo
+dõi: máy đang soạn → chờ anh duyệt → xong khi anh bấm Đã đăng. Đánh giá 1–3 sao ghi rõ để trả lời sớm. Không tính
+vào hạn mức.
