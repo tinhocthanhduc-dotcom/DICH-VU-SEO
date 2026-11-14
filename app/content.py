@@ -484,7 +484,11 @@ def approve_on_behalf(session: Session, user: User, item_id: int, note: str) -> 
 
 def back_to_draft(session: Session, user: User, item_id: int) -> ContentItem:
     item = get_item(session, user, item_id)
-    _need(item, "TEAM_OK", "CLIENT_REVIEW", "APPROVED", "ON_WEB_DRAFT")
+    if item.status == "PUBLISHED" and item.update_ref and item.channel == "WEB":
+        # bài cập nhật đã thay lên web: sửa lại rồi duyệt lần nữa sẽ thay tiếp (vẫn giữ bản gốc trước lần thay đầu)
+        _owner(user)
+    else:
+        _need(item, "TEAM_OK", "CLIENT_REVIEW", "APPROVED", "ON_WEB_DRAFT")
     item.status = "DRAFT"
     item.review_token = None
     _event(item, user.full_name, "Đưa về nháp để sửa")
@@ -616,9 +620,17 @@ def push_to_web(session: Session, user: User, item_id: int, http=None) -> Conten
                 raise BusinessError("PROTECTED_PAGE", bad)
             if not item.update_backup:  # giữ bản cũ để Hoàn tác (lần đăng lại sau lỗi không ghi đè bản gốc)
                 item.update_backup = {**live, "at": datetime.now(timezone.utc).isoformat()}
-            post = wp.update_live(kind, int(wp_id), item.title, web_html(session, wp, item), item.meta_description,
-                                  featured, meta=meta)
+            elif item.update_backup.get("restored_at"):  # đã hoàn tác rồi thay lại: vẫn giữ bản gốc để hoàn tác lần nữa
+                item.update_backup = {k: v for k, v in item.update_backup.items() if k != "restored_at"}
+            body = web_html(session, wp, item)
+            post = wp.update_live(kind, int(wp_id), item.title, body, item.meta_description, featured, meta=meta)
             post["status"] = "updated"
+            if is_cat:
+                lost = _lost_tags(body, str(post.get("description") or ""))
+                if lost:
+                    _event(item, "Web", "Web lọc mất định dạng mô tả danh mục: " + ", ".join(lost),
+                           "Cần plugin thanhduc-tools từ 1.8.5.4 (giữ tiêu đề phụ, danh sách, ảnh khi app ghi mô tả "
+                           "danh mục). Cập nhật plugin xong: bấm Đưa về nháp để sửa rồi Duyệt và đăng lại.")
         else:
             post = wp.publish_post(item.wp_post_id, item.title, web_html(session, wp, item), item.meta_description,
                                    featured, item.planned_date, meta=meta)
@@ -678,6 +690,16 @@ def undo_update(session: Session, user: User, item_id: int, http=None) -> Conten
     audit.log(session, user.id, "content.undo_update", item.client_id, content_id=item.id)
     session.commit()
     return item
+
+
+def _lost_tags(sent: str, saved: str) -> list[str]:
+    """Thẻ có trong bản gửi lên mà web lưu lại thì mất (web lọc HTML)."""
+    names = {"h2": "tiêu đề phụ", "h3": "tiêu đề phụ", "ul": "danh sách", "li": "danh sách", "img": "ảnh"}
+    out: list[str] = []
+    for tag, label in names.items():
+        if re.search(rf"<{tag}\b", sent, re.I) and not re.search(rf"<{tag}\b", saved, re.I) and label not in out:
+            out.append(label)
+    return out
 
 
 def to_new_post(session: Session, user: User, item_id: int) -> ContentItem:

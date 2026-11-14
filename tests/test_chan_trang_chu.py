@@ -175,3 +175,32 @@ def test_doi_bai_cu_sang_bai_viet_tren_web(db, owner, td):
     with pytest.raises(BusinessError) as e:  # dán link trang chủ: vẫn bị chặn
         content.retarget(db, owner, item.id, HOME)
     assert "trang chủ" in e.value.message
+
+
+def test_danh_muc_bi_loc_html_thi_bao_va_thay_lai_duoc(db, owner, td):
+    import json
+    _home(db, td)
+    item = _bai_7(db, td)
+    item.body = "## Máy in cũ là gì\n\n- Ý một\n- Ý hai\n\nĐoạn."
+    db.commit()
+    item = content.retarget(db, owner, item.id, "https://thanhduc.vn/may-in-cu/", http=_shop([]))
+    saved = {"desc": "<p>Mô tả cũ danh mục.</p>"}
+
+    def handler(req, strip):
+        if req.method == "GET":
+            return httpx.Response(200, json={"id": 258, "name": "Máy in cũ", "link": "https://thanhduc.vn/may-in-cu/",
+                                             "description": saved["desc"]})
+        sent = json.loads(req.content)["description"]
+        saved["desc"] = __import__("re").sub(r"</?(h2|h3|ul|li|img)[^>]*>", "", sent) if strip else sent
+        return httpx.Response(200, json={"id": 258, "link": "https://thanhduc.vn/may-in-cu/", "description": saved["desc"]})
+    web = lambda strip: httpx.Client(transport=httpx.MockTransport(lambda r: handler(r, strip)))  # noqa: E731
+    item = content.approve_and_publish(db, owner, item.id, http=web(True))
+    actions = [e.action for e in item.events]
+    assert any("lọc mất định dạng" in a and "tiêu đề phụ" in a and "danh sách" in a for a in actions)
+    # Web đã cập nhật plugin: đưa về nháp rồi duyệt lại, bản gốc trước lần thay đầu vẫn giữ để hoàn tác
+    item = content.back_to_draft(db, owner, item.id)
+    assert item.status == "DRAFT"
+    item = content.approve_and_publish(db, owner, item.id, http=web(False))
+    assert "<h2" in saved["desc"] and item.update_backup["content"] == "<p>Mô tả cũ danh mục.</p>"
+    db.expire_all()
+    assert not any("lọc mất" in e.action for e in db.get(ContentItem, item.id).events[:2])
