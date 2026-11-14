@@ -198,3 +198,58 @@ def test_n8n_bao_doi_ai(db, owner, td, monkeypatch):
     item = db.query(ContentItem).one()
     content.set_body(db, owner, item.id, pasted=AI)
     assert "Đội AI: 1 việc chờ duyệt: https://app/doi-ai" in n8n_api.summary(db, "https://app")["tin"]
+
+
+def _store(products):
+    import httpx
+
+    def handler(req):
+        if req.url.path == "/wp-json/wc/store/v1/products":
+            return httpx.Response(200, json=products)
+        return httpx.Response(404)
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+CANON = {"id": 7573, "name": "Máy in Canon LBP 8730i", "permalink": "https://thanhduc.vn/may-in-canon-lbp-8730/",
+         "attributes": [], "images": [],
+         "short_description": "<ul><li>Loại máy in: Laser đen trắng</li><li>Khổ giấy tối đa: A3, A4, A5</li></ul>",
+         "description": "<h3>Thông số kỹ thuật</h3><p>Bộ nhớ chuẩn: 768MB.</p><p>Độ phân giải in: 2400 x 600dpi</p>"}
+
+
+def test_lay_thong_so_tu_web_cho_ho_so_trong(db, owner, td):
+    from app import product_sets
+    content.save_connection(db, owner, td.id, "https://thanhduc.vn", "admin", "abcd efgh ijkl")
+    sheet = ProductSheet(client_id=td.id, product_ref="7573", title="Máy in Canon LBP 8730i", rows=[], history=[])
+    db.add(sheet)
+    db.commit()
+    assert product_sets.refill_from_web(db, owner, sheet.id, http=_store([CANON])) == 4
+    db.refresh(sheet)
+    assert [r["label"] for r in sheet.rows] == ["Loại máy in", "Khổ giấy tối đa", "Bộ nhớ chuẩn", "Độ phân giải in"]
+    assert all(r["source"] == "Web" and r["ok"] is False for r in sheet.rows)  # người vẫn phải tick xác nhận
+    assert product_sets.refill_from_web(db, owner, sheet.id, http=_store([CANON])) == 0  # không thêm trùng
+    empty = ProductSheet(client_id=td.id, product_ref="1", title="Máy không thông số", rows=[], history=[])
+    db.add(empty)
+    db.commit()
+    with pytest.raises(BusinessError) as e:
+        product_sets.refill_from_web(db, owner, empty.id, http=_store([]))
+    assert "chưa có thông số" in e.value.message
+
+
+def test_truong_nhom_dien_thong_so_khi_ban_luu_trong(db, owner, td, monkeypatch):
+    content.save_connection(db, owner, td.id, "https://thanhduc.vn", "admin", "abcd efgh ijkl")
+    td.weekly_posts, td.team_quota = 0, {"bo_anh": 1, "anh_dd": 0}
+    db.add(WebItem(client_id=td.id, kind="product", wp_id=7573, title="Máy in Canon LBP 8730i",
+                   featured_image="https://thanhduc.vn/a.jpg", specs=[]))
+    db.commit()
+
+    def fake_create(session, user, client_id, product, http=None):
+        assert product["specs"] == ""  # bản lưu trong app chưa có thông số
+        s = ProductSheet(client_id=client_id, product_ref=product["id"], title=product["name"], rows=[], history=[])
+        session.add(s)
+        session.commit()
+        return s
+    monkeypatch.setattr("app.product_sets.create_set", fake_create)
+    monkeypatch.setattr("app.product_sets.web_specs", lambda *a, **k: [["768MB", "Bộ nhớ"], ["A3", "Khổ giấy"]])
+    t = team.run_client(db, owner, td.id, SAT).made[0]
+    assert "Đã điền 2 dòng thông số từ web" in t.reason
+    assert len(db.query(ProductSheet).one().rows) == 2

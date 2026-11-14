@@ -240,9 +240,20 @@ def _product_sets(session: Session, user: User, run: Run, n: int, today: date) -
             session.rollback()
             run.notes.append(f"Bộ ảnh {w.title[:60]}: {e.message}")
             continue
+        note = ""
+        if not sheet.rows:  # bản đã lấy về chưa có thông số: hỏi lại trang sản phẩm trên web
+            try:
+                product_sets.refill_from_web(session, user, sheet.id)
+            except BusinessError as e:
+                if e.status == 403:
+                    raise
+                session.rollback()
+                note = e.message
+        if sheet.rows:
+            reason += f" Đã điền {len(sheet.rows)} dòng thông số từ web, anh đối chiếu rồi tick Đã xác nhận."
         t = _task(session, c, run.week, "BO_ANH", f"sheet:{sheet.id}", w.title, reason,
                   "Trang sản phẩm đủ ảnh sản phẩm + thông số; anh tick thông số đã xác nhận rồi duyệt.",
-                  today + timedelta(days=DESIGN_DAYS))
+                  today + timedelta(days=DESIGN_DAYS), note=note)
         if t:
             run.made.append(t)
         session.commit()
