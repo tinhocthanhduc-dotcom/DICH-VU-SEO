@@ -37,7 +37,7 @@ QUERIES_KEPT = 30                   # mỗi trang giữ 30 từ khóa Google cho
 DUP_TITLE = web_index.DUP_SCORE     # hai bài viết giống tiêu đề từ mức này coi là trùng chủ đề
 
 # Độ dài (chữ) đạt đủ / đạt một nửa, theo loại.
-LENGTH = {"post": (1000, 600), "page": (500, 250), "product": (300, 120)}
+LENGTH = {"post": (1000, 600), "page": (500, 250), "product": (300, 120), "product_cat": (300, 120)}
 
 _H = re.compile(r"<h([1-6])\b[^>]*>(.*?)</h\1\s*>", re.I | re.S)
 _IMG_TAG = re.compile(r"<img\b[^>]*>", re.I)

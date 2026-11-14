@@ -228,7 +228,7 @@ class WebConnection(Base):
                                                  onupdate=func.now())
 
 
-WEB_KINDS = {"post": "Bài viết", "page": "Trang", "product": "Sản phẩm"}
+WEB_KINDS = {"post": "Bài viết", "page": "Trang", "product": "Sản phẩm", "product_cat": "Danh mục SP"}
 
 
 class WebItem(Base):
@@ -240,7 +240,7 @@ class WebItem(Base):
     __table_args__ = (UniqueConstraint("client_id", "kind", "wp_id", name="web_items_unique"),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), index=True)
-    kind: Mapped[str] = mapped_column(String(10))
+    kind: Mapped[str] = mapped_column(String(20))
     wp_id: Mapped[int] = mapped_column(BigInteger)
     title: Mapped[str] = mapped_column(String(500))
     slug: Mapped[str] = mapped_column(String(300), default="")

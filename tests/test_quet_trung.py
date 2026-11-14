@@ -105,6 +105,11 @@ def _wp(log, posts_page2=False):
                                               "description": '<img src="https://tiema.vn/mo-ta.jpg">',
                                               "images": [{"src": "https://tiema.vn/p1.jpg"}, {"src": "https://tiema.vn/p2.jpg"},
                                                          {"src": "https://tiema.vn/p3.jpg"}]}])
+        if path.endswith("/wp/v2/product_cat"):
+            return httpx.Response(200, json=[
+                {"id": 260, "name": "Máy in A3 cũ", "slug": "may-a3-cu", "link": "https://tiema.vn/may-a3-cu/",
+                 "description": "<h2>Máy in A3 cũ</h2><p>Mô tả.</p>"},
+                {"id": 1, "name": "Chưa phân loại", "slug": "uncategorized", "link": "https://tiema.vn/c/", "description": ""}])
         return httpx.Response(404, json={"message": "không có"})
     return httpx.Client(transport=httpx.MockTransport(handler))
 
@@ -114,7 +119,7 @@ def test_lay_bai_tu_web_kem_anh(db, owner, tiem):
     db.commit()
     log = []
     counts = web_index.sync_client(db, owner, tiem.id, http=_wp(log))
-    assert counts == {"post": 1, "page": 1, "product": 1}
+    assert counts == {"post": 1, "page": 1, "product": 1, "product_cat": 1}
     post = db.query(WebItem).filter_by(kind="post").one()
     assert post.title == "Nạp mực Brother & Canon" and post.featured_image == "https://tiema.vn/dai-dien.jpg"
     assert post.body_images == ["https://tiema.vn/a.jpg", "https://tiema.vn/b.jpg"] and post.excerpt == "Tóm tắt"
@@ -127,6 +132,22 @@ def test_lay_bai_tu_web_kem_anh(db, owner, tiem):
     db.commit()
     web_index.sync_client(db, owner, tiem.id, http=_wp([]))
     assert {w.wp_id for w in db.query(WebItem).filter_by(kind="post")} == {5}
+
+
+def test_bai_moi_trung_mo_ta_danh_muc(db, owner, tiem):
+    tiem.website = "https://tiema.vn"
+    db.commit()
+    web_index.sync_client(db, owner, tiem.id, http=_wp([]))
+    cat = db.query(WebItem).filter_by(kind="product_cat").one()
+    assert cat.link == "https://tiema.vn/may-a3-cu/" and "<h2>" in cat.content
+    for i, t in enumerate(["Sửa máy in tại Bình Tân", "Nạp mực Canon Bình Tân", "Thay trống Brother Bình Tân"]):
+        db.add(WebItem(client_id=tiem.id, kind="post", wp_id=100 + i, title=t, link=f"https://tiema.vn/b{i}"))
+    db.commit()
+    it = content.create_item(db, owner, tiem.id, "Máy in A3 cũ tại Bình Tân")
+    assert it.ai_status is None and "Máy in A3 cũ" in it.dup_note and "Danh mục SP" in it.dup_note
+    # Dán link danh mục để viết bài thay mô tả danh mục: dùng dữ liệu đã lấy, không cần hỏi lại web.
+    it = content.retarget(db, owner, it.id, "https://tiema.vn/may-a3-cu/")
+    assert it.update_ref == "product_cat:260" and "Máy in A3 cũ" in it.update_source
 
 
 def test_trang_bai_tren_web(db, owner, tiem, browser):

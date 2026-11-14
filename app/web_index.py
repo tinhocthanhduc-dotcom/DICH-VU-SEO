@@ -146,8 +146,17 @@ def _from_store(p: dict) -> dict:
             "modified_at": None}
 
 
+def _from_cat(c: dict) -> dict:
+    """Danh mục sản phẩm WooCommerce: phần mô tả danh mục cũng là nội dung Google đọc, dễ trùng với bài viết."""
+    desc = str(c.get("description") or "")
+    return {"kind": "product_cat", "wp_id": int(c["id"]), "title": _text(c.get("name"))[:500] or f"#{c['id']}",
+            "slug": str(c.get("slug", ""))[:300], "link": str(c.get("link", ""))[:1000],
+            "excerpt": _text(desc)[:1000], "featured_image": "", "gallery": [], "body_images": _imgs(desc),
+            "out_links": _hrefs(desc), "content": desc, "seo": _yoast(c), "modified_at": None}
+
+
 def fetch_all(wp: WordPress) -> dict[str, list[dict]]:
-    """Bài viết, trang, sản phẩm đang đăng. Loại nào web không có (vd. không cài WooCommerce) thì bỏ qua."""
+    """Bài viết, trang, sản phẩm, danh mục sản phẩm đang đăng. Loại nào web không có (vd. không cài WooCommerce) thì bỏ qua."""
     out: dict[str, list[dict]] = {}
     common = {"_embed": "wp:featuredmedia", "status": "publish"}
     out["post"] = [_from_wp("post", p) for p in _pages(wp, "wp/v2/posts", common)]
@@ -162,6 +171,11 @@ def fetch_all(wp: WordPress) -> dict[str, list[dict]]:
             out["product"] = [_from_wp("product", p) for p in _pages(wp, "wp/v2/product", common)]
         except BusinessError:
             pass
+    try:  # danh mục có sản phẩm (bỏ "Chưa phân loại")
+        out["product_cat"] = [_from_cat(c) for c in _pages(wp, "wp/v2/product_cat", {"hide_empty": "true"})
+                              if c.get("slug") not in ("uncategorized", "chua-phan-loai")]
+    except BusinessError:
+        pass
     return out
 
 
