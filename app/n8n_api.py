@@ -4,6 +4,7 @@ Chỉ đọc. n8n KHÔNG có quyền duyệt hay đăng bài: tin nhắn chỉ d
 Xác thực bằng khóa riêng SEO_N8N_KEY (khác khóa máy viết), trống thì cổng tắt.
 """
 import hmac
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Header
@@ -14,8 +15,8 @@ from . import dashboard
 from .config import get_settings
 from .db import get_session
 from .errors import BusinessError
-from . import planner
-from .models import ContentItem, User
+from . import planner, team
+from .models import TEAM_ROLES, Client, ContentItem, User
 from .web_publish import today_vn
 
 router = APIRouter(prefix="/n8n", tags=["n8n"])
@@ -94,6 +95,13 @@ def summary(session: Session, base: str, now: datetime | None = None) -> dict:
     late = [m.name for m in t.machines if m.late]
     if late:
         extra.append(f"- Máy {', '.join(late)} trên Z2 không hỏi việc quá {dashboard.WORKER_LATE_MINUTES} phút")
+    team_ids = [c.id for c in session.scalars(select(Client).where(Client.team_on))]
+    team.refresh(session, team_ids)
+    tc = team.counts(session, team_ids, today_vn())
+    if any(tc.values()):
+        parts = [f"{n} {label}" for n, label in ((tc["CHO_DUYET"], "việc chờ duyệt"), (tc["LOI"], "việc lỗi"),
+                                                 (tc["TRE"], "việc trễ hạn")) if n]
+        extra.append(f"- Đội AI: {', '.join(parts)}: {base}/doi-ai")
     if t.reports_due:
         extra.append(f"- {len(t.reports_due)} khách chưa được gửi báo cáo tháng trước")
     if extra:
@@ -117,6 +125,7 @@ def plan(session: Session, base: str) -> dict:
     owner = _owner(session)
     if owner is None:
         return {"so_bai": 0, "co_tin": False, "tin": ""}
+    runs = team.run_all(session, owner, today_vn())  # Đội AI giao việc trước: gợi ý Google được ưu tiên suất sửa bài
     results = planner.plan_all(session, owner, today_vn())
     from .opportunities import scan_all
     found = scan_all(session)  # tìm việc tối ưu từ Search Console, lỗi Google không làm hỏng việc lập lịch
@@ -129,6 +138,15 @@ def plan(session: Session, base: str) -> dict:
         lines += [f"- {i.planned_date:%d/%m} {i.title}: {base}/bai/{i.id}" for i in r.items]
         if r.missing:
             lines.append(f"- Thiếu {r.missing} chủ đề: hết từ khóa Đã chọn, anh vào Từ khóa chọn thêm")
+        blocks.append("\n".join(lines))
+    for r in runs:
+        if not r.made and not r.notes:
+            continue
+        roles = Counter(TEAM_ROLES[t.role] for t in r.made)
+        lines = [f"Đội AI {r.client.code}: giao {len(r.made)} việc"
+                 + (" (" + ", ".join(f"{n} {k}" for k, n in roles.items()) + ")" if roles else "")
+                 + f": {base}/doi-ai?khach={r.client.id}"]
+        lines += [f"- {n}" for n in r.notes]
         blocks.append("\n".join(lines))
     opt = sum(found.values())
     if opt:

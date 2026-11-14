@@ -1,0 +1,82 @@
+"""Trang Đội AI: phiếu Trưởng nhóm giao theo vai, bật/tạm dừng, hạn mức tuần, nút giao việc ngay."""
+from datetime import date
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from sqlalchemy.orm import Session
+
+from .. import clients as client_svc
+from .. import team
+from ..db import get_session
+from ..errors import BusinessError
+from ..models import TEAM_KINDS, TEAM_ROLES, TEAM_STATUSES, User
+from ..web_publish import today_vn
+from . import form_data, render, web_user
+
+router = APIRouter(include_in_schema=False)
+
+LATER = {"MXH": "Đợt 3: bài Facebook/Zalo/Google Business từ bài web mới, trả lời đánh giá.",
+         "VIDEO": "Làm khi có clip thật (Xưởng video)."}
+
+
+def _page(request, session, user, khach: int | None, tuan: str = "", http_status: int = 200, **extra):
+    rows = [c for c in client_svc.list_clients(session, user) if c.status != "ENDED"]
+    client = next((c for c in rows if c.id == khach), None) if khach else None
+    if client is None:
+        client = next((c for c in rows if c.team_on), rows[0] if rows else None)
+    ctx = dict(clients=rows, client=client, ROLES=TEAM_ROLES, KINDS=TEAM_KINDS, STATUSES=TEAM_STATUSES, LATER=LATER,
+               QUOTA_LABELS=team.QUOTA_LABELS, today=today_vn(), late=team.late, link=team.link, **extra)
+    if client is not None:
+        team.refresh(session, [client.id])
+        weeks = team.weeks(session, client.id)
+        try:
+            week = date.fromisoformat(tuan) if tuan else (weeks[0] if weeks else team.plan_week_of(today_vn()))
+        except ValueError:
+            week = weeks[0] if weeks else team.plan_week_of(today_vn())
+        tasks = team.tasks(session, client.id, week)
+        ctx.update(week=week, weeks=weeks, quota=team.quota(client), next_week=team.plan_week_of(today_vn()),
+                   by_role={r: [t for t in tasks if t.role == r] for r in TEAM_ROLES},
+                   count={s: sum(1 for t in tasks if t.status == s) for s in TEAM_STATUSES})
+    return render(request, "team.jinja", user, http_status=http_status, **ctx)
+
+
+@router.get("/doi-ai", response_class=HTMLResponse)
+def team_page(request: Request, khach: int | None = None, tuan: str = "", ok: str = "", loi: str = "",
+              user: User = Depends(web_user), session: Session = Depends(get_session)):
+    return _page(request, session, user, khach, tuan, message=ok, error=loi)
+
+
+@router.post("/doi-ai/{client_id}/{action}")
+async def team_action(request: Request, client_id: int, action: str, user: User = Depends(web_user),
+                      session: Session = Depends(get_session)):
+    form = await form_data(request)
+    try:
+        if action == "bat":
+            team.set_on(session, user, client_id, True)
+            msg = "Đã bật Đội AI. Sáng Thứ 2 Trưởng nhóm tự giao việc, hoặc bấm Giao việc ngay."
+        elif action == "tam-dung":
+            team.set_on(session, user, client_id, False)
+            msg = "Đã tạm dừng Đội AI: Trưởng nhóm không giao việc mới. Việc đang làm vẫn chạy tiếp."
+        elif action == "cai-dat":
+            team.save_settings(session, user, client_id, form)
+            msg = "Đã lưu hạn mức tuần."
+        elif action == "giao-viec":
+            if not user.is_owner:
+                raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ cho Trưởng nhóm giao việc.", status=403)
+            r = team.run_client(session, user, client_id, force=True)
+            msg = f"Trưởng nhóm đã giao {len(r.made)} việc mới cho tuần {r.week:%d/%m}." + (
+                " " + " ".join(r.notes) if r.notes else "")
+        elif action == "bo-phieu":
+            team.skip(session, user, int(form.get("id", "0") or 0))
+            msg = "Đã bỏ phiếu."
+        else:
+            raise BusinessError("NOT_FOUND", "Không có thao tác này.", status=404)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return RedirectResponse(f"/doi-ai?khach={client_id}&loi=" + quote(e.message), status_code=303)
+    week = form.get("tuan", "")
+    return RedirectResponse(f"/doi-ai?khach={client_id}" + (f"&tuan={week}" if week and action == "bo-phieu" else "")
+                            + "&ok=" + quote(msg), status_code=303)
