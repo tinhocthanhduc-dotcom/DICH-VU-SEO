@@ -114,10 +114,11 @@ def overview(session: Session, user: User, client_id: int) -> tuple[Client, str,
     items = list(session.scalars(select(WebItem).where(WebItem.client_id == client.id)
                                  .order_by(WebItem.kind, WebItem.modified_at.desc().nulls_last(), WebItem.id)))
     out = graph(items, host)
+    corpus = web_index.Corpus(session, client.id, web_only=True)  # đọc một lần cho cả trang
     for r in out:
         if r.out == 0 or r.orphan:
-            r.suggest = [m for m in web_index.similar(session, client.id, r.item.title, min_score=0.1, limit=4,
-                                                      web_only=True) if m.link != r.item.link][:3]
+            r.suggest = [m for m in corpus.similar(r.item.title, min_score=0.1, limit=4)
+                         if m.link != r.item.link][:3]
     # Bài viết và trang lên trước sản phẩm; trong mỗi loại, bài thiếu link lên đầu.
     order = {"post": 0, "page": 1, "product": 2}
     out.sort(key=lambda r: (order.get(r.item.kind, 3), not (r.out == 0 and r.orphan), not r.orphan, r.out))

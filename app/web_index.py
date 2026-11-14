@@ -236,41 +236,63 @@ class Match:
         return self.score >= DUP_SCORE
 
 
+class Corpus:
+    """Bộ chữ của bài trên web (và bài trong app) đọc MỘT lần, để so nhiều tiêu đề mà không đọc lại DB mỗi lần
+    (trang Liên kết nội bộ so hàng trăm bài: đọc lại mỗi dòng làm trang chạy quá 100 giây, Cloudflare báo 524)."""
+
+    def __init__(self, session: Session, client_id: int, exclude_item_id: int | None = None, web_only: bool = False):
+        from .models import CONTENT_STATUSES
+        self.rows: list[tuple[set[str], str, str, str]] = []
+        for w in session.scalars(select(WebItem).where(WebItem.client_id == client_id)):
+            self.rows.append((words(w.title + " " + w.slug.replace("-", " ")), f"Trên web · {WEB_KINDS[w.kind]}",
+                              w.title, w.link))
+        if not web_only:
+            q = select(ContentItem).where(ContentItem.client_id == client_id)
+            if exclude_item_id:
+                q = q.where(ContentItem.id != exclude_item_id)
+            for it in session.scalars(q):
+                self.rows.append((words(it.title), f"Trong app · {CONTENT_STATUSES[it.status]}", it.title,
+                                  f"/bai/{it.id}"))
+        self.df: dict[str, int] = {}
+        for ws, *_ in self.rows:
+            for w in ws:
+                self.df[w] = self.df.get(w, 0) + 1
+        self.n = len(self.rows) + 1
+        self.index: dict[str, list[int]] = {}
+        for k, (ws, *_r) in enumerate(self.rows):
+            for w in ws:
+                self.index.setdefault(w, []).append(k)
+        self.total = [sum(self._w(w, 0) for w in ws) for ws, *_r in self.rows]
+
+    def _w(self, w: str, extra: int) -> float:
+        # bình phương: chữ hiếm (hãng, quận) nặng hẳn; `extra` = 1 khi chữ có trong tiêu đề đang so
+        return (math.log((self.n + 1) / (self.df.get(w, 0) + extra + 1)) + 1) ** 2
+
+    def similar(self, title: str, min_score: float = RELATED_SCORE, limit: int = 5) -> list[Match]:
+        """Điểm = trọng số chữ chung / trọng số hợp hai bộ chữ (như cũ), cộng dồn theo chỉ mục chữ cho nhanh."""
+        mine = words(title)
+        if not mine or not self.rows:
+            return []
+        mine_total = sum(self._w(w, 1) for w in mine)
+        shared: dict[int, float] = {}
+        base: dict[int, float] = {}
+        for w in mine:
+            wm, wb = self._w(w, 1), self._w(w, 0)
+            for k in self.index.get(w, ()):
+                shared[k] = shared.get(k, 0.0) + wm
+                base[k] = base.get(k, 0.0) + wb
+        out = []
+        for k in sorted(shared):
+            score = shared[k] / (self.total[k] - base[k] + mine_total)
+            if score >= min_score:
+                _ws, where, t, link = self.rows[k]
+                out.append(Match(round(score, 2), where, t, link))
+        out.sort(key=lambda m: -m.score)
+        return out[:limit]
+
+
 def similar(session: Session, client_id: int, title: str, exclude_item_id: int | None = None,
             min_score: float = RELATED_SCORE, limit: int = 5, web_only: bool = False) -> list[Match]:
-    from .models import CONTENT_STATUSES
-    mine = words(title)
-    if not mine:
+    if not words(title):
         return []
-    corpus: list[tuple[set[str], str, str, str]] = []
-    for w in session.scalars(select(WebItem).where(WebItem.client_id == client_id)):
-        corpus.append((words(w.title + " " + w.slug.replace("-", " ")), f"Trên web · {WEB_KINDS[w.kind]}", w.title,
-                       w.link))
-    if not web_only:
-        q = select(ContentItem).where(ContentItem.client_id == client_id)
-        if exclude_item_id:
-            q = q.where(ContentItem.id != exclude_item_id)
-        for it in session.scalars(q):
-            corpus.append((words(it.title), f"Trong app · {CONTENT_STATUSES[it.status]}", it.title, f"/bai/{it.id}"))
-    if not corpus:
-        return []
-    n = len(corpus) + 1
-    df: dict[str, int] = {}
-    for ws, *_ in corpus:
-        for w in ws:
-            df[w] = df.get(w, 0) + 1
-    for w in mine:
-        df[w] = df.get(w, 0) + 1
-
-    def weight(w):
-        return (math.log((n + 1) / (df.get(w, 0) + 1)) + 1) ** 2  # bình phương: chữ hiếm (hãng, quận) nặng hẳn
-
-    out = []
-    for ws, where, t, link in corpus:
-        if not ws & mine:
-            continue
-        score = sum(weight(w) for w in ws & mine) / sum(weight(w) for w in ws | mine)
-        if score >= min_score:
-            out.append(Match(round(score, 2), where, t, link))
-    out.sort(key=lambda m: -m.score)
-    return out[:limit]
+    return Corpus(session, client_id, exclude_item_id, web_only).similar(title, min_score, limit)

@@ -92,3 +92,21 @@ def test_trang_lien_ket(browser, db, owner, tiem):
     html = browser.get(f"/khach-hang/{tiem.id}/lien-ket?loc=mo-coi").text
     body = html.split("<tbody>")[1]
     assert "Mẹo giữ máy in bền" in body and "Sửa máy in Brother báo lỗi thay mực</a></td>" not in body
+
+
+def test_trang_lien_ket_nhieu_bai_doc_db_mot_lan(db, owner, tiem, monkeypatch):
+    """Web nhiều sản phẩm mồ côi: gợi ý bài liên quan đọc bộ chữ một lần cho cả trang (trước đây mỗi dòng đọc lại
+    toàn bộ bài trên web, trang chạy quá 100 giây, Cloudflare báo 524)."""
+    rows = [("product", f"may-in-{i}", f"Máy in Canon LBP {2900 + i} chính hãng", []) for i in range(300)]
+    _web(db, tiem, SITE + rows)
+    built = []
+    real = web_index.Corpus.__init__
+    monkeypatch.setattr(web_index.Corpus, "__init__", lambda self, *a, **k: (built.append(1), real(self, *a, **k))[1])
+    _client, _host, out = internal_links.overview(db, owner, tiem.id)
+    assert len(built) == 1
+    monkeypatch.setattr(web_index.Corpus, "__init__", real)
+    assert any(x.suggest for x in out)
+    for r in out[:20]:  # cùng kết quả với cách so từng tiêu đề như cũ
+        if r.out == 0 or r.orphan:
+            assert [m.title for m in r.suggest] == [m.title for m in web_index.similar(
+                db, tiem.id, r.item.title, min_score=0.1, limit=4, web_only=True) if m.link != r.item.link][:3]

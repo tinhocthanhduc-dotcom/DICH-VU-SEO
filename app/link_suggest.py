@@ -14,6 +14,7 @@ Link do plugin web tự thêm lúc hiển thị (bài → danh mục/sản phẩ
 import html as html_lib
 import re
 from datetime import datetime, timezone
+from functools import lru_cache
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -34,6 +35,7 @@ _SKIP_TAGS = {"a", "h1", "h2", "h3", "h4", "h5", "h6", "script", "style", "figca
 _TAG = re.compile(r"<\s*(/?)\s*([a-zA-Z0-9]+)")
 
 
+@lru_cache(maxsize=2048)
 def _pattern(anchor: str) -> re.Pattern:
     words = [re.escape(w) for w in anchor.split()]
     return re.compile(r"(?<![\w])" + r"\s+".join(words) + r"(?![\w])", re.I)
@@ -101,6 +103,7 @@ def refresh(session: Session, client: Client) -> int:
     links_to = {w.id: {internal_links.norm(u, host) for u in (w.out_links or []) if internal_links.is_internal(u, host)}
                 for w in items}
     by_id = {w.id: w for w in items}
+    plain = {w.id: " ".join((w.content or "").lower().split()) for w in items}
     have = list(session.scalars(select(LinkSuggestion).where(LinkSuggestion.client_id == client.id)))
     taken = {(s.source_id, s.target_id) for s in have}  # bỏ qua / hoàn tác rồi thì không đề xuất lại
     per_target: dict[int, int] = {}
@@ -132,7 +135,8 @@ def refresh(session: Session, client: Client) -> int:
                     or t_url in links_to[src.id]):
                 continue
             for a in anchors:
-                if find_anchor(src.content, a) is not None:
+                # lọc nhanh bằng chữ thường trước, chỉ dò HTML khi bài có cụm chữ (hàng trăm bài × bài làm chậm trang)
+                if " ".join(a.lower().split()) in plain[src.id] and find_anchor(src.content, a) is not None:
                     session.add(LinkSuggestion(client_id=client.id, source_id=src.id, target_id=t.id, anchor=a,
                                                context=_context(src.content, a)[:500], target_link=t.link))
                     taken.add((src.id, t.id))
