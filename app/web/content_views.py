@@ -124,7 +124,7 @@ async def plan_next_week(request: Request, client_id: int, user: User = Depends(
 
 
 @router.get("/khach-hang/{client_id}/lich", response_class=HTMLResponse)
-def calendar(request: Request, client_id: int, thang: str = "", user: User = Depends(web_user),
+def calendar(request: Request, client_id: int, thang: str = "", loi: str = "", user: User = Depends(web_user),
              session: Session = Depends(get_session)):
     client = client_svc.get_client(session, user, client_id)
     first, planned, unplanned = content_svc.month_items(session, user, client_id, thang)
@@ -139,7 +139,7 @@ def calendar(request: Request, client_id: int, thang: str = "", user: User = Dep
     return render(request, "calendar.jinja", user, client=client, first=first, planned=planned, unplanned=Page(request, unplanned),
                   prev_m=prev_m, next_m=next_m, counts=counts, today=today, steps=steps,
                   warnings=overview.warnings(session, client),
-                  keywords=keyword_svc.choices(session, client.id))
+                  keywords=keyword_svc.choices(session, client.id), error=loi or None)
 
 
 @router.post("/khach-hang/{client_id}/lich/them")
@@ -479,6 +479,25 @@ async def content_plan_update(request: Request, client_id: int, user: User = Dep
         raise BusinessError("NOT_FOUND", "Không thấy bài này trên web.", status=404)
     kid = int(form.get("keyword_id") or 0) or None
     item = content_plan.create_update_from_web(session, user, client, w, kid, str(form.get("reason", ""))[:300])
+    return _back(f"/bai/{item.id}")
+
+
+@router.post("/khach-hang/{client_id}/viet-lai-trang")
+async def rewrite_page_from_url(request: Request, client_id: int, user: User = Depends(web_user),
+                                session: Session = Depends(get_session)):
+    """Dán link trang có sẵn trên web: tạo bài cập nhật trỏ vào trang đó, máy viết lại dựa trên nội dung cũ."""
+    form = await checked_form(request)
+    client = client_svc.get_client(session, user, client_id)
+    back = str(form.get("back", "")) or f"/khach-hang/{client_id}/tren-web"
+    if not back.startswith(f"/khach-hang/{client_id}/"):
+        back = f"/khach-hang/{client_id}/tren-web"
+    try:
+        item = content_plan.create_update_from_url(session, user, client, str(form.get("url", "")))
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        from urllib.parse import quote
+        return _back(f"{back}{'&' if '?' in back else '?'}loi={quote(e.message)}")
     return _back(f"/bai/{item.id}")
 
 
