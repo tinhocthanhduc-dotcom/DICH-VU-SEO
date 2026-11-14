@@ -16,7 +16,7 @@ from . import form_data, render, web_user
 
 router = APIRouter(include_in_schema=False)
 
-LATER = {"MXH": "Đợt 3: bài Facebook/Zalo/Google Business từ bài web mới, trả lời đánh giá.",
+LATER = {"MXH": "Tuần này chưa có bài web mới, sản phẩm cần quảng bá hay đánh giá chờ trả lời.",
          "VIDEO": "Làm khi có clip thật (Xưởng video)."}
 
 
