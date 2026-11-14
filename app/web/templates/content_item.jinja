@@ -16,6 +16,13 @@
     <button class="secondary-btn">Đổi bài cũ</button></form>
 </section>{% endif %}
 {% if item.update_ref %}<p class="card muted">Đây là <b>bài cập nhật</b> cho bài cũ đang có trên web{% set old = item.request_note.rsplit('Bài cũ: ', 1)[-1].strip() %}{% if old.startswith('http') %}: <a href="{{ old }}" target="_blank" rel="noopener">{{ old }}</a>{% endif %}. Duyệt xong app thay nội dung bài cũ, giữ đường dẫn; app lưu bản cũ, bấm Hoàn tác là trả lại (wp-admin cũng còn Bản sửa đổi).</p>{% endif %}
+{% if editable and item.channel == 'WEB' and not update_bad and not (item.purpose == 'CAP_NHAT' and not item.update_ref) %}
+<details class="card" id="thay-trang-co-san"><summary>{{ 'Đổi trang cũ cần thay' if item.update_ref else 'Viết bài này để thay vào một trang có sẵn trên web' }}</summary>
+  <p class="muted">Dán link bài viết hoặc danh mục sản phẩm đang có trên web (vd https://thanhduc.vn/may-a3-cu/). Với danh mục, app chỉ thay phần mô tả, giữ tên và danh sách sản phẩm. Không dùng được cho trang chủ, giỏ hàng, trang dựng kéo thả.</p>
+  <form method="post" action="/bai/{{ item.id }}/doi-bai-cu"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Link trang cũ <input type="url" name="url" placeholder="https://thanhduc.vn/may-a3-cu/" required></label>
+    <button class="secondary-btn">{{ 'Đổi trang cũ' if item.update_ref else 'Thay vào trang này' }}</button></form>
+</details>{% endif %}
 
 {% set dups = matches | selectattr("is_dup") | list %}
 {% if editable and (item.dup_note or dups) and item.ai_status not in ('QUEUED', 'RUNNING') and not item.body %}
