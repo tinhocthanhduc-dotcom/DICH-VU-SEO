@@ -66,7 +66,7 @@ def _page(request, session, user, sheet_id, http_status=200, **extra):
                   can_download=ok, download_note=why, approved=sets.approved_rows(rows), CTAS=sets.CTAS, SOURCES=sets.SOURCES,
                   MAX_ON_IMAGE=sets.MAX_ON_IMAGE, on_image=sets.confirmed(sheet),
                   choose=sets.section(sheet, "04") or sets.suggest_choose(sheet),
-                  choose_suggested=not sets.section(sheet, "04"), toner=sets.section(sheet, "05"),
+                  choose_suggested=not sets.section(sheet, "04"), toner=sets.section(sheet, "05"), toner_hint=sets.toner_name(sheet),
                   MAX_POINTS=sets.MAX_POINTS, MAX_TONER_ROWS=sets.MAX_TONER_ROWS, web=sets.web_state(sheet),
                   head=(sheet.extra or {}).get("head") or {}, codex4=p4 if p4 is not None and p4.ai_task == sets.CHOOSE_TASK else None, **extra)
 
@@ -111,6 +111,10 @@ router.post("/xuong-anh/bo/{sheet_id}/lay-thong-so")(_sheet_step(
                                   "Codex sẽ tự soạn chữ ảnh 04." if n else
                         "Web không có thêm dòng thông số nào mới.")(sets.refill_from_web(s, u, i)),
     "#thong-so"))
+router.post("/xuong-anh/bo/{sheet_id}/muc-tu-web")(_sheet_step(
+    lambda s, u, i, f: "Đã lấy ảnh hộp mực từ web: " + sets.toner_from_web(
+        s, u, i, str(f.get("oem", "")), str(f.get("pick", "")), note=f.get("note"))["name"] + ". Anh xem ảnh 05 rồi duyệt.",
+    "#anh-05"))
 router.post("/xuong-anh/bo/{sheet_id}/codex-04")(_sheet_step(
     lambda s, u, i, f: sets.ask_choose(s, u, i) and "Đã giao Codex trên Z2 soạn chữ ảnh 04, vài phút sau tải lại trang.",
     "#anh-04"))

@@ -247,6 +247,8 @@ def create_set(session: Session, user: User, client_id: int, product: dict, http
         except BusinessError as e:
             _log(sheet, user.full_name, f"Không tải được ảnh sản phẩm: {e.message}")
     _fetch_gallery(session, user, sheet, str(product.get("gallery") or ""), http)
+    session.flush()
+    _auto_toner(session, user, sheet, http)
     current = set_projects(session, sheet)
     if not current or all(p.status == "DONE" or (slot == "04" and not p.layout) for slot, p in current.items()):
         sheet.batch = f"BO-{datetime.now():%y%m%d}-{secrets.token_hex(2)}"
@@ -339,8 +341,130 @@ def refill_from_web(session: Session, user: User, sheet_id: int, http=None) -> i
     if new:
         sheet.rows = (list(sheet.rows or []) + new)[:MAX_ROWS]
         _log(sheet, user.full_name, f"Lấy thêm {len(new)} dòng thông số từ web")
+        _auto_toner(session, user, sheet, http)
+        if section(sheet, "05").get("photo"):
+            _refresh(session, user, sheet, ("05",))
     session.commit()
     return len(new)
+
+# ---------- Ảnh 05: tự lấy hộp mực trên web của khách ----------
+
+_TONER_LABEL = re.compile(r"\bmực\b|cartridge|toner", re.I)
+_TONER_WORDS = re.compile(r"\bmực\b|cartridge|toner|\bdrum\b|\btrống\b", re.I)
+_CODE = re.compile(r"\b[A-Z]{0,4}-?\d{2,5}[A-Z]{0,3}\b", re.I)
+MAX_TONER_CANDS = 6
+NO_TONER_NAME = ("Chưa biết máy dùng mực gì: thêm (hoặc lấy từ web) dòng thông số \"Mực sử dụng\" rồi bấm lại, "
+                 "hoặc gõ tên mực vào ô Tên mực bên dưới rồi bấm lại.")
+
+
+def toner_name(sheet: ProductSheet) -> str:
+    """Tên mực theo thông số: ưu tiên dòng đã tick xác nhận. "Cartridge 333 (12.000 trang / phủ 5%)" → "Cartridge 333"."""
+    rows = [r for r in sheet.rows or [] if _TONER_LABEL.search(r.get("label", "")) and r.get("value")]
+    rows.sort(key=lambda r: not r.get("ok"))
+    if not rows:
+        return ""
+    value = re.sub(r"\(.*?\)", " ", rows[0]["value"]).split(";")[0].split(",")[0]
+    return _clean(value, 80)
+
+
+def toner_codes(name: str) -> list[str]:
+    """Mã nhận diện hộp mực trong tên: 333, 16A, W1112A, 110A… (có ít nhất 2 chữ số)."""
+    out = []
+    for m in _CODE.finditer(name or ""):
+        code = m.group(0).upper().replace("-", "")
+        if code not in out:
+            out.append(code)
+    return out
+
+
+def _has_code(name: str, code: str) -> bool:
+    flat = re.sub(r"[^0-9A-Z]+", " ", name.upper().replace("-", ""))
+    return re.search(rf"(?<![0-9A-Z]){re.escape(code)}(?![0-9A-Z])", flat) is not None
+
+
+def find_toner(session: Session, user: User, sheet: ProductSheet, name: str = "", http=None) -> list[dict]:
+    """Tìm hộp mực đúng mã trên web của khách (WooCommerce): tên phải có chữ mực/cartridge/toner và đúng mã mực."""
+    name = name or toner_name(sheet)
+    codes = toner_codes(name)
+    if not name or not codes:
+        raise BusinessError("NO_TONER_NAME", NO_TONER_NAME)
+    wp = wordpress_for(session, sheet.client_id, http)
+    found: dict[str, dict] = {}
+    for q in [name, *codes[:2]]:
+        for p in wp.products(q, per_page=30):
+            if p["id"] == sheet.product_ref or not p.get("image") or not _TONER_WORDS.search(p["name"]):
+                continue
+            hits = sum(_has_code(p["name"], c) for c in codes)
+            if hits:
+                found.setdefault(p["id"], {"id": p["id"], "name": p["name"][:200], "image": p["image"],
+                                           "url": p.get("url", ""), "hits": hits})
+        if found:
+            break
+    rows = sorted(found.values(), key=lambda c: (-c["hits"], bool(re.search(r"drum|trống", c["name"], re.I)),
+                                                  len(c["name"])))
+    return [{k: v for k, v in c.items() if k != "hits"} for c in rows[:MAX_TONER_CANDS]]
+
+
+def _fill_toner(session: Session, user: User, sheet: ProductSheet, name: str = "", pick: str = "",
+                http=None) -> dict:
+    """Lấy ảnh hộp mực từ trang sản phẩm mực trên web vào hồ sơ ảnh 05 (chưa commit). Trả về sản phẩm đã dùng."""
+    from .studio import save_raw
+    data = section(sheet, "05")
+    name = _clean(name, 80) or data.get("oem") or toner_name(sheet)
+    cands = find_toner(session, user, sheet, name, http)
+    if not cands:
+        raise BusinessError("NO_TONER_WEB", f"Chưa thấy hộp mực \"{name}\" (có ảnh) trên web. Anh kiểm tra web đã có "
+                                            "sản phẩm mực này chưa, hoặc tải ảnh hộp mực từ máy ở dưới.")
+    hit = next((c for c in cands if c["id"] == pick), cands[0])
+    raw = wordpress_for(session, sheet.client_id, http).fetch_image(hit["image"])
+    data["photo"] = save_raw(session, sheet.client_id, user.full_name, raw, "ảnh hộp mực", hit["name"],
+                             reuse=True).file
+    data.setdefault("oem", "")
+    if not data["oem"]:
+        data["oem"] = name
+        check_text(_Probe(sheet), name)
+    data.update(compat="", rows=[], web={"id": hit["id"], "name": hit["name"], "url": hit["url"]}, cands=cands)
+    sheet.extra = {**(sheet.extra or {}), EXTRA_KEY["05"]: data}
+    _log(sheet, user.full_name, f"Lấy ảnh hộp mực từ web: {hit['name']}")
+    return hit
+
+
+def toner_from_web(session: Session, user: User, sheet_id: int, name: str = "", pick: str = "",
+                   http=None, note=None) -> dict:
+    """Nút "Tự lấy hộp mực trên web" ở mục Ảnh 05 (hoặc chọn sản phẩm mực khác trong danh sách tìm được)."""
+    sheet = get_sheet(session, user, sheet_id)
+    if name:
+        data = section(sheet, "05")
+        if _clean(name, 80) != data.get("oem"):
+            check_claims(name)
+            check_text(_Probe(sheet), name)
+            sheet.extra = {**(sheet.extra or {}), EXTRA_KEY["05"]: {**data, "oem": _clean(name, 80)}}
+    if note is not None:
+        note = _clean(note, 140)
+        check_claims(note)
+        if note:
+            check_text(_Probe(sheet), note)
+        sheet.extra = {**(sheet.extra or {}), EXTRA_KEY["05"]: {**section(sheet, "05"), "note": note}}
+    hit = _fill_toner(session, user, sheet, name, pick, http)
+    if not sheet.batch:
+        sheet.batch = f"BO-{datetime.now():%y%m%d}-{secrets.token_hex(2)}"
+    locked = _refresh(session, user, sheet, ("05",))
+    session.commit()
+    if locked:
+        raise BusinessError("LOCKED", "Đã lấy ảnh hộp mực, nhưng ảnh 05 đã duyệt nên chưa ghép lại. Mở phiếu bấm "
+                                      "\"Về đang làm\" rồi bấm lại ở đây để ghép bản mới.")
+    return hit
+
+
+def _auto_toner(session: Session, user: User, sheet: ProductSheet, http=None) -> None:
+    """Làm bộ / lấy thông số xong: chưa có ảnh hộp mực thì thử tự lấy trên web (lỗi thì bỏ qua, nhập tay sau)."""
+    if section(sheet, "05").get("photo") or not toner_codes(toner_name(sheet)):
+        return
+    try:
+        _fill_toner(session, user, sheet, http=http)
+    except BusinessError as e:
+        _log(sheet, user.full_name, f"Chưa tự lấy được ảnh hộp mực: {e.message}")
+
 
 def save_sheet(session: Session, user: User, sheet_id: int, form: dict) -> ProductSheet:
     """Lưu bảng thông số + lời mời + tên file, rồi ghép lại ảnh 03 nếu phiếu còn đang làm.
