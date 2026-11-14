@@ -25,7 +25,7 @@ from .web_publish import WordPress, decrypt
 DUP_SCORE = 0.6       # từ mức này coi là có thể trùng: không tự viết, chờ người xem
 RELATED_SCORE = 0.2   # từ mức này coi là bài liên quan: gửi cho máy viết để tránh lặp ý, dẫn link
 STALE_HOURS = 24      # tạo bài mới mà dữ liệu web cũ hơn chừng này thì tự lấy lại
-MAX_PAGES = 30        # tối đa 30 trang × 100 bài mỗi loại
+MAX_PAGES = 60        # tối đa 60 trang × 50 bài mỗi loại
 
 _TAGS = re.compile(r"<[^>]+>")
 _IMG = re.compile(r"""<img[^>]+?src=["']([^"']+)["']""", re.I)
@@ -86,19 +86,28 @@ def _wordpress(session: Session, client: Client, http=None) -> WordPress:
     return wp
 
 
+PER_PAGE = 50     # web khách thường ở hosting chung: 100 bài kèm nội dung + ảnh một lần dễ làm MySQL quá tải
+PAGE_PAUSE = 0.3  # nghỉ giữa hai trang cho web thở
+
+
 def _pages(wp: WordPress, path: str, params: dict) -> list[dict]:
+    """Đọc hết các trang danh sách. Chỉ dừng êm khi web báo đã quá trang cuối (lỗi 400); web lỗi thật (500, mất kết nối
+    database...) thì báo lỗi luôn, không trả về danh sách thiếu (danh sách thiếu sẽ làm app tưởng bài đã bị xóa)."""
+    import time
     rows: list[dict] = []
     for page in range(1, MAX_PAGES + 1):
+        if page > 1 and PAGE_PAUSE:
+            time.sleep(PAGE_PAUSE)
         try:
-            batch = wp._call("GET", path, params={**params, "per_page": 100, "page": page})
-        except BusinessError:
-            if page == 1:
-                raise
-            break  # quá trang cuối WordPress trả lỗi 400
+            batch = wp._call("GET", path, params={**params, "per_page": PER_PAGE, "page": page})
+        except BusinessError as e:
+            if page > 1 and getattr(e, "web_status", 0) == 400:
+                break  # quá trang cuối WordPress trả lỗi 400
+            raise
         if not isinstance(batch, list):
             raise BusinessError("WEB_ERROR", f"Web không trả về danh sách ({path}).")
         rows += batch
-        if len(batch) < 100:
+        if len(batch) < PER_PAGE:
             break
     return rows
 

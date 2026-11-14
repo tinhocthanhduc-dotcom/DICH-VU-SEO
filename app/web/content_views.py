@@ -10,7 +10,7 @@ from .. import clients as client_svc
 from .. import content as content_svc
 from .. import keywords as keyword_svc
 from .. import inline_images, internal_links, markdown
-from .. import content_plan, link_suggest, opportunities, overview, planner, seo_score, web_index
+from .. import content_plan, link_suggest, opportunities, overview, planner, seo_score, update_guard, web_index
 from ..db import get_session
 from ..errors import BusinessError
 from ..web_publish import today_vn
@@ -191,6 +191,7 @@ def _item_page(request, session, user, item_id, **extra):
                   checks=content_svc.checks(item), draft_score=seo_score.score_draft(item), old_web=_old_web(session, item),
                   review_url=review_url, has_web=has_web,
                   blockers=content_svc.publish_blockers(session, item),
+                  update_bad=update_guard.for_item(session, item) if item.status != "PUBLISHED" else "",
                   publish_when=content_svc.publish_when(item, has_web), today=today_vn(),
                   editable=item.status in content_svc.EDITABLE, worker_seen=content_svc.worker_seen(session, content_svc.writer_of(item)),
                   matches=[] if item.product_ref else web_index.similar(session, item.client_id, item.title,
@@ -236,6 +237,8 @@ router.post("/bai/{item_id}/ve-nhap")(_guard(lambda s, u, i, f: content_svc.back
 router.post("/bai/{item_id}/da-dang")(_guard(lambda s, u, i, f: content_svc.mark_published(s, u, i, f.get("note", ""))))
 router.post("/bai/{item_id}/duyet-dang")(_guard(lambda s, u, i, f: content_svc.approve_and_publish(s, u, i)))
 router.post("/bai/{item_id}/len-web")(_guard(lambda s, u, i, f: content_svc.push_to_web(s, u, i)))
+router.post("/bai/{item_id}/doi-bai-cu")(_guard(lambda s, u, i, f: content_svc.retarget(s, u, i, str(f.get("url", "")))))
+router.post("/bai/{item_id}/thanh-bai-moi")(_guard(lambda s, u, i, f: content_svc.to_new_post(s, u, i)))
 router.post("/bai/{item_id}/hoan-tac")(_guard(lambda s, u, i, f: content_svc.undo_update(s, u, i)))
 
 

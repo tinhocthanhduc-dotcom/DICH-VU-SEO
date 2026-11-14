@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from . import audit, content_plan, opportunities, planner
 from .clients import get_client
 from .content import _event
+from .update_guard import problem
 from .errors import BusinessError
 from .models import (OPPORTUNITY_KINDS, TEAM_KINDS, Client, ContentItem, ImageJob, MediaProject, ProductSheet,
                      SeoOpportunity, TeamTask, User, WebConnection, WebItem)
@@ -152,7 +153,7 @@ def _gsc_update(session: Session, user: User, run: Run) -> None:
         kind, wp_id = o.wp_ref.split(":")
         w = session.scalar(select(WebItem).where(WebItem.client_id == c.id, WebItem.kind == kind,
                                                  WebItem.wp_id == int(wp_id)))
-        if w is None or kind not in content_plan.UPDATABLE:
+        if w is None or w.kind != "post" or problem(w.kind, w.link, w.content):
             continue
         slots = planner._slots(run.week, n, {i.planned_date for i in week_items})
         day = slots[len(slots) // 2]

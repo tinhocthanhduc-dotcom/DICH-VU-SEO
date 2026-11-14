@@ -79,7 +79,7 @@ def explain_web_error(status: int, code: str, msg: str) -> str:
     return text + detail
 
 
-_ENDPOINT = {"post": "posts", "page": "pages"}
+_ENDPOINT = {"post": "posts", "page": "pages", "product_cat": "product_cat"}  # product_cat: danh mục sản phẩm
 
 
 class WordPress:
@@ -107,7 +107,9 @@ class WordPress:
                 code, msg = str(body.get("code", "")), str(body.get("message", ""))
             except (ValueError, AttributeError):
                 msg = r.text[:200]
-            raise BusinessError("WEB_ERROR", explain_web_error(r.status_code, code, msg))
+            err = BusinessError("WEB_ERROR", explain_web_error(r.status_code, code, msg))
+            err.web_status, err.web_code = r.status_code, code  # để nơi gọi phân biệt "hết trang" với web lỗi thật
+            raise err
         try:
             return r.json()
         except ValueError:
@@ -150,6 +152,19 @@ class WordPress:
             return self._call("POST", f"wp/v2/posts/{int(post_id)}", json=payload)
         return self._call("POST", "wp/v2/posts", json=payload)
 
+    def category_by_link(self, url: str) -> dict | None:
+        """Danh mục sản phẩm WooCommerce đúng link (vd https://thanhduc.vn/may-in-cu/), không có thì None."""
+        from urllib.parse import urlparse
+        slug = (urlparse(url).path or "").strip("/").split("/")[-1]
+        if not slug:
+            return None
+        rows = self._call("GET", "wp/v2/product_cat", params={"slug": slug, "context": "edit"})
+        key = url.split("?")[0].rstrip("/").lower()
+        for c in rows if isinstance(rows, list) else []:
+            if str(c.get("link") or "").rstrip("/").lower() == key:
+                return c
+        return None
+
     def post_text(self, kind: str, post_id: int) -> str:
         """Chữ của bài / trang đang có trên web (bỏ thẻ HTML), để máy viết lại bài cập nhật."""
         p = self._call("GET", f"wp/v2/{_ENDPOINT[kind]}/{int(post_id)}", params={"context": "edit"})
@@ -162,6 +177,9 @@ class WordPress:
     def post_raw(self, kind: str, post_id: int) -> dict:
         """Bản gốc của bài / trang đang đăng (chưa qua bộ lọc giao diện), để lưu lại trước khi thay."""
         p = self._call("GET", f"wp/v2/{_ENDPOINT[kind]}/{int(post_id)}", params={"context": "edit"})
+        if kind == "product_cat":  # danh mục sản phẩm: "bài" là phần mô tả danh mục, tên danh mục giữ nguyên
+            return {"title": str(p.get("name") or ""), "content": str(p.get("description") or ""), "excerpt": "",
+                    "featured_media": 0, "link": str(p.get("link") or "")}
 
         def raw(field: str) -> str:
             v = p.get(field)
@@ -169,7 +187,7 @@ class WordPress:
                 return str(v.get("raw") if v.get("raw") is not None else v.get("rendered", ""))
             return str(v or "")
         return {"title": raw("title"), "content": raw("content"), "excerpt": raw("excerpt"),
-                "featured_media": int(p.get("featured_media") or 0)}
+                "featured_media": int(p.get("featured_media") or 0), "link": str(p.get("link") or "")}
 
     @staticmethod
     def seo_meta(description: str, keyword: str = "") -> dict:
@@ -192,6 +210,9 @@ class WordPress:
                     featured_media: int | None = None, meta: dict | None = None) -> dict:
         """Thay nội dung bài / trang đang đăng bằng bản cập nhật đã có người duyệt. Giữ đường dẫn và ngày đăng;
         WordPress tự lưu bản cũ trong Bản sửa đổi (Revisions) nên khôi phục được trong wp-admin."""
+        if kind == "product_cat":  # chỉ thay mô tả danh mục; không đổi tên, đường dẫn, ảnh danh mục
+            return {**self._call("POST", f"wp/v2/product_cat/{int(post_id)}", json={"description": html_body}),
+                    "status": "updated"}
         payload = {"title": title, "content": html_body}
         if meta:
             payload["meta"] = meta
