@@ -461,3 +461,14 @@ p.warn, label.warn { color: #b54708; }
 .diff-del { background: #fef3f2; color: #b42318; text-decoration: line-through; }
 .diff-gap { color: var(--muted); font-style: italic; }
 .small { font-size: 12px; }
+/* Đội AI */
+.team-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; align-items: start; }
+.team-col h3 { margin-top: 0; }
+.team-task { border-top: 1px solid var(--line); padding: 8px 0; }
+.team-task p { margin: 4px 0; }
+.team-late { border-left: 3px solid #d92d20; padding-left: 8px; }
+.team-giao { background: #d1e9ff; color: #194185; }
+.team-cho_duyet { background: #fef0c7; color: #93370d; }
+.team-xong { background: #d1fadf; color: #05603a; }
+.team-loi { background: #fee4e2; color: #912018; }
+.team-bo { background: var(--line); }
