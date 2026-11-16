@@ -1,0 +1,91 @@
+"""Growth OS Đợt 4 (D4-3): chính sách tự đăng có phiên bản + loại nội dung KHÔNG BAO GIỜ tự đăng.
+
+Chính sách (anh Tuấn chốt 14/11/2026, xác nhận 16/11): tắt mặc định; bài sửa / ảnh đại diện / link nội bộ tự đăng sau
+24 giờ chờ duyệt, bài web mới sau 48 giờ khi đạt soát chéo và đủ điểm SEO; Zalo báo trước, có nút Hoãn. Chỉ khách Nội bộ.
+
+Mỗi lần đổi cài đặt là một phiên bản mới (không sửa phiên bản cũ). Phiếu được báo trước theo phiên bản nào thì chỉ tự
+đăng khi phiên bản đó còn đang áp; đổi chính sách sau khi báo thì phải báo lại (SAD 7.3).
+
+Không bao giờ tự đăng (luôn chờ anh duyệt tay), dù chính sách bật:
+- bài / ảnh có giá tiền, có bảo hành, có thông số sản phẩm (bài giới thiệu sản phẩm, ảnh mẫu Thông số, số + đơn vị đo).
+"""
+from __future__ import annotations
+
+import re
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, object_session
+
+from . import audit
+from .models import AutopublishPolicy, Client, ContentItem, User
+
+DEFAULT = {"tu_dang": 0, "cho_sua": 24, "cho_moi": 48, "diem_moi": 70}
+_PRICE = re.compile(r"\d[\d.,]*\s*(đ\b|đồng|vnđ|vnd|nghìn|ngàn|triệu)|(?<![\d.,])\d{2,}\s*k\b|\bgiá\s*(bán|chỉ|từ|:)",
+                    re.I)
+_WARRANTY = re.compile(r"bảo\s*hành", re.I)
+_SPEC = re.compile(r"thông\s*số|\b\d[\d.,]*\s*(trang|tờ|ppm|dpi|mah|gb|mb|inch|watt|kg|mm|ml|gram|g)\b|\bdpi\b|\bppm\b",
+                   re.I)
+
+
+def current(session: Session, client_id: int) -> AutopublishPolicy | None:
+    return session.scalar(select(AutopublishPolicy).where(AutopublishPolicy.client_id == client_id)
+                          .order_by(AutopublishPolicy.version.desc()).limit(1))
+
+
+def values(client: Client) -> dict[str, int]:
+    """Cài đặt đang áp, dạng cũ {tu_dang, cho_sua, cho_moi, diem_moi} + version (0 = chưa từng lưu: mặc định, tắt)."""
+    session = object_session(client)
+    p = current(session, client.id) if session is not None else None
+    if p is None:
+        return {**DEFAULT, "version": 0}
+    return {"tu_dang": int(p.enabled and client.package == "NOI_BO"), "cho_sua": p.wait_edit_h,
+            "cho_moi": p.wait_new_h, "diem_moi": p.min_score, "version": p.version}
+
+
+def save(session: Session, user: User | None, client: Client, enabled: bool, wait_edit_h: int, wait_new_h: int,
+         min_score: int) -> AutopublishPolicy:
+    """Thêm phiên bản mới nếu có gì đổi (không commit). Khách ngoài không bật được tự đăng."""
+    enabled = bool(enabled) and client.package == "NOI_BO"
+    cur = current(session, client.id)
+    if cur is not None and (cur.enabled, cur.wait_edit_h, cur.wait_new_h, cur.min_score) == \
+            (enabled, wait_edit_h, wait_new_h, min_score):
+        return cur
+    p = AutopublishPolicy(client_id=client.id, version=(cur.version if cur else 0) + 1, enabled=enabled,
+                          wait_edit_h=wait_edit_h, wait_new_h=wait_new_h, min_score=min_score,
+                          created_by=user.id if user else None)
+    session.add(p)
+    session.flush()
+    audit.log(session, user.id if user else None, "autopublish.policy", client.id, version=p.version, enabled=enabled,
+              wait_edit_h=wait_edit_h, wait_new_h=wait_new_h, min_score=min_score)
+    return p
+
+
+def text_reason(text: str) -> str:
+    if _PRICE.search(text or ""):
+        return "có giá tiền"
+    if _WARRANTY.search(text or ""):
+        return "có nội dung bảo hành"
+    if _SPEC.search(text or ""):
+        return "có thông số sản phẩm"
+    return ""
+
+
+def never_reason(session: Session, ref: str) -> str:
+    """Trống: được phép tự đăng theo chính sách. Có chữ: lý do phiếu này luôn phải chờ anh duyệt tay."""
+    kind, _, rid = ref.partition(":")
+    if kind == "content":
+        item = session.get(ContentItem, int(rid))
+        if item is None:
+            return "không thấy bài"
+        if item.product_ref or item.specs or item.purpose:
+            return "bài giới thiệu sản phẩm (có thông số / giá)"
+        return text_reason(" ".join([item.title or "", item.meta_description or "", item.body or ""]))
+    if kind == "media":
+        from .models import MediaProject
+        p = session.get(MediaProject, int(rid))
+        if p is None:
+            return "không thấy phiếu ảnh"
+        if p.template == "THONG_SO" or getattr(p, "specs", None):
+            return "ảnh có thông số sản phẩm"
+        return text_reason(" ".join([p.tag or "", p.headline or "", p.subline or ""]))
+    return ""

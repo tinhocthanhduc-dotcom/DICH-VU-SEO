@@ -68,11 +68,10 @@ def quota(client: Client) -> dict[str, int]:
 
 
 def auto(client: Client) -> dict[str, int]:
-    a = dict(AUTO)
-    for k, v in (client.team_quota or {}).items():
-        if k in a and isinstance(v, int):
-            a[k] = v
-    return a
+    """Chính sách tự đăng đang áp (bảng autopublish_policies có phiên bản, Đợt 4): {tu_dang, cho_sua, cho_moi,
+    diem_moi, version}."""
+    from . import autopublish_policy
+    return autopublish_policy.values(client)
 
 
 def plan_week_of(today: date) -> date:
@@ -640,16 +639,19 @@ def save_settings(session: Session, user: User, client_id: int, form: dict) -> C
         if not raw.isdigit() or int(raw) > QUOTA_MAX[k]:
             raise BusinessError("BAD_QUOTA", f"{QUOTA_LABELS[k]}: nhập số từ 0 đến {QUOTA_MAX[k]}.")
         q[k] = int(raw)
-    q["tu_dang"] = 1 if str(form.get("tu_dang", "")) in ("1", "on") else 0
+    a = {"tu_dang": 1 if str(form.get("tu_dang", "")) in ("1", "on") else 0}
     for k, label in AUTO_LABELS.items():
         raw, (lo, hi) = str(form.get(k, AUTO[k])).strip(), AUTO_RANGE[k]
         if not raw.isdigit() or not lo <= int(raw) <= hi:
             raise BusinessError("BAD_QUOTA", f"{label}: nhập số từ {lo} đến {hi}.")
-        q[k] = int(raw)
+        a[k] = int(raw)
     weekly = str(form.get("weekly_posts", "")).strip()
     if not weekly.isdigit() or int(weekly) > 14:
         raise BusinessError("BAD_QUOTA", "Bài web mỗi tuần: nhập số từ 0 đến 14.")
-    c.team_quota, c.weekly_posts = q, int(weekly)
+    c.team_quota = {**{k: v for k, v in (c.team_quota or {}).items() if k not in AUTO}, **q}
+    c.weekly_posts = int(weekly)
+    from . import autopublish_policy
+    autopublish_policy.save(session, user, c, bool(a["tu_dang"]), a["cho_sua"], a["cho_moi"], a["diem_moi"])
     audit.log(session, user.id, "team.settings", c.id, quota=q, weekly_posts=c.weekly_posts)
     session.commit()
     return c
@@ -689,6 +691,9 @@ def wait_hours(session: Session, t: TeamTask, client: Client) -> int | None:
     key = AUTO_KINDS.get(t.kind)
     if key is None or t.hold or t.status != "CHO_DUYET" or t.ready_at is None:
         return None
+    from .autopublish_policy import never_reason
+    if never_reason(session, t.ref):  # giá / bảo hành / thông số: luôn chờ anh duyệt tay
+        return None
     if t.kind in ("BAI_MOI", "BAI_SUA"):
         from .cross_check import passed
         item = session.get(ContentItem, int(t.ref.split(":")[1]))
@@ -706,7 +711,7 @@ def due_at(session: Session, t: TeamTask, client: Client) -> datetime | None:
     return t.ready_at + timedelta(hours=h) if h is not None else None
 
 
-def _publish(session: Session, owner: User, t: TeamTask, hours: int) -> None:
+def _publish(session: Session, owner: User, t: TeamTask, hours: int, version: int = 0) -> None:
     from . import content, link_suggest
     from .studio_auto import approve_publish
     kind, _, rid = t.ref.partition(":")
@@ -723,9 +728,9 @@ def _publish(session: Session, owner: User, t: TeamTask, hours: int) -> None:
         if ids:
             link_suggest.apply(session, owner, t.client_id, ids)
     t.status, t.done_at = "XONG", datetime.now(timezone.utc)
-    t.data = {**(t.data or {}), "auto": True}
-    t.note = f"Đội AI tự đăng sau {hours} giờ chờ duyệt."
-    audit.log(session, owner.id, "team.autopublish", t.client_id, task_id=t.id, ref=t.ref)
+    t.data = {**(t.data or {}), "auto": True, "policy_version": version}
+    t.note = f"Đội AI tự đăng sau {hours} giờ chờ duyệt (chính sách tự đăng phiên bản {version})."
+    audit.log(session, owner.id, "team.autopublish", t.client_id, task_id=t.id, ref=t.ref, policy_version=version)
     session.commit()
 
 
@@ -747,15 +752,19 @@ def autopublish(session: Session, owner: User, now: datetime | None = None) -> A
         return out
     refresh(session, [c.id for c in clients])
     for c in clients:
+        version = auto(c)["version"]
         for t in session.scalars(select(TeamTask).where(TeamTask.client_id == c.id, TeamTask.status == "CHO_DUYET",
                                                         TeamTask.kind.in_(list(AUTO_KINDS)), TeamTask.hold.is_(False))
                                  .order_by(TeamTask.id)).all():
             due = due_at(session, t, c)
             if due is None:
                 continue
+            if t.notified_at and (t.data or {}).get("policy_version") != version:
+                # Chính sách đổi sau khi đã báo trước: báo lại theo phiên bản mới rồi mới được tự đăng.
+                t.notified_at = None
             if due <= now and t.notified_at and t.notified_at <= now - timedelta(hours=NOTICE_MIN_HOURS):
                 try:
-                    _publish(session, owner, t, wait_hours(session, t, c))
+                    _publish(session, owner, t, wait_hours(session, t, c), version)
                     out.published.append(t)
                 except BusinessError as e:
                     session.rollback()
@@ -766,6 +775,7 @@ def autopublish(session: Session, owner: User, now: datetime | None = None) -> A
             elif due <= now + timedelta(hours=NOTICE_HOURS):
                 if t.notified_at is None:
                     t.notified_at = now
+                    t.data = {**(t.data or {}), "policy_version": version}
                 out.upcoming.append((t, max(due, t.notified_at + timedelta(hours=NOTICE_MIN_HOURS))))
     session.commit()
     return out

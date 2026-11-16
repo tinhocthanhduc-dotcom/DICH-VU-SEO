@@ -897,6 +897,22 @@ class BudgetReservation(Base):
     settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class AutopublishPolicy(Base):
+    """Chính sách tự đăng có phiên bản (D4-3). Không sửa dòng cũ: mỗi lần đổi thêm phiên bản mới; phiên bản lớn nhất
+    là đang áp. Lượt tự đăng ghi số phiên bản; đổi chính sách sau khi đã báo trước thì phải báo lại."""
+    __tablename__ = "autopublish_policies"
+    __table_args__ = (UniqueConstraint("client_id", "version", name="autopublish_policies_version"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    version: Mapped[int] = mapped_column(Integer)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    wait_edit_h: Mapped[int] = mapped_column(Integer, default=24)
+    wait_new_h: Mapped[int] = mapped_column(Integer, default=48)
+    min_score: Mapped[int] = mapped_column(Integer, default=70)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class AiPlanFee(Base):
     """Phí gói đăng nhập (ChatGPT / Claude) của một tháng, anh nhập, để phân bổ theo lượt cho từng khách."""
     __tablename__ = "ai_plan_fees"

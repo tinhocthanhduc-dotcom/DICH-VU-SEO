@@ -170,7 +170,7 @@ def test_cai_dat_chi_chu_va_kiem_so(db, owner, td, make_user):
     c = team.save_settings(db, owner, td.id, {"weekly_posts": "3", "anh_dd": "1", "bo_anh": "0", "link": "5",
                                               "tu_dang": "1", "cho_sua": "24", "cho_moi": "48", "diem_moi": "75"})
     assert c.weekly_posts == 3 and team.quota(c) == {"anh_dd": 1, "bo_anh": 0, "link": 5, "mxh": 3}
-    assert team.auto(c) == {"tu_dang": 1, "cho_sua": 24, "cho_moi": 48, "diem_moi": 75}
+    assert team.auto(c) == {"tu_dang": 1, "cho_sua": 24, "cho_moi": 48, "diem_moi": 75, "version": 1}
     ed = make_user("bientap")
     with pytest.raises(BusinessError) as e:
         team.set_on(db, ed, td.id, False)

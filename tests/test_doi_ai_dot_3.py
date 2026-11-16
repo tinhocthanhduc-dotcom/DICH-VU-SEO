@@ -3,6 +3,7 @@ Không bao giờ tự đăng bài mạng xã hội."""
 from datetime import datetime, timedelta, timezone
 
 from app import team
+from app import autopublish_policy
 from app.models import ContentItem, ProductSheet, ReviewReply, TeamTask, WebItem
 from tests.test_doi_ai import MON, SAT, no_network, owner, td  # noqa: F401  (fixture dùng chung)
 
@@ -62,7 +63,8 @@ def test_han_muc_0_thi_khong_giao_mxh(db, owner, td):
 
 def test_bai_mxh_khong_bao_gio_tu_dang(db, owner, td):
     from app import content
-    td.weekly_posts, td.team_quota = 0, {"mxh": 1, "tu_dang": 1}
+    td.weekly_posts, td.team_quota = 0, {"mxh": 1}
+    autopublish_policy.save(db, None, td, True, 24, 48, 70)
     db.commit()
     _web(db, td)
     team.run_client(db, owner, td.id, SAT)

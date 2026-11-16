@@ -52,7 +52,9 @@
       <div class="wide"><h3>Tự đăng có hẹn giờ</h3>
         {% if client.package != 'NOI_BO' %}<p class="muted">Chỉ dành cho khách nội bộ. Khách ngoài luôn phải qua nhóm duyệt và khách duyệt.</p>{% endif %}
         <label><input type="checkbox" name="tu_dang" value="1" {{ 'checked' if auto.tu_dang }} {% if not user.is_owner or client.package != 'NOI_BO' %}disabled{% endif %}>
-          Cho Đội AI tự đăng khi anh chưa duyệt kịp</label></div>
+          Cho Đội AI tự đăng khi anh chưa duyệt kịp</label>
+        <p class="muted">Chính sách tự đăng {% if auto.version %}phiên bản {{ auto.version }}{% else %}mặc định (tắt){% endif %}.
+          Mỗi lần lưu thay đổi là một phiên bản mới. Bài/ảnh có giá, bảo hành hoặc thông số sản phẩm không bao giờ tự đăng.</p></div>
       {% for k, label in AUTO_LABELS.items() %}
       <label>{{ label }}
         <input name="{{ k }}" type="number" value="{{ auto[k] }}" {% if not user.is_owner %}disabled{% endif %}></label>
