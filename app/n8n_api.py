@@ -29,7 +29,11 @@ OLD_HOURS = 24         # bài chờ duyệt quá chừng này giờ thì ghi ch�
 
 
 def n8n_key(authorization: str = Header(default="")) -> None:
-    key = get_settings().n8n_key
+    settings = get_settings()
+    if settings.is_staging:
+        # Bản thử không cho n8n lấy việc, để không có tin Zalo nào gửi đi từ dữ liệu thử.
+        raise BusinessError("STAGING_LOCKED", "Bản thử tắt cổng n8n.", status=404)
+    key = settings.n8n_key
     if not key:
         raise BusinessError("DISABLED", "Chưa bật cổng n8n (thiếu SEO_N8N_KEY).", status=404)
     given = authorization.removeprefix("Bearer ").strip()

@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from . import web
 from .db import get_session
+from .config import get_settings
 from .errors import BusinessError
 
 app = FastAPI(title="Dịch vụ SEO", version="0.1.0", docs_url=None, redoc_url=None)
@@ -52,4 +53,5 @@ async def business_error(request: Request, exc: BusinessError):
 @app.get("/health")
 def health(session: Session = Depends(get_session)):
     session.execute(text("select 1"))
-    return {"ok": True}
+    s = get_settings()
+    return {"ok": True, "commit": s.git_commit, "env": "staging" if s.is_staging else "production"}
