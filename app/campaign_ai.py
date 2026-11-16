@@ -83,12 +83,16 @@ def take(session: Session, may: str, limit: int = 1) -> list[dict]:
     for c in session.scalars(select(Campaign).where(Campaign.ai["status"].astext == "DANG",
                                                     Campaign.ai["changed"].astext < stuck)):
         c.ai = {**c.ai, "status": "CHO"}
-    rows = session.scalars(select(Campaign).where(Campaign.ai["status"].astext == "CHO", Campaign.ai["by"].astext == may)
+    from . import ai_gate
+    rows = session.scalars(select(Campaign).where(Campaign.ai["status"].astext == "CHO", Campaign.ai["by"].astext == may,
+                                                  Campaign.client_id.notin_(ai_gate.blocked_client_ids(session)))
                            .order_by(Campaign.id).limit(limit).with_for_update(skip_locked=True)).all()
     out = []
     for c in rows:
         if c.status in ("KET_THUC", "DA_DANH_GIA"):
             c.ai = {**c.ai, "status": ""}
+            continue
+        if not ai_gate.admit(session, c.client, "KE_HOACH_CD", c.id):
             continue
         c.ai = {**c.ai, "status": "DANG", "changed": _now().isoformat()}
         out.append({"id": c.id, "loai": "KE_HOACH_CD", "ten": f"{c.client.code} · {c.code}", "lenh": prompt(session, c)})

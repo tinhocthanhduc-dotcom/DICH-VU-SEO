@@ -25,6 +25,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from . import ai_gate
 from .errors import BusinessError
 from .models import AiRun, ContentItem, ImageAlt, ImageJob, MediaProject, ReviewReply
 
@@ -33,6 +34,7 @@ log = logging.getLogger(__name__)
 KINDS = {"VIET_BAI": "Viết bài", "SOAT_CHEO": "Soát chéo", "ALT": "Alt ảnh", "VE_ANH": "Vẽ ảnh nền",
          "CHU_ANH": "Soạn chữ ảnh", "TRA_LOI_DANH_GIA": "Trả lời đánh giá", "KE_HOACH_CD": "Soạn kế hoạch chiến dịch"}
 PROMPT_VERSION = "v1"  # lệnh đang viết trong code; đổi lệnh thì tăng để so sánh lượt trước/sau
+SCHEMA_VERSION = "v1"  # mẫu kết quả máy phải trả; đổi mẫu thì tăng
 LEASE_MINUTES = 10  # máy báo sống mỗi phút; quá 10 phút không báo coi như máy chết
 
 ERROR_CLASSES = {
@@ -97,19 +99,25 @@ def taken(session: Session, kind: str, jobs: list[dict], writer: str = "") -> li
             ref = int(job["id"])
             # Lượt trước của cùng việc còn treo (máy chết, nhận lại): ghi là lỗi để không đếm hai lượt chạy song song;
             # claim cũ hết hiệu lực nên kết quả trễ của máy kia sẽ bị từ chối.
-            session.execute(update(AiRun).where(AiRun.kind == kind, AiRun.ref_id == ref, AiRun.status == "RUNNING")
-                            .values(status="FAILED", error="Máy nhận lại việc (lượt trước không trả kết quả)",
-                                    error_class="NHAN_LAI", finished_at=now))
+            gone = session.scalars(update(AiRun).where(AiRun.kind == kind, AiRun.ref_id == ref, AiRun.status == "RUNNING")
+                                   .values(status="FAILED", error="Máy nhận lại việc (lượt trước không trả kết quả)",
+                                           error_class="NHAN_LAI", finished_at=now).returning(AiRun.id)).all()
+            ai_gate.release(session, list(gone))
             before = session.scalar(select(func.count()).select_from(AiRun)
                                     .where(AiRun.kind == kind, AiRun.ref_id == ref)) or 0
             text = json.dumps({k: v for k, v in job.items() if k not in ("id", "ten", "claim")}, ensure_ascii=False,
                               sort_keys=True, default=str)
             token = secrets.token_hex(16)
-            session.add(AiRun(client_id=_client_of(session, kind, ref), kind=kind, ref_id=ref,
-                              writer=(writer or "")[:20], prompt_version=PROMPT_VERSION,
-                              input_hash=hashlib.sha256(text.encode("utf-8")).hexdigest(), input_chars=len(text),
-                              claim_token=token, lease_until=now + timedelta(minutes=LEASE_MINUTES), heartbeat_at=now,
-                              attempt=before + 1))
+            client_id = _client_of(session, kind, ref)
+            input_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+            run = AiRun(client_id=client_id, kind=kind, ref_id=ref, writer=(writer or "")[:20],
+                        prompt_version=PROMPT_VERSION, input_hash=input_hash, input_chars=len(text),
+                        cache_key=cache_key(client_id, kind, "CLI", writer, input_hash),
+                        claim_token=token, lease_until=now + timedelta(minutes=LEASE_MINUTES), heartbeat_at=now,
+                        attempt=before + 1)
+            session.add(run)
+            session.flush()
+            ai_gate.link(session, kind, ref, run.id)
             job["claim"] = token
         session.commit()
     except Exception:  # noqa: BLE001 - nhật ký không được làm hỏng việc chính
@@ -120,14 +128,26 @@ def taken(session: Session, kind: str, jobs: list[dict], writer: str = "") -> li
     return jobs
 
 
+def cache_key(client_id: int | None, kind: str, provider: str, model: str, input_hash: str) -> str:
+    """Khóa cache đầy đủ (SAD 6.5): khách, loại việc, phiên bản lệnh + mẫu kết quả, nhà cung cấp + model, đầu vào.
+
+    Hồ sơ thương hiệu, hồ sơ sản phẩm, dữ liệu sản phẩm đều nằm trong nội dung lệnh nên đổi bất kỳ cái nào là đổi
+    `input_hash`. Hiện chỉ ghi lại (gói CLI không tốn tiền theo lượt); dùng cache khi có máy gọi API."""
+    raw = "|".join([str(client_id or 0), kind, PROMPT_VERSION, SCHEMA_VERSION, provider, model or "", input_hash])
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
 def expire(session: Session, now: datetime | None = None) -> int:
     """Lượt quá hạn giữ chỗ mà máy không báo sống: ghi lỗi MAT_GIU_CHO (không commit). Việc gốc tự về hàng chờ theo
     hạn treo của từng loại việc; kết quả trễ của lượt này sẽ bị từ chối."""
     now = now or datetime.now(timezone.utc)
-    return session.execute(update(AiRun).where(AiRun.status == "RUNNING", AiRun.lease_until.isnot(None),
+    gone = session.scalars(update(AiRun).where(AiRun.status == "RUNNING", AiRun.lease_until.isnot(None),
                                                AiRun.lease_until < now)
                            .values(status="FAILED", error_class="MAT_GIU_CHO", finished_at=now,
-                                   error="Hết hạn giữ chỗ: máy không báo sống")).rowcount
+                                   error="Hết hạn giữ chỗ: máy không báo sống").returning(AiRun.id)).all()
+    ai_gate.release(session, list(gone))
+    ai_gate.sweep(session, now)
+    return len(gone)
 
 
 def _lost(message: str) -> BusinessError:
@@ -179,6 +199,7 @@ def finished(session: Session, kind: str, ref_id: int, ok: bool, output: str = "
         run.ms = int((now - run.created_at).total_seconds() * 1000)
         run.output_chars = len(output or "")
         run.error = (error or "")[:2000]
+        ai_gate.settle(session, run.id, run.cost_vnd or 0)  # máy đã chạy (xong hay lỗi): tính lượt, trả phần giữ dư
         if not ok:
             run.error_class = error_class or classify(error)
             if run.error_class in ALERT:

@@ -57,6 +57,8 @@ class Client(Base):
     contract_end: Mapped[date | None] = mapped_column(Date, nullable=True)
     notes: Mapped[str] = mapped_column(Text, default="")
     ai_writer: Mapped[str] = mapped_column(String(10), default="CODEX")   # máy viết mặc định của khách
+    # Đợt 4 (D4-2): {"mode": NOI_BO_CLI | BYOK | NEN_TANG_API}. Trống: khách Nội bộ dùng gói CLI, khách ngoài phải BYOK.
+    ai_policy: Mapped[dict] = mapped_column(JSONB, default=dict)
     auto_write: Mapped[bool] = mapped_column(Boolean, default=True)      # bài mới tự vào hàng chờ viết
     weekly_posts: Mapped[int] = mapped_column(Integer, default=0)        # tự lập lịch: số bài web mỗi tuần, 0 là tắt
     web_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # lần lấy bài từ web
@@ -848,6 +850,60 @@ class AiRun(Base):
     heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     attempt: Mapped[int] = mapped_column(Integer, default=1)
     error_class: Mapped[str] = mapped_column(String(20), default="")
+    credential_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # khóa BYOK đã dùng (chưa có: CLI)
+    cache_key: Mapped[str] = mapped_column(String(64), default="")
+
+
+AI_POLICIES = {"NOI_BO_CLI": "Gói đăng nhập trên Z2 (chỉ khách Nội bộ)", "BYOK": "Khóa API riêng của khách",
+               "NEN_TANG_API": "API của nền tảng (để sau)"}
+
+
+class Budget(Base):
+    """Ngân sách AI của một khách trong một tháng (period YYYY-MM); MAC_DINH là mức áp cho mọi tháng chưa đặt riêng.
+
+    Trống limit_* là không giới hạn. Giữ chỗ khóa dòng (FOR UPDATE) nên nhiều việc cùng lúc không cùng thấy "còn đủ"."""
+    __tablename__ = "budgets"
+    __table_args__ = (UniqueConstraint("client_id", "period", name="budgets_client_period"),
+                      UniqueConstraint("client_id", "id", name="budgets_client_id_id"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    period: Mapped[str] = mapped_column(String(10))
+    limit_calls: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    limit_vnd: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    used_calls: Mapped[int] = mapped_column(Integer, default=0)
+    reserved_calls: Mapped[int] = mapped_column(Integer, default=0)
+    spent_vnd: Mapped[int] = mapped_column(BigInteger, default=0)
+    reserved_vnd: Mapped[int] = mapped_column(BigInteger, default=0)
+    alert_pct: Mapped[int] = mapped_column(Integer, default=80)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class BudgetReservation(Base):
+    """Giữ chỗ ngân sách cho một việc AI: HELD lúc giao việc → SETTLED (ghi chi phí thật) hoặc RELEASED (trả lại)."""
+    __tablename__ = "budget_reservations"
+    __table_args__ = (ForeignKeyConstraint(["client_id", "budget_id"], ["budgets.client_id", "budgets.id"],
+                                           name="budget_reservations_budget", ondelete="CASCADE"),)
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    client_id: Mapped[int] = mapped_column(Integer)
+    budget_id: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(30))
+    ref_id: Mapped[int] = mapped_column(Integer)
+    ai_run_id: Mapped[int | None] = mapped_column(ForeignKey("ai_runs.id", ondelete="SET NULL"), nullable=True)
+    est_calls: Mapped[int] = mapped_column(Integer, default=1)
+    est_vnd: Mapped[int] = mapped_column(BigInteger, default=0)
+    actual_vnd: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    status: Mapped[str] = mapped_column(String(10), default="HELD")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AiPlanFee(Base):
+    """Phí gói đăng nhập (ChatGPT / Claude) của một tháng, anh nhập, để phân bổ theo lượt cho từng khách."""
+    __tablename__ = "ai_plan_fees"
+    month: Mapped[str] = mapped_column(String(7), primary_key=True)
+    writer: Mapped[str] = mapped_column(String(20), primary_key=True)
+    fee_vnd: Mapped[int] = mapped_column(BigInteger)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
 class OutboxEvent(Base):

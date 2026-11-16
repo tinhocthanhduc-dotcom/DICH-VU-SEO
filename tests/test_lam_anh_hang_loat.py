@@ -39,6 +39,8 @@ def _png() -> str:
 
 
 def test_ai_ve_hang_loat_roi_duyet_va_thay_len_web_ca_lo(db, owner, khach):
+    khach.package = "NOI_BO"  # gói đăng nhập CLI chỉ giao việc của khách Nội bộ (Đợt 4)
+    db.commit()
     web = ManyWeb()
     http = httpx.Client(transport=httpx.MockTransport(web))
     # Bài #7 đang có phiếu ảnh đại diện dở dang: lô bỏ qua để không làm trùng.
@@ -63,6 +65,8 @@ def test_ai_ve_hang_loat_roi_duyet_va_thay_len_web_ca_lo(db, owner, khach):
     db.expire_all()
     made = [db.get(MediaProject, p.id) for p in made]
     assert [studio.stage(p)[0] for p in made] == ["DRAFT", "DRAFT"]
+    khach.package = "SEO_DIA_PHUONG"  # phần duyệt bên dưới thử luồng khách ngoài
+    db.commit()
 
     ids = [p.id for p in made]
     # Chưa duyệt thì thay lên web bị bỏ qua, không lỗi cả lô.
@@ -108,6 +112,8 @@ def test_lam_lai_hang_loat_ghep_thu_ngay_va_gioi_han(db, owner, khach, make_user
 
 
 def test_ve_loi_thi_ve_lai_ca_lo(db, owner, khach):
+    khach.package = "NOI_BO"  # gói đăng nhập CLI chỉ giao việc của khách Nội bộ (Đợt 4)
+    db.commit()
     web = ManyWeb()
     http = httpx.Client(transport=httpx.MockTransport(web))
     _, made, _ = studio.create_batch_from_web(db, owner, khach.id, [("post", "8")], "AI", "MEO", http=http)

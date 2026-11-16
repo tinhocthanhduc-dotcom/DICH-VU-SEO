@@ -331,15 +331,19 @@ def ai_take_jobs(session: Session, may: str = "codex", limit: int = 3) -> list[d
     stuck = datetime.now(timezone.utc) - timedelta(minutes=AI_STUCK_MINUTES)
     session.execute(update(ContentItem).where(ContentItem.ai_status == "RUNNING", ContentItem.ai_changed_at < stuck)
                     .values(ai_status="QUEUED"))
+    from . import ai_gate
     mine = func.coalesce(ContentItem.ai_writer, Client.ai_writer) == writer
+    blocked = ai_gate.blocked_client_ids(session)
     items = session.scalars(select(ContentItem).join(Client, Client.id == ContentItem.client_id)
-                            .where(ContentItem.ai_status == "QUEUED", mine)
+                            .where(ContentItem.ai_status == "QUEUED", mine, ContentItem.client_id.notin_(blocked))
                             .order_by(ContentItem.ai_changed_at, ContentItem.id).limit(limit)
                             .with_for_update(of=ContentItem, skip_locked=True)).all()
     jobs = []
     for item in items:
         if item.status not in EDITABLE:  # bài đã được duyệt/gửi khách trong lúc chờ: bỏ việc
             item.ai_status = None
+            continue
+        if not ai_gate.admit(session, item.client, "VIET_BAI", item.id):  # chính sách / ngân sách: để nằm chờ
             continue
         item.ai_status, item.ai_changed_at = "RUNNING", func.now()
         jobs.append({"id": item.id, "loai": "viet_bai", "ten": f"{item.client.code} · {item.title}",

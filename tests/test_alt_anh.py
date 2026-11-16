@@ -55,7 +55,7 @@ def owner(make_user):
 
 @pytest.fixture
 def khach(db, owner):
-    c = create_client(db, owner, ClientInput(name="Tiệm A", status="ACTIVE", package="SEO_DIA_PHUONG",
+    c = create_client(db, owner, ClientInput(name="Tiệm A", status="ACTIVE", package="NOI_BO",
                                              website="https://tiema.vn"))
     content.save_connection(db, owner, c.id, "https://tiema.vn", "admin", "abcd efgh ijkl")
     c.ai_writer = "CLAUDE"

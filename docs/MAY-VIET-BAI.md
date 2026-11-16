@@ -99,3 +99,15 @@ lỗi code...); loại cần người được báo Zalo qua hộp thư ra (docs
 - Bài vẫn phải có người duyệt; chèn ảnh tự động không đổi bước duyệt.
 - **Thêm bài** ở Lịch nội dung có ô chọn từ khóa (để trống chủ đề thì lấy từ khóa làm chủ đề). Bài đã có thì gắn
   hoặc đổi từ khóa ở mục **Kế hoạch**. Từ khóa đang "Mới" được gắn vào bài thì chuyển sang "Đã chọn".
+
+## Ngân sách AI và chính sách AI (từ Đợt 4)
+
+Trang **Chi phí AI** (chỉ tài khoản Chủ):
+- **Chính sách AI** từng khách. Gói đăng nhập trên Z2 (Codex, Claude) chỉ chạy việc của khách gói **Nội bộ**, vì điều
+  khoản nhà cung cấp không cho dùng gói cá nhân phục vụ khách khác. Khách ngoài cần khóa API riêng (BYOK, sẽ mở sau).
+  Tới lúc đó việc AI của khách ngoài nằm chờ và app nhắn Zalo, không tự chuyển sang gói đăng nhập.
+- **Ngân sách**: trần lượt / trần tiền cho "mọi tháng" hoặc riêng một tháng. Để trống là không giới hạn. Mỗi việc được
+  giữ chỗ trước khi giao cho máy; máy trả kết quả hoặc báo lỗi thì tính lượt; máy chết / việc giao lại thì trả chỗ.
+  Hết ngân sách thì việc nằm chờ, app nhắn Zalo (tới ngưỡng % đặt trước cũng nhắn).
+- **Phí gói tháng** (ChatGPT, Claude): chia cho từng khách theo tỷ lệ lượt chạy, để biết giá vốn dịch vụ.
+  Chưa nhập phí thì trang báo "chưa đủ", không coi chi phí AI là 0đ.

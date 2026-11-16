@@ -92,14 +92,18 @@ def take(session: Session, may: str, limit: int = 2) -> list[dict]:
     for item in session.scalars(select(ContentItem).where(ContentItem.qc["status"].astext == "DANG",
                                                           ContentItem.qc["changed"].astext < stuck)):
         item.qc = {**item.qc, "status": "CHO"}
+    from . import ai_gate
     rows = session.scalars(select(ContentItem).where(ContentItem.qc["status"].astext == "CHO",
-                                                     ContentItem.qc["by"].astext == may)
+                                                     ContentItem.qc["by"].astext == may,
+                                                     ContentItem.client_id.notin_(ai_gate.blocked_client_ids(session)))
                            .order_by(ContentItem.id).limit(limit)
                            .with_for_update(skip_locked=True)).all()
     out = []
     for item in rows:
         if item.status not in EDITABLE or item.ai_status or not item.body:  # đã duyệt hoặc đang viết: bỏ soát
             item.qc = {**item.qc, "status": ""}
+            continue
+        if not ai_gate.admit(session, item.client, "SOAT_CHEO", item.id):
             continue
         item.qc = {**item.qc, "status": "DANG", "changed": _now().isoformat()}
         out.append({"id": item.id, "loai": "SOAT_CHEO", "ten": f"{item.client.code} · {item.title}",

@@ -307,14 +307,19 @@ def take(session: Session, may: str, limit: int = 2, http=None) -> list[dict]:
                            .where(ImageAlt.status == "CAN_SUA", ImageAlt.ai_status.is_(None), Client.status == "ACTIVE")
                            .order_by(func.jsonb_array_length(ImageAlt.used_in) == 0, ImageAlt.wp_media_id.desc())
                            .with_for_update(of=ImageAlt, skip_locked=True).limit(50)).all()
+    from . import ai_gate
+    blocked = ai_gate.blocked_client_ids(session)
     out = []
     for r in rows:
-        if writer_of(r.client) != may:
+        if writer_of(r.client) != may or r.client_id in blocked:
             continue
         try:
             pic = _ai_picture(session, r, http)
         except BusinessError as e:
             _give_up(r, e.message)
+            continue
+        if not ai_gate.admit(session, r.client, "ALT", r.id):
+            blocked.add(r.client_id)
             continue
         name = f"alt-{r.id}.jpg"
         out.append({"id": r.id, "loai": "ALT", "ten": f"{r.client.code} · Alt ảnh · {r.file_name}",

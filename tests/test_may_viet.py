@@ -21,7 +21,7 @@ def owner(make_user):
 
 @pytest.fixture
 def item(db, owner):
-    c = create_client(db, owner, ClientInput(name="Tiệm A", status="ACTIVE", package="SEO_DIA_PHUONG", auto_write="0"))
+    c = create_client(db, owner, ClientInput(name="Tiệm A", status="ACTIVE", package="NOI_BO", auto_write="0"))
     return content.create_item(db, owner, c.id, "Nạp mực Bình Tân")
 
 
@@ -138,7 +138,7 @@ def test_khong_con_tu_chep_sang_chatgpt(db, owner, item, browser):
 
 
 def test_bai_moi_tu_vao_hang_cho_theo_may_cua_khach(api, db, owner):
-    c = create_client(db, owner, ClientInput(name="Tiệm B", status="ACTIVE", package="SEO_DIA_PHUONG",
+    c = create_client(db, owner, ClientInput(name="Tiệm B", status="ACTIVE", package="NOI_BO",
                                              ai_writer="CLAUDE"))
     it = content.create_item(db, owner, c.id, "Sửa máy in quận 6")
     assert it.ai_status == "QUEUED" and content.writer_of(it) == "CLAUDE"
@@ -173,7 +173,7 @@ def test_ten_may_sai(api):
 
 def test_form_khach_chon_may_viet(db, owner, browser):
     browser.login("tuan")
-    r = browser.submit("/khach-hang/moi", {"name": "Tiệm C", "status": "ACTIVE", "package": "SEO_DIA_PHUONG",
+    r = browser.submit("/khach-hang/moi", {"name": "Tiệm C", "status": "ACTIVE", "package": "NOI_BO",
                                            "ai_writer": "CLAUDE", "auto_write": "0"}, page="/khach-hang/moi")
     assert r.status_code == 303
     from app.models import Client
