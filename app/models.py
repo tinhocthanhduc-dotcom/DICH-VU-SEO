@@ -1,8 +1,8 @@
 """Cấu trúc bảng. Mọi dữ liệu nghiệp vụ gắn với một khách hàng (client_id) để nhiều khách dùng chung một app."""
 from datetime import date, datetime
 
-from sqlalchemy import (BigInteger, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint,
-                        func)
+from sqlalchemy import (BigInteger, Boolean, Date, DateTime, Float, ForeignKey, ForeignKeyConstraint, Integer, String, Text,
+                        UniqueConstraint, func)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -237,7 +237,8 @@ class WebItem(Base):
     Dùng để quét trùng trước khi viết, gợi ý dẫn link nội bộ, và cho Xưởng ảnh lấy ảnh có sẵn để sửa.
     """
     __tablename__ = "web_items"
-    __table_args__ = (UniqueConstraint("client_id", "kind", "wp_id", name="web_items_unique"),)
+    __table_args__ = (UniqueConstraint("client_id", "kind", "wp_id", name="web_items_unique"),
+                      UniqueConstraint("client_id", "id", name="web_items_client_id_id"))
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), index=True)
     kind: Mapped[str] = mapped_column(String(20))
@@ -685,3 +686,69 @@ class TeamTask(Base):
                                                  onupdate=func.now())
 
     client: Mapped[Client] = relationship()
+
+
+# Growth OS Đợt 2: sản phẩm. Nguồn ERP (app quản lý, chỉ đọc) hoặc TAY (nhập tay khi ERP chưa nối, ghi rõ là pilot).
+PRODUCT_SOURCES = {"ERP": "App quản lý", "TAY": "Nhập tay (pilot, chưa nối app quản lý)"}
+MARGIN_BANDS = {"CAO": "Cao", "VUA": "Vừa", "THAP": "Thấp", "AM": "Âm"}
+FACT_KINDS = {"DA_KIEM": "Đã kiểm", "GIA_DINH": "Giả định", "CHUA_KIEM": "Chưa kiểm"}
+BRIEF_STATUSES = {"NHAP": "Nháp, chờ xác nhận", "DA_KIEM": "Đã xác nhận"}
+
+
+class Product(Base):
+    """Sản phẩm của khách. KHÔNG lưu giá vốn: chỉ nhóm biên do app quản lý tự tính."""
+    __tablename__ = "products"
+    __table_args__ = (
+        UniqueConstraint("client_id", "source", "ext_code", name="products_code_unique"),
+        UniqueConstraint("client_id", "id", name="products_client_id_id"),
+        ForeignKeyConstraint(["client_id", "web_item_id"], ["web_items.client_id", "web_items.id"],
+                             name="products_web_item_same_client", ondelete="SET NULL (web_item_id)"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), index=True)
+    source: Mapped[str] = mapped_column(String(5))                       # PRODUCT_SOURCES
+    ext_code: Mapped[str] = mapped_column(String(40))                    # mã hàng, vd. TD-0045
+    name: Mapped[str] = mapped_column(String(300))
+    brand: Mapped[str] = mapped_column(String(60), default="")
+    model: Mapped[str] = mapped_column(String(120), default="")
+    group_name: Mapped[str] = mapped_column(String(120), default="")
+    unit: Mapped[str] = mapped_column(String(30), default="")
+    sale_price: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    price_includes_vat: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    stock_available: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    margin_band: Mapped[str | None] = mapped_column(String(5), nullable=True)  # MARGIN_BANDS
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    web_item_id: Mapped[int | None] = mapped_column(Integer, nullable=True)   # trang sản phẩm trên web đã ghép
+    data_version: Mapped[int] = mapped_column(Integer, default=1)            # tăng mỗi lần giá/tồn/tên đổi
+    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    data: Mapped[dict] = mapped_column(JSONB, default=dict)
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+    client: Mapped[Client] = relationship()
+    web_item: Mapped["WebItem | None"] = relationship(
+        primaryjoin="and_(Product.web_item_id == WebItem.id, Product.client_id == WebItem.client_id)",
+        foreign_keys="[Product.web_item_id]", viewonly=True)
+
+
+class ProductBrief(Base):
+    """Hồ sơ marketing của sản phẩm. Mỗi lần lưu là một phiên bản mới; bài nhắc thông số chỉ dùng dòng Đã kiểm."""
+    __tablename__ = "product_briefs"
+    __table_args__ = (
+        UniqueConstraint("product_id", "version", name="product_briefs_version_unique"),
+        ForeignKeyConstraint(["client_id", "product_id"], ["products.client_id", "products.id"],
+                             name="product_briefs_same_client", ondelete="CASCADE"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    product_id: Mapped[int] = mapped_column(Integer)
+    version: Mapped[int] = mapped_column(Integer)
+    facts: Mapped[list] = mapped_column(JSONB, default=list)        # [{text, kind (FACT_KINDS), source}]
+    audience: Mapped[str] = mapped_column(Text, default="")
+    messages: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(10), default="NHAP")  # BRIEF_STATUSES
+    made_by: Mapped[str] = mapped_column(String(120), default="")
+    checked_by: Mapped[str] = mapped_column(String(120), default="")
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

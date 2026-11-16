@@ -1,0 +1,21 @@
+{# Trường sản phẩm dùng chung cho form thêm và form sửa. f = dict giá trị; lock = sản phẩm từ ERP #}
+<label>Mã hàng * <input name="ext_code" value="{{ f.ext_code or '' }}" placeholder="TD-0045" required {% if lock %}readonly class="lock"{% endif %}></label>
+<label>Tên sản phẩm * <input name="name" value="{{ f.name or '' }}" required {% if lock %}readonly class="lock"{% endif %}></label>
+<label>Hãng <input name="brand" value="{{ f.brand or '' }}" placeholder="HP, Canon…"></label>
+<label>Model <input name="model" value="{{ f.model or '' }}" placeholder="136X / W1360X"><span class="muted">Dùng để tìm trang sản phẩm trên web.</span></label>
+<label>Nhóm hàng <input name="group_name" value="{{ f.group_name or '' }}" {% if lock %}readonly class="lock"{% endif %}></label>
+<label>Đơn vị <input name="unit" value="{{ f.unit or '' }}" placeholder="hộp, cái" {% if lock %}readonly class="lock"{% endif %}></label>
+<label>Giá bán (đồng) <input name="sale_price" inputmode="numeric" value="{{ f.sale_price if f.sale_price is not none else '' }}" {% if lock %}readonly class="lock"{% endif %}></label>
+<label>Giá đã gồm VAT?
+  <select name="price_includes_vat" {% if lock %}disabled{% endif %}>
+    <option value="" {% if f.price_includes_vat is none %}selected{% endif %}>Chưa rõ</option>
+    <option value="co" {% if f.price_includes_vat == true %}selected{% endif %}>Đã gồm VAT</option>
+    <option value="khong" {% if f.price_includes_vat == false %}selected{% endif %}>Chưa gồm VAT</option>
+  </select></label>
+<label>Tồn khả dụng <input name="stock_available" inputmode="numeric" value="{{ f.stock_available if f.stock_available is not none else '' }}" {% if lock %}readonly class="lock"{% endif %}></label>
+<label>Nhóm biên
+  <select name="margin_band" {% if lock %}disabled{% endif %}>
+    <option value="">Chưa rõ</option>
+    {% for k, v in MARGIN_BANDS.items() %}<option value="{{ k }}" {% if f.margin_band == k %}selected{% endif %}>{{ v }}</option>{% endfor %}
+  </select><span class="muted">Không nhập giá vốn. Chỉ ghi nhóm: Cao / Vừa / Thấp / Âm.</span></label>
+<label class="check"><input type="hidden" name="active" value="0"><input type="checkbox" name="active" value="1" {% if f.active is not defined or f.active in (true, '1', 'on') %}checked{% endif %} {% if lock %}disabled{% endif %}> Đang bán</label>
