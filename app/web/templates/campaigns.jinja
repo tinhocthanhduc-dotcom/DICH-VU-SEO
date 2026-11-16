@@ -1,0 +1,26 @@
+{% extends "base.jinja" %}
+{% block title %}Chiến dịch · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'campaigns' %}{% include "_client_tabs.jinja" %}
+<div class="head"><h1>Chiến dịch</h1></div>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<p class="muted">Mỗi chiến dịch có <b>mã chiến dịch</b> (nhân viên ghi vào báo giá/đơn) và <b>mã giới thiệu</b> ngắn (khách đọc khi gọi/nhắn). Kế hoạch do Chủ duyệt; tạm dừng không hủy việc nào.</p>
+<div class="card table-wrap"><table>
+  <thead><tr><th>Mã · Tên</th><th>Thời gian</th><th>Mục tiêu</th><th>Trạng thái</th></tr></thead>
+  <tbody>
+  {% for c in rows %}
+  <tr><td><a href="/chien-dich/{{ c.id }}"><b>{{ c.code }}</b></a><br>{{ c.name }}{% if c.ref_code %} · mã giới thiệu <b>{{ c.ref_code }}</b>{% endif %}</td>
+    <td>{{ c.start_date.strftime('%d/%m/%Y') }} – {{ c.end_date.strftime('%d/%m/%Y') }}</td>
+    <td>{{ CAMPAIGN_GOALS[c.goal] }}</td>
+    <td><span class="tag {{ 'tag-active' if c.status == 'DANG_CHAY' and not c.paused else 'tag-paused' }}">{{ 'Tạm dừng' if c.paused else CAMPAIGN_STATUSES[c.status] }}</span></td></tr>
+  {% else %}<tr><td colspan="4" class="muted">Chưa có chiến dịch.</td></tr>{% endfor %}
+  </tbody>
+</table></div>
+<form method="post" action="/khach-hang/{{ client.id }}/chien-dich/them" class="card grid">
+  <h2 class="wide">Tạo chiến dịch</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% set f = form or {} %}{% set picked = [] %}{% include "_campaign_fields.jinja" %}
+  <div class="wide actions"><button>Tạo chiến dịch</button></div>
+</form>
+{% endblock %}

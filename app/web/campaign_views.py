@@ -1,0 +1,107 @@
+"""Growth OS Đợt 3: màn Chiến dịch (danh sách, chi tiết, kế hoạch, link theo dõi) + link ngắn công khai /r/<mã>."""
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from sqlalchemy.orm import Session
+
+from .. import campaigns as svc
+from .. import clients as client_svc
+from .. import products as product_svc
+from ..db import get_session
+from ..errors import BusinessError
+from ..models import CAMPAIGN_GOALS, CAMPAIGN_STATUSES, LINK_CHANNELS, PLAN_STATUSES, User
+from . import checked_form, render, web_user
+
+router = APIRouter(include_in_schema=False)
+CTX = dict(CAMPAIGN_GOALS=CAMPAIGN_GOALS, CAMPAIGN_STATUSES=CAMPAIGN_STATUSES, PLAN_STATUSES=PLAN_STATUSES,
+           LINK_CHANNELS=LINK_CHANNELS, PLAN_CHANNELS=svc.PLAN_CHANNELS)
+
+
+def _list(request, session, user, client_id, **extra):
+    client = client_svc.get_client(session, user, client_id)
+    return render(request, "campaigns.jinja", user, client=client, rows=svc.list_campaigns(session, user, client.id),
+                  products=product_svc.list_products(session, user, client.id), **CTX, **extra)
+
+
+def _detail(request, session, user, campaign_id, **extra):
+    c = svc.get_campaign(session, user, campaign_id)
+    plan = svc.latest_plan(session, c)
+    base = str(request.base_url).rstrip("/")
+    return render(request, "campaign.jinja", user, client=c.client, c=c, plan=plan, plans=svc.plans(session, c),
+                  schedule=svc.schedule_text(plan), problems=svc.plan_problems(session, c, plan),
+                  chosen=svc.products_of(session, c), products=product_svc.list_products(session, user, c.client_id),
+                  links=svc.links(session, c), full_url=svc.full_url, short_base=f"{base}/r/",
+                  site=svc.web_host(session, c.client), **CTX, **extra)
+
+
+async def _form(request):
+    form = await checked_form(request)
+    return {k: v for k, v in form.items() if isinstance(v, str)}, form.getlist
+
+
+@router.get("/khach-hang/{client_id}/chien-dich", response_class=HTMLResponse)
+def campaign_list(request: Request, client_id: int, ok: str = "", user: User = Depends(web_user),
+                  session: Session = Depends(get_session)):
+    return _list(request, session, user, client_id, message=ok)
+
+
+@router.post("/khach-hang/{client_id}/chien-dich/them")
+async def campaign_add(request: Request, client_id: int, user: User = Depends(web_user),
+                       session: Session = Depends(get_session)):
+    form, getlist = await _form(request)
+    try:
+        c = svc.create(session, user, client_id, form, getlist)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _list(request, session, user, client_id, error=e.message, form=form, http_status=400)
+    return RedirectResponse(f"/chien-dich/{c.id}?ok=" + quote(f"Đã tạo chiến dịch {c.code}. Soạn kế hoạch bên dưới."),
+                            status_code=303)
+
+
+@router.get("/chien-dich/{campaign_id}", response_class=HTMLResponse)
+def campaign_detail(request: Request, campaign_id: int, ok: str = "", user: User = Depends(web_user),
+                    session: Session = Depends(get_session)):
+    return _detail(request, session, user, campaign_id, message=ok)
+
+
+@router.post("/chien-dich/{campaign_id}/{action}")
+async def campaign_action(request: Request, campaign_id: int, action: str, user: User = Depends(web_user),
+                          session: Session = Depends(get_session)):
+    svc.get_campaign(session, user, campaign_id)
+    form, getlist = await _form(request)
+    try:
+        if action == "sua":
+            svc.update_info(session, user, campaign_id, form, getlist)
+            msg = "Đã lưu chiến dịch."
+        elif action == "ke-hoach":
+            p = svc.save_plan(session, user, campaign_id, form)
+            msg = f"Đã lưu kế hoạch phiên bản {p.version}. Chủ duyệt thì chiến dịch bắt đầu chạy."
+        elif action == "duyet":
+            p = svc.approve_plan(session, user, campaign_id)
+            msg = f"Đã duyệt kế hoạch phiên bản {p.version}. Chiến dịch đang chạy."
+        elif action in ("tam-dung", "tiep-tuc"):
+            svc.set_paused(session, user, campaign_id, action == "tam-dung")
+            msg = "Đã tạm dừng: phiếu giữ nguyên, máy không nhận việc mới." if action == "tam-dung" else "Đã chạy tiếp."
+        elif action == "ket-thuc":
+            svc.close(session, user, campaign_id)
+            msg = "Đã kết thúc chiến dịch. Link ngắn đã phát ra vẫn chạy."
+        elif action == "link":
+            svc.create_link(session, user, campaign_id, form.get("channel", ""), form.get("target_url", ""),
+                            form.get("label", ""), form.get("content_code", ""))
+            msg = "Đã tạo link. Chép link ngắn để đăng lên kênh đã chọn."
+        else:
+            raise BusinessError("NOT_FOUND", "Không có thao tác này.", status=404)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _detail(request, session, user, campaign_id, error=e.message, form=form, http_status=400)
+    return RedirectResponse(f"/chien-dich/{campaign_id}?ok=" + quote(msg), status_code=303)
+
+
+@router.get("/r/{slug}")
+def short_link(slug: str, session: Session = Depends(get_session)):
+    return RedirectResponse(svc.follow(session, slug), status_code=302)
