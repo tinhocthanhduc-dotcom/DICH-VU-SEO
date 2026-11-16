@@ -999,7 +999,8 @@ class Publication(Base):
 
 
 ORDER_KINDS = {"BAO_GIA": "Báo giá", "DON": "Đơn hàng"}
-ORDER_STATUSES = {"XAC_NHAN": "Đã xác nhận", "HUY": "Đã hủy", "HOAN": "Có hoàn hàng"}
+ORDER_STATUSES = {"XAC_NHAN": "Đã xác nhận", "HUY": "Đã hủy", "HOAN": "Có hoàn hàng", "CHUA_CHOT": "Chưa chốt (không tính)"}
+COUNTED_STATUSES = ("XAC_NHAN", "HOAN")
 ATTRIBUTION_LEVELS = {"A_TRUC_TIEP": "A · Liên kết trực tiếp", "B_QUY_TAC": "B · Theo quy tắc",
                       "C_KENH": "C · Chỉ biết kênh", "D_CHUA_RO": "D · Chưa rõ nguồn"}
 
@@ -1025,6 +1026,7 @@ class ErpOrder(Base):
     replaces_quote: Mapped[str] = mapped_column(String(40), default="")
     lines: Mapped[list] = mapped_column(JSONB, default=list)
     source_system: Mapped[str] = mapped_column(String(8), default="TAY")
+    erp_key: Mapped[str] = mapped_column(String(30), default="")   # "DON:123" / "BAO_GIA:45" khi đọc từ ERP
     by: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -1048,3 +1050,11 @@ class Attribution(Base):
 
     order: Mapped[ErpOrder] = relationship(back_populates="attribution")
     campaign: Mapped["Campaign | None"] = relationship(viewonly=True)
+
+
+class SyncState(Base):
+    """Mốc đồng bộ với hệ khác (vd. "erp:orders" → {"since": iso}). Không chứa khóa hay mật khẩu."""
+    __tablename__ = "sync_state"
+    key: Mapped[str] = mapped_column(String(60), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSONB, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

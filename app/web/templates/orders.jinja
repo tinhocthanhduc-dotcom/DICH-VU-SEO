@@ -8,6 +8,13 @@
 <p class="muted">Tới khi app quản lý (ERP) gửi sang tự động, ghi tay hoặc dán CSV ở đây. <b>Không ghi giá vốn, không ghi SĐT/tên khách</b>
   (ô "khách" chỉ được băm để biết khách mua lại). Mỗi đơn quy về một mức: A có mã chiến dịch trên đơn hoặc khách hỏi tự đọc mã;
   B khách hỏi được nhân viên gắn chiến dịch; C chỉ biết kênh (không gán chiến dịch); D chưa rõ.</p>
+<div class="card">
+  {% if erp_on %}<p><b>Đã nối app quản lý</b> (chỉ đọc, tự đồng bộ mỗi giờ qua n8n).
+    {% if erp_last.at %}Lần đọc gần nhất: {{ erp_last.summary }}{% endif %}</p>
+    {% if user.is_owner %}<form method="post" action="/khach-hang/{{ client.id }}/don-hang/dong-bo" class="actions">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">Đồng bộ app quản lý ngay</button></form>{% endif %}
+  {% else %}<p class="muted">Chưa nối app quản lý: ghi tay hoặc dán CSV bên dưới. Nối xong (ERP_API_KEY) thì đơn, báo giá tự vào đây.</p>{% endif %}
+</div>
 <div class="card table-wrap"><table>
   <thead><tr><th>Mã · Ngày</th><th>Loại · Trạng thái</th><th>Doanh thu thuần</th><th>Quy thuộc</th></tr></thead>
   <tbody>

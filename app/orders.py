@@ -23,7 +23,8 @@ from .clients import get_client
 from .config import get_settings
 from .errors import BusinessError
 from .leads import match_campaign
-from .models import (LEAD_CHANNELS, ORDER_KINDS, ORDER_STATUSES, Attribution, Campaign, ErpOrder, Lead, User)
+from .models import (COUNTED_STATUSES, LEAD_CHANNELS, ORDER_KINDS, ORDER_STATUSES, Attribution, Campaign, ErpOrder, Lead,
+                     User)
 
 _VN = timezone(timedelta(hours=7))
 WAIT_DAYS = 14   # hết cửa sổ rồi chờ thêm 14 ngày (đơn hủy/hoàn, dữ liệu đến muộn) mới coi là đủ
@@ -203,7 +204,7 @@ def reattribute(session: Session, client_id: int, ext_ids: list[str]) -> None:
 
 
 def counted_revenue(o: ErpOrder) -> int:
-    if o.kind != "DON" or o.status == "HUY":
+    if o.kind != "DON" or o.status not in COUNTED_STATUSES:
         return 0
     return o.net_revenue - o.refunded
 
@@ -238,10 +239,10 @@ def report(session: Session, c: Campaign, today: date | None = None) -> list[dic
         leads = session.scalars(select(Lead).where(Lead.campaign_id == c.id, Lead.at >= lo, Lead.at <= hi)).all()
         inside = [(o, a) for o, a in rows if start <= o.order_date <= end]
         r = dict(days=days, start=start, end=end, state=_state(today, end, [o for o, _ in inside]), leads=len(leads),
-                 quotes=sum(1 for o, _ in inside if o.kind == "BAO_GIA" and o.status != "HUY" and o.ext_id not in replaced))
+                 quotes=sum(1 for o, _ in inside if o.kind == "BAO_GIA" and o.status in COUNTED_STATUSES and o.ext_id not in replaced))
         for lvl, key in (("A_TRUC_TIEP", "a"), ("B_QUY_TAC", "b")):
             mine = [o for o, a in inside if a.level == lvl and o.kind == "DON"]
-            r[f"orders_{key}"] = sum(1 for o in mine if o.status != "HUY")
+            r[f"orders_{key}"] = sum(1 for o in mine if o.status in COUNTED_STATUSES)
             r[f"revenue_{key}"] = sum(counted_revenue(o) for o in mine)
         r["cancelled"] = sum(1 for o, _ in inside if o.kind == "DON" and o.status == "HUY")
         r["refunded"] = sum(o.refunded for o, _ in inside if o.kind == "DON" and o.status == "HOAN")
@@ -253,7 +254,7 @@ def channel_only(session: Session, client_id: int, start: date, end: date) -> di
     """Đơn chỉ biết kênh (mức C) trong khoảng: ghi theo kênh, không gán chiến dịch nào."""
     rows = session.execute(select(Attribution.channel, ErpOrder).join(ErpOrder, Attribution.order_id == ErpOrder.id)
                            .where(ErpOrder.client_id == client_id, Attribution.level == "C_KENH", ErpOrder.kind == "DON",
-                                  ErpOrder.status != "HUY", ErpOrder.order_date >= start,
+                                  ErpOrder.status.in_(COUNTED_STATUSES), ErpOrder.order_date >= start,
                                   ErpOrder.order_date <= end)).all()
     out: dict[str, int] = {}
     for ch, _ in rows:

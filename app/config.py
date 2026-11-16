@@ -27,6 +27,11 @@ class Settings(BaseSettings):
     env: str = "production"
     # Mã commit đang chạy, do scripts/len-z2.sh truyền vào lúc build. /health trả về để biết Z2 chạy bản nào.
     git_commit: str = "unknown"
+    # Đọc app quản lý (ERP) qua cổng chỉ đọc /marketing/v1. Khóa "Growth OS" tạo ở app quản lý › Quản trị › Trợ lý AI,
+    # anh tự dán vào deploy/.env (ERP_API_KEY). Trống thì tắt đồng bộ. Chỉ gọi được từ trong Z2 (mạng deploy_default).
+    erp_api_url: str = "http://api:8000"
+    erp_api_key: str = ""
+    erp_client_code: str = "KH001"   # khách nhận dữ liệu ERP (Thành Đức)
 
     @property
     def is_staging(self) -> bool:
