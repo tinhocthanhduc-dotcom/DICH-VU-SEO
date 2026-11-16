@@ -130,9 +130,14 @@ def take(session: Session, may: str, limit: int = 3) -> list[dict]:
                            .where(ReviewReply.status == "CHO_MAY", Client.status.in_(("ACTIVE", "PROSPECT")))
                            .order_by(ReviewReply.stars, ReviewReply.created_at)
                            .with_for_update(of=ReviewReply, skip_locked=True).limit(20)).all()
+    from . import ai_gate
+    blocked = ai_gate.blocked_client_ids(session)
     out = []
     for r in rows:
-        if (r.client.ai_writer or "CODEX").lower() != may:
+        if (r.client.ai_writer or "CODEX").lower() != may or r.client_id in blocked:
+            continue
+        if not ai_gate.admit(session, r.client, "TRA_LOI_DANH_GIA", r.id):
+            blocked.add(r.client_id)
             continue
         r.status, r.ai_changed_at = "DANG_SOAN", _now()
         out.append({"id": r.id, "loai": "TRA_LOI_DANH_GIA", "ten": f"{r.client.code} · Đánh giá {r.stars} sao",

@@ -240,6 +240,7 @@ def take_jobs(session: Session, limit: int = 2) -> list[dict]:
     jobs = session.scalars(select(ImageJob).where(ImageJob.status == "QUEUED")
                            .order_by(ImageJob.changed_at, ImageJob.id).limit(limit)
                            .with_for_update(skip_locked=True)).all()
+    from . import ai_gate
     out = []
     for job in jobs:
         if job.project_id is not None:
@@ -249,6 +250,8 @@ def take_jobs(session: Session, limit: int = 2) -> list[dict]:
             if p.status not in P_EDITABLE:
                 job.status, job.error = "FAILED", "Phiếu đã gửi duyệt nên không ghép ảnh nữa. Đưa về đang làm rồi nhờ vẽ lại."
                 continue
+            if not ai_gate.admit(session, p.client, "VE_ANH", job.id):
+                continue
             job.status, job.changed_at = "RUNNING", func.now()
             out.append({"id": job.id, "ten": f"{p.client.code} · Xưởng ảnh · {p.source_title}",
                         "lenh": build_project_prompt(p, job), "so_anh": 1})
@@ -256,6 +259,8 @@ def take_jobs(session: Session, limit: int = 2) -> list[dict]:
         item = session.get(ContentItem, job.content_id)
         if item.status not in EDITABLE:  # bài đã gửi khách/duyệt trong lúc chờ: không vẽ nữa
             job.status, job.error = "FAILED", "Bài đã gửi duyệt nên không ghép ảnh nữa. Đưa về nháp rồi nhờ vẽ lại."
+            continue
+        if not ai_gate.admit(session, item.client, "VE_ANH", job.id):
             continue
         job.status, job.changed_at = "RUNNING", func.now()
         out.append({"id": job.id, "ten": f"{item.client.code} · {item.title}", "lenh": build_prompt(item, job),

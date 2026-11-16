@@ -22,7 +22,7 @@ def owner(make_user):
 @pytest.fixture
 def bai(db, owner):
     c = create_client(db, owner, ClientInput(name="Tiệm A", phone="0888.304.668", status="ACTIVE",
-                                             package="SEO_DIA_PHUONG"))
+                                             package="NOI_BO"))
     save_brand(db, owner, c.id, {"colors": "#0B5CAD", "forbidden": "Không ghi giá", "areas": "Bình Tân"})
     item = content.create_item(db, owner, c.id, "Máy in kẹt giấy liên tục", "FACEBOOK")
     content.set_body(db, owner, item.id, pasted=AI_RESULT)

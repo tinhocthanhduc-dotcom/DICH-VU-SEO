@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from .models import Client, OutboxEvent
 
-TOPICS = {"AI_LOI": "Máy AI cần người xem"}
+TOPICS = {"AI_LOI": "Máy AI cần người xem", "AI_CHO": "Việc AI đang nằm chờ (chính sách / ngân sách)"}
 MAX_ATTEMPTS = 12  # n8n lấy 12 lần (~2 giờ) mà không báo đã gửi thì bỏ, tránh nhắn mãi một tin hỏng
 
 
@@ -34,6 +34,8 @@ def _line(e: OutboxEvent, code: str) -> str:
     if e.topic == "AI_LOI":
         return (f"- {code}Máy {p.get('may') or '?'} ({p.get('viec', '')}): {p.get('loai', '')}. "
                 f"{p.get('loi', '')[:160]}")
+    if e.topic == "AI_CHO":
+        return f"- {code}{p.get('loi', '')[:200]}"
     return f"- {code}{TOPICS.get(e.topic, e.topic)}"
 
 

@@ -17,7 +17,7 @@ def owner(make_user):
 
 @pytest.fixture
 def tiem(db, owner):
-    c = create_client(db, owner, ClientInput(name="Tiệm A", status="ACTIVE", phone="0888304668"))
+    c = create_client(db, owner, ClientInput(name="Tiệm A", status="ACTIVE", phone="0888304668", package="NOI_BO"))
     c.auto_write, c.ai_writer = False, "CLAUDE"
     db.commit()
     return c

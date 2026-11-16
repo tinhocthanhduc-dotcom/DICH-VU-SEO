@@ -1,0 +1,63 @@
+{% extends "base.jinja" %}
+{% block title %}Chi phí AI{% endblock %}
+{% block content %}
+<div class="head"><h1>Chi phí AI · tháng {{ month[5:] }}/{{ month[:4] }}</h1>
+  <form method="get" class="actions"><input type="month" name="thang" value="{{ month }}"><button class="secondary">Xem</button></form></div>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<p class="muted">Mỗi việc AI được giữ chỗ ngân sách trước khi giao cho máy; hết ngân sách thì việc nằm chờ và app nhắn Zalo.
+  Gói đăng nhập trên Z2 (Codex, Claude) chỉ chạy việc của khách <b>Nội bộ</b>; khách ngoài cần khóa API riêng (BYOK, chưa mở).
+  Ô trần để trống là không giới hạn.</p>
+
+<div class="card table-wrap"><table>
+  <thead><tr><th>Khách</th><th>Chính sách AI</th><th>Tháng này</th><th>Đặt trần</th></tr></thead>
+  <tbody>
+  {% for r in rows %}{% set c = r.client %}{% set b = r.month %}{% set d = r.default %}
+  <tr>
+    <td><b>{{ c.code }}</b> · {{ c.name }}</td>
+    <td><form method="post" action="/chi-phi-ai/chinh-sach" class="actions">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="thang" value="{{ month }}">
+        <input type="hidden" name="client_id" value="{{ c.id }}">
+        <select name="mode">
+          <option value="" {% if not r.chosen %}selected{% endif %}>Mặc định ({{ AI_POLICIES[r.policy] if not r.chosen else 'theo gói khách' }})</option>
+          {% for k, v in AI_POLICIES.items() %}{% if k != 'NOI_BO_CLI' or c.package == 'NOI_BO' %}
+          <option value="{{ k }}" {% if r.chosen == k %}selected{% endif %}>{{ v }}</option>{% endif %}{% endfor %}
+        </select><button class="secondary">Lưu</button></form>
+      {% if r.blocked %}<p class="error">Việc AI đang nằm chờ: {{ r.blocked }}</p>{% endif %}</td>
+    <td>{% if b %}{{ b.used_calls }}{% if b.limit_calls is not none %}/{{ b.limit_calls }}{% endif %} lượt
+        {% if b.reserved_calls %}<br><span class="muted">đang giữ {{ b.reserved_calls }}</span>{% endif %}
+        {% if b.limit_vnd is not none or b.spent_vnd %}<br>{{ b.spent_vnd|money }}đ{% if b.limit_vnd is not none %}/{{ b.limit_vnd|money }}đ{% endif %}{% endif %}
+      {% else %}<span class="muted">không giới hạn</span>{% endif %}</td>
+    <td><form method="post" action="/chi-phi-ai/ngan-sach" class="actions">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="thang" value="{{ month }}">
+        <input type="hidden" name="client_id" value="{{ c.id }}">
+        <select name="period"><option value="{{ DEFAULT_PERIOD }}">Mọi tháng</option><option value="{{ month }}">Riêng tháng {{ month[5:] }}</option></select>
+        <input name="limit_calls" size="5" placeholder="lượt" value="{{ (b or d).limit_calls if (b or d) and (b or d).limit_calls is not none else '' }}">
+        <input name="limit_vnd" size="9" placeholder="đồng" value="{{ (b or d).limit_vnd if (b or d) and (b or d).limit_vnd is not none else '' }}">
+        <input name="alert_pct" size="3" value="{{ (b or d).alert_pct if (b or d) else 80 }}">%
+        <button class="secondary">Lưu</button></form></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+
+<div class="card">
+  <h2>Phí gói tháng {{ month[5:] }}/{{ month[:4] }} và phân bổ</h2>
+  <p class="muted">Gói đăng nhập không tính tiền theo lượt (chi phí tăng thêm ≈ 0đ), nhưng phí gói tháng được chia cho từng khách
+    theo tỷ lệ lượt chạy để biết giá vốn dịch vụ. Lượt bị giao lại / mất giữ chỗ không tính.</p>
+  <form method="post" action="/chi-phi-ai/phi-goi" class="actions">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="thang" value="{{ month }}">
+    {% for w in WRITERS %}<label>{{ w }} <input name="{{ w }}" size="10" placeholder="đồng/tháng" value="{{ alloc.fees.get(w, '') }}"></label>{% endfor %}
+    <button>Lưu phí gói</button></form>
+  {% if alloc.missing_fee %}<p class="error">Chưa nhập phí gói của {{ alloc.missing_fee|join(', ') }}: chi phí AI tháng này chưa đủ, không phải 0đ.</p>{% endif %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Khách</th><th>Lượt chạy</th><th>Phí gói phân bổ</th><th>Chi phí API</th></tr></thead>
+    <tbody>
+    {% for r in alloc.rows %}
+    <tr><td>{{ r.code }}</td><td>{% for w, n in r.calls.items() %}{{ w }} {{ n }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+      <td>{{ r.allocated_vnd|money }}đ</td><td>{{ r.spent_vnd|money }}đ</td></tr>
+    {% else %}<tr><td colspan="4" class="muted">Tháng này chưa có lượt AI nào.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endblock %}

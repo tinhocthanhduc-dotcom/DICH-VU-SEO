@@ -179,6 +179,8 @@ def test_bai_duoc_duyet_thi_anh_vao_thu_vien_va_khong_mat_file(db, owner, khach)
 
 
 def test_codex_ve_nen_cho_phieu_xuong(browser, db, owner, khach):
+    khach.package = "NOI_BO"  # gói đăng nhập CLI chỉ giao việc của khách Nội bộ (Đợt 4)
+    db.commit()
     p = studio.create_project(db, owner, khach.id, "TU_DO", "Mẹo giữ máy in bền")
     jid = image_jobs.queue_project(db, owner, p.id, "văn phòng nhỏ").id
     jobs = image_jobs.take_jobs(db)
@@ -406,6 +408,8 @@ def test_them_anh_album_va_thay_anh_dai_dien_san_pham_bang_anh_thu_vien(db, owne
 
 
 def test_thay_anh_bang_ai_ve_khong_chu(db, owner, khach):
+    khach.package = "NOI_BO"  # gói đăng nhập CLI chỉ giao việc của khách Nội bộ (Đợt 4)
+    db.commit()
     web = FakeWeb()
     http = httpx.Client(transport=httpx.MockTransport(web))
     p = studio.create_from_web(db, owner, khach.id, "POST", "7", "INLINE", "https://tiema.vn/u/trong-bai.jpg",

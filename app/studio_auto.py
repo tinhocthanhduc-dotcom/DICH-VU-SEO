@@ -249,9 +249,11 @@ def take(session: Session, may: str, limit: int = 2) -> list[dict]:
                            .order_by(MediaProject.ai_changed_at, MediaProject.id)
                            .with_for_update(skip_locked=True).limit(50)).all()
     from .studio import EDITABLE
+    from . import ai_gate
+    blocked = ai_gate.blocked_client_ids(session)
     out = []
     for p in rows:
-        if writer_of(p) != may:
+        if writer_of(p) != may or p.client_id in blocked:
             continue
         if p.status not in EDITABLE:  # đã duyệt trong lúc chờ: thôi
             p.ai_task = p.ai_status = ""
@@ -272,6 +274,9 @@ def take(session: Session, may: str, limit: int = 2) -> list[dict]:
                 continue
         else:
             job["lenh"] = plan_prompt(session, p)
+        if not ai_gate.admit(session, p.client, "CHU_ANH", p.id):
+            blocked.add(p.client_id)
+            continue
         p.ai_status, p.ai_changed_at = "RUNNING", func.now()
         out.append(job)
         if len(out) >= limit:
