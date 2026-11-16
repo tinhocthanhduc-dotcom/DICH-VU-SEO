@@ -1,0 +1,71 @@
+{% extends "base.jinja" %}
+{% block title %}{{ p.ext_code }} · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'products' %}{% include "_client_tabs.jinja" %}
+<p><a href="/khach-hang/{{ client.id }}/san-pham">‹ Sản phẩm</a></p>
+<div class="head"><h1>{{ p.ext_code }} · {{ p.name }}</h1>
+  <span class="tag {{ 'tag-paused' if p.source == 'TAY' else 'tag-active' }}">{{ PRODUCT_SOURCES[p.source] }}</span></div>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+<form method="post" action="/san-pham/{{ p.id }}/sua" class="card grid">
+  <h2 class="wide">Dữ liệu sản phẩm {% if p.source == 'ERP' %}<span class="tag">🔒 từ app quản lý, chỉ đọc</span>{% endif %}</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% set f = p %}{% set lock = p.source == 'ERP' %}{% include "_product_fields.jinja" %}
+  <p class="wide muted">Phiên bản dữ liệu {{ p.data_version }}{% if p.synced_at %} · cập nhật {{ p.synced_at | vn_time }}{% endif %}.
+    Đổi giá, tồn hay tên là bộ xuất bản đã duyệt có dùng sản phẩm này phải duyệt lại.</p>
+  <div class="wide actions"><button>Lưu</button></div>
+</form>
+
+<div class="card">
+  <h2>Trang sản phẩm trên web</h2>
+  {% if p.web_item %}
+  <p>Đang ghép: <a href="{{ p.web_item.link }}" target="_blank" rel="noopener">{{ p.web_item.title }}</a>{% if p.web_item.sku %} · SKU {{ p.web_item.sku }}{% endif %}</p>
+  {% else %}<p class="muted">Chưa ghép. App tự ghép khi SKU trên web trùng mã hàng; không trùng thì chọn tay bên dưới.</p>{% endif %}
+  <form method="post" action="/san-pham/{{ p.id }}/ghep-web" class="wrap">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <select name="web_item_id">
+      <option value="">— Không ghép —</option>
+      {% for w in candidates %}<option value="{{ w.id }}" {% if p.web_item_id == w.id %}selected{% endif %}>{{ w.title }}{% if w.sku %} (SKU {{ w.sku }}){% endif %}</option>{% endfor %}
+      {% if p.web_item and p.web_item not in candidates %}<option value="{{ p.web_item.id }}" selected>{{ p.web_item.title }}</option>{% endif %}
+    </select>
+    <button class="secondary-btn">Lưu ghép</button>
+  </form>
+  {% if not candidates %}<p class="muted">Không thấy trang gợi ý. Nhập Model rồi lưu, hoặc lấy lại bài từ web ở tab Bài trên web.</p>{% endif %}
+</div>
+
+<div class="card">
+  <div class="head"><h2>Hồ sơ sản phẩm {% if brief %}· phiên bản {{ brief.version }} <span class="tag {{ 'tag-active' if brief.status == 'DA_KIEM' else 'tag-paused' }}">{{ BRIEF_STATUSES[brief.status] }}</span>{% endif %}</h2>
+    {% if p.web_item %}<form method="post" action="/san-pham/{{ p.id }}/lay-tu-web"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn small">Thêm thông số từ trang web</button></form>{% endif %}</div>
+  <p class="muted">Mỗi dòng một thông tin. <b>Đã kiểm</b> phải có nguồn (trang hãng, hộp sản phẩm, quy định cửa hàng).
+    Bài nhắc thông số, giá, bảo hành chỉ được dùng dòng Đã kiểm của hồ sơ đã xác nhận, và luôn phải duyệt tay.</p>
+  <form method="post" action="/san-pham/{{ p.id }}/ho-so">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="table-wrap"><table>
+      <thead><tr><th style="width:50%">Thông tin</th><th>Loại</th><th>Nguồn</th></tr></thead>
+      <tbody>
+      {% set facts = (brief.facts if brief else []) %}
+      {% for i in range((facts | length) + 5) %}{% set fa = facts[i] if i < (facts | length) else {} %}
+      <tr>
+        <td><input name="fact_text_{{ i }}" value="{{ fa.text or '' }}" style="width:100%"></td>
+        <td><select name="fact_kind_{{ i }}">{% for k, v in FACT_KINDS.items() %}<option value="{{ k }}" {% if (fa.kind or 'CHUA_KIEM') == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></td>
+        <td><input name="fact_source_{{ i }}" value="{{ fa.source or '' }}" style="width:100%" placeholder="Link hoặc ghi chú nguồn"></td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    <div class="grid">
+      <label>Khách mục tiêu <textarea name="audience" rows="3" placeholder="vd. văn phòng nhỏ quanh Bình Tân">{{ brief.audience if brief else '' }}</textarea></label>
+      <label>Thông điệp chính <textarea name="messages" rows="3">{{ brief.messages if brief else '' }}</textarea></label>
+    </div>
+    <div class="actions"><button>Lưu thành phiên bản mới</button></div>
+  </form>
+  {% if brief and brief.status != 'DA_KIEM' and user.is_owner %}
+  <form method="post" action="/san-pham/{{ p.id }}/xac-nhan" class="actions">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><button>Xác nhận hồ sơ phiên bản {{ brief.version }}</button>
+  </form>{% endif %}
+  {% if brief and brief.status == 'DA_KIEM' %}<p class="ok">Đã xác nhận bởi {{ brief.checked_by }} lúc {{ brief.checked_at | vn_time }}. Dùng được {{ verified | length }} dòng Đã kiểm.</p>{% endif %}
+  {% if history | length > 1 %}<details><summary class="muted">Các phiên bản trước ({{ history | length - 1 }})</summary>
+    <ul>{% for b in history[1:] %}<li>Phiên bản {{ b.version }} · {{ BRIEF_STATUSES[b.status] }} · {{ b.made_by }} · {{ b.created_at | vn_time }} · {{ b.facts | length }} dòng</li>{% endfor %}</ul></details>{% endif %}
+</div>
+{% endblock %}

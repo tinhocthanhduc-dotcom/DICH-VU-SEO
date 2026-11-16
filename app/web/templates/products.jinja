@@ -1,0 +1,36 @@
+{% extends "base.jinja" %}
+{% block title %}Sản phẩm · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'products' %}{% include "_client_tabs.jinja" %}
+<div class="head"><h1>Sản phẩm</h1>
+  <form method="get" class="wrap"><input name="q" value="{{ q }}" placeholder="Tìm mã hoặc tên"><button class="secondary-btn">Tìm</button></form></div>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<p class="muted">Sản phẩm dùng cho chiến dịch: giá, tồn, nhóm biên lấy từ app quản lý khi đã nối (chỉ đọc).
+  Chưa nối thì nhập tay, mọi nơi sẽ ghi rõ <b>Nhập tay</b>. Không nhập giá vốn.</p>
+<div class="card table-wrap">
+<table>
+  <thead><tr><th>Mã · Tên</th><th>Nguồn</th><th>Giá bán</th><th>Tồn</th><th>Nhóm biên</th><th>Trang web</th></tr></thead>
+  <tbody>
+  {% for p in rows %}
+  <tr>
+    <td><a href="/san-pham/{{ p.id }}"><b>{{ p.ext_code }}</b></a> {% if not p.active %}<span class="tag">Ngừng bán</span>{% endif %}<br>{{ p.name }}</td>
+    <td><span class="tag {{ 'tag-paused' if p.source == 'TAY' else 'tag-active' }}">{{ 'Nhập tay' if p.source == 'TAY' else 'App quản lý' }}</span></td>
+    <td>{{ p.sale_price | money if p.sale_price is not none else '—' }}</td>
+    <td>{{ p.stock_available if p.stock_available is not none else '—' }}</td>
+    <td>{{ MARGIN_BANDS.get(p.margin_band, '—') }}</td>
+    <td>{% if p.web_item %}<a href="{{ p.web_item.link }}" target="_blank" rel="noopener">Có</a>{% else %}<span class="muted">Chưa ghép</span>{% endif %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="6" class="muted">Chưa có sản phẩm. Thêm sản phẩm thử bên dưới (vd. TD-0045).</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<form method="post" action="/khach-hang/{{ client.id }}/san-pham/them" class="card grid">
+  <h2 class="wide">Thêm sản phẩm nhập tay</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% set f = form or {} %}{% set lock = false %}{% include "_product_fields.jinja" %}
+  <div class="wide actions"><button>Thêm sản phẩm</button></div>
+</form>
+{% endblock %}
