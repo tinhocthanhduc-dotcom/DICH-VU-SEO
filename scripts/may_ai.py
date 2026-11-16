@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -62,11 +63,13 @@ class LoiApp(Exception):
         self.code = code
 
 
-def call(method, path, body=None):
+def call(method, path, body=None, claim=""):
     url = os.environ.get("SEO_AI_URL", "http://127.0.0.1:8020").rstrip("/") + path
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(url, data=data, method=method, headers={
-        "Authorization": "Bearer " + _key(), "Content-Type": "application/json", "Accept": "application/json"})
+    headers = {"Authorization": "Bearer " + _key(), "Content-Type": "application/json", "Accept": "application/json"}
+    if claim:  # mã giữ chỗ của việc (Đợt 4): app từ chối kết quả nếu việc đã giao cho lượt khác
+        headers["X-Claim"] = claim
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=60) as resp:
             return json.loads(resp.read() or b"null")
@@ -145,6 +148,65 @@ def hoi_codex(lenh: str, thu_muc: Path, anh: Path | None = None) -> str:
 
 
 MAY = {"codex": hoi_codex, "claude": hoi_claude}
+BAO_SONG_GIAY = int(os.environ.get("SEO_BAO_SONG_GIAY", "60"))
+
+
+class GiuCho:
+    """Trong lúc AI làm một lô việc, mỗi phút báo app "còn đang làm" (POST /ai/giu-cho) cho từng việc chưa xong,
+    kể cả việc đang xếp hàng sau, để không việc nào mất giữ chỗ khi việc trước chạy lâu.
+
+    App trả 409 (việc đã giao lại cho lượt khác) thì ghi claim vào `mat`; kết quả gửi sau đó sẽ bị app từ chối.
+    Mạng chập chờn thì ghi log và thử lại phút sau."""
+
+    def __init__(self, ham_goi, claims, ten: str = ""):
+        if isinstance(claims, str):
+            claims = [claims]
+        self.ham_goi, self.ten = ham_goi, ten
+        self.con = [c for c in claims if c]
+        self.mat: set[str] = set()
+        self._khoa = threading.Lock()
+        self._dung = threading.Event()
+        self._luong = None
+
+    def __enter__(self):
+        if self.con:
+            self._luong = threading.Thread(target=self._chay, daemon=True)
+            self._luong.start()
+        return self
+
+    def xong(self, claim: str) -> None:
+        with self._khoa:
+            if claim in self.con:
+                self.con.remove(claim)
+
+    def bao_mot_lan(self) -> None:
+        with self._khoa:
+            claims = list(self.con)
+        for claim in claims:
+            try:
+                self.ham_goi("POST", "/ai/giu-cho", {}, claim=claim)
+            except LoiApp as exc:
+                if exc.code == 409:
+                    self.mat.add(claim)
+                    self.xong(claim)
+                    log(f"{self.ten}: một việc mất giữ chỗ ({exc}), kết quả việc đó sẽ bị bỏ")
+                else:
+                    log(f"{self.ten}: báo sống lỗi ({exc}), thử lại sau")
+
+    def _chay(self):
+        while not self._dung.wait(BAO_SONG_GIAY):
+            self.bao_mot_lan()
+
+    def __exit__(self, *exc):
+        self._dung.set()
+        if self._luong is not None:
+            self._luong.join(timeout=5)
+        return False
+
+
+def _gui(path, body, claim):
+    """Gửi kết quả / lỗi; chỉ kèm claim khi app có cấp (giữ cách gọi cũ cho hàm call giả trong test)."""
+    return call("POST", path, body, claim=claim) if claim else call("POST", path, body)
 
 
 def mot_luot(may: str = "codex") -> int:
@@ -154,20 +216,31 @@ def mot_luot(may: str = "codex") -> int:
     viet = globals()[MAY[may].__name__]  # tra theo tên để test thay được hàm
     thu_muc = HOME / f".dichvuseo-{may}"
     thu_muc.mkdir(mode=0o700, exist_ok=True)
+    with GiuCho(globals()["call"], [v.get("claim", "") for v in viec], f"máy {may}") as giu:
+        return _lam_lo(viec, giu, lambda v: viet(v["lenh"], thu_muc))
+
+
+def _lam_lo(viec, giu, lam) -> int:
     xong = 0
     for v in viec:
         ten = f"{v['id']} · {v.get('ten', '')}"
+        claim = v.get("claim", "")
+        if claim in giu.mat:
+            log(f"{ten}: bỏ qua, việc đã giao cho lượt khác")
+            continue
         try:
-            tra_loi = viet(v["lenh"], thu_muc)
+            tra_loi = lam(v)
         except Exception as exc:  # máy lỗi / hết lượt gói: báo app để người bấm viết lại hoặc đổi máy
             log(f"{ten}: không viết được ({exc})")
             try:
-                call("POST", f"/ai/viec/{v['id']}/loi", {"ly_do": str(exc)[:300]})
+                _gui(f"/ai/viec/{v['id']}/loi", {"ly_do": str(exc)[:300]}, claim)
             except LoiApp as e2:
                 log(f"{ten}: {e2}")
             continue
+        finally:
+            giu.xong(claim)
         try:
-            call("POST", f"/ai/viec/{v['id']}/tra-loi", {"tra_loi": tra_loi})
+            _gui(f"/ai/viec/{v['id']}/tra-loi", {"tra_loi": tra_loi}, claim)
             log(f"{ten}: đã gửi bài")
             xong += 1
         except LoiApp as exc:
@@ -183,9 +256,18 @@ def _viec_co_anh(goc: str, may: str, nhan: str) -> int:
     hoi = globals()[MAY[may].__name__]
     thu_muc = HOME / f".dichvuseo-{may}"
     thu_muc.mkdir(mode=0o700, exist_ok=True)
+    with GiuCho(globals()["call"], [v.get("claim", "") for v in viec], nhan) as giu:
+        return _lam_lo_anh(goc, nhan, viec, giu, hoi, thu_muc)
+
+
+def _lam_lo_anh(goc, nhan, viec, giu, hoi, thu_muc) -> int:
     xong = 0
     for v in viec:
         ten = f"{nhan} {v['id']} · {v.get('ten', '')}"
+        claim = v.get("claim", "")
+        if claim in giu.mat:
+            log(f"{ten}: bỏ qua, việc đã giao cho lượt khác")
+            continue
         anh = None
         try:
             if v.get("anh_base64"):
@@ -195,15 +277,16 @@ def _viec_co_anh(goc: str, may: str, nhan: str) -> int:
         except Exception as exc:
             log(f"{ten}: không làm được ({exc})")
             try:
-                call("POST", f"{goc}/{v['id']}/loi", {"ly_do": str(exc)[:300]})
+                _gui(f"{goc}/{v['id']}/loi", {"ly_do": str(exc)[:300]}, claim)
             except LoiApp as e2:
                 log(f"{ten}: {e2}")
             continue
         finally:
+            giu.xong(claim)
             if anh is not None:
                 anh.unlink(missing_ok=True)
         try:
-            call("POST", f"{goc}/{v['id']}/tra-loi", {"tra_loi": tra_loi})
+            _gui(f"{goc}/{v['id']}/tra-loi", {"tra_loi": tra_loi}, claim)
             log(f"{ten}: xong {v.get('loai', '')}")
             xong += 1
         except LoiApp as exc:
@@ -255,7 +338,7 @@ def main(argv=None) -> int:
             viec_soat(may)
             viec_ke_hoach(may)
             if may == "codex":  # chỉ Codex vẽ được ảnh (image_gen của gói ChatGPT)
-                ve_anh_z2.mot_luot(call, codex_bin(), log)
+                ve_anh_z2.mot_luot(call, codex_bin(), log, GiuCho)
         except LoiApp as exc:
             log(str(exc))
             if exc.code in (401, 404):

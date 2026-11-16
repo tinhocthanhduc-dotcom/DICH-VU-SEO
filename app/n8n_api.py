@@ -8,6 +8,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Header
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -204,3 +205,23 @@ def erp_sync(session: Session = Depends(get_session)):
     except BusinessError as e:
         return {"ok": False, "co_tin": True, "tin": f"Dịch vụ SEO: chưa đọc được app quản lý. {e.message}"}
     return {"ok": True, "co_tin": False, "tin": res.summary(), "don": res.orders, "san_pham": res.products}
+
+
+# ---------- Hộp thư ra (Đợt 4, D4-1): tin ghi cùng giao dịch với thay đổi nghiệp vụ ----------
+
+class OutboxAck(BaseModel):
+    ma: list[int] = []
+
+
+@router.get("/hop-thu", dependencies=[Depends(n8n_key)])
+def outbox_take(session: Session = Depends(get_session)):
+    """n8n hỏi mỗi 10 phút: các tin đang chờ gửi, gộp sẵn thành một tin Zalo, kèm danh sách mã để báo đã gửi."""
+    from . import outbox
+    return outbox.take(session, get_settings().public_url.rstrip("/"))
+
+
+@router.post("/hop-thu/da-gui", dependencies=[Depends(n8n_key)])
+def outbox_ack(body: OutboxAck, session: Session = Depends(get_session)):
+    """n8n gửi Zalo xong thì báo lại; chưa báo thì lần sau tin vẫn còn (gửi ít nhất một lần)."""
+    from . import outbox
+    return {"ok": True, "da_gui": outbox.ack(session, body.ma)}

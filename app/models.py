@@ -842,6 +842,28 @@ class AiRun(Base):
     error: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Đợt 4 (D4-1): giữ chỗ. Máy trả kết quả kèm claim_token; token không còn khớp lượt đang chạy thì bị từ chối.
+    claim_token: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    attempt: Mapped[int] = mapped_column(Integer, default=1)
+    error_class: Mapped[str] = mapped_column(String(20), default="")
+
+
+class OutboxEvent(Base):
+    """Hộp thư ra (D4-1): việc cần báo ra ngoài (tin Zalo...), ghi cùng giao dịch với thay đổi nghiệp vụ.
+
+    n8n lấy các dòng CHO, gửi xong báo lại DA_GUI. Gửi lỗi thì dòng vẫn CHO, lần sau gửi lại (ít nhất một lần)."""
+    __tablename__ = "outbox"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    client_id: Mapped[int | None] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), nullable=True)
+    topic: Mapped[str] = mapped_column(String(40))
+    dedupe_key: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    payload: Mapped[dict] = mapped_column(JSONB, default=dict)
+    status: Mapped[str] = mapped_column(String(10), default="CHO")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 # ---------- Growth OS Đợt 3: chiến dịch ----------

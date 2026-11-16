@@ -44,9 +44,9 @@ def ve(exe: str, lenh: str, thu_muc: Path) -> Path:
     return anh[0]
 
 
-def mot_luot(call, exe: str | None, log) -> int:
+def mot_luot(call, exe: str | None, log, giu_cho=None) -> int:
     """Hỏi app việc vẽ ảnh, vẽ từng việc, gửi ảnh về. `call(method, path, body)` là hàm gọi app của may_ai.py.
-    Lần hỏi này cũng báo app "Codex vẽ ảnh còn chạy"."""
+    Lần hỏi này cũng báo app "Codex vẽ ảnh còn chạy". giu_cho: lớp GiuCho của may_ai (báo sống mỗi phút khi vẽ)."""
     viec = call("GET", "/ai/anh/viec")
     if not viec:
         return 0
@@ -56,17 +56,23 @@ def mot_luot(call, exe: str | None, log) -> int:
     for v in viec:
         ten = f"vẽ ảnh {v['id']} · {v.get('ten', '')}"
         thu_muc = Path(tempfile.mkdtemp(prefix=f"ve-{v['id']}-", dir=goc))
+        claim = v.get("claim", "")
+        kem = {"claim": claim} if claim else {}  # mã giữ chỗ (Đợt 4); app bản cũ không cấp thì gọi như trước
         try:
             if not exe:
                 raise RuntimeError("Không thấy lệnh codex trên máy chủ.")
-            anh = ve(exe, v["lenh"], thu_muc)
-            call("POST", f"/ai/anh/viec/{v['id']}/anh", {"anh_base64": base64.b64encode(anh.read_bytes()).decode()})
+            if giu_cho is not None and claim:
+                with giu_cho(call, claim, ten):
+                    anh = ve(exe, v["lenh"], thu_muc)
+            else:
+                anh = ve(exe, v["lenh"], thu_muc)
+            call("POST", f"/ai/anh/viec/{v['id']}/anh", {"anh_base64": base64.b64encode(anh.read_bytes()).decode()}, **kem)
             log(f"{ten}: đã gửi ảnh")
             xong += 1
         except Exception as exc:  # Codex lỗi / hết lượt vẽ / app không nhận: báo app để anh bấm vẽ lại
             log(f"{ten}: không vẽ được ({exc})")
             try:
-                call("POST", f"/ai/anh/viec/{v['id']}/loi", {"ly_do": str(exc)[:300]})
+                call("POST", f"/ai/anh/viec/{v['id']}/loi", {"ly_do": str(exc)[:300]}, **kem)
             except Exception as e2:
                 log(f"{ten}: {e2}")
         finally:

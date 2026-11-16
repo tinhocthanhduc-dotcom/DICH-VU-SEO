@@ -62,3 +62,16 @@ nhắn Zalo danh sách bài; thiếu từ khóa thì nhắc chọn thêm. Không
 
 Muốn lập ngay không chờ Thứ 2: trang **Lịch** của khách có nút **Lập lịch tuần sau ngay**. Chạy lại nhiều lần không
 tạo thừa: tuần đã đủ bài thì thôi.
+
+## Hộp thư ra: báo khi máy AI cần người (mỗi 10 phút)
+
+Workflow `deploy/n8n/hop-thu.json` (Đợt 4). App ghi tin vào hộp thư ra cùng lúc với thay đổi nghiệp vụ, ví dụ máy AI
+báo lỗi cần người: hết lượt gói, đăng nhập hết hạn, lỗi code. Mỗi loại lỗi của mỗi máy chỉ báo một lần mỗi ngày.
+n8n hỏi `/n8n/hop-thu`, nhắn Zalo, rồi báo lại `/n8n/hop-thu/da-gui`. Zalo lỗi thì tin còn đó, 10 phút sau gửi lại.
+
+```bash
+cd ~/DICH-VU-SEO
+docker cp deploy/n8n/hop-thu.json n8n-n8n-1:/tmp/hop-thu.json
+docker exec n8n-n8n-1 n8n import:workflow --input=/tmp/hop-thu.json
+```
+Mở workflow **Dịch vụ SEO - hộp thư ra** → nút **Cấu hình** điền 3 ô như workflow nhắn việc → Save → bật **Active**.

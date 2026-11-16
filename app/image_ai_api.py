@@ -4,7 +4,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from . import ai_runs, image_jobs, studio_auto
-from .ai_api import worker_key
+from .ai_api import claim_of, worker_key
 from .db import get_session
 
 router = APIRouter(prefix="/ai/anh", tags=["Codex vẽ ảnh"], dependencies=[Depends(worker_key)])
@@ -24,15 +24,17 @@ def take(session: Session = Depends(get_session)):
 
 
 @router.post("/viec/{job_id}/anh")
-def submit(job_id: int, body: Picture, session: Session = Depends(get_session)):
+def submit(job_id: int, body: Picture, session: Session = Depends(get_session),
+    claim: str = Depends(claim_of)):
     n = ai_runs.submitted(session, "VE_ANH", job_id, lambda: image_jobs.submit(session, job_id, body.anh_base64),
-                          body.anh_base64)
+                          body.anh_base64, claim=claim)
     return {"ok": True, "so_anh": n}
 
 
 @router.post("/viec/{job_id}/loi")
-def fail(job_id: int, body: Failure, session: Session = Depends(get_session)):
-    ai_runs.failed(session, "VE_ANH", job_id, lambda: image_jobs.fail(session, job_id, body.ly_do), body.ly_do)
+def fail(job_id: int, body: Failure, session: Session = Depends(get_session),
+    claim: str = Depends(claim_of)):
+    ai_runs.failed(session, "VE_ANH", job_id, lambda: image_jobs.fail(session, job_id, body.ly_do), body.ly_do, claim=claim)
     return {"ok": True}
 
 
@@ -49,12 +51,14 @@ def take_text(may: str = "claude", session: Session = Depends(get_session)):
 
 
 @router.post("/chu/{project_id}/tra-loi")
-def submit_text(project_id: int, body: Answer, session: Session = Depends(get_session)):
+def submit_text(project_id: int, body: Answer, session: Session = Depends(get_session),
+    claim: str = Depends(claim_of)):
     return ai_runs.submitted(session, "CHU_ANH", project_id, lambda: studio_auto.submit(session, project_id, body.tra_loi),
-                             body.tra_loi)
+                             body.tra_loi, claim=claim)
 
 
 @router.post("/chu/{project_id}/loi")
-def fail_text(project_id: int, body: Failure, session: Session = Depends(get_session)):
-    ai_runs.failed(session, "CHU_ANH", project_id, lambda: studio_auto.fail(session, project_id, body.ly_do), body.ly_do)
+def fail_text(project_id: int, body: Failure, session: Session = Depends(get_session),
+    claim: str = Depends(claim_of)):
+    ai_runs.failed(session, "CHU_ANH", project_id, lambda: studio_auto.fail(session, project_id, body.ly_do), body.ly_do, claim=claim)
     return {"ok": True}

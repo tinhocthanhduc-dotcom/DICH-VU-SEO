@@ -79,6 +79,16 @@ Dán **từng dòng một**. Đã cài Codex theo bản hướng dẫn cũ thì 
   cron, ví dụ `SEO_CLAUDE_BIN=/home/tuan/.local/bin/claude python3 ...`.
 - Trang bài báo "Lần trước ... không viết được": thường do hết lượt gói hoặc phiên đăng nhập hết hạn (chạy lại
   `codex login` hoặc `claude`). Chọn máy còn lại trên trang bài rồi bấm Viết lại.
+- Log báo `mất giữ chỗ` hoặc `Lỗi 409`: việc đó đã giao lại cho lượt khác (máy chạy quá lâu, hoặc mất mạng hơn
+  10 phút), kết quả trễ bị app bỏ để không ghi đè bài của lượt mới. Không cần làm gì.
+
+### Giữ chỗ việc (từ Đợt 4)
+
+Mỗi việc máy nhận có một mã giữ chỗ (`claim`). Trong lúc AI đang làm, máy báo app "còn đang làm" mỗi phút
+(`POST /ai/giu-cho`) cho từng việc chưa xong trong lô. Quá 10 phút không báo thì app coi như máy chết; tới hạn treo của
+loại việc (thường 30 phút) việc tự về hàng chờ cho máy khác. Máy trả kết quả kèm mã giữ chỗ ở đầu `X-Claim`;
+mã không còn khớp thì app trả 409 và bỏ kết quả. Lỗi được xếp loại (tạm thời, hết lượt, cần người, kết quả sai,
+lỗi code...); loại cần người được báo Zalo qua hộp thư ra (docs/N8N-NHAN-VIEC.md).
 
 ## Tự chèn ảnh giữa bài và gắn từ khóa
 
