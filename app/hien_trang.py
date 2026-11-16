@@ -99,10 +99,13 @@ def render(d: dict) -> str:
     if not d.get("ai_runs"):
         L.append("- Chưa có lượt nào được ghi (nhật ký bắt đầu từ bản Đợt 2).")
     else:
-        L += ["| Việc | Máy | Lượt | Lỗi | Đang chạy | Thời gian trung vị |", "|---|---|---|---|---|---|"]
+        from .ai_runs import ERROR_CLASSES
+        L += ["| Việc | Máy | Lượt | Lỗi | Loại lỗi | Đang chạy | Thời gian trung vị |", "|---|---|---|---|---|---|---|"]
         for r in d["ai_runs"]:
             mid = f"{r['median_min']} phút" if r["median_min"] is not None else "—"
-            L.append(f"| {r['label']} | {r['writer'] or '—'} | {r['runs']} | {_pct(r['failed'], r['runs'])} | {r['running']} | {mid} |")
+            cls = ", ".join(f"{ERROR_CLASSES.get(k, k).split(' (')[0]} {n}" for k, n in sorted(r.get("classes", {}).items()))
+            L.append(f"| {r['label']} | {r['writer'] or '—'} | {r['runs']} | {_pct(r['failed'], r['runs'])} | {cls or '—'} "
+                     f"| {r['running']} | {mid} |")
     L += ["", f"Lượt tự đăng có hẹn giờ trong {d['days']} ngày: {d['audit'].get('team.autopublish', 0)}", ""]
     for c in d["clients"]:
         st = ", ".join(f"{CONTENT_STATUSES.get(k, k)} {v}" for k, v in sorted(c["status"].items())) or "chưa có bài"

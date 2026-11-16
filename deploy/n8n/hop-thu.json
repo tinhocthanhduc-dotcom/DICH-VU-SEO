@@ -1,0 +1,241 @@
+{
+  "name": "Dịch vụ SEO - hộp thư ra (máy AI cần người xem)",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "saveDataSuccessExecution": "none"
+  },
+  "pinData": {},
+  "nodes": [
+    {
+      "id": "5b1f0d20-4c2e-4a7f-9d32-6e1caf3b0000",
+      "name": "Mỗi 10 phút",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/10 * * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "5b1f0d20-4c2e-4a7f-9d32-6e1caf3b0001",
+      "name": "Cấu hình",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "7a2e4c10-3b1d-4f6e-8c21-5d0b9e2a0021",
+              "name": "app_url",
+              "value": "https://marketing.quanlythanhduc.com",
+              "type": "string"
+            },
+            {
+              "id": "7a2e4c10-3b1d-4f6e-8c21-5d0b9e2a0022",
+              "name": "khoa_n8n",
+              "value": "DIEN_N8N_KEY_TRONG_deploy/.env",
+              "type": "string"
+            },
+            {
+              "id": "7a2e4c10-3b1d-4f6e-8c21-5d0b9e2a0023",
+              "name": "zalo_token",
+              "value": "DIEN_TOKEN_BOT_ZALO",
+              "type": "string"
+            },
+            {
+              "id": "7a2e4c10-3b1d-4f6e-8c21-5d0b9e2a0024",
+              "name": "zalo_chat_id",
+              "value": "DIEN_MA_CHAT_ZALO_CUA_ANH",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "5b1f0d20-4c2e-4a7f-9d32-6e1caf3b0002",
+      "name": "Lấy hộp thư",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.app_url }}/n8n/hop-thu",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.khoa_n8n }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "5b1f0d20-4c2e-4a7f-9d32-6e1caf3b0003",
+      "name": "Có tin không?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "7a2e4c10-3b1d-4f6e-8c21-5d0b9e2a0041",
+              "leftValue": "={{ $json.co_tin }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "5b1f0d20-4c2e-4a7f-9d32-6e1caf3b0004",
+      "name": "Nhắn Zalo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        -80
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://bot-api.zaloplatforms.com/bot' + $('Cấu hình').item.json.zalo_token + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $('Cấu hình').item.json.zalo_chat_id, text: $('Lấy hộp thư').item.json.tin }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      }
+    },
+    {
+      "id": "5b1f0d20-4c2e-4a7f-9d32-6e1caf3b0005",
+      "name": "Báo đã gửi",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        -80
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Cấu hình').item.json.app_url }}/n8n/hop-thu/da-gui",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Cấu hình').item.json.khoa_n8n }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ ma: $('Lấy hộp thư').item.json.ma }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Mỗi 10 phút": {
+      "main": [
+        [
+          {
+            "node": "Cấu hình",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cấu hình": {
+      "main": [
+        [
+          {
+            "node": "Lấy hộp thư",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lấy hộp thư": {
+      "main": [
+        [
+          {
+            "node": "Có tin không?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Có tin không?": {
+      "main": [
+        [
+          {
+            "node": "Nhắn Zalo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Nhắn Zalo": {
+      "main": [
+        [
+          {
+            "node": "Báo đã gửi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

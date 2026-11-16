@@ -1,21 +1,31 @@
-"""Growth OS Đợt 2 (D2-7): nhật ký lượt chạy AI.
+"""Growth OS Đợt 2 (D2-7): nhật ký lượt chạy AI. Đợt 4 (D4-1): giữ chỗ (lease) + phân loại lỗi.
 
 Mỗi lần máy AI trên Z2 nhận một việc (viết bài, soát chéo, alt ảnh, vẽ ảnh, soạn chữ ảnh, trả lời đánh giá) ghi một dòng:
 loại việc, máy (codex/claude), thời gian, xong hay lỗi. Không lưu nội dung lệnh, chỉ mã băm + độ dài, nên không có số
 điện thoại hay dữ liệu khách trong bảng này. Chưa giữ chỗ ngân sách, chưa tính token (gói đăng nhập CLI không trả số này).
 
-Ghi nhật ký không bao giờ được làm hỏng việc chính: mọi lỗi ở đây chỉ bỏ qua.
+Giữ chỗ (SAD 7.2): mỗi việc máy nhận có một `claim` (claim_token) và hạn giữ chỗ `lease_until`. Máy báo sống
+(`heartbeat`) để gia hạn trong lúc chạy lâu; trả kết quả kèm claim. Claim không còn khớp lượt đang chạy (máy chết rồi
+việc đã giao lại máy khác, hoặc hết hạn giữ chỗ) thì kết quả bị từ chối 409 và bỏ, không ghi đè kết quả của lượt mới.
+Máy cũ không gửi claim vẫn được nhận như trước.
+
+Phân loại lỗi (SAD 7.5): mỗi lượt lỗi có `error_class`; lỗi cần người (đăng nhập hết hạn, hết lượt gói, lỗi code) ghi
+một tin vào hộp thư ra (app/outbox.py) cùng giao dịch, mỗi loại mỗi máy tối đa một tin một ngày.
+
+Ghi nhật ký không bao giờ được làm hỏng việc chính: mọi lỗi ở đây chỉ bỏ qua (trừ từ chối claim, cố ý).
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import logging
+import secrets
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from .errors import BusinessError
 from .models import AiRun, ContentItem, ImageAlt, ImageJob, MediaProject, ReviewReply
 
 log = logging.getLogger(__name__)
@@ -23,6 +33,37 @@ log = logging.getLogger(__name__)
 KINDS = {"VIET_BAI": "Viết bài", "SOAT_CHEO": "Soát chéo", "ALT": "Alt ảnh", "VE_ANH": "Vẽ ảnh nền",
          "CHU_ANH": "Soạn chữ ảnh", "TRA_LOI_DANH_GIA": "Trả lời đánh giá", "KE_HOACH_CD": "Soạn kế hoạch chiến dịch"}
 PROMPT_VERSION = "v1"  # lệnh đang viết trong code; đổi lệnh thì tăng để so sánh lượt trước/sau
+LEASE_MINUTES = 10  # máy báo sống mỗi phút; quá 10 phút không báo coi như máy chết
+
+ERROR_CLASSES = {
+    "TAM_THOI": "Lỗi tạm thời (mạng, quá giờ, máy bận)",
+    "HET_LUOT": "Hết lượt gói / bị giới hạn",
+    "CAN_NGUOI": "Cần người (đăng nhập hết hạn, sai quyền)",
+    "KET_QUA_SAI": "Kết quả bị app từ chối",
+    "MAT_GIU_CHO": "Mất giữ chỗ (máy không báo sống)",
+    "NHAN_LAI": "Việc đã giao lại cho lượt khác",
+    "LOI_CODE": "Lỗi code (ngoài dự kiến)",
+    "MAY_LOI": "Máy báo lỗi khác",
+}
+RETRYABLE = {"TAM_THOI", "MAT_GIU_CHO", "NHAN_LAI"}
+ALERT = {"HET_LUOT", "CAN_NGUOI", "LOI_CODE"}  # báo Zalo qua hộp thư ra
+_RULES = (
+    ("HET_LUOT", ("usage limit", "rate limit", "rate_limit", "429", "quota", "hết lượt", "limit reached",
+                  "too many requests", "out of credits", "credit balance")),
+    ("CAN_NGUOI", ("401", "403", "unauthorized", "forbidden", "not logged in", "log in", "login", "đăng nhập",
+                   "authentication", "invalid api key", "không thấy lệnh")),
+    ("TAM_THOI", ("timeout", "timed out", "chạy quá", "connection", "kết nối", "network", "mạng", "500", "502", "503",
+                  "504", "overloaded", "temporarily", "try again", "bận")),
+)
+
+
+def classify(reason: str) -> str:
+    """Xếp lời báo lỗi của máy vào một loại (SAD 7.5). Không khớp quy tắc nào thì MAY_LOI."""
+    text = (reason or "").lower()
+    for cls, keys in _RULES:
+        if any(k in text for k in keys):
+            return cls
+    return "MAY_LOI"
 
 
 def _client_of(session: Session, kind: str, ref_id: int) -> int | None:
@@ -48,32 +89,88 @@ def _client_of(session: Session, kind: str, ref_id: int) -> int | None:
 
 
 def taken(session: Session, kind: str, jobs: list[dict], writer: str = "") -> list[dict]:
-    """Gọi ngay sau khi máy nhận việc. Trả lại đúng danh sách việc (để viết gọn ở cổng API)."""
+    """Gọi ngay sau khi máy nhận việc: ghi lượt chạy, cấp claim cho từng việc (thêm khóa "claim" vào việc trả máy)."""
     try:
         now = datetime.now(timezone.utc)
+        expire(session, now)
         for job in jobs or []:
             ref = int(job["id"])
-            # Lượt trước của cùng việc còn treo (máy chết, nhận lại): ghi là lỗi để không đếm hai lượt chạy song song.
+            # Lượt trước của cùng việc còn treo (máy chết, nhận lại): ghi là lỗi để không đếm hai lượt chạy song song;
+            # claim cũ hết hiệu lực nên kết quả trễ của máy kia sẽ bị từ chối.
             session.execute(update(AiRun).where(AiRun.kind == kind, AiRun.ref_id == ref, AiRun.status == "RUNNING")
                             .values(status="FAILED", error="Máy nhận lại việc (lượt trước không trả kết quả)",
-                                    finished_at=now))
-            text = json.dumps({k: v for k, v in job.items() if k not in ("id", "ten")}, ensure_ascii=False,
+                                    error_class="NHAN_LAI", finished_at=now))
+            before = session.scalar(select(func.count()).select_from(AiRun)
+                                    .where(AiRun.kind == kind, AiRun.ref_id == ref)) or 0
+            text = json.dumps({k: v for k, v in job.items() if k not in ("id", "ten", "claim")}, ensure_ascii=False,
                               sort_keys=True, default=str)
+            token = secrets.token_hex(16)
             session.add(AiRun(client_id=_client_of(session, kind, ref), kind=kind, ref_id=ref,
                               writer=(writer or "")[:20], prompt_version=PROMPT_VERSION,
-                              input_hash=hashlib.sha256(text.encode("utf-8")).hexdigest(), input_chars=len(text)))
+                              input_hash=hashlib.sha256(text.encode("utf-8")).hexdigest(), input_chars=len(text),
+                              claim_token=token, lease_until=now + timedelta(minutes=LEASE_MINUTES), heartbeat_at=now,
+                              attempt=before + 1))
+            job["claim"] = token
         session.commit()
     except Exception:  # noqa: BLE001 - nhật ký không được làm hỏng việc chính
         log.exception("ai_runs.taken")
         session.rollback()
+        for job in jobs or []:
+            job.pop("claim", None)
     return jobs
 
 
-def finished(session: Session, kind: str, ref_id: int, ok: bool, output: str = "", error: str = "") -> None:
+def expire(session: Session, now: datetime | None = None) -> int:
+    """Lượt quá hạn giữ chỗ mà máy không báo sống: ghi lỗi MAT_GIU_CHO (không commit). Việc gốc tự về hàng chờ theo
+    hạn treo của từng loại việc; kết quả trễ của lượt này sẽ bị từ chối."""
+    now = now or datetime.now(timezone.utc)
+    return session.execute(update(AiRun).where(AiRun.status == "RUNNING", AiRun.lease_until.isnot(None),
+                                               AiRun.lease_until < now)
+                           .values(status="FAILED", error_class="MAT_GIU_CHO", finished_at=now,
+                                   error="Hết hạn giữ chỗ: máy không báo sống")).rowcount
+
+
+def _lost(message: str) -> BusinessError:
+    return BusinessError("LEASE_LOST", message, status=409)
+
+
+def check_claim(session: Session, kind: str, ref_id: int, claim: str) -> AiRun | None:
+    """Kiểm claim trước khi nhận kết quả. Không có claim (máy bản cũ): cho qua. Sai/hết hạn: 409, kết quả bỏ."""
+    if not claim:
+        return None
+    run = session.scalar(select(AiRun).where(AiRun.claim_token == claim))
+    if run is None or run.kind != kind or run.ref_id != ref_id:
+        raise _lost("Mã giữ chỗ không đúng việc này.")
+    if run.status != "RUNNING":
+        raise _lost("Việc đã giao cho lượt khác hoặc đã hết hạn giữ chỗ; kết quả này bị bỏ.")
+    now = datetime.now(timezone.utc)
+    if run.lease_until is not None and run.lease_until < now:
+        expire(session, now)
+        session.commit()
+        raise _lost("Hết hạn giữ chỗ (máy không báo sống); kết quả này bị bỏ.")
+    return run
+
+
+def heartbeat(session: Session, claim: str) -> datetime:
+    """Máy báo còn đang làm: gia hạn giữ chỗ. Claim không còn hiệu lực thì 409 để máy bỏ việc."""
+    run = session.scalar(select(AiRun).where(AiRun.claim_token == claim)) if claim else None
+    if run is None:
+        raise _lost("Không có lượt nào giữ mã này.")
+    check_claim(session, run.kind, run.ref_id, claim)
+    now = datetime.now(timezone.utc)
+    run.heartbeat_at, run.lease_until = now, now + timedelta(minutes=LEASE_MINUTES)
+    session.commit()
+    return run.lease_until
+
+
+def finished(session: Session, kind: str, ref_id: int, ok: bool, output: str = "", error: str = "",
+             claim: str = "", error_class: str = "") -> None:
     """Gọi khi máy trả kết quả (ok) hoặc báo lỗi / kết quả bị từ chối (not ok)."""
     try:
-        run = session.scalar(select(AiRun).where(AiRun.kind == kind, AiRun.ref_id == ref_id, AiRun.status == "RUNNING")
-                             .order_by(AiRun.id.desc()).limit(1))
+        q = select(AiRun).where(AiRun.kind == kind, AiRun.ref_id == ref_id, AiRun.status == "RUNNING")
+        if claim:
+            q = q.where(AiRun.claim_token == claim)
+        run = session.scalar(q.order_by(AiRun.id.desc()).limit(1))
         if run is None:
             return
         now = datetime.now(timezone.utc)
@@ -82,7 +179,15 @@ def finished(session: Session, kind: str, ref_id: int, ok: bool, output: str = "
         run.ms = int((now - run.created_at).total_seconds() * 1000)
         run.output_chars = len(output or "")
         run.error = (error or "")[:2000]
-        session.commit()
+        if not ok:
+            run.error_class = error_class or classify(error)
+            if run.error_class in ALERT:
+                from . import outbox
+                outbox.add(session, "AI_LOI", {"may": run.writer, "viec": KINDS.get(kind, kind),
+                                               "loai": ERROR_CLASSES[run.error_class], "loi": run.error[:200]},
+                           client_id=run.client_id,
+                           dedupe_key=f"ai_loi:{run.error_class}:{run.writer}:{now:%Y-%m-%d}")
+        session.commit()  # lượt chạy và tin báo lưu cùng một giao dịch
     except Exception:  # noqa: BLE001
         log.exception("ai_runs.finished")
         session.rollback()
@@ -91,14 +196,17 @@ def finished(session: Session, kind: str, ref_id: int, ok: bool, output: str = "
 def summary(session: Session, days: int = 30, now: datetime | None = None) -> list[dict]:
     """Theo loại việc: số lượt, lỗi, thời gian trung vị (cho biên bản hiện trạng / báo cáo chi phí AI)."""
     now = now or datetime.now(timezone.utc)
-    rows = session.execute(select(AiRun.kind, AiRun.writer, AiRun.status, AiRun.ms)
+    rows = session.execute(select(AiRun.kind, AiRun.writer, AiRun.status, AiRun.ms, AiRun.error_class)
                            .where(AiRun.created_at >= now - timedelta(days=days))).all()
     out: dict[tuple[str, str], dict] = {}
-    for kind, writer, status, ms in rows:
+    for kind, writer, status, ms, error_class in rows:
         d = out.setdefault((kind, writer), {"kind": kind, "label": KINDS.get(kind, kind), "writer": writer,
-                                            "runs": 0, "failed": 0, "running": 0, "ms": []})
+                                            "runs": 0, "failed": 0, "running": 0, "ms": [], "classes": {}})
         d["runs"] += 1
         d["failed"] += status == "FAILED"
+        if status == "FAILED":
+            cls = error_class or "MAY_LOI"
+            d["classes"][cls] = d["classes"].get(cls, 0) + 1
         d["running"] += status == "RUNNING"
         if status == "DONE" and ms is not None:
             d["ms"].append(ms)
@@ -112,19 +220,27 @@ def count(session: Session) -> int:
     return session.scalar(select(func.count()).select_from(AiRun)) or 0
 
 
-def submitted(session: Session, kind: str, ref_id: int, call, output: str = ""):
-    """Chạy việc nhận kết quả của máy, ghi lượt XONG; kết quả bị từ chối (lỗi) thì bỏ thay đổi dở, ghi LỖI, báo tiếp."""
+def submitted(session: Session, kind: str, ref_id: int, call, output: str = "", claim: str = ""):
+    """Chạy việc nhận kết quả của máy, ghi lượt XONG; kết quả bị từ chối (lỗi) thì bỏ thay đổi dở, ghi LỖI, báo tiếp.
+
+    Có claim: kiểm giữ chỗ trước, mất giữ chỗ thì 409 và không đụng tới việc gốc."""
+    check_claim(session, kind, ref_id, claim)
     try:
         result = call()
+    except BusinessError as e:
+        session.rollback()
+        finished(session, kind, ref_id, False, error=e.message, claim=claim, error_class="KET_QUA_SAI")
+        raise
     except Exception as e:
         session.rollback()
-        finished(session, kind, ref_id, False, error=getattr(e, "message", "") or str(e))
+        finished(session, kind, ref_id, False, error=str(e) or type(e).__name__, claim=claim, error_class="LOI_CODE")
         raise
-    finished(session, kind, ref_id, True, output=output)
+    finished(session, kind, ref_id, True, output=output, claim=claim)
     return result
 
 
-def failed(session: Session, kind: str, ref_id: int, call, reason: str = ""):
+def failed(session: Session, kind: str, ref_id: int, call, reason: str = "", claim: str = ""):
+    check_claim(session, kind, ref_id, claim)
     result = call()
-    finished(session, kind, ref_id, False, error=reason or "Máy báo lỗi")
+    finished(session, kind, ref_id, False, error=reason or "Máy báo lỗi", claim=claim)
     return result

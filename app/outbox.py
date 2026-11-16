@@ -1,0 +1,65 @@
+"""Hộp thư ra (Growth OS Đợt 4, D4-1): việc cần báo ra ngoài, ghi cùng giao dịch với thay đổi nghiệp vụ.
+
+`add()` không commit: dòng này lưu hay mất cùng với thay đổi của người gọi, nên không có cảnh "đã đổi trạng thái nhưng quên
+báo" hay "đã báo nhưng thay đổi bị hủy". n8n hỏi `/n8n/hop-thu` mỗi 10 phút, nhắn Zalo, rồi báo lại các mã đã gửi.
+Gửi lỗi thì dòng vẫn chờ, lần sau gửi lại (ít nhất một lần); `dedupe_key` chặn báo trùng cùng một chuyện.
+Không ghi số điện thoại, tên khách hay giá vốn vào đây.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from sqlalchemy import select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from .models import Client, OutboxEvent
+
+TOPICS = {"AI_LOI": "Máy AI cần người xem"}
+MAX_ATTEMPTS = 12  # n8n lấy 12 lần (~2 giờ) mà không báo đã gửi thì bỏ, tránh nhắn mãi một tin hỏng
+
+
+def add(session: Session, topic: str, payload: dict, client_id: int | None = None, dedupe_key: str | None = None) -> None:
+    """Thêm vào hộp thư ra trong giao dịch hiện tại (không commit). Trùng dedupe_key thì bỏ qua."""
+    stmt = insert(OutboxEvent).values(topic=topic, payload=payload, client_id=client_id,
+                                      dedupe_key=(dedupe_key or None) and dedupe_key[:200])
+    if dedupe_key:
+        stmt = stmt.on_conflict_do_nothing(index_elements=["dedupe_key"],
+                                           index_where=OutboxEvent.dedupe_key.isnot(None))
+    session.execute(stmt)
+
+
+def _line(e: OutboxEvent, code: str) -> str:
+    p = e.payload or {}
+    if e.topic == "AI_LOI":
+        return (f"- {code}Máy {p.get('may') or '?'} ({p.get('viec', '')}): {p.get('loai', '')}. "
+                f"{p.get('loi', '')[:160]}")
+    return f"- {code}{TOPICS.get(e.topic, e.topic)}"
+
+
+def take(session: Session, base: str = "", limit: int = 20) -> dict:
+    """Cho n8n: các tin đang chờ, gộp thành một tin Zalo. Mỗi lần lấy tăng số lần thử."""
+    session.execute(update(OutboxEvent).where(OutboxEvent.status == "CHO", OutboxEvent.attempts >= MAX_ATTEMPTS)
+                    .values(status="BO"))
+    rows = session.scalars(select(OutboxEvent).where(OutboxEvent.status == "CHO").order_by(OutboxEvent.id)
+                           .limit(limit)).all()
+    codes = dict(session.execute(select(Client.id, Client.code)
+                                 .where(Client.id.in_({r.client_id for r in rows if r.client_id}))).all())
+    for r in rows:
+        r.attempts += 1
+    session.commit()
+    if not rows:
+        return {"co_tin": False, "tin": "", "ma": []}
+    lines = [_line(r, f"{codes[r.client_id]}: " if r.client_id in codes else "") for r in rows]
+    head = "Dịch vụ SEO: máy AI cần anh xem"
+    tail = [f"Mở app: {base}/"] if base else []
+    return {"co_tin": True, "tin": "\n".join([head] + lines + tail)[:1900], "ma": [r.id for r in rows]}
+
+
+def ack(session: Session, ids: list[int]) -> int:
+    if not ids:
+        return 0
+    n = session.execute(update(OutboxEvent).where(OutboxEvent.id.in_(ids), OutboxEvent.status == "CHO")
+                        .values(status="DA_GUI", sent_at=datetime.now(timezone.utc))).rowcount
+    session.commit()
+    return n

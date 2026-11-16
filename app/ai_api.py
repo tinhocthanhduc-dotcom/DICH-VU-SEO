@@ -22,12 +22,24 @@ def worker_key(authorization: str = Header(default="")) -> None:
         raise BusinessError("UNAUTHENTICATED", "Sai khóa máy viết bài.", status=401)
 
 
+def claim_of(x_claim: str = Header(default="")) -> str:
+    """Mã giữ chỗ máy nhận lúc lấy việc (khóa "claim"), gửi lại ở đầu X-Claim khi trả kết quả / báo lỗi / báo sống."""
+    return x_claim.strip()[:64]
+
+
 class Answer(BaseModel):
     tra_loi: str
 
 
 class Failure(BaseModel):
     ly_do: str = ""
+
+
+@router.post("/giu-cho", dependencies=[Depends(worker_key)])
+def keep_alive(claim: str = Depends(claim_of), session: Session = Depends(get_session)):
+    """Máy báo còn đang làm việc giữ mã claim (mỗi phút): gia hạn giữ chỗ. 409 nghĩa là việc đã mất, máy nên bỏ."""
+    until = ai_runs.heartbeat(session, claim)
+    return {"ok": True, "den": until.isoformat()}
 
 
 @router.get("/viec", dependencies=[Depends(worker_key)])
@@ -37,15 +49,17 @@ def take_jobs(may: str = "codex", session: Session = Depends(get_session)):
 
 
 @router.post("/viec/{item_id}/tra-loi", dependencies=[Depends(worker_key)])
-def submit(item_id: int, body: Answer, session: Session = Depends(get_session)):
+def submit(item_id: int, body: Answer, session: Session = Depends(get_session),
+    claim: str = Depends(claim_of)):
     item = ai_runs.submitted(session, "VIET_BAI", item_id, lambda: content.ai_submit(session, item_id, body.tra_loi),
-                             body.tra_loi)
+                             body.tra_loi, claim=claim)
     return {"ok": True, "status": item.status}
 
 
 @router.post("/viec/{item_id}/loi", dependencies=[Depends(worker_key)])
-def fail(item_id: int, body: Failure, session: Session = Depends(get_session)):
-    ai_runs.failed(session, "VIET_BAI", item_id, lambda: content.ai_fail(session, item_id, body.ly_do), body.ly_do)
+def fail(item_id: int, body: Failure, session: Session = Depends(get_session),
+    claim: str = Depends(claim_of)):
+    ai_runs.failed(session, "VIET_BAI", item_id, lambda: content.ai_fail(session, item_id, body.ly_do), body.ly_do, claim=claim)
     return {"ok": True}
 
 
@@ -58,16 +72,18 @@ def take_checks(may: str = "codex", session: Session = Depends(get_session)):
 
 
 @router.post("/soat/viec/{item_id}/tra-loi", dependencies=[Depends(worker_key)])
-def submit_check(item_id: int, body: Answer, session: Session = Depends(get_session)):
+def submit_check(item_id: int, body: Answer, session: Session = Depends(get_session),
+    claim: str = Depends(claim_of)):
     from . import cross_check
     return ai_runs.submitted(session, "SOAT_CHEO", item_id, lambda: cross_check.submit(session, item_id, body.tra_loi),
-                             body.tra_loi)
+                             body.tra_loi, claim=claim)
 
 
 @router.post("/soat/viec/{item_id}/loi", dependencies=[Depends(worker_key)])
-def fail_check(item_id: int, body: Failure, session: Session = Depends(get_session)):
+def fail_check(item_id: int, body: Failure, session: Session = Depends(get_session),
+    claim: str = Depends(claim_of)):
     from . import cross_check
-    ai_runs.failed(session, "SOAT_CHEO", item_id, lambda: cross_check.fail(session, item_id, body.ly_do), body.ly_do)
+    ai_runs.failed(session, "SOAT_CHEO", item_id, lambda: cross_check.fail(session, item_id, body.ly_do), body.ly_do, claim=claim)
     return {"ok": True}
 
 
@@ -80,15 +96,17 @@ def take_plans(may: str = "codex", session: Session = Depends(get_session)):
 
 
 @router.post("/chien-dich/viec/{campaign_id}/tra-loi", dependencies=[Depends(worker_key)])
-def submit_plan(campaign_id: int, body: Answer, session: Session = Depends(get_session)):
+def submit_plan(campaign_id: int, body: Answer, session: Session = Depends(get_session),
+    claim: str = Depends(claim_of)):
     from . import campaign_ai
     return ai_runs.submitted(session, "KE_HOACH_CD", campaign_id,
-                             lambda: campaign_ai.submit(session, campaign_id, body.tra_loi), body.tra_loi)
+                             lambda: campaign_ai.submit(session, campaign_id, body.tra_loi), body.tra_loi, claim=claim)
 
 
 @router.post("/chien-dich/viec/{campaign_id}/loi", dependencies=[Depends(worker_key)])
-def fail_plan(campaign_id: int, body: Failure, session: Session = Depends(get_session)):
+def fail_plan(campaign_id: int, body: Failure, session: Session = Depends(get_session),
+    claim: str = Depends(claim_of)):
     from . import campaign_ai
     ai_runs.failed(session, "KE_HOACH_CD", campaign_id, lambda: campaign_ai.fail(session, campaign_id, body.ly_do),
-                   body.ly_do)
+                   body.ly_do, claim=claim)
     return {"ok": True}
