@@ -475,3 +475,9 @@ p.warn, label.warn { color: #b54708; }
 
 .staging-bar{background:#B4141B;color:#fff;text-align:center;font-weight:700;padding:8px 12px;position:sticky;top:0;z-index:50}
 .lock { background: var(--line); color: var(--muted); }
+
+/* Trung tâm điều hành (Đợt 4): thẻ hàng chờ duyệt, gọn trên điện thoại */
+.queue-card { margin: 10px 0; padding: 12px; }
+.queue-card p { margin: 6px 0; }
+.queue-card .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.queue-card .actions form { margin: 0; }
