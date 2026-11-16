@@ -127,8 +127,11 @@ async def listing_action(request: Request, listing_id: int, action: str, user: U
             listing_svc.save(session, user, listing_id, form.get("title", ""), form.get("description", ""))
             msg = "Đã lưu tin."
         elif action == "soan-lai":
-            listing_svc.redraft(session, user, listing_id)
-            msg = "Đã soạn lại tên và mô tả từ sản phẩm + hồ sơ đã xác nhận."
+            li = listing_svc.redraft(session, user, listing_id)
+            brief = svc.latest_brief(session, li.product)
+            msg = ("Đã soạn lại tên và mô tả từ sản phẩm + hồ sơ đã xác nhận." if brief and brief.status == "DA_KIEM" else
+                   "Đã soạn lại, nhưng hồ sơ sản phẩm chưa xác nhận nên chưa có thông số. Vào trang sản phẩm, "
+                   "xác nhận hồ sơ rồi bấm Soạn lại từ hồ sơ lần nữa.")
         elif action == "duyet":
             listing_svc.approve(session, user, listing_id)
             msg = "Đã duyệt. Tải gói về đăng tay, đăng xong dán link tin."

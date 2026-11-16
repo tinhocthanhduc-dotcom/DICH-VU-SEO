@@ -131,3 +131,11 @@ def test_chua_co_bo_anh_thi_bao_thieu_anh(db, owner, td):
     li = listings.create(db, owner, p.id, "SHOPEE")
     assert listings.set_images(db, p) == []
     assert any("Chưa có ảnh" in x for x in listings.problems(db, li))
+
+
+def test_soan_lai_khi_chua_xac_nhan_ho_so_thi_noi_ro(db, owner, td, browser):
+    p = psvc.save_manual(db, owner, td.id, {**TD, "ext_code": "TD-0200"})
+    li = listings.create(db, owner, p.id, "SHOPEE")
+    browser.login("tuan")
+    r = browser.submit(f"/tin-san/{li.id}/soan-lai", {}, page=f"/tin-san/{li.id}")
+    assert "chưa xác nhận" in browser.get(r.headers["location"]).text
