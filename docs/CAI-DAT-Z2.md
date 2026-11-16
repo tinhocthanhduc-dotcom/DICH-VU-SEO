@@ -51,10 +51,10 @@ Mở https://marketing.quanlythanhduc.com, đăng nhập bằng tài khoản v�
 ```sh
 crontab -e
 # thêm dòng:
-0 2 * * * /home/tuan/DICH-VU-SEO/scripts/sao-luu.sh
+0 2 * * * /home/tuan/DICH-VU-SEO/scripts/sao-luu.sh >> /home/tuan/sao-luu.log 2>&1
 ```
 
-Bản sao lưu nằm ở `~/sao-luu-dich-vu-seo`, giữ 30 bản gần nhất.
+Bản sao lưu nằm ở `~/sao-luu-dich-vu-seo`, giữ 30 bản gần nhất. Chép ra Google Drive, cất khóa giải mã và diễn tập khôi phục: docs/SAO-LUU-KHOI-PHUC.md.
 
 ## Cập nhật khi có bản mới
 
