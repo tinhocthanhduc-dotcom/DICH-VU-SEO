@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from . import alt_seo
+from . import ai_runs, alt_seo
 from .ai_api import worker_key
 from .db import get_session
 
@@ -20,15 +20,15 @@ class Failure(BaseModel):
 
 @router.get("/viec")
 def take(may: str = "claude", session: Session = Depends(get_session)):
-    return alt_seo.take(session, may)
+    return ai_runs.taken(session, "ALT", alt_seo.take(session, may), may)
 
 
 @router.post("/viec/{row_id}/tra-loi")
 def submit(row_id: int, body: Answer, session: Session = Depends(get_session)):
-    return alt_seo.submit(session, row_id, body.tra_loi)
+    return ai_runs.submitted(session, "ALT", row_id, lambda: alt_seo.submit(session, row_id, body.tra_loi), body.tra_loi)
 
 
 @router.post("/viec/{row_id}/loi")
 def fail(row_id: int, body: Failure, session: Session = Depends(get_session)):
-    alt_seo.fail(session, row_id, body.ly_do)
+    ai_runs.failed(session, "ALT", row_id, lambda: alt_seo.fail(session, row_id, body.ly_do), body.ly_do)
     return {"ok": True}

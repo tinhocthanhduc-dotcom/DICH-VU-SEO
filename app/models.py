@@ -786,3 +786,58 @@ class Action(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+LISTING_CHANNELS = {"SHOPEE": "Shopee", "TIKTOK": "TikTok Shop"}
+LISTING_STATUSES = {"NHAP": "Nháp", "DA_DUYET": "Đã duyệt, chờ đăng tay", "DA_DANG": "Đã đăng"}
+
+
+class Listing(Base):
+    """Tin đăng sàn TMĐT (mức 3: app soạn, người đăng tay rồi dán link). Một tin mỗi sản phẩm mỗi sàn."""
+    __tablename__ = "listings"
+    __table_args__ = (ForeignKeyConstraint(["client_id", "product_id"], ["products.client_id", "products.id"],
+                                           name="listings_same_client", ondelete="CASCADE"),
+                      UniqueConstraint("product_id", "channel", name="listings_one_per_channel"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    product_id: Mapped[int] = mapped_column(Integer)
+    channel: Mapped[str] = mapped_column(String(10))
+    title: Mapped[str] = mapped_column(String(300), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(10), default="NHAP")
+    hash: Mapped[str] = mapped_column(String(64), default="")
+    snapshot: Mapped[dict] = mapped_column(JSONB, default=dict)
+    approved_by: Mapped[str] = mapped_column(String(120), default="")
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    link: Mapped[str] = mapped_column(String(500), default="")
+    posted_by: Mapped[str] = mapped_column(String(120), default="")
+    posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    product: Mapped["Product"] = relationship(foreign_keys=[product_id],
+                                              primaryjoin="Listing.product_id == Product.id", viewonly=True)
+
+
+class AiRun(Base):
+    """Một lượt máy AI nhận việc. Không lưu nội dung lệnh, chỉ mã băm và độ dài (đo lượt, thời gian, lỗi; Đợt 2)."""
+    __tablename__ = "ai_runs"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    client_id: Mapped[int | None] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), nullable=True)
+    kind: Mapped[str] = mapped_column(String(30))
+    ref_id: Mapped[int] = mapped_column(Integer)
+    writer: Mapped[str] = mapped_column(String(20), default="")
+    provider: Mapped[str] = mapped_column(String(20), default="CLI")
+    prompt_version: Mapped[str] = mapped_column(String(20), default="")
+    input_hash: Mapped[str] = mapped_column(String(64), default="")
+    input_chars: Mapped[int] = mapped_column(Integer, default=0)
+    output_chars: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tokens_in: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tokens_out: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cost_vnd: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(String(10), default="RUNNING")
+    ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

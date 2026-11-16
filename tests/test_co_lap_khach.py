@@ -58,7 +58,8 @@ def _objects(db, client, wp):
         "opp_id": _make(db, models.SeoOpportunity, client_id=client.id).id,
         "report_id": _make(db, models.MonthlyReport, client_id=client.id).id,
         "batch_id": _make(db, models.LinkBatch, client_id=client.id).id,
-        "product_id": _make(db, models.Product, client_id=client.id, source="TAY", ext_code=f"TD-{client.id}").id,
+        "product_id": (prod := _make(db, models.Product, client_id=client.id, source="TAY", ext_code=f"TD-{client.id}")).id,
+        "listing_id": _make(db, models.Listing, client_id=client.id, product_id=prod.id, channel="SHOPEE").id,
         "wp_id": wp, "slot": "01", "kind": "post", "maker": "hp", "action": "x",
     }
     db.commit()

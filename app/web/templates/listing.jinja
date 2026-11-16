@@ -1,0 +1,50 @@
+{% extends "base.jinja" %}
+{% block title %}Tin {{ LISTING_CHANNELS[li.channel] }} · {{ p.ext_code }}{% endblock %}
+{% block content %}
+{% set tab = 'products' %}{% include "_client_tabs.jinja" %}
+<p><a href="/san-pham/{{ p.id }}">‹ {{ p.ext_code }} · {{ p.name }}</a></p>
+<div class="head"><h1>Tin {{ LISTING_CHANNELS[li.channel] }}</h1>
+  <span class="tag {{ 'tag-active' if li.status != 'NHAP' else 'tag-paused' }}">{{ LISTING_STATUSES[li.status] }}</span></div>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if changed %}<p class="error">Giá, mã, hồ sơ hoặc ảnh của sản phẩm đã đổi sau khi duyệt tin: xem lại rồi bấm Duyệt lần nữa.</p>{% endif %}
+
+<div class="card">
+  <h2>Dữ liệu lấy từ sản phẩm {% if p.source == 'TAY' %}<span class="tag tag-paused">nhập tay, chưa nối app quản lý</span>{% endif %}</h2>
+  <p>Mã SKU <b>{{ p.ext_code }}</b> · Giá bán <b>{{ p.sale_price | money if p.sale_price else 'chưa có' }}</b>{% if p.price_includes_vat is not none %} ({{ 'đã' if p.price_includes_vat else 'chưa' }} gồm VAT){% endif %} · phiên bản dữ liệu {{ p.data_version }}</p>
+  <p class="muted">Đổi giá hay mã ở trang sản phẩm thì tin đã duyệt phải duyệt lại.</p>
+</div>
+
+<form method="post" action="/tin-san/{{ li.id }}/luu" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <h2>Nội dung tin</h2>
+  <label>Tên sản phẩm trên sàn ({{ limits.title[0] }}–{{ limits.title[1] }} ký tự, hiện {{ li.title | length }})
+    <input name="title" value="{{ li.title }}" maxlength="300" style="width:100%"></label>
+  <label>Mô tả ({{ limits.desc[0] }}–{{ limits.desc[1] }} ký tự, hiện {{ li.description | length }}). Không ghi số điện thoại, link, Zalo.
+    <textarea name="description" rows="14" style="width:100%">{{ li.description }}</textarea></label>
+  <div class="actions"><button>Lưu</button></div>
+</form>
+<form method="post" action="/tin-san/{{ li.id }}/soan-lai" class="actions"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn small">Soạn lại từ hồ sơ</button></form>
+
+<div class="card">
+  <h2>Ảnh ({{ images | length }}, dùng tối đa {{ limits.images }})</h2>
+  {% if images %}<div class="wrap">{% for a in images[:limits.images] %}<img src="/media/{{ a.id }}" alt="{{ a.description }}" style="width:120px;height:120px;object-fit:cover;border:1px solid #ddd">{% endfor %}</div>
+  {% else %}<p class="muted">Chưa có ảnh đã duyệt. Làm bộ ảnh sản phẩm ở Xưởng ảnh (ghép trang web cho sản phẩm trước) rồi duyệt.</p>{% endif %}
+</div>
+
+<div class="card">
+  <h2>Duyệt và đăng tay</h2>
+  {% if problems %}<div class="blockers"><b>Vì sao chưa duyệt được</b><ul class="plain">{% for b in problems %}<li>! {{ b }}</li>{% endfor %}</ul></div>{% endif %}
+  {% if li.approved_at %}<p class="muted">Bản đã duyệt: {{ li.approved_by }}, {{ li.approved_at | vn_time }} (mã {{ li.hash[:8] }}).</p>{% endif %}
+  {% if user.is_owner and not problems and (li.status == 'NHAP' or changed) %}
+  <form method="post" action="/tin-san/{{ li.id }}/duyet" class="actions"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Duyệt tin</button></form>
+  {% elif li.status == 'NHAP' and not user.is_owner %}<p>Chủ sẽ duyệt.</p>{% endif %}
+  {% if li.status in ('DA_DUYET', 'DA_DANG') and not changed %}
+  <p><a class="button" href="/tin-san/{{ li.id }}/tai-ve">Tải gói đăng tay (ảnh + chữ)</a></p>
+  {% if li.status == 'DA_DUYET' %}
+  <form method="post" action="/tin-san/{{ li.id }}/da-dang" class="wrap"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <input name="link" placeholder="https://... link tin sau khi đăng" style="min-width:320px"><button>Đã đăng</button></form>
+  {% endif %}{% endif %}
+  {% if li.link %}<p class="ok">Đã đăng: <a href="{{ li.link }}" target="_blank" rel="noopener">{{ li.link }}</a> · {{ li.posted_by }}, {{ li.posted_at | vn_time }}</p>{% endif %}
+</div>
+{% endblock %}

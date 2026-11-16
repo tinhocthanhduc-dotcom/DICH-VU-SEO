@@ -75,6 +75,8 @@ def collect(session: Session, days: int = 30, now: datetime | None = None) -> di
             "per_week": published * 7 / days, "qc_first": (qc_ok, len(first_qc)), "qc_err": qc_err,
             "waits": waits, "tasks": tasks, "img": img,
         })
+    from .ai_runs import summary
+    out["ai_runs"] = summary(session, days, now)
     out["workers"] = [(w.name, w.seen_at) for w in session.scalars(select(WorkerHeartbeat).order_by(WorkerHeartbeat.name))]
     out["audit"] = Counter(dict(session.execute(
         select(AuditLog.action, func.count()).where(AuditLog.at >= since,
@@ -93,6 +95,14 @@ def render(d: dict) -> str:
     for name, seen in d["workers"]:
         age = (d["at"] - seen).total_seconds() / 3600
         L.append(f"- {name}: {seen.astimezone(at.tzinfo):%d/%m %H:%M} ({age:.1f} giờ trước)")
+    L += ["", "## Lượt chạy AI (nhật ký ai_runs, từ Đợt 2)", ""]
+    if not d.get("ai_runs"):
+        L.append("- Chưa có lượt nào được ghi (nhật ký bắt đầu từ bản Đợt 2).")
+    else:
+        L += ["| Việc | Máy | Lượt | Lỗi | Đang chạy | Thời gian trung vị |", "|---|---|---|---|---|---|"]
+        for r in d["ai_runs"]:
+            mid = f"{r['median_min']} phút" if r["median_min"] is not None else "—"
+            L.append(f"| {r['label']} | {r['writer'] or '—'} | {r['runs']} | {_pct(r['failed'], r['runs'])} | {r['running']} | {mid} |")
     L += ["", f"Lượt tự đăng có hẹn giờ trong {d['days']} ngày: {d['audit'].get('team.autopublish', 0)}", ""]
     for c in d["clients"]:
         st = ", ".join(f"{CONTENT_STATUSES.get(k, k)} {v}" for k, v in sorted(c["status"].items())) or "chưa có bài"
