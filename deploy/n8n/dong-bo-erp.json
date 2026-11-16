@@ -1,0 +1,201 @@
+{
+  "name": "Dịch vụ SEO - đọc app quản lý mỗi giờ",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "saveDataSuccessExecution": "none"
+  },
+  "pinData": {},
+  "nodes": [
+    {
+      "id": "9c4e6a32-4c2e-4a7f-9d32-6e1c0f3b0001",
+      "name": "Mỗi giờ, phút 7",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "7 * * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "9c4e6a32-4c2e-4a7f-9d32-6e1c0f3b0002",
+      "name": "Cấu hình",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "9c4e6a32-4c2e-4a7f-9d32-6e1c0f3b0021",
+              "name": "app_url",
+              "value": "https://marketing.quanlythanhduc.com",
+              "type": "string"
+            },
+            {
+              "id": "9c4e6a32-4c2e-4a7f-9d32-6e1c0f3b0022",
+              "name": "khoa_n8n",
+              "value": "DIEN_N8N_KEY_TRONG_deploy/.env",
+              "type": "string"
+            },
+            {
+              "id": "9c4e6a32-4c2e-4a7f-9d32-6e1c0f3b0023",
+              "name": "zalo_token",
+              "value": "DIEN_TOKEN_BOT_ZALO",
+              "type": "string"
+            },
+            {
+              "id": "9c4e6a32-4c2e-4a7f-9d32-6e1c0f3b0024",
+              "name": "zalo_chat_id",
+              "value": "DIEN_MA_CHAT_ZALO_CUA_ANH",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "9c4e6a32-4c2e-4a7f-9d32-6e1c0f3b0003",
+      "name": "Đọc app quản lý",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.app_url }}/n8n/dong-bo-erp",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.khoa_n8n }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      }
+    },
+    {
+      "id": "9c4e6a32-4c2e-4a7f-9d32-6e1c0f3b0004",
+      "name": "Có lỗi không?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "9c4e6a32-4c2e-4a7f-9d32-6e1c0f3b0041",
+              "leftValue": "={{ $json.co_tin }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "9c4e6a32-4c2e-4a7f-9d32-6e1c0f3b0005",
+      "name": "Nhắn Zalo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        -80
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://bot-api.zaloplatforms.com/bot' + $('Cấu hình').item.json.zalo_token + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $('Cấu hình').item.json.zalo_chat_id, text: $json.tin }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Mỗi giờ, phút 7": {
+      "main": [
+        [
+          {
+            "node": "Cấu hình",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cấu hình": {
+      "main": [
+        [
+          {
+            "node": "Đọc app quản lý",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Đọc app quản lý": {
+      "main": [
+        [
+          {
+            "node": "Có lỗi không?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Có lỗi không?": {
+      "main": [
+        [
+          {
+            "node": "Nhắn Zalo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  }
+}

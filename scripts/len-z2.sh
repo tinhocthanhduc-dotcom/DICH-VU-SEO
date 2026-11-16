@@ -28,12 +28,18 @@ fi
 [ -f "$ENVFILE" ] || { echo "Thiếu $ENVFILE (xem docs/BAN-THU-VA-TRIEN-KHAI.md)"; exit 1; }
 git checkout --quiet --detach "$FULL"
 echo "$(date '+%F %T') $WHERE $SHORT" >> "$HOME/len-z2.log"
-GIT_COMMIT="$SHORT" docker compose -f "$COMPOSE" --env-file "$ENVFILE" up -d --build
+FILES="-f $COMPOSE"
+# Bản thật: có app quản lý trên Z2 thì nối vào mạng của nó để đọc /marketing/v1 (docs/NOI-APP-QUAN-LY.md).
+if [ "$WHERE" = "that" ] && docker network inspect deploy_default >/dev/null 2>&1; then
+  FILES="$FILES -f deploy/docker-compose.erp.yml"
+fi
+# shellcheck disable=SC2086
+GIT_COMMIT="$SHORT" docker compose $FILES --env-file "$ENVFILE" up -d --build
 i=0
 while [ $i -lt 30 ]; do
   OUT="$(curl -fsS "http://127.0.0.1:$PORT/health" 2>/dev/null || true)"
   case "$OUT" in *"\"commit\":\"$SHORT\""*) echo "Xong: $WHERE đang chạy $SHORT -> $OUT"; exit 0;; esac
   i=$((i + 1)); sleep 4
 done
-echo "Đã build nhưng /health chưa báo commit $SHORT sau 2 phút. Xem: docker compose -f $COMPOSE logs web --tail 50"
+echo "Đã build nhưng /health chưa báo commit $SHORT sau 2 phút. Xem: docker compose $FILES logs web --tail 50"
 exit 1

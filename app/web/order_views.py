@@ -6,6 +6,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from .. import clients as client_svc
+from .. import erp_sync
 from .. import orders as svc
 from ..db import get_session
 from ..errors import BusinessError
@@ -19,7 +20,8 @@ def _page(request, session, user, client_id, **extra):
     client = client_svc.get_client(session, user, client_id)
     return render(request, "orders.jinja", user, client=client, rows=svc.list_orders(session, user, client.id),
                   ORDER_KINDS=ORDER_KINDS, ORDER_STATUSES=ORDER_STATUSES, LEAD_CHANNELS=LEAD_CHANNELS,
-                  ATTRIBUTION_LEVELS=ATTRIBUTION_LEVELS, CSV_COLS=svc.CSV_COLS, **extra)
+                  ATTRIBUTION_LEVELS=ATTRIBUTION_LEVELS, CSV_COLS=svc.CSV_COLS, erp_on=erp_sync.enabled(),
+                  erp_last=erp_sync.last_run(session), **extra)
 
 
 @router.get("/khach-hang/{client_id}/don-hang", response_class=HTMLResponse)
@@ -37,6 +39,13 @@ async def order_action(request: Request, client_id: int, action: str, user: User
         if action == "them":
             o = svc.save(session, user, client_id, form)
             msg = f"Đã ghi {o.ext_id}: {svc.attr_label(o)}."
+        elif action == "dong-bo":
+            if not user.is_owner:
+                raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ bấm đồng bộ app quản lý.", status=403)
+            try:
+                msg = "Đã đọc app quản lý. " + erp_sync.run(session, user).summary()
+            except BusinessError as e:
+                raise BusinessError("INVALID", e.message, status=400) from None
         elif action == "dan-csv":
             msg = f"Đã nhập {svc.import_csv(session, user, client_id, form.get('csv', ''))} dòng."
         else:

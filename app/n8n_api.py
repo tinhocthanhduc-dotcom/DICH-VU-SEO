@@ -191,3 +191,16 @@ def plan(session: Session, base: str) -> dict:
 @router.post("/lap-lich", dependencies=[Depends(n8n_key)])
 def plan_week(session: Session = Depends(get_session)):
     return plan(session, get_settings().public_url.rstrip("/"))
+
+
+@router.post("/dong-bo-erp", dependencies=[Depends(n8n_key)])
+def erp_sync(session: Session = Depends(get_session)):
+    """n8n gọi mỗi giờ: đọc sản phẩm, tồn, nhóm biên, đơn + báo giá từ app quản lý (chỉ đọc). Lỗi thì báo để nhắn Zalo."""
+    from . import erp_sync as svc
+    if not get_settings().erp_api_key:
+        return {"ok": False, "co_tin": False, "tin": "Chưa nối app quản lý."}
+    try:
+        res = svc.run(session)
+    except BusinessError as e:
+        return {"ok": False, "co_tin": True, "tin": f"Dịch vụ SEO: chưa đọc được app quản lý. {e.message}"}
+    return {"ok": True, "co_tin": False, "tin": res.summary(), "don": res.orders, "san_pham": res.products}
