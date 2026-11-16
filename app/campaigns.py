@@ -209,6 +209,14 @@ def schedule_text(plan: CampaignPlan | None) -> str:
 
 def save_plan(session: Session, user: User, campaign_id: int, form: dict, made_by: str = "") -> CampaignPlan:
     c = get_campaign(session, user, campaign_id)
+    p = add_plan(session, c, form, made_by or user.full_name)
+    audit.log(session, user.id, "campaign.plan_save", c.client_id, campaign_id=c.id, version=p.version)
+    session.commit()
+    return p
+
+
+def add_plan(session: Session, c: Campaign, form: dict, made_by: str) -> CampaignPlan:
+    """Ghi một bản kế hoạch nháp mới (không commit). Người soạn hay Giám đốc AI soạn đều qua đây."""
     if c.status in ("KET_THUC", "DA_DANH_GIA"):
         raise _bad("Chiến dịch đã kết thúc.")
     plan = {"message": (form.get("message") or "").strip()[:2000], "weeks": parse_schedule(form.get("schedule", "")),
@@ -216,11 +224,9 @@ def save_plan(session: Session, user: User, campaign_id: int, form: dict, made_b
             "cost_note": (form.get("cost_note") or "").strip()[:1000]}
     last = latest_plan(session, c)
     p = CampaignPlan(client_id=c.client_id, campaign_id=c.id, version=(last.version + 1) if last else 1, plan=plan,
-                     made_by=(made_by or user.full_name)[:120])
+                     made_by=made_by[:120])
     session.add(p)
     session.flush()
-    audit.log(session, user.id, "campaign.plan_save", c.client_id, campaign_id=c.id, version=p.version)
-    session.commit()
     return p
 
 

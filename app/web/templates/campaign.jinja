@@ -20,6 +20,16 @@
 
 <div class="card">
   <h2>Kế hoạch {% if plan %}· phiên bản {{ plan.version }} <span class="tag {{ 'tag-active' if plan.status == 'DA_DUYET' else 'tag-paused' }}">{{ PLAN_STATUSES[plan.status] }}</span>{% endif %}</h2>
+  {% if plan %}<p class="muted">Bản này do {{ plan.made_by }} soạn.</p>{% endif %}
+  {% set ai = c.ai or {} %}
+  {% if ai.status in ('CHO', 'DANG') %}<p class="ok">Giám đốc AI ({{ ai.by }}) {{ 'đang soạn' if ai.status == 'DANG' else 'sẽ soạn' }} kế hoạch. Xong sẽ thành một phiên bản nháp mới, Chủ duyệt như thường.</p>
+  {% elif ai.status == 'LOI' %}<p class="error">Giám đốc AI soạn lỗi: {{ ai.error }}</p>{% endif %}
+  {% if c.status in ('NHAP', 'DANG_CHAY') and ai.status not in ('CHO', 'DANG') %}
+  <form method="post" action="/chien-dich/{{ c.id }}/nho-ai" class="actions">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <select name="may"><option value="codex">Codex</option><option value="claude">Claude</option></select>
+    <button class="secondary">Nhờ Giám đốc AI soạn bản nháp</button>
+  </form>{% endif %}
   {% if plan and plan.status == 'DA_DUYET' %}<p class="ok">Duyệt bởi {{ plan.approved_by }} lúc {{ plan.approved_at | vn_time }}. Sửa kế hoạch sẽ tạo phiên bản mới, phải duyệt lại.</p>{% endif %}
   <form method="post" action="/chien-dich/{{ c.id }}/ke-hoach">
     <input type="hidden" name="csrf" value="{{ csrf }}">

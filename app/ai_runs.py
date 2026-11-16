@@ -21,7 +21,7 @@ from .models import AiRun, ContentItem, ImageAlt, ImageJob, MediaProject, Review
 log = logging.getLogger(__name__)
 
 KINDS = {"VIET_BAI": "Viết bài", "SOAT_CHEO": "Soát chéo", "ALT": "Alt ảnh", "VE_ANH": "Vẽ ảnh nền",
-         "CHU_ANH": "Soạn chữ ảnh", "TRA_LOI_DANH_GIA": "Trả lời đánh giá"}
+         "CHU_ANH": "Soạn chữ ảnh", "TRA_LOI_DANH_GIA": "Trả lời đánh giá", "KE_HOACH_CD": "Soạn kế hoạch chiến dịch"}
 PROMPT_VERSION = "v1"  # lệnh đang viết trong code; đổi lệnh thì tăng để so sánh lượt trước/sau
 
 
@@ -34,6 +34,9 @@ def _client_of(session: Session, kind: str, ref_id: int) -> int | None:
         return session.scalar(select(MediaProject.client_id).where(MediaProject.id == ref_id))
     if kind == "TRA_LOI_DANH_GIA":
         return session.scalar(select(ReviewReply.client_id).where(ReviewReply.id == ref_id))
+    if kind == "KE_HOACH_CD":
+        from .models import Campaign
+        return session.scalar(select(Campaign.client_id).where(Campaign.id == ref_id))
     if kind == "VE_ANH":
         job = session.get(ImageJob, ref_id)
         if job is None:

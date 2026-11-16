@@ -646,7 +646,7 @@ class LinkSuggestion(Base):
 # ---------- Đội AI ----------
 
 # Vai trong đội: Đợt 1 có Nghiên cứu, SEO, Thiết kế; Mạng xã hội và Video làm ở đợt sau.
-TEAM_ROLES = {"NGHIEN_CUU": "Nghiên cứu", "SEO": "SEO", "THIET_KE": "Thiết kế", "MXH": "Mạng xã hội", "VIDEO": "Video"}
+TEAM_ROLES = {"GIAM_DOC": "Giám đốc chiến dịch", "NGHIEN_CUU": "Nghiên cứu", "SEO": "SEO", "THIET_KE": "Thiết kế", "MXH": "Mạng xã hội", "VIDEO": "Video"}
 TEAM_KINDS = {
     "QUET_GSC": ("NGHIEN_CUU", "Tìm việc tối ưu từ Search Console"),
     "BAI_MOI": ("SEO", "Viết bài mới"),
@@ -656,6 +656,7 @@ TEAM_KINDS = {
     "LINK": ("SEO", "Chèn link nội bộ"),
     "BAI_MXH": ("MXH", "Bài mạng xã hội"),
     "DANH_GIA": ("MXH", "Trả lời đánh giá Google"),
+    "VIEC_CD": ("GIAM_DOC", "Việc theo kế hoạch chiến dịch"),
 }
 TEAM_STATUSES = {"GIAO": "Đang làm", "CHO_DUYET": "Chờ anh duyệt", "XONG": "Xong", "LOI": "Lỗi, cần xem", "BO": "Đã bỏ"}
 
@@ -874,6 +875,8 @@ class Campaign(Base):
     kpi: Mapped[dict] = mapped_column(JSONB, default=dict)
     ref_code: Mapped[str] = mapped_column(String(12), default="")
     note: Mapped[str] = mapped_column(Text, default="")
+    # Giám đốc AI soạn kế hoạch: {"status": CHO/DANG/XONG/LOI, "by": codex/claude, "changed": iso, "error", "version"}
+    ai: Mapped[dict] = mapped_column(JSONB, default=dict)
     approved_by: Mapped[str] = mapped_column(String(120), default="")
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by: Mapped[str] = mapped_column(String(120), default="")

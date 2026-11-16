@@ -91,6 +91,10 @@ async def campaign_action(request: Request, campaign_id: int, action: str, user:
         elif action == "ket-thuc":
             svc.close(session, user, campaign_id)
             msg = "Đã kết thúc chiến dịch. Link ngắn đã phát ra vẫn chạy."
+        elif action == "nho-ai":
+            from .. import campaign_ai
+            campaign_ai.request(session, user, campaign_id, form.get("may", "codex"))
+            msg = "Đã giao Giám đốc AI soạn kế hoạch. Máy trên Z2 làm xong sẽ thành bản nháp mới để Chủ duyệt."
         elif action == "link":
             svc.create_link(session, user, campaign_id, form.get("channel", ""), form.get("target_url", ""),
                             form.get("label", ""), form.get("content_code", ""))
