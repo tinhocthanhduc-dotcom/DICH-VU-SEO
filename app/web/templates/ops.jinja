@@ -1,0 +1,81 @@
+{% extends "base.jinja" %}
+{% block title %}Điều hành{% endblock %}
+{% block content %}
+<div class="head"><h1>Trung tâm điều hành</h1><span class="muted">{{ now | vn_time }}</span></div>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+{% if o.alerts %}
+<div class="card warn-box">
+  <h2>Cảnh báo ({{ o.alerts | length }})</h2>
+  <ul class="plain">{% for a in o.alerts %}
+    <li class="{{ 'error' if a.level == 'error' else '' }}">{{ a.text }}{% if a.url %} <a href="{{ a.url }}">Xem</a>{% endif %}</li>
+  {% endfor %}</ul>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Hàng chờ duyệt ({{ o.queue | length }})</h2>
+  {% if not o.queue %}<p class="ok">Không có gì chờ anh duyệt.</p>{% endif %}
+  {% for q in o.queue %}
+  <div class="card queue-card">
+    <div><b><a href="{{ q.url }}">{{ q.title }}</a></b>
+      <span class="muted">· {{ q.client.code }} ·
+        {{ {'BAI': 'Bài nháp', 'PHIEU': 'Phiếu Đội AI', 'KE_HOACH': 'Kế hoạch chiến dịch', 'DANH_GIA': 'Trả lời đánh giá'}[q.kind] }}
+        {% if q.since %}· chờ từ {{ q.since | vn_time }}{% endif %}</span></div>
+    {% if q.preview %}<p class="muted">{{ q.preview }}</p>{% endif %}
+    {% if q.auto_due %}<p class="error">Sẽ tự đăng lúc {{ q.auto_due | vn_time }} nếu anh không duyệt hoặc hoãn.</p>
+    {% elif q.task and q.task.hold %}<p class="muted">Đã hoãn: chờ anh duyệt tay.</p>
+    {% elif q.never_auto %}<p class="muted">Không tự đăng ({{ q.never_auto }}): chờ anh duyệt tay.</p>{% endif %}
+    <div class="actions">
+      {% if user.is_owner %}
+        {% if q.kind == 'BAI' %}
+        <form method="post" action="/dieu-hanh/bai/{{ q.id }}/duyet"><input type="hidden" name="csrf" value="{{ csrf }}">
+          <button>{{ 'Duyệt & đăng' if q.client.package == 'NOI_BO' else 'Nhóm duyệt' }}</button></form>
+        {% elif q.kind == 'KE_HOACH' %}
+        <form method="post" action="/dieu-hanh/ke-hoach/{{ q.id }}/duyet"><input type="hidden" name="csrf" value="{{ csrf }}">
+          <button>Duyệt kế hoạch</button></form>
+        {% endif %}
+      {% endif %}
+      <a class="button secondary" href="{{ q.url }}">{{ 'Xem / sửa' if q.kind != 'DANH_GIA' else 'Xem / duyệt' }}</a>
+      {% if q.task %}
+        <form method="post" action="/dieu-hanh/phieu/{{ q.task.id }}/{{ 'bo-hoan' if q.task.hold else 'hoan' }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">{{ 'Bỏ hoãn' if q.task.hold else 'Hoãn' }}</button></form>
+        <form method="post" action="/dieu-hanh/phieu/{{ q.task.id }}/tu-choi">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">Từ chối</button></form>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="card">
+  <h2>Chiến dịch ({{ o.campaigns | length }})</h2>
+  {% if not o.campaigns %}<p class="muted">Chưa có chiến dịch đang chạy. Tạo ở trang Chiến dịch của khách.</p>{% endif %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Chiến dịch</th><th>Tiến độ</th><th>KPI 30 ngày</th><th>AI</th></tr></thead>
+    <tbody>{% for k in o.campaigns %}{% set c = k.c %}
+    <tr><td><a href="/chien-dich/{{ c.id }}"><b>{{ c.code }}</b></a> · {{ c.name }}<br>
+        <span class="muted">{{ c.client.code }} · {{ CAMPAIGN_STATUSES[c.status] }}{% if c.paused %} · tạm dừng{% endif %}
+        · {{ c.start_date.strftime('%d/%m') }}–{{ c.end_date.strftime('%d/%m') }}</span></td>
+      <td>{% if k.week %}Tuần {{ k.week }}/{{ k.weeks }}{% else %}Chưa bắt đầu ({{ k.weeks }} tuần){% endif %}<br>
+        <span class="muted">Việc {{ k.tasks_done }}/{{ k.tasks_total }}{% if k.plan_status %} · kế hoạch {{ PLAN_STATUSES[k.plan_status] | lower }}{% endif %}</span></td>
+      <td>{% if k.kpi %}{{ k.kpi.leads }} khách hỏi · {{ k.kpi.orders_a + k.kpi.orders_b }} đơn
+        {% if user.is_owner %}<br><span class="muted">{{ (k.kpi.revenue_a + k.kpi.revenue_b) | money }}đ doanh thu (mức A+B)</span>{% endif %}
+        {% else %}<span class="muted">chưa có số</span>{% endif %}</td>
+      <td>{{ k.ai_runs }} lượt</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</div>
+
+<div class="card">
+  <h2>AI tháng {{ o.cost.period[5:] if o.cost.period }}/{{ o.cost.period[:4] if o.cost.period }}</h2>
+  {% if o.cost %}
+  <p>{{ o.cost.done }} lượt xong, {{ o.cost.failed }} lượt lỗi{% if o.cost.running %}, {{ o.cost.running }} đang chạy{% endif %}.</p>
+  {% if user.is_owner %}
+  <p>Phí gói phân bổ: <b>{{ o.cost.allocated | money }}đ</b>{% if o.cost.spent %} · chi phí API {{ o.cost.spent | money }}đ{% endif %}
+    {% if o.cost.missing_fee %}<span class="error">(chưa nhập phí gói {{ o.cost.missing_fee | join(', ') }}: chưa đủ)</span>{% endif %}
+    · <a href="/chi-phi-ai">Chi phí AI</a></p>
+  {% endif %}{% endif %}
+</div>
+{% endblock %}
