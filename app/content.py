@@ -387,7 +387,8 @@ def ai_fail(session: Session, item_id: int, reason: str) -> ContentItem:
     return item
 
 
-_PRICE = re.compile(r"\d[\d.,]*\s*(đ\b|đồng|vnđ|vnd|k\b|nghìn|ngàn|triệu)", re.I)
+# Giá: số + đơn vị tiền. "k" chỉ tính khi là số nguyên từ 2 chữ số (50k, 250k): "2.6k" là số trang mực in, không phải giá.
+_PRICE = re.compile(r"\d[\d.,]*\s*(đ\b|đồng|vnđ|vnd|nghìn|ngàn|triệu)|(?<![\d.,])\d{2,}\s*k\b", re.I)
 _MINUTES = re.compile(r"\d+\s*phút", re.I)
 
 

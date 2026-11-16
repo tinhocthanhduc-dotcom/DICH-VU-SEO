@@ -262,7 +262,8 @@ def update_project(session: Session, user: User, project_id: int, form: dict[str
     subline, tag = _clean(form.get("subline", p.subline), 300), _clean(form.get("tag", p.tag), 60)
     if not headline and template not in NO_TEXT:
         raise BusinessError("HEADLINE_REQUIRED", "Cần dòng chữ lớn (tên sản phẩm, tên lỗi hoặc tiêu đề).")
-    check_text(p, headline, subline, tag)
+    if template not in NO_TEXT:  # mẫu không in chữ lên ảnh (ảnh 01 nền trắng): tên dài có "2.6k" cũng không sao
+        check_text(p, headline, subline, tag)
     if "specs" in form:
         specs = parse_specs(str(form.get("specs", "")))
         check_text(p, *(v for row in specs for v in row))
@@ -328,7 +329,8 @@ def render_preview(session: Session, p: MediaProject, actor: str) -> list[MediaA
     if p.set_slot == "03" and not p.specs:
         raise BusinessError("NO_SPECS", "Ảnh 03 chưa có thông số: vào trang bộ ảnh, tick \"Đã xác nhận\" các dòng thông số "
                                         "rồi bấm lưu, máy tự ghép lại.")
-    check_text(p, p.headline, p.subline, p.tag)
+    if p.template not in NO_TEXT:
+        check_text(p, p.headline, p.subline, p.tag)
     _drop_previews(session, p)
     _cut_later(p)
     made = []
