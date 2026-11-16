@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from .. import campaigns as svc
 from .. import clients as client_svc
+from .. import orders as order_svc
 from .. import products as product_svc
 from ..db import get_session
 from ..errors import BusinessError
@@ -32,7 +33,9 @@ def _detail(request, session, user, campaign_id, **extra):
                   schedule=svc.schedule_text(plan), problems=svc.plan_problems(session, c, plan),
                   chosen=svc.products_of(session, c), products=product_svc.list_products(session, user, c.client_id),
                   links=svc.links(session, c), full_url=svc.full_url, short_base=f"{base}/r/",
-                  site=svc.web_host(session, c.client), **CTX, **extra)
+                  site=svc.web_host(session, c.client), report=order_svc.report(session, c),
+                  DATA_STATES=order_svc.DATA_STATES,
+                  channel_only=order_svc.channel_only(session, c.client_id, c.start_date, c.end_date), **CTX, **extra)
 
 
 async def _form(request):

@@ -993,3 +993,55 @@ class Publication(Base):
     ext_id: Mapped[str] = mapped_column(String(60), default="")
     by: Mapped[str] = mapped_column(String(120), default="")
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+ORDER_KINDS = {"BAO_GIA": "Báo giá", "DON": "Đơn hàng"}
+ORDER_STATUSES = {"XAC_NHAN": "Đã xác nhận", "HUY": "Đã hủy", "HOAN": "Có hoàn hàng"}
+ATTRIBUTION_LEVELS = {"A_TRUC_TIEP": "A · Liên kết trực tiếp", "B_QUY_TAC": "B · Theo quy tắc",
+                      "C_KENH": "C · Chỉ biết kênh", "D_CHUA_RO": "D · Chưa rõ nguồn"}
+
+
+class ErpOrder(Base):
+    """Báo giá / đơn từ ERP (tới khi nối ERP thì nhập tay hoặc CSV). Không giá vốn, không SĐT/tên khách."""
+    __tablename__ = "erp_orders"
+    __table_args__ = (UniqueConstraint("client_id", "ext_id", name="erp_orders_ext"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    ext_id: Mapped[str] = mapped_column(String(40))
+    kind: Mapped[str] = mapped_column(String(8))
+    status: Mapped[str] = mapped_column(String(10))
+    order_date: Mapped[date] = mapped_column(Date)
+    customer_hash: Mapped[str] = mapped_column(String(64), default="")
+    net_revenue: Mapped[int] = mapped_column(BigInteger, default=0)
+    refunded: Mapped[int] = mapped_column(BigInteger, default=0)
+    source: Mapped[str] = mapped_column(String(12), default="")
+    campaign_code: Mapped[str] = mapped_column(String(24), default="")
+    lead_code: Mapped[str] = mapped_column(String(16), default="")
+    web_order_ref: Mapped[str] = mapped_column(String(60), default="")
+    replaces_quote: Mapped[str] = mapped_column(String(40), default="")
+    lines: Mapped[list] = mapped_column(JSONB, default=list)
+    source_system: Mapped[str] = mapped_column(String(8), default="TAY")
+    by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    attribution: Mapped["Attribution | None"] = relationship(back_populates="order", uselist=False,
+                                                             cascade="all, delete-orphan")
+
+
+class Attribution(Base):
+    """Quy thuộc một đơn: mức A/B gắn chiến dịch, C chỉ ghi kênh, D chưa rõ. Mỗi đơn một dòng."""
+    __tablename__ = "attributions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("erp_orders.id", ondelete="CASCADE"))
+    campaign_id: Mapped[int | None] = mapped_column(ForeignKey("campaigns.id", ondelete="SET NULL"), nullable=True)
+    channel: Mapped[str] = mapped_column(String(12), default="")
+    level: Mapped[str] = mapped_column(String(12))
+    rule: Mapped[str] = mapped_column(String(40), default="")
+    evidence: Mapped[dict] = mapped_column(JSONB, default=dict)
+    share: Mapped[float] = mapped_column(Float, default=1.0)
+
+    order: Mapped[ErpOrder] = relationship(back_populates="attribution")
+    campaign: Mapped["Campaign | None"] = relationship(viewonly=True)
