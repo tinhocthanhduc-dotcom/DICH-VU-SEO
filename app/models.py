@@ -841,3 +841,93 @@ class AiRun(Base):
     error: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# ---------- Growth OS Đợt 3: chiến dịch ----------
+CAMPAIGN_GOALS = {"DOANH_SO": "Doanh số", "LOI_NHUAN": "Lợi nhuận", "GIAI_PHONG_TON": "Giải phóng tồn",
+                  "NHAN_DIEN": "Nhận diện"}
+CAMPAIGN_STATUSES = {"NHAP": "Nháp, chờ duyệt kế hoạch", "DANG_CHAY": "Đang chạy", "KET_THUC": "Đã kết thúc",
+                     "DA_DANH_GIA": "Đã đánh giá"}
+PLAN_STATUSES = {"NHAP": "Nháp", "DA_DUYET": "Đã duyệt", "HET_HIEU_LUC": "Hết hiệu lực"}
+# Kênh ngoài dẫn khách về web: (utm_source, utm_medium)
+LINK_CHANNELS = {"FACEBOOK": ("Facebook", "facebook", "social"), "ZALO": ("Zalo", "zalo", "social"),
+                 "GBP": ("Google Maps / Business", "google", "business_profile"),
+                 "SHOPEE": ("Shopee", "shopee", "marketplace"), "TIKTOK": ("TikTok", "tiktok", "social"),
+                 "EMAIL": ("Email", "email", "email"), "SMS": ("Tin nhắn", "sms", "sms"),
+                 "KHAC": ("Khác", "khac", "referral")}
+
+
+class Campaign(Base):
+    """Chiến dịch nhỏ của một khách. Tạm dừng là cờ paused (phiếu giữ nguyên), không phải hủy."""
+    __tablename__ = "campaigns"
+    __table_args__ = (UniqueConstraint("client_id", "id", name="campaigns_client_id_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    code: Mapped[str] = mapped_column(String(24), unique=True)
+    name: Mapped[str] = mapped_column(String(200))
+    goal: Mapped[str] = mapped_column(String(16), default="DOANH_SO")
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(12), default="NHAP")
+    paused: Mapped[bool] = mapped_column(Boolean, default=False)
+    channels: Mapped[list[str]] = mapped_column(ARRAY(String(12)), default=list)
+    kpi: Mapped[dict] = mapped_column(JSONB, default=dict)
+    ref_code: Mapped[str] = mapped_column(String(12), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    approved_by: Mapped[str] = mapped_column(String(120), default="")
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    client: Mapped[Client] = relationship()
+
+
+class CampaignProduct(Base):
+    __tablename__ = "campaign_products"
+    __table_args__ = (
+        ForeignKeyConstraint(["client_id", "campaign_id"], ["campaigns.client_id", "campaigns.id"],
+                             name="campaign_products_campaign", ondelete="CASCADE"),
+        ForeignKeyConstraint(["client_id", "product_id"], ["products.client_id", "products.id"],
+                             name="campaign_products_product", ondelete="CASCADE"),
+    )
+    client_id: Mapped[int] = mapped_column(Integer)
+    campaign_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    product_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+
+class CampaignPlan(Base):
+    """Kế hoạch chiến dịch theo phiên bản. plan = {message, weeks: [{week, channel, title}], kpi, cost_note}."""
+    __tablename__ = "campaign_plans"
+    __table_args__ = (ForeignKeyConstraint(["client_id", "campaign_id"], ["campaigns.client_id", "campaigns.id"],
+                                           name="campaign_plans_campaign", ondelete="CASCADE"),
+                      UniqueConstraint("campaign_id", "version", name="campaign_plans_version"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(Integer)
+    campaign_id: Mapped[int] = mapped_column(Integer)
+    version: Mapped[int] = mapped_column(Integer)
+    plan: Mapped[dict] = mapped_column(JSONB, default=dict)
+    status: Mapped[str] = mapped_column(String(12), default="NHAP")
+    made_by: Mapped[str] = mapped_column(String(120), default="")
+    approved_by: Mapped[str] = mapped_column(String(120), default="")
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TrackingLink(Base):
+    """Link từ kênh ngoài về web khách, có UTM. Link ngắn /r/<slug> đếm lượt bấm rồi chuyển tới đích."""
+    __tablename__ = "tracking_links"
+    __table_args__ = (ForeignKeyConstraint(["client_id", "campaign_id"], ["campaigns.client_id", "campaigns.id"],
+                                           name="tracking_links_campaign", ondelete="CASCADE"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(Integer)
+    campaign_id: Mapped[int] = mapped_column(Integer)
+    slug: Mapped[str] = mapped_column(String(16), unique=True)
+    channel: Mapped[str] = mapped_column(String(12))
+    target_url: Mapped[str] = mapped_column(String(500))
+    utm: Mapped[dict] = mapped_column(JSONB, default=dict)
+    label: Mapped[str] = mapped_column(String(200), default="")
+    clicks: Mapped[int] = mapped_column(Integer, default=0)
+    last_click_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

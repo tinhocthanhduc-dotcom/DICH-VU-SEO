@@ -12,7 +12,7 @@ from app.main import app
 
 # Đường không thuộc phạm vi test này: cổng máy AI (/ai, khóa máy riêng), link khách duyệt/xem báo cáo (mã bí mật
 # riêng từng bài, test ở dưới), font dùng chung, đổi trạng thái tài khoản (chỉ Chủ).
-SKIP = re.compile(r"^/(ai/|duyet/|duyet-anh/|xem-bao-cao/|font/|tai-khoan/)")
+SKIP = re.compile(r"^/(ai/|duyet/|duyet-anh/|xem-bao-cao/|font/|tai-khoan/|r/)")
 
 
 def _dummy(col):
@@ -60,6 +60,9 @@ def _objects(db, client, wp):
         "batch_id": _make(db, models.LinkBatch, client_id=client.id).id,
         "product_id": (prod := _make(db, models.Product, client_id=client.id, source="TAY", ext_code=f"TD-{client.id}")).id,
         "listing_id": _make(db, models.Listing, client_id=client.id, product_id=prod.id, channel="SHOPEE").id,
+        "campaign_id": _make(db, models.Campaign, client_id=client.id, code=f"C-2612-T{client.id}",
+                             start_date=date(2026, 12, 1), end_date=date(2026, 12, 31), goal="DOANH_SO",
+                             status="NHAP").id,
         "wp_id": wp, "slot": "01", "kind": "post", "maker": "hp", "action": "x",
     }
     db.commit()

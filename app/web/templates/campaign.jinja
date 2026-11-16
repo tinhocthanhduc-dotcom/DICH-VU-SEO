@@ -1,0 +1,71 @@
+{% extends "base.jinja" %}
+{% block title %}{{ c.code }} · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'campaigns' %}{% include "_client_tabs.jinja" %}
+<p><a href="/khach-hang/{{ client.id }}/chien-dich">‹ Chiến dịch</a></p>
+<div class="head"><h1>{{ c.code }} · {{ c.name }}</h1>
+  <span class="tag {{ 'tag-active' if c.status == 'DANG_CHAY' and not c.paused else 'tag-paused' }}">{{ 'Tạm dừng' if c.paused else CAMPAIGN_STATUSES[c.status] }}</span></div>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<p>{{ c.start_date.strftime('%d/%m/%Y') }} – {{ c.end_date.strftime('%d/%m/%Y') }} · {{ CAMPAIGN_GOALS[c.goal] }}
+  {% if c.ref_code %}· mã giới thiệu <b>{{ c.ref_code }}</b>{% endif %}
+  {% if c.kpi %}· chỉ tiêu {% if c.kpi.khach_hoi %}{{ c.kpi.khach_hoi }} khách hỏi{% endif %}{% if c.kpi.don %}, {{ c.kpi.don }} đơn{% endif %}{% endif %}</p>
+<p>Sản phẩm: {% for p in chosen %}<a href="/san-pham/{{ p.id }}">{{ p.ext_code }}</a>{{ ', ' if not loop.last }}{% else %}<span class="muted">chưa chọn</span>{% endfor %}</p>
+
+{% if user.is_owner and c.status == 'DANG_CHAY' %}
+<div class="actions wrap">
+  <form method="post" action="/chien-dich/{{ c.id }}/{{ 'tiep-tuc' if c.paused else 'tam-dung' }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">{{ 'Chạy tiếp' if c.paused else 'Tạm dừng' }}</button></form>
+  <form method="post" action="/chien-dich/{{ c.id }}/ket-thuc"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">Kết thúc chiến dịch</button></form>
+</div>{% endif %}
+
+<div class="card">
+  <h2>Kế hoạch {% if plan %}· phiên bản {{ plan.version }} <span class="tag {{ 'tag-active' if plan.status == 'DA_DUYET' else 'tag-paused' }}">{{ PLAN_STATUSES[plan.status] }}</span>{% endif %}</h2>
+  {% if plan and plan.status == 'DA_DUYET' %}<p class="ok">Duyệt bởi {{ plan.approved_by }} lúc {{ plan.approved_at | vn_time }}. Sửa kế hoạch sẽ tạo phiên bản mới, phải duyệt lại.</p>{% endif %}
+  <form method="post" action="/chien-dich/{{ c.id }}/ke-hoach">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Thông điệp chính <textarea name="message" rows="3">{{ plan.plan.message if plan else '' }}</textarea></label>
+    <label>Lịch (mỗi dòng: <code>Tuần 1 | Facebook | Bài giới thiệu hộp mực 136X</code>; kênh: {{ PLAN_CHANNELS.values() | join(', ') }})
+      <textarea name="schedule" rows="8" placeholder="Tuần 1 | Web | Bài giới thiệu sản phẩm&#10;Tuần 1 | Facebook | Bài quảng bá + link ngắn&#10;Tuần 2 | Shopee | Đăng tin sàn">{{ schedule }}</textarea></label>
+    <div class="grid">
+      <label>Đo thế nào <textarea name="kpi_note" rows="2" placeholder="Khách hỏi có mã TD136X, đơn có mã chiến dịch">{{ plan.plan.kpi_note if plan else '' }}</textarea></label>
+      <label>Chi phí dự kiến <textarea name="cost_note" rows="2" placeholder="AI trong gói, không chạy quảng cáo">{{ plan.plan.cost_note if plan else '' }}</textarea></label>
+    </div>
+    <div class="actions"><button>Lưu thành phiên bản mới</button></div>
+  </form>
+  {% if problems and plan and plan.status != 'DA_DUYET' %}<div class="blockers"><b>Vì sao chưa duyệt được</b><ul class="plain">{% for b in problems %}<li>! {{ b }}</li>{% endfor %}</ul></div>{% endif %}
+  {% if user.is_owner and plan and plan.status == 'NHAP' and not problems %}
+  <form method="post" action="/chien-dich/{{ c.id }}/duyet" class="actions"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Duyệt kế hoạch phiên bản {{ plan.version }}</button></form>{% endif %}
+  {% if plans | length > 1 %}<details><summary class="muted">Các phiên bản trước ({{ plans | length - 1 }})</summary>
+    <ul>{% for p in plans[1:] %}<li>Phiên bản {{ p.version }} · {{ PLAN_STATUSES[p.status] }} · {{ p.made_by }} · {{ p.created_at | vn_time }}</li>{% endfor %}</ul></details>{% endif %}
+</div>
+
+<div class="card">
+  <h2>Link theo dõi (cho kênh ngoài)</h2>
+  <p class="muted">Chỉ dùng cho link đăng ở Facebook, Zalo, Google Maps, sàn, email, tin nhắn dẫn về web {{ site or '(chưa có web)' }}.
+    Link giữa các trang trên web không gắn UTM. Link ngắn đếm lượt bấm và vẫn chạy sau khi chiến dịch kết thúc.</p>
+  {% if links %}<div class="table-wrap"><table>
+    <thead><tr><th>Link ngắn</th><th>Kênh</th><th>Đích</th><th>Lượt bấm</th></tr></thead>
+    <tbody>{% for l in links %}
+      <tr><td><input readonly value="{{ short_base }}{{ l.slug }}" onclick="this.select()" style="width:100%"><br><span class="muted">{{ l.label }}</span></td>
+        <td>{{ LINK_CHANNELS[l.channel][0] }}</td>
+        <td><a href="{{ full_url(l) }}" target="_blank" rel="noopener">{{ l.target_url[:60] }}</a></td>
+        <td>{{ l.clicks }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+  {% if c.status in ('NHAP', 'DANG_CHAY') %}
+  <form method="post" action="/chien-dich/{{ c.id }}/link" class="grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Kênh <select name="channel">{% for k, v in LINK_CHANNELS.items() %}<option value="{{ k }}">{{ v[0] }}</option>{% endfor %}</select></label>
+    <label>Trang đích trên web <input name="target_url" placeholder="https://{{ site or 'thanhduc.vn' }}/..." required></label>
+    <label>Mã nội dung (không bắt buộc) <input name="content_code" placeholder="vd. bai-fb-1"></label>
+    <label>Ghi chú <input name="label" placeholder="vd. Bài Facebook tuần 1"></label>
+    <div class="wide actions"><button>Tạo link</button></div>
+  </form>{% endif %}
+</div>
+
+{% if c.status not in ('KET_THUC', 'DA_DANH_GIA') %}
+<details class="card"><summary><b>Sửa thông tin chiến dịch</b></summary>
+<form method="post" action="/chien-dich/{{ c.id }}/sua" class="grid">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% set f = c %}{% set picked = chosen | map(attribute='id') | list %}{% include "_campaign_fields.jinja" %}
+  <div class="wide actions"><button>Lưu</button></div>
+</form></details>{% endif %}
+{% endblock %}
