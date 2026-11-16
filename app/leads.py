@@ -111,6 +111,9 @@ def set_status(session: Session, user: User, lead_id: int, status: str, quote: s
         lead.erp_quote_id = quote.strip()[:40]
     if order.strip():
         lead.erp_order_id = order.strip()[:40]
+    from . import orders  # tránh vòng import: orders dùng match_campaign ở đây
+    session.flush()
+    orders.reattribute(session, lead.client_id, [lead.erp_quote_id, lead.erp_order_id])
     audit.log(session, user.id, "lead.status", lead.client_id, lead_id=lead.id, status=status)
     session.commit()
     return lead

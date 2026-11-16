@@ -1,0 +1,47 @@
+{% extends "base.jinja" %}
+{% block title %}Đơn hàng · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'orders' %}{% include "_client_tabs.jinja" %}
+<div class="head"><h1>Báo giá & đơn hàng</h1></div>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<p class="muted">Tới khi app quản lý (ERP) gửi sang tự động, ghi tay hoặc dán CSV ở đây. <b>Không ghi giá vốn, không ghi SĐT/tên khách</b>
+  (ô "khách" chỉ được băm để biết khách mua lại). Mỗi đơn quy về một mức: A có mã chiến dịch trên đơn hoặc khách hỏi tự đọc mã;
+  B khách hỏi được nhân viên gắn chiến dịch; C chỉ biết kênh (không gán chiến dịch); D chưa rõ.</p>
+<div class="card table-wrap"><table>
+  <thead><tr><th>Mã · Ngày</th><th>Loại · Trạng thái</th><th>Doanh thu thuần</th><th>Quy thuộc</th></tr></thead>
+  <tbody>
+  {% for o in rows %}
+  <tr><td><b>{{ o.ext_id }}</b><br><span class="muted">{{ o.order_date.strftime('%d/%m/%Y') }} · {{ o.source_system }}</span></td>
+    <td>{{ ORDER_KINDS[o.kind] }} · {{ ORDER_STATUSES[o.status] }}{% if o.replaces_quote %}<br><span class="muted">thay báo giá {{ o.replaces_quote }}</span>{% endif %}</td>
+    <td>{{ o.net_revenue|money }}{% if o.refunded %}<br><span class="muted">hoàn {{ o.refunded|money }}</span>{% endif %}</td>
+    <td>{% if o.attribution %}{{ ATTRIBUTION_LEVELS[o.attribution.level] }}{% if o.attribution.campaign %} → <a href="/chien-dich/{{ o.attribution.campaign.id }}">{{ o.attribution.campaign.code }}</a>{% elif o.attribution.channel %} · {{ LEAD_CHANNELS.get(o.attribution.channel, o.attribution.channel) }}{% endif %}{% endif %}</td></tr>
+  {% else %}<tr><td colspan="4" class="muted">Chưa có báo giá / đơn.</td></tr>{% endfor %}
+  </tbody>
+</table></div>
+{% set f = form or {} %}
+<form method="post" action="/khach-hang/{{ client.id }}/don-hang/them" class="card grid">
+  <h2 class="wide">Ghi một báo giá / đơn</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Mã trên ERP <input name="ma" value="{{ f.ma or '' }}" required placeholder="VD: DH-2701-0012"></label>
+  <label>Loại <select name="loai">{% for k, v in ORDER_KINDS.items() %}<option value="{{ k }}" {{ 'selected' if (f.loai or 'DON') == k }}>{{ v }}</option>{% endfor %}</select></label>
+  <label>Trạng thái <select name="trang_thai">{% for k, v in ORDER_STATUSES.items() %}<option value="{{ k }}" {{ 'selected' if f.trang_thai == k }}>{{ v }}</option>{% endfor %}</select></label>
+  <label>Ngày <input type="date" name="ngay" value="{{ f.ngay or '' }}" required></label>
+  <label>Doanh thu thuần (đ) <input name="doanh_thu" value="{{ f.doanh_thu or '' }}" inputmode="numeric"></label>
+  <label>Tiền hoàn (nếu có hoàn) <input name="hoan" value="{{ f.hoan or '' }}" inputmode="numeric"></label>
+  <label>Nguồn <select name="nguon"><option value="">-- không rõ --</option>{% for k, v in LEAD_CHANNELS.items() %}<option value="{{ k }}" {{ 'selected' if f.nguon == k }}>{{ v }}</option>{% endfor %}</select></label>
+  <label>Mã chiến dịch ghi trên đơn <input name="ma_cd" value="{{ f.ma_cd or '' }}" placeholder="VD: TD136X"></label>
+  <label>Mã khách hỏi <input name="ma_khach_hoi" value="{{ f.ma_khach_hoi or '' }}" placeholder="VD: L-2701-0001"></label>
+  <label>Mã đơn web / sàn <input name="ma_don_web" value="{{ f.ma_don_web or '' }}"></label>
+  <label>Thay cho báo giá <input name="thay_bao_gia" value="{{ f.thay_bao_gia or '' }}" placeholder="mã báo giá trước đó"></label>
+  <label>Khách (mã khách ERP hoặc SĐT, chỉ lưu bản băm) <input name="khach" autocomplete="off"></label>
+  <div class="wide actions"><button>Ghi</button></div>
+</form>
+<form method="post" action="/khach-hang/{{ client.id }}/don-hang/dan-csv" class="card">
+  <h2>Dán CSV</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <p class="muted">Dòng đầu là tên cột: <code>{{ CSV_COLS|join(',') }}</code>. Mã đã có thì cập nhật (đơn hủy/hoàn ghi lại trạng thái). Có cột giá vốn thì app từ chối.</p>
+  <textarea name="csv" rows="6" style="width:100%">{{ f.csv or '' }}</textarea>
+  <div class="actions"><button>Nhập</button></div>
+</form>
+{% endblock %}

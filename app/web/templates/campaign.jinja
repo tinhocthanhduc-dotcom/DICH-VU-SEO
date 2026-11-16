@@ -40,6 +40,23 @@
 </div>
 
 <div class="card">
+  <h2>Kết quả theo cửa sổ</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Cửa sổ</th><th>Khách hỏi</th><th>Báo giá</th><th>Đơn A</th><th>Doanh thu A</th><th>Đơn B</th><th>Doanh thu B</th><th>Hủy / hoàn</th><th>Dữ liệu</th></tr></thead>
+    <tbody>{% for r in report %}
+      <tr><td>{{ r.days }} ngày<br><span class="muted">{{ r.start.strftime('%d/%m') }}–{{ r.end.strftime('%d/%m') }}</span></td>
+        <td>{{ r.leads }}</td><td>{{ r.quotes }}</td><td>{{ r.orders_a }}</td><td>{{ r.revenue_a|money }}</td>
+        <td>{{ r.orders_b }}</td><td>{{ r.revenue_b|money }}</td>
+        <td>{{ r.cancelled }}{% if r.refunded %} · hoàn {{ r.refunded|money }}{% endif %}</td>
+        <td>{{ DATA_STATES[r.state] }}</td></tr>{% endfor %}</tbody></table></div>
+  <p class="muted"><b>Lưu ý:</b> mức A/B chứng minh liên kết theo dõi, không chứng minh chiến dịch tạo thêm toàn bộ doanh thu đó
+    (khách có thể đã có nhu cầu từ trước, mua do bài cũ hay nhân viên tư vấn). A: mã chiến dịch trên đơn hoặc khách tự đọc mã.
+    B: khách hỏi được nhân viên gắn chiến dịch. Mỗi đơn chỉ tính một lần; báo giá đã thành đơn không cộng lại.</p>
+  {% if channel_only %}<p class="muted">Trong thời gian chiến dịch còn có đơn chỉ biết kênh (mức C, không gán chiến dịch):
+    {% for ch, n in channel_only.items() %}{{ ch }} {{ n }}{{ ', ' if not loop.last }}{% endfor %}.</p>{% endif %}
+</div>
+
+<div class="card">
   <h2>Link theo dõi (cho kênh ngoài)</h2>
   <p class="muted">Chỉ dùng cho link đăng ở Facebook, Zalo, Google Maps, sàn, email, tin nhắn dẫn về web {{ site or '(chưa có web)' }}.
     Link giữa các trang trên web không gắn UTM. Link ngắn đếm lượt bấm và vẫn chạy sau khi chiến dịch kết thúc.</p>
