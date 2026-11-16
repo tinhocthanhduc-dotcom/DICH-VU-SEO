@@ -73,6 +73,12 @@
 
 <section class="card steps{{ ' warn-box' if blockers or (product and product.blockers and item.status in ('IDEA', 'DRAFT', 'CHANGES')) }}">
   <h2>Bước tiếp theo</h2>
+  {% if bundle_note %}
+  <div class="blockers"><b>Phải duyệt lại</b>
+    <ul class="plain"><li>! {{ bundle_note }}</li></ul></div>
+  {% elif bundle and item.status in ('APPROVED', 'ON_WEB_DRAFT', 'PUBLISHED') %}
+  <p class="muted small">Bản đã duyệt: {{ bundle.approved_by }}, {{ bundle.approved_at|vn_time }} (mã {{ bundle.hash[:8] }}). App chỉ đăng đúng bản này.</p>
+  {% endif %}
   {% if blockers %}
   <div class="blockers">
     <b>Vì sao chưa lên web được</b>

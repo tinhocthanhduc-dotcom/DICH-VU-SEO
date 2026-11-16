@@ -146,15 +146,29 @@ def test_vong_duyet_hai_lop_va_len_web(browser, owner, client_tiem, db):
     method, path, body = log[0]
     assert (method, path, body["status"], body["date"]) == ("POST", "/wp-json/wp/v2/posts", "future", "2026-12-05T08:00:00")
     assert "<h2>Khi nào cần nạp mực</h2>" in body["content"]
-    # Đăng lại thì ghi đè đúng bài đang hẹn.
+    # Bấm đăng lần nữa với cùng bản đã duyệt: không gọi web lần hai (khóa nghiệp vụ đã XONG).
+    with pytest.raises(BusinessError) as e:
+        content.push_to_web(db, owner, item.id, http=_wp_transport(log))
+    assert e.value.code == "ALREADY_DONE" and len(log) == 1
+    # Lần trước lỗi thì cho đăng lại, ghi đè đúng bài đang hẹn (theo wp_post_id).
+    from app import bundles
+    _gia_lap_loi(db, f"publish:bundle:{bundles.current(db, item).id}:WEB")
     content.push_to_web(db, owner, item.id, http=_wp_transport(log))
     assert log[-1][1] == "/wp-json/wp/v2/posts/77" and log[-1][2]["status"] == "future"
+    _gia_lap_loi(db, f"publish:bundle:{bundles.current(db, item).id}:WEB")
     # Bài trên web đã đăng công khai thì không ghi đè.
     with pytest.raises(BusinessError) as e:
         content.push_to_web(db, owner, item.id, http=_wp_transport([], live=True))
     assert e.value.code == "WEB_ALREADY_LIVE"
     names = [ev.action for ev in db.get(ContentItem, item.id).events]
     assert "Khách duyệt qua link" in names and "Khách yêu cầu sửa" in names
+
+
+def _gia_lap_loi(db, key):
+    from sqlalchemy import update
+    from app.models import Action
+    db.execute(update(Action).where(Action.business_key == key).values(status="LOI"))
+    db.commit()
 
 
 def test_chua_duyet_khong_len_web_duoc(db, owner, client_tiem):

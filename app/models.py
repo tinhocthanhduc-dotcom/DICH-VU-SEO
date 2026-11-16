@@ -156,6 +156,7 @@ class Keyword(Base):
 
 class ContentItem(Base):
     __tablename__ = "content_items"
+    __table_args__ = (UniqueConstraint("client_id", "id", name="content_items_client_id_id"),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
     keyword_id: Mapped[int | None] = mapped_column(ForeignKey("keywords.id", ondelete="SET NULL"), nullable=True)
@@ -752,3 +753,36 @@ class ProductBrief(Base):
     checked_by: Mapped[str] = mapped_column(String(120), default="")
     checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PublishBundle(Base):
+    """Bộ xuất bản: đúng những gì người duyệt đã duyệt. Đổi chữ, ảnh, ngày, kênh, tài khoản hay dữ liệu sản phẩm thì mã
+    băm đổi và phải duyệt lại mới đăng được."""
+    __tablename__ = "publish_bundles"
+    __table_args__ = (ForeignKeyConstraint(["client_id", "content_id"], ["content_items.client_id", "content_items.id"],
+                                           name="publish_bundles_same_client", ondelete="CASCADE"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    content_id: Mapped[int] = mapped_column(Integer)
+    channel: Mapped[str] = mapped_column(String(20))
+    hash: Mapped[str] = mapped_column(String(64))
+    snapshot: Mapped[dict] = mapped_column(JSONB, default=dict)
+    status: Mapped[str] = mapped_column(String(12), default="DA_DUYET")   # DA_DUYET, HET_HIEU_LUC
+    approved_by: Mapped[str] = mapped_column(String(120), default="")
+    approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Action(Base):
+    """Hành động nghiệp vụ có khóa vĩnh viễn: đã XONG thì không làm lại (chống đăng trùng khi bấm lại / máy chạy lại)."""
+    __tablename__ = "actions"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    business_key: Mapped[str] = mapped_column(String(200), unique=True)
+    kind: Mapped[str] = mapped_column(String(30))
+    status: Mapped[str] = mapped_column(String(10), default="DANG_LAM")  # DANG_LAM, XONG, LOI
+    tries: Mapped[int] = mapped_column(Integer, default=1)
+    result: Mapped[dict] = mapped_column(JSONB, default=dict)
+    error: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
