@@ -143,6 +143,10 @@ def test_vong_duyet_hai_lop_va_len_web(browser, owner, client_tiem, db):
     item = content.push_to_web(db, owner, item.id, http=_wp_transport(log))
     # Ngày đăng 05/12/2026 còn ở phía trước: hẹn ngày, WordPress tự đăng lúc 8:00.
     assert item.status == "ON_WEB_DRAFT" and item.wp_post_id == 77
+    from app import publications
+    [pub] = publications.of_content(db, item)  # lượt đăng: app đăng (mức 1), hẹn ngày
+    assert (pub.status, pub.level, pub.ext_id, pub.channel) == ("LEN_LICH", 1, "77", "WEB")
+    assert content.mark_live_from_web(db, client_tiem.id, {999}) == 0
     method, path, body = log[0]
     assert (method, path, body["status"], body["date"]) == ("POST", "/wp-json/wp/v2/posts", "future", "2026-12-05T08:00:00")
     assert "<h2>Khi nào cần nạp mực</h2>" in body["content"]

@@ -18,7 +18,7 @@ from .. import users as user_svc
 from ..config import get_settings
 from ..db import get_session
 from ..errors import BusinessError
-from ..models import (OPPORTUNITY_KINDS, CHANNELS, CLIENT_STATUSES, CONTENT_STATUSES, MEDIA_STATUSES, PACKAGES, ROLES, WRITERS,
+from ..models import (OPPORTUNITY_KINDS, PUBLICATION_STATUSES, CHANNELS, CLIENT_STATUSES, CONTENT_STATUSES, MEDIA_STATUSES, PACKAGES, ROLES, WRITERS,
                       User)
 from ..security import csrf_ok, csrf_token, issue_token, user_from_token, verify_password
 
@@ -39,7 +39,8 @@ def money(value: int | None) -> str:
 templates.env.filters["money"] = money
 _VN = ZoneInfo("Asia/Ho_Chi_Minh")
 templates.env.filters["vn_time"] = lambda dt: dt.astimezone(_VN).strftime("%d/%m %H:%M") if dt else ""
-templates.env.globals.update(WRITERS=WRITERS, STATUSES=CLIENT_STATUSES, PACKAGES=PACKAGES, ROLES=ROLES)
+templates.env.globals.update(WRITERS=WRITERS, STATUSES=CLIENT_STATUSES, PACKAGES=PACKAGES, ROLES=ROLES,
+                             PUBLICATION_STATUSES=PUBLICATION_STATUSES)
 
 
 class LoginRequired(Exception):

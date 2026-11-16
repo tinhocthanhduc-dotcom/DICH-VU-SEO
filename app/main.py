@@ -25,6 +25,8 @@ from .web import catalog_views  # noqa: E402
 app.include_router(catalog_views.router)
 from .web import campaign_views  # noqa: E402
 app.include_router(campaign_views.router)
+from .web import lead_views  # noqa: E402
+app.include_router(lead_views.router)
 from .web import editor_views  # noqa: E402
 app.include_router(editor_views.router)
 from .web import report_views  # noqa: E402

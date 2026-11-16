@@ -931,3 +931,65 @@ class TrackingLink(Base):
     last_click_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ---------- Growth OS Đợt 3: khách hỏi + lượt đăng ----------
+LEAD_CHANNELS = {"WEB": "Web / báo giá web", "MAPS": "Google Maps", "FACEBOOK": "Facebook", "ZALO": "Zalo",
+                 "DIEN_THOAI": "Gọi điện", "SHOPEE": "Shopee", "TIKTOK": "TikTok Shop", "KHACH_CU": "Khách cũ",
+                 "GIOI_THIEU": "Được giới thiệu", "KHAC": "Khác"}
+LEAD_STATUSES = {"MOI": "Mới", "DA_BAO_GIA": "Đã báo giá", "DA_MUA": "Đã mua", "KHONG_MUA": "Không mua"}
+LEAD_EVIDENCE = {"MA_CD": "Khách đọc mã chiến dịch", "MA_GIOI_THIEU": "Khách đọc mã giới thiệu", "UTM": "Link có UTM",
+                 "NHAN_VIEN": "Nhân viên xác định"}
+PUBLICATION_STATUSES = {"LEN_LICH": "Đã lên lịch", "DA_DANG": "Đã đăng", "LOI_DANG": "Lỗi đăng", "DA_GO": "Đã gỡ"}
+
+
+class Lead(Base):
+    """Khách hỏi được ghi nhận (tầng 2 của phễu). Không lưu SĐT / tên khách."""
+    __tablename__ = "leads"
+    __table_args__ = (
+        UniqueConstraint("client_id", "code", name="leads_code"),
+        UniqueConstraint("client_id", "id", name="leads_client_id_id"),
+        ForeignKeyConstraint(["client_id", "product_id"], ["products.client_id", "products.id"],
+                             name="leads_product", ondelete="SET NULL (product_id)"),
+        ForeignKeyConstraint(["client_id", "campaign_id"], ["campaigns.client_id", "campaigns.id"],
+                             name="leads_campaign", ondelete="SET NULL (campaign_id)"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    code: Mapped[str] = mapped_column(String(16))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    channel: Mapped[str] = mapped_column(String(12))
+    product_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    campaign_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    evidence: Mapped[str] = mapped_column(String(16), default="")
+    code_heard: Mapped[str] = mapped_column(String(24), default="")
+    need: Mapped[str] = mapped_column(String(500), default="")
+    status: Mapped[str] = mapped_column(String(12), default="MOI")
+    erp_quote_id: Mapped[str] = mapped_column(String(40), default="")
+    erp_order_id: Mapped[str] = mapped_column(String(40), default="")
+    source_system: Mapped[str] = mapped_column(String(8), default="GROWTH")
+    ext_id: Mapped[str] = mapped_column(String(60), default="")
+    taken_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    product: Mapped["Product | None"] = relationship(foreign_keys=[product_id],
+                                                     primaryjoin="Lead.product_id == Product.id", viewonly=True)
+    campaign: Mapped["Campaign | None"] = relationship(foreign_keys=[campaign_id],
+                                                       primaryjoin="Lead.campaign_id == Campaign.id", viewonly=True)
+
+
+class Publication(Base):
+    """Một lượt đăng nội dung (bài hoặc tin sàn) lên một kênh. level 1 = app đăng qua API, 3 = người đăng tay."""
+    __tablename__ = "publications"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    content_id: Mapped[int | None] = mapped_column(ForeignKey("content_items.id", ondelete="CASCADE"), nullable=True)
+    listing_id: Mapped[int | None] = mapped_column(ForeignKey("listings.id", ondelete="CASCADE"), nullable=True)
+    bundle_hash: Mapped[str] = mapped_column(String(64), default="")
+    channel: Mapped[str] = mapped_column(String(12))
+    level: Mapped[int] = mapped_column(Integer, default=3)
+    status: Mapped[str] = mapped_column(String(10))
+    url: Mapped[str] = mapped_column(String(500), default="")
+    ext_id: Mapped[str] = mapped_column(String(60), default="")
+    by: Mapped[str] = mapped_column(String(120), default="")
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

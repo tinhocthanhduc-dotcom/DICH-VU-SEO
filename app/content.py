@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, object_session
 
-from . import audit, bundles, internal_links, markdown, web_index
+from . import audit, bundles, internal_links, markdown, publications, web_index
 from .clients import brand_brief, get_client
 from .errors import BusinessError
 from .models import CHANNELS, WRITERS, Client, ContentEvent, ContentItem, Keyword, User, WebConnection, WorkerHeartbeat
@@ -510,6 +510,8 @@ def mark_published(session: Session, user: User, item_id: int, note: str = "") -
     item = get_item(session, user, item_id)
     item.status = "PUBLISHED"
     _event(item, user.full_name, "Đánh dấu đã đăng", (note or "").strip())
+    publications.for_content(session, item, "DA_DANG", user.full_name, publications.url_in(note), level=3,
+                             bundle_hash=b.hash)
     bundles.finish(session, key, {"by": user.full_name, "note": (note or "").strip()[:300]})
     session.commit()
     return item
@@ -690,6 +692,9 @@ def push_to_web(session: Session, user: User, item_id: int, http=None) -> Conten
         _event(item, user.full_name, f"Đưa lên web, web để ở trạng thái \"{status}\"", item.wp_edit_link)
     audit.log(session, user.id, "content.push_web", item.client_id, content_id=item.id, wp_post_id=item.wp_post_id,
               wp_status=str(post.get("status", "")))
+    publications.for_content(session, item, "LEN_LICH" if status == "future" else
+                             "DA_DANG" if status in ("updated", "publish") else "LOI_DANG", user.full_name,
+                             link, level=1, ext_id=str(item.wp_post_id), bundle_hash=bundle.hash)
     if status in ("updated", "publish", "future"):
         bundles.finish(session, key, {"wp_post_id": item.wp_post_id, "wp_status": str(status), "link": link[:500]})
     else:  # web chỉ cho để nháp: cho bấm lại (lần sau cập nhật đúng bài wp_post_id này, không tạo bài mới)
@@ -850,4 +855,6 @@ def mark_live_from_web(session: Session, client_id: int, live_post_ids: set[int]
     for item in waiting:
         item.status = "PUBLISHED"
         _event(item, "Web", "Đã đăng trên web (tự cập nhật)")
+        publications.for_content(session, item, "DA_DANG", "Web", url="", level=1,
+                                 ext_id=str(item.wp_post_id or ""))
     return len(waiting)
