@@ -1,0 +1,47 @@
+{% extends "base.jinja" %}
+{% block title %}Khách hỏi · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'leads' %}{% include "_client_tabs.jinja" %}
+<div class="head"><h1>Khách hỏi</h1></div>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% set f = form or {} %}
+<form method="post" action="/khach-hang/{{ client.id }}/khach-hoi/them" class="card grid">
+  <h2 class="wide">Ghi khách hỏi mới</h2>
+  <p class="wide muted">Ghi khi có một nhu cầu mua thật. <b>Không ghi số điện thoại hay tên khách.</b> Nếu khách đọc mã giới thiệu (VD: TD136X) thì gõ vào ô mã, app tự gắn chiến dịch.</p>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Khách hỏi qua
+    <select name="channel" required><option value="">-- chọn --</option>
+      {% for k, v in LEAD_CHANNELS.items() %}<option value="{{ k }}" {{ 'selected' if f.channel == k }}>{{ v }}</option>{% endfor %}
+    </select></label>
+  <label>Sản phẩm (nếu có)
+    <select name="product_id"><option value="">-- không rõ --</option>
+      {% for p in products %}<option value="{{ p.id }}" {{ 'selected' if f.product_id == p.id|string }}>{{ p.ext_code }} · {{ p.name }}</option>{% endfor %}
+    </select></label>
+  <label>Mã khách đọc
+    <input name="code_heard" value="{{ f.code_heard or '' }}" maxlength="24" autocapitalize="characters" placeholder="VD: TD136X"></label>
+  <label>Hoặc chọn chiến dịch (nếu biết chắc)
+    <select name="campaign_id"><option value="">-- không --</option>
+      {% for c in campaigns %}<option value="{{ c.id }}" {{ 'selected' if f.campaign_id == c.id|string }}>{{ c.code }} · {{ c.name }}</option>{% endfor %}
+    </select></label>
+  <label class="wide">Khách cần gì
+    <textarea name="need" rows="2" maxlength="500" placeholder="VD: hỏi giá hộp mực 136X, cần 2 hộp">{{ f.need or '' }}</textarea></label>
+  <div class="wide actions"><button>Ghi khách hỏi</button></div>
+</form>
+<div class="card table-wrap"><table>
+  <thead><tr><th>Mã · Lúc</th><th>Kênh · Nhu cầu</th><th>Chiến dịch</th><th>Trạng thái</th></tr></thead>
+  <tbody>
+  {% for l in rows %}
+  <tr><td><b>{{ l.code }}</b><br><span class="muted">{{ l.at|vn_time }} · {{ l.taken_by }}</span></td>
+    <td>{{ LEAD_CHANNELS[l.channel] }}{% if l.product %} · {{ l.product.ext_code }}{% endif %}<br>{{ l.need }}</td>
+    <td>{% if l.campaign %}<a href="/chien-dich/{{ l.campaign.id }}">{{ l.campaign.code }}</a><br><span class="muted">{{ LEAD_EVIDENCE.get(l.evidence, '') }}</span>{% else %}<span class="muted">Chưa gắn</span>{% endif %}</td>
+    <td><form method="post" action="/khach-hoi/{{ l.id }}/trang-thai" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <select name="status">{% for k, v in LEAD_STATUSES.items() %}<option value="{{ k }}" {{ 'selected' if l.status == k }}>{{ v }}</option>{% endfor %}</select>
+      <input name="erp_quote_id" value="{{ l.erp_quote_id or '' }}" placeholder="Số báo giá" size="10">
+      <input name="erp_order_id" value="{{ l.erp_order_id or '' }}" placeholder="Số đơn" size="10">
+      <button class="small">Lưu</button></form></td></tr>
+  {% else %}<tr><td colspan="4" class="muted">Chưa có khách hỏi.</td></tr>{% endfor %}
+  </tbody>
+</table></div>
+{% endblock %}

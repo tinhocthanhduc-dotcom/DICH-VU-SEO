@@ -11,7 +11,7 @@ from app import products as psvc
 from app.clients import ClientInput, create_client
 from app.errors import BusinessError
 from app.images import media_root
-from app.models import Action, AiRun, MediaAsset, WebItem
+from app.models import Action, AiRun, MediaAsset, Publication, WebItem
 
 TD = {"ext_code": "TD-0045", "name": "Hộp mực in HP 136X W1360X chính hãng", "brand": "HP", "model": "136X",
       "sale_price": "1250000", "price_includes_vat": "co"}
@@ -62,6 +62,8 @@ def test_soan_tin_tu_ho_so_da_kiem_duyet_tai_goi_va_dan_link(db, owner, product)
         listings.mark_posted(db, owner, li.id, "https://lazada.vn/abc")
     listings.mark_posted(db, owner, li.id, "https://shopee.vn/hop-muc-hp-136x-i.1.2")
     assert li.status == "DA_DANG"
+    pub = db.scalar(select(Publication).where(Publication.listing_id == li.id))
+    assert (pub.status, pub.level, pub.url, pub.bundle_hash) == ("DA_DANG", 3, li.link, li.hash)
     key = f"listing:{li.id}:{li.hash[:16]}:tay"
     assert db.scalar(select(Action).where(Action.business_key == key)).status == "XONG"
     with pytest.raises(BusinessError):  # bấm lại không ghi hai lần

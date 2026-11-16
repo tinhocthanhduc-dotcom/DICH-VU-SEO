@@ -20,7 +20,7 @@ from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import audit, bundles
+from . import audit, bundles, publications
 from .errors import BusinessError
 from .images import path_of
 from .models import LISTING_CHANNELS, Listing, Product, ProductSheet, User
@@ -226,6 +226,7 @@ def mark_posted(session: Session, user: User, listing_id: int, link: str) -> Lis
         raise _bad("Tin này đã được ghi đã đăng theo đúng bản đã duyệt rồi.")
     li = get_listing(session, user, listing_id)
     li.status, li.link, li.posted_by, li.posted_at = "DA_DANG", link[:500], user.full_name, datetime.now(timezone.utc)
+    publications.for_listing(session, li, user.full_name)
     bundles.finish(session, key, {"link": link[:500], "by": user.full_name})
     audit.log(session, user.id, "listing.posted", li.client_id, listing_id=li.id)
     session.commit()

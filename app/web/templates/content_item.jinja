@@ -348,6 +348,16 @@
   {% endif %}
 </section>
 
+{% if pubs %}
+<section class="card">
+  <h2>Lượt đăng</h2>
+  <table><thead><tr><th>Lúc</th><th>Kênh</th><th>Cách đăng</th><th>Trạng thái</th><th>Link</th></tr></thead><tbody>
+  {% for p in pubs %}<tr><td>{{ p.at|vn_time }}</td><td>{{ p.channel }}</td><td>{{ 'App đăng' if p.level == 1 else 'Người đăng tay' }}{% if p.by %} · {{ p.by }}{% endif %}</td>
+    <td>{{ PUBLICATION_STATUSES[p.status] }}</td><td>{% if p.url %}<a href="{{ p.url }}" target="_blank" rel="noopener">mở</a>{% endif %}</td></tr>{% endfor %}
+  </tbody></table>
+</section>
+{% endif %}
+
 {% if editable %}
 <section class="card">
   <h2>Máy viết</h2>
