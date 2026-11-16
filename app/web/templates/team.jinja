@@ -103,6 +103,12 @@
         {% endif %}
       {% endif %}
       {% if t.data and t.data.auto %}<p class="muted">Đội AI đã tự đăng.</p>{% endif %}
+      {% if t.kind == 'VIEC_CD' and t.status not in ('XONG', 'BO') %}
+      <form method="post" action="/doi-ai/{{ client.id }}/xong-phieu">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ t.id }}">
+        <input type="hidden" name="tuan" value="{{ week.isoformat() }}">
+        <button class="small">Đã làm xong</button>
+      </form>{% endif %}
       {% if t.status not in ('XONG', 'BO') %}
       <form method="post" action="/doi-ai/{{ client.id }}/bo-phieu">
         <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ t.id }}">

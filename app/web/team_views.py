@@ -74,6 +74,9 @@ async def team_action(request: Request, client_id: int, action: str, user: User 
             team.set_hold(session, user, int(form.get("id", "0") or 0), action == "hoan")
             msg = ("Đã hoãn: việc này không tự đăng, chờ anh duyệt tay." if action == "hoan"
                    else "Đã bỏ hoãn: Zalo sẽ báo lại trước khi tự đăng.")
+        elif action == "xong-phieu":
+            team.finish(session, user, int(form.get("id", "0") or 0))
+            msg = "Đã ghi xong việc."
         elif action == "bo-phieu":
             team.skip(session, user, int(form.get("id", "0") or 0))
             msg = "Đã bỏ phiếu."
@@ -85,5 +88,5 @@ async def team_action(request: Request, client_id: int, action: str, user: User 
         session.rollback()
         return RedirectResponse(f"/doi-ai?khach={client_id}&loi=" + quote(e.message), status_code=303)
     week = form.get("tuan", "")
-    return RedirectResponse(f"/doi-ai?khach={client_id}" + (f"&tuan={week}" if week and action in ("bo-phieu", "hoan", "bo-hoan") else "")
+    return RedirectResponse(f"/doi-ai?khach={client_id}" + (f"&tuan={week}" if week and action in ("bo-phieu", "xong-phieu", "hoan", "bo-hoan") else "")
                             + "&ok=" + quote(msg), status_code=303)

@@ -90,14 +90,16 @@ class Run:
 
 
 def _task(session: Session, client: Client, week: date, kind: str, ref: str, title: str, reason: str = "",
-          expected: str = "", due: date | None = None, status: str = "GIAO", note: str = "") -> TeamTask | None:
+          expected: str = "", due: date | None = None, status: str = "GIAO", note: str = "",
+          data: dict | None = None) -> TeamTask | None:
     """Ghi phiếu; đã có phiếu cùng việc trong tuần thì trả về None (chạy lại không tạo thừa)."""
     have = session.scalar(select(TeamTask).where(TeamTask.client_id == client.id, TeamTask.week_start == week,
                                                  TeamTask.kind == kind, TeamTask.ref == ref))
     if have is not None:
         return None
     t = TeamTask(client_id=client.id, week_start=week, role=TEAM_KINDS[kind][0], kind=kind, ref=ref,
-                 title=title[:300], reason=reason, expected=expected, due=due, status=status, note=note)
+                 title=title[:300], reason=reason, expected=expected, due=due, status=status, note=note,
+                 data=data or {})
     if status in FINAL:
         t.done_at = datetime.now(timezone.utc)
     session.add(t)
@@ -439,6 +441,44 @@ def _reviews(session: Session, run: Run, today: date) -> None:
 
 # ---------- Chạy ----------
 
+# ---------- Giám đốc chiến dịch (Growth OS Đợt 3) ----------
+
+def _campaign_jobs(session: Session, run: Run) -> None:
+    """Mỗi dòng kế hoạch đã duyệt của tuần này thành một phiếu. Chiến dịch tạm dừng thì không giao việc mới."""
+    from . import campaign_ai
+    from .models import Campaign
+    for c in session.scalars(select(Campaign).where(Campaign.client_id == run.client.id, Campaign.status == "DANG_CHAY")
+                             .order_by(Campaign.id)):
+        if c.paused:
+            run.notes.append(f"Chiến dịch {c.code} đang tạm dừng: không giao việc mới.")
+            continue
+        plan = None
+        for i, row in campaign_ai.weekly_rows(session, c, run.week):
+            from .campaigns import PLAN_CHANNELS, approved_plan
+            plan = plan or approved_plan(session, c)
+            chan = PLAN_CHANNELS.get(row.get("channel", ""), "")
+            t = _task(session, run.client, run.week, "VIEC_CD", f"cd:{c.id}:{i}",
+                      f"{c.code}: {row['title']}" + (f" ({chan})" if chan else ""),
+                      f"Kế hoạch chiến dịch {c.code} bản {plan.version} đã duyệt, {row['when']}.",
+                      "Làm xong trong tuần; bài đăng vẫn qua duyệt như thường, đăng xong dán link.",
+                      run.week + timedelta(days=6), data={"campaign_id": c.id, "channel": row.get("channel", "")})
+            if t:
+                run.made.append(t)
+
+
+def finish(session: Session, user: User, task_id: int) -> TeamTask:
+    """Phiếu việc chiến dịch: người làm bấm Xong (máy không tự biết việc ngoài app đã xong chưa)."""
+    t = session.get(TeamTask, task_id)
+    if t is None:
+        raise BusinessError("NOT_FOUND", "Không thấy phiếu này.", status=404)
+    get_client(session, user, t.client_id)
+    if t.kind != "VIEC_CD":
+        raise BusinessError("INVALID", "Phiếu này tự theo bài / ảnh, không bấm Xong tay.", status=400)
+    t.status, t.note, t.done_at = "XONG", f"{user.full_name} báo xong.", datetime.now(timezone.utc)
+    session.commit()
+    return t
+
+
 def run_client(session: Session, user: User, client_id: int, today: date | None = None, force: bool = False) -> Run:
     """Trưởng nhóm giao việc tuần kế hoạch cho một khách. Đội AI tắt thì không làm gì (trừ khi bấm tay, force)."""
     c = get_client(session, user, client_id)
@@ -454,6 +494,7 @@ def run_client(session: Session, user: User, client_id: int, today: date | None 
     _links(session, user, run, q["link"], today)
     _social(session, user, run, q["mxh"] - _count(session, c, run.week, "BAI_MXH"))
     _reviews(session, run, today)
+    _campaign_jobs(session, run)
     audit.log(session, user.id, "team.run", c.id, week=run.week.isoformat(), tasks=[t.id for t in run.made])
     session.commit()
     return run
@@ -637,7 +678,8 @@ def skip(session: Session, user: User, task_id: int) -> TeamTask:
 def link(t: TeamTask) -> str:
     kind, _, rid = t.ref.partition(":")
     return {"content": f"/bai/{rid}", "media": f"/xuong-anh/{rid}", "sheet": f"/xuong-anh/bo/{rid}",
-            "links": f"/khach-hang/{t.client_id}/lien-ket", "review": f"/khach-hang/{t.client_id}/danh-gia"}.get(kind, "")
+            "links": f"/khach-hang/{t.client_id}/lien-ket", "review": f"/khach-hang/{t.client_id}/danh-gia",
+            "cd": f"/chien-dich/{rid.partition(':')[0]}"}.get(kind, "")
 
 
 # ---------- Tự đăng có hẹn giờ (đợt 2) ----------

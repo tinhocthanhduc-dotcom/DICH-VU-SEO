@@ -69,3 +69,26 @@ def fail_check(item_id: int, body: Failure, session: Session = Depends(get_sessi
     from . import cross_check
     ai_runs.failed(session, "SOAT_CHEO", item_id, lambda: cross_check.fail(session, item_id, body.ly_do), body.ly_do)
     return {"ok": True}
+
+
+# ---------- Giám đốc AI soạn kế hoạch chiến dịch (Growth OS Đợt 3) ----------
+
+@router.get("/chien-dich/viec", dependencies=[Depends(worker_key)])
+def take_plans(may: str = "codex", session: Session = Depends(get_session)):
+    from . import campaign_ai
+    return ai_runs.taken(session, "KE_HOACH_CD", campaign_ai.take(session, may), may)
+
+
+@router.post("/chien-dich/viec/{campaign_id}/tra-loi", dependencies=[Depends(worker_key)])
+def submit_plan(campaign_id: int, body: Answer, session: Session = Depends(get_session)):
+    from . import campaign_ai
+    return ai_runs.submitted(session, "KE_HOACH_CD", campaign_id,
+                             lambda: campaign_ai.submit(session, campaign_id, body.tra_loi), body.tra_loi)
+
+
+@router.post("/chien-dich/viec/{campaign_id}/loi", dependencies=[Depends(worker_key)])
+def fail_plan(campaign_id: int, body: Failure, session: Session = Depends(get_session)):
+    from . import campaign_ai
+    ai_runs.failed(session, "KE_HOACH_CD", campaign_id, lambda: campaign_ai.fail(session, campaign_id, body.ly_do),
+                   body.ly_do)
+    return {"ok": True}
