@@ -1,20 +1,22 @@
-"""Growth OS Đợt 2: màn Sản phẩm của khách (danh sách, chi tiết, ghép trang web, hồ sơ sản phẩm)."""
+"""Growth OS Đợt 2: màn Sản phẩm của khách (danh sách, chi tiết, ghép trang web, hồ sơ sản phẩm) + tin đăng sàn."""
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
 from .. import clients as client_svc
+from .. import listings as listing_svc
 from .. import products as svc
 from ..db import get_session
 from ..errors import BusinessError
-from ..models import BRIEF_STATUSES, FACT_KINDS, MARGIN_BANDS, PRODUCT_SOURCES, User
+from ..models import (BRIEF_STATUSES, FACT_KINDS, LISTING_CHANNELS, LISTING_STATUSES, MARGIN_BANDS, PRODUCT_SOURCES,
+                      User)
 from . import form_data, render, web_user
 
 router = APIRouter(include_in_schema=False)
 CTX = dict(MARGIN_BANDS=MARGIN_BANDS, PRODUCT_SOURCES=PRODUCT_SOURCES, FACT_KINDS=FACT_KINDS,
-           BRIEF_STATUSES=BRIEF_STATUSES)
+           BRIEF_STATUSES=BRIEF_STATUSES, LISTING_CHANNELS=LISTING_CHANNELS, LISTING_STATUSES=LISTING_STATUSES)
 
 
 def _list(request, session, user, client_id, **extra):
@@ -29,7 +31,7 @@ def _detail(request, session, user, product_id, **extra):
     brief = svc.latest_brief(session, p)
     return render(request, "product.jinja", user, client=p.client, p=p, brief=brief,
                   history=svc.briefs(session, p), candidates=svc.web_candidates(session, p),
-                  verified=svc.verified_facts(brief), **CTX, **extra)
+                  verified=svc.verified_facts(brief), listings=listing_svc.for_product(session, p), **CTX, **extra)
 
 
 @router.get("/khach-hang/{client_id}/san-pham", response_class=HTMLResponse)
@@ -77,6 +79,9 @@ async def product_action(request: Request, product_id: int, action: str, user: U
         elif action == "lay-tu-web":
             b = svc.draft_from_web(session, user, p.id)
             msg = f"Đã thêm thông số từ web vào hồ sơ phiên bản {b.version}. Kiểm từng dòng rồi đổi nhãn."
+        elif action in ("tin-shopee", "tin-tiktok"):
+            li = listing_svc.create(session, user, p.id, action.removeprefix("tin-").upper())
+            return RedirectResponse(f"/tin-san/{li.id}", status_code=303)
         elif action == "xac-nhan":
             b = svc.confirm_brief(session, user, p.id)
             msg = f"Đã xác nhận hồ sơ phiên bản {b.version}."
@@ -88,3 +93,53 @@ async def product_action(request: Request, product_id: int, action: str, user: U
         session.rollback()
         return _detail(request, session, user, product_id, error=e.message, http_status=400)
     return RedirectResponse(f"/san-pham/{product_id}?ok=" + quote(msg), status_code=303)
+
+
+# ---------- Tin đăng sàn (Shopee, TikTok Shop): soạn, duyệt, tải gói đăng tay, dán link ----------
+
+def _listing(request, session, user, listing_id, **extra):
+    li = listing_svc.get_listing(session, user, listing_id)
+    p = li.product
+    return render(request, "listing.jinja", user, client=p.client, p=p, li=li, limits=listing_svc.LIMITS[li.channel],
+                  problems=listing_svc.problems(session, li), images=listing_svc.set_images(session, p),
+                  changed=listing_svc.mismatch(session, li), **CTX, **extra)
+
+
+@router.get("/tin-san/{listing_id}", response_class=HTMLResponse)
+def listing_detail(request: Request, listing_id: int, ok: str = "", user: User = Depends(web_user),
+                   session: Session = Depends(get_session)):
+    return _listing(request, session, user, listing_id, message=ok)
+
+
+@router.get("/tin-san/{listing_id}/tai-ve")
+def listing_download(listing_id: int, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    data, name = listing_svc.export_zip(session, user, listing_id)
+    return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@router.post("/tin-san/{listing_id}/{action}")
+async def listing_action(request: Request, listing_id: int, action: str, user: User = Depends(web_user),
+                         session: Session = Depends(get_session)):
+    listing_svc.get_listing(session, user, listing_id)
+    form = await form_data(request)
+    try:
+        if action == "luu":
+            listing_svc.save(session, user, listing_id, form.get("title", ""), form.get("description", ""))
+            msg = "Đã lưu tin."
+        elif action == "soan-lai":
+            listing_svc.redraft(session, user, listing_id)
+            msg = "Đã soạn lại tên và mô tả từ sản phẩm + hồ sơ đã xác nhận."
+        elif action == "duyet":
+            listing_svc.approve(session, user, listing_id)
+            msg = "Đã duyệt. Tải gói về đăng tay, đăng xong dán link tin."
+        elif action == "da-dang":
+            listing_svc.mark_posted(session, user, listing_id, form.get("link", ""))
+            msg = "Đã ghi tin đã đăng."
+        else:
+            raise BusinessError("NOT_FOUND", "Không có thao tác này.", status=404)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _listing(request, session, user, listing_id, error=e.message, http_status=400)
+    return RedirectResponse(f"/tin-san/{listing_id}?ok=" + quote(msg), status_code=303)

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from . import content
+from . import ai_runs, content
 from .config import get_settings
 from .db import get_session
 from .errors import BusinessError
@@ -33,18 +33,19 @@ class Failure(BaseModel):
 @router.get("/viec", dependencies=[Depends(worker_key)])
 def take_jobs(may: str = "codex", session: Session = Depends(get_session)):
     """may=codex hoặc claude: mỗi máy chỉ nhận bài được giao cho nó."""
-    return content.ai_take_jobs(session, may)
+    return ai_runs.taken(session, "VIET_BAI", content.ai_take_jobs(session, may), may)
 
 
 @router.post("/viec/{item_id}/tra-loi", dependencies=[Depends(worker_key)])
 def submit(item_id: int, body: Answer, session: Session = Depends(get_session)):
-    item = content.ai_submit(session, item_id, body.tra_loi)
+    item = ai_runs.submitted(session, "VIET_BAI", item_id, lambda: content.ai_submit(session, item_id, body.tra_loi),
+                             body.tra_loi)
     return {"ok": True, "status": item.status}
 
 
 @router.post("/viec/{item_id}/loi", dependencies=[Depends(worker_key)])
 def fail(item_id: int, body: Failure, session: Session = Depends(get_session)):
-    content.ai_fail(session, item_id, body.ly_do)
+    ai_runs.failed(session, "VIET_BAI", item_id, lambda: content.ai_fail(session, item_id, body.ly_do), body.ly_do)
     return {"ok": True}
 
 
@@ -53,17 +54,18 @@ def fail(item_id: int, body: Failure, session: Session = Depends(get_session)):
 @router.get("/soat/viec", dependencies=[Depends(worker_key)])
 def take_checks(may: str = "codex", session: Session = Depends(get_session)):
     from . import cross_check
-    return cross_check.take(session, may)
+    return ai_runs.taken(session, "SOAT_CHEO", cross_check.take(session, may), may)
 
 
 @router.post("/soat/viec/{item_id}/tra-loi", dependencies=[Depends(worker_key)])
 def submit_check(item_id: int, body: Answer, session: Session = Depends(get_session)):
     from . import cross_check
-    return cross_check.submit(session, item_id, body.tra_loi)
+    return ai_runs.submitted(session, "SOAT_CHEO", item_id, lambda: cross_check.submit(session, item_id, body.tra_loi),
+                             body.tra_loi)
 
 
 @router.post("/soat/viec/{item_id}/loi", dependencies=[Depends(worker_key)])
 def fail_check(item_id: int, body: Failure, session: Session = Depends(get_session)):
     from . import cross_check
-    cross_check.fail(session, item_id, body.ly_do)
+    ai_runs.failed(session, "SOAT_CHEO", item_id, lambda: cross_check.fail(session, item_id, body.ly_do), body.ly_do)
     return {"ok": True}

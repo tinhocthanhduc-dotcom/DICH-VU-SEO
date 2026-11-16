@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from . import image_jobs, studio_auto
+from . import ai_runs, image_jobs, studio_auto
 from .ai_api import worker_key
 from .db import get_session
 
@@ -20,17 +20,19 @@ class Failure(BaseModel):
 
 @router.get("/viec")
 def take(session: Session = Depends(get_session)):
-    return image_jobs.take_jobs(session)
+    return ai_runs.taken(session, "VE_ANH", image_jobs.take_jobs(session), "codex")
 
 
 @router.post("/viec/{job_id}/anh")
 def submit(job_id: int, body: Picture, session: Session = Depends(get_session)):
-    return {"ok": True, "so_anh": image_jobs.submit(session, job_id, body.anh_base64)}
+    n = ai_runs.submitted(session, "VE_ANH", job_id, lambda: image_jobs.submit(session, job_id, body.anh_base64),
+                          body.anh_base64)
+    return {"ok": True, "so_anh": n}
 
 
 @router.post("/viec/{job_id}/loi")
 def fail(job_id: int, body: Failure, session: Session = Depends(get_session)):
-    image_jobs.fail(session, job_id, body.ly_do)
+    ai_runs.failed(session, "VE_ANH", job_id, lambda: image_jobs.fail(session, job_id, body.ly_do), body.ly_do)
     return {"ok": True}
 
 
@@ -43,15 +45,16 @@ class Answer(BaseModel):
 @router.get("/chu")
 def take_text(may: str = "claude", session: Session = Depends(get_session)):
     """may=claude hoặc codex: chỉ nhận việc của khách dùng đúng máy đó. Việc soát ảnh kèm ảnh (base64)."""
-    return studio_auto.take(session, may)
+    return ai_runs.taken(session, "CHU_ANH", studio_auto.take(session, may), may)
 
 
 @router.post("/chu/{project_id}/tra-loi")
 def submit_text(project_id: int, body: Answer, session: Session = Depends(get_session)):
-    return studio_auto.submit(session, project_id, body.tra_loi)
+    return ai_runs.submitted(session, "CHU_ANH", project_id, lambda: studio_auto.submit(session, project_id, body.tra_loi),
+                             body.tra_loi)
 
 
 @router.post("/chu/{project_id}/loi")
 def fail_text(project_id: int, body: Failure, session: Session = Depends(get_session)):
-    studio_auto.fail(session, project_id, body.ly_do)
+    ai_runs.failed(session, "CHU_ANH", project_id, lambda: studio_auto.fail(session, project_id, body.ly_do), body.ly_do)
     return {"ok": True}

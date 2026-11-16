@@ -68,4 +68,16 @@
   {% if history | length > 1 %}<details><summary class="muted">Các phiên bản trước ({{ history | length - 1 }})</summary>
     <ul>{% for b in history[1:] %}<li>Phiên bản {{ b.version }} · {{ BRIEF_STATUSES[b.status] }} · {{ b.made_by }} · {{ b.created_at | vn_time }} · {{ b.facts | length }} dòng</li>{% endfor %}</ul></details>{% endif %}
 </div>
+<div class="card">
+  <h2>Tin đăng sàn</h2>
+  <p class="muted">App soạn tin từ dữ liệu sản phẩm + hồ sơ đã xác nhận + bộ ảnh đã duyệt. Anh/chị duyệt, tải gói về đăng tay trên sàn, rồi dán link tin vào app.</p>
+  <ul class="plain">
+  {% for ch, label in LISTING_CHANNELS.items() %}{% set li = listings.get(ch) %}
+    <li>{{ label }}:
+      {% if li %}<a href="/tin-san/{{ li.id }}">{{ LISTING_STATUSES[li.status] }}</a>{% if li.link %} · <a href="{{ li.link }}" target="_blank" rel="noopener">xem tin</a>{% endif %}
+      {% else %}<form method="post" action="/san-pham/{{ p.id }}/tin-{{ ch | lower }}" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn small">Soạn tin {{ label }}</button></form>{% endif %}
+    </li>
+  {% endfor %}
+  </ul>
+</div>
 {% endblock %}
