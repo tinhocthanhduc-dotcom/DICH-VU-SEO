@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from .. import clients as client_svc
 from .. import content as content_svc
 from .. import keywords as keyword_svc
-from .. import inline_images, internal_links, markdown
+from .. import bundles, inline_images, internal_links, markdown
 from .. import content_plan, link_suggest, opportunities, overview, planner, seo_score, update_guard, web_index
 from ..db import get_session
 from ..errors import BusinessError
@@ -191,6 +191,8 @@ def _item_page(request, session, user, item_id, **extra):
                   checks=content_svc.checks(item), draft_score=seo_score.score_draft(item), old_web=_old_web(session, item),
                   review_url=review_url, has_web=has_web,
                   blockers=content_svc.publish_blockers(session, item),
+                  bundle=bundles.current(session, item),
+                  bundle_note=bundles.mismatch_note(session, item) if item.status in ("APPROVED", "ON_WEB_DRAFT") else "",
                   update_bad=update_guard.for_item(session, item) if item.status != "PUBLISHED" else "",
                   publish_when=content_svc.publish_when(item, has_web), today=today_vn(),
                   editable=item.status in content_svc.EDITABLE, worker_seen=content_svc.worker_seen(session, content_svc.writer_of(item)),

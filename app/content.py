@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, object_session
 
-from . import audit, internal_links, markdown, web_index
+from . import audit, bundles, internal_links, markdown, web_index
 from .clients import brand_brief, get_client
 from .errors import BusinessError
 from .models import CHANNELS, WRITERS, Client, ContentEvent, ContentItem, Keyword, User, WebConnection, WorkerHeartbeat
@@ -478,6 +478,7 @@ def approve_on_behalf(session: Session, user: User, item_id: int, note: str) -> 
     _event(item, user.full_name, "Ghi nhận khách đã duyệt", note or "Khách nội bộ")
     from .studio import from_content
     from_content(session, item)
+    bundles.approve(session, item, f"{user.full_name} (ghi nhận khách duyệt)")
     session.commit()
     return item
 
@@ -499,8 +500,16 @@ def back_to_draft(session: Session, user: User, item_id: int) -> ContentItem:
 def mark_published(session: Session, user: User, item_id: int, note: str = "") -> ContentItem:
     item = get_item(session, user, item_id)
     _need(item, "APPROVED", "ON_WEB_DRAFT")
+    # Chưa ra ngoài thì phải đúng bộ đã duyệt. Đã lên web (chờ ngày đăng) thì chỉ ghi nhận theo bộ đã đưa lên.
+    b = bundles.require_unchanged(session, item, user.full_name) if item.status == "APPROVED" \
+        else (bundles.current(session, item) or bundles.approve(session, item, f"{user.full_name} (bài duyệt trước khi có bộ xuất bản)"))
+    key = f"publish:bundle:{b.id}:{item.channel}:tay"
+    if bundles.start(session, item.client_id, key, "MARK_PUBLISHED") is None:
+        raise BusinessError("ALREADY_DONE", "Bài này đã được ghi đã đăng theo đúng bản đã duyệt rồi.")
+    item = get_item(session, user, item_id)
     item.status = "PUBLISHED"
     _event(item, user.full_name, "Đánh dấu đã đăng", (note or "").strip())
+    bundles.finish(session, key, {"by": user.full_name, "note": (note or "").strip()[:300]})
     session.commit()
     return item
 
@@ -522,6 +531,7 @@ def client_decide(session: Session, token: str, approve: bool, name: str, feedba
         _event(item, f"{name} (khách)", "Khách duyệt qua link", feedback)
         from .studio import from_content
         from_content(session, item)
+        bundles.approve(session, item, f"{name} (khách, qua link)")
     else:
         if not feedback:
             raise BusinessError("FEEDBACK_REQUIRED", "Anh/chị ghi giúp cần sửa chỗ nào.")
@@ -604,6 +614,12 @@ def push_to_web(session: Session, user: User, item_id: int, http=None) -> Conten
     if item.purpose == "CAP_NHAT" and not item.update_ref:
         raise BusinessError("PROPOSAL_ONLY", "Đây là bản đề xuất cập nhật trang sản phẩm: app không ghi đè trang sản phẩm. "
                                              "Chép nội dung vào trang sản phẩm trong wp-admin rồi bấm \"Đánh dấu đã đăng\".")
+    bundle = bundles.require_unchanged(session, item, user.full_name)  # đúng bộ đã duyệt mới đăng
+    key = f"publish:bundle:{bundle.id}:WEB"
+    if bundles.start(session, item.client_id, key, "PUBLISH_WEB") is None:
+        raise BusinessError("ALREADY_DONE", "Bài này đã được đưa lên web theo đúng bản đã duyệt rồi, không đăng lần hai. "
+                                            "Muốn đăng lại thì Đưa về nháp, sửa rồi duyệt lại.")
+    item = get_item(session, user, item_id)
     try:
         wp = wordpress_for(session, item.client_id, http)
         from .inline_images import featured_media, web_html
@@ -641,6 +657,7 @@ def push_to_web(session: Session, user: User, item_id: int, http=None) -> Conten
         session.rollback()
         item = get_item(session, user, item_id)
         _event(item, user.full_name, PUBLISH_FAILED, e.message)
+        bundles.fail(session, key, e.message)
         session.commit()
         raise
     item.wp_post_id = int(post["id"])
@@ -672,6 +689,10 @@ def push_to_web(session: Session, user: User, item_id: int, http=None) -> Conten
         _event(item, user.full_name, f"Đưa lên web, web để ở trạng thái \"{status}\"", item.wp_edit_link)
     audit.log(session, user.id, "content.push_web", item.client_id, content_id=item.id, wp_post_id=item.wp_post_id,
               wp_status=str(post.get("status", "")))
+    if status in ("updated", "publish", "future"):
+        bundles.finish(session, key, {"wp_post_id": item.wp_post_id, "wp_status": str(status), "link": link[:500]})
+    else:  # web chỉ cho để nháp: cho bấm lại (lần sau cập nhật đúng bài wp_post_id này, không tạo bài mới)
+        bundles.fail(session, key, f"Web để trạng thái \"{status}\"")
     session.commit()
     return item
 
@@ -810,6 +831,7 @@ def approve_and_publish(session: Session, user: User, item_id: int, http=None) -
     _event(item, user.full_name, "Duyệt (khách nội bộ)")
     from .studio import from_content
     from_content(session, item)
+    bundles.approve(session, item, user.full_name)
     session.commit()
     if item.channel == "WEB" and session.get(WebConnection, item.client_id) is not None \
             and not (item.purpose == "CAP_NHAT" and not item.update_ref):
