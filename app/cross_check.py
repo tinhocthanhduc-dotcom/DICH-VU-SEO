@@ -10,7 +10,7 @@ Soát chéo không đổi trạng thái duyệt của bài, không đăng gì. L
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from . import seo_score
 from .content import EDITABLE, _event, writer_of
@@ -34,8 +34,9 @@ def reviewer_of(item: ContentItem) -> str:
 
 
 def min_score(client: Client) -> int:
-    v = (client.team_quota or {}).get("diem_moi")
-    return v if isinstance(v, int) else DEFAULT_MIN_SCORE
+    from . import autopublish_policy
+    p = autopublish_policy.current(object_session(client), client.id) if object_session(client) else None
+    return p.min_score if p is not None else DEFAULT_MIN_SCORE
 
 
 def queue(item: ContentItem) -> bool:

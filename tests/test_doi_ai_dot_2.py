@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 
 from app import content, cross_check, n8n_api, team
+from app import autopublish_policy
 from app.clients import ClientInput, create_client, save_brand
 from app.models import ContentItem, Keyword, TeamTask
 
@@ -91,7 +92,7 @@ def _ready(db, td, kind, ref, hours_ago, now):
 
 def test_tu_dang_co_bao_truoc_va_hoan(db, owner, td, monkeypatch):
     now = datetime(2026, 11, 20, 1, 0, tzinfo=timezone.utc)   # 8:00 sáng giờ VN
-    td.team_quota = {"tu_dang": 1}
+    autopublish_policy.save(db, None, td, True, 24, 48, 70)  # bật tự đăng (chính sách có phiên bản)
     fix = content.create_item(db, owner, td.id, "Sửa bài cũ", update_ref="post:11")
     new = content.create_item(db, owner, td.id, "Bài mới")
     for i in (fix, new):
@@ -137,14 +138,15 @@ def test_tat_tu_dang_hoac_khach_ngoai_thi_khong_tu_dang(db, owner, td, make_user
     db.commit()
     _ready(db, td, "BAI_SUA", f"content:{item.id}", 99, now)
     assert team.autopublish(db, owner, now).upcoming == []          # chưa bật tự đăng
-    td.team_quota, td.package = {"tu_dang": 1}, "CO_BAN"
+    autopublish_policy.save(db, None, td, True, 24, 48, 70)
+    td.package = "CO_BAN"
     db.commit()
     assert team.autopublish(db, owner, now).upcoming == []          # khách ngoài: luôn duyệt tay
 
 
 def test_tin_zalo_bao_truoc_kem_link_hoan(db, owner, td):
     now = datetime.now(timezone.utc)
-    td.team_quota = {"tu_dang": 1}
+    autopublish_policy.save(db, None, td, True, 24, 48, 70)  # bật tự đăng (chính sách có phiên bản)
     item = content.create_item(db, owner, td.id, "Sửa bài cũ", update_ref="post:11")
     content.set_body(db, owner, item.id, pasted=AI)
     item.ai_status = None
@@ -173,7 +175,7 @@ def test_phieu_link_noi_bo_va_giao_ban(db, owner, td, monkeypatch):
 
 
 def test_trang_doi_ai_hoan(db, owner, td, browser):
-    td.team_quota = {"tu_dang": 1}
+    autopublish_policy.save(db, None, td, True, 24, 48, 70)  # bật tự đăng (chính sách có phiên bản)
     db.commit()
     now = datetime.now(timezone.utc)
     item = content.create_item(db, owner, td.id, "Sửa bài cũ", update_ref="post:11")
