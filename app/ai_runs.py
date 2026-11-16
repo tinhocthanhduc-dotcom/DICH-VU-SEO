@@ -117,7 +117,7 @@ def taken(session: Session, kind: str, jobs: list[dict], writer: str = "") -> li
                         attempt=before + 1)
             session.add(run)
             session.flush()
-            ai_gate.link(session, kind, ref, run.id)
+            ai_gate.link(session, kind, ref, run.id, client_id)
             job["claim"] = token
         session.commit()
     except Exception:  # noqa: BLE001 - nhật ký không được làm hỏng việc chính

@@ -126,10 +126,14 @@ def blocked_client_ids(session: Session) -> set[int]:
     return out
 
 
-def link(session: Session, kind: str, ref_id: int, run_id: int) -> None:
-    """Gắn phần giữ chỗ vừa tạo cho việc này vào lượt chạy (gọi trong ai_runs.taken, không commit)."""
+def link(session: Session, kind: str, ref_id: int, run_id: int, client_id: int | None) -> None:
+    """Gắn phần giữ chỗ vừa tạo cho việc này vào lượt chạy (gọi trong ai_runs.taken, không commit). Chỉ gắn khi cùng
+    khách (khóa ghép budget_reservations → ai_runs)."""
+    if client_id is None:
+        return  # không rõ khách: phần giữ chỗ mồ côi, sweep() trả lại sau 1 giờ
     session.execute(update(BudgetReservation)
                     .where(BudgetReservation.kind == kind, BudgetReservation.ref_id == ref_id,
+                           BudgetReservation.client_id == client_id,
                            BudgetReservation.status == "HELD", BudgetReservation.ai_run_id.is_(None))
                     .values(ai_run_id=run_id))
 
