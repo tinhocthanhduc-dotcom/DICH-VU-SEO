@@ -211,3 +211,11 @@ def test_kiem_tra_nhanh_bao_ghi_gia(db, owner, client_tiem):
     msgs = dict((t, lvl) for lvl, t in content.checks(db.get(ContentItem, item.id)))
     assert any("ghi giá" in t for t in msgs) and any("phút" in t for t in msgs)
     assert msgs["Từ khóa có trong tiêu đề"] == "ok"
+
+
+def test_nhan_dien_gia_khong_nham_so_trang_muc():
+    from app.content import _PRICE
+    for text in ("Mực hộp in W1360X, HP M211d, M211dw, M236dw 2.6k", "in 2600 trang", "HP M211d"):
+        assert not _PRICE.search(text), text
+    for text in ("chỉ 250k", "giá 99 k", "1.250.000đ", "1,5 triệu", "500 nghìn"):
+        assert _PRICE.search(text), text
