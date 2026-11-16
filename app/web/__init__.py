@@ -28,6 +28,7 @@ router = APIRouter(include_in_schema=False)
 static = StaticFiles(directory=HERE / "static")
 templates = Jinja2Templates(directory=HERE / "templates")
 # Đổi theo nội dung app.css: cập nhật app là trình duyệt tải CSS mới, không dùng bản cũ trong bộ nhớ đệm.
+templates.env.globals["is_staging"] = lambda: get_settings().is_staging
 templates.env.globals["css_version"] = hashlib.sha1((HERE / "static" / "app.css").read_bytes()).hexdigest()[:10]
 
 

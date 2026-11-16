@@ -58,9 +58,11 @@ Bản sao lưu nằm ở `~/sao-luu-dich-vu-seo`, giữ 30 bản gần nhất.
 
 ## Cập nhật khi có bản mới
 
+Từ Đợt 1 Growth OS (11/2026): triển khai theo commit, thử ở bản thử trước, xem docs/BAN-THU-VA-TRIEN-KHAI.md.
+
 ```sh
-cd ~/DICH-VU-SEO && git pull
-docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+cd ~/DICH-VU-SEO && git checkout main && git pull   # chỉ lần đầu, để có scripts/len-z2.sh
+scripts/len-z2.sh <commit> that
 ```
 
 App tự nâng cấp cấu trúc database mỗi lần khởi động.

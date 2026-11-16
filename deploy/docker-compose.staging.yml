@@ -1,0 +1,52 @@
+# BẢN THỬ (staging) trên Z2, chạy song song bản thật nhưng tách hẳn:
+#   - tên dự án "dichvuseo-staging": database, ổ ảnh, mạng riêng;
+#   - SEO_ENV=staging: app chặn mọi lệnh ghi lên web khách và tắt cổng n8n (không gửi Zalo);
+#   - không có Cloudflare Tunnel: chỉ mở trong Z2 ở http://127.0.0.1:8021;
+#   - khóa riêng trong deploy/.env.staging (KHÔNG dùng chung deploy/.env).
+# Chạy: scripts/len-z2.sh <commit> thu      (xem docs/BAN-THU-VA-TRIEN-KHAI.md)
+name: dichvuseo-staging
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: seo
+      POSTGRES_USER: seo
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Đặt DB_PASSWORD trong deploy/.env.staging}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U seo -d seo"]
+      interval: 10s
+      retries: 5
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
+    restart: unless-stopped
+    environment:
+      SEO_ENV: staging
+      SEO_DATABASE_URL: postgresql+psycopg://seo:${DB_PASSWORD}@db:5432/seo
+      # Diễn tập khôi phục: dán SECRET_KEY của bản thật vào .env.staging để giải mã được kết nối.
+      # Dù giải mã được, bản thử vẫn không ghi được lên web (SEO_ENV=staging).
+      SEO_SECRET_KEY: ${SECRET_KEY:?Đặt SECRET_KEY trong deploy/.env.staging}
+      SEO_COOKIE_SECURE: "false"
+      SEO_PUBLIC_URL: http://127.0.0.1:8021
+      # Máy AI và n8n mặc định tắt ở bản thử.
+      SEO_AI_WORKER_KEY: ${AI_WORKER_KEY:-}
+      SEO_N8N_KEY: ""
+      SEO_MEDIA_DIR: /data/media
+    volumes:
+      - media:/data/media
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8021:8000"
+
+volumes:
+  pgdata:
+  media:

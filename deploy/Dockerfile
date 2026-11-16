@@ -7,6 +7,8 @@ COPY app ./app
 COPY migrations ./migrations
 COPY scripts ./scripts
 COPY alembic.ini .
+ARG GIT_COMMIT=unknown
+ENV SEO_GIT_COMMIT=$GIT_COMMIT
 # Thư mục ảnh (ổ dữ liệu "media" trong docker-compose), tạo sẵn để người dùng seo ghi được.
 RUN useradd --system --uid 1000 seo && mkdir -p /data/media && chown -R seo /app /data/media
 USER seo

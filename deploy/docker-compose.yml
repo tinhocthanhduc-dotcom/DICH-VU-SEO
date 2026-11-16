@@ -22,6 +22,9 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
+      args:
+        # scripts/len-z2.sh truyền mã commit; /health trả về để biết Z2 đang chạy bản nào.
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
     restart: unless-stopped
     environment:
       SEO_DATABASE_URL: postgresql+psycopg://seo:${DB_PASSWORD}@db:5432/seo

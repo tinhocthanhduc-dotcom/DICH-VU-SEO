@@ -22,6 +22,15 @@ class Settings(BaseSettings):
     public_url: str = "https://marketing.quanlythanhduc.com"
     # Thư mục lưu ảnh tải lên, logo khách và ảnh đã ghép (trên Z2 là ổ dữ liệu Docker "media").
     media_dir: str = "media"
+    # "production" (bản thật) hoặc "staging" (bản thử). Bản thử KHÔNG BAO GIỜ ghi ra web khách, kể cả khi
+    # database khôi phục từ bản thật có sẵn mật khẩu web: mọi lệnh ghi WordPress bị chặn ở app/web_publish.py.
+    env: str = "production"
+    # Mã commit đang chạy, do scripts/len-z2.sh truyền vào lúc build. /health trả về để biết Z2 chạy bản nào.
+    git_commit: str = "unknown"
+
+    @property
+    def is_staging(self) -> bool:
+        return self.env.strip().lower() != "production"
 
 
 @lru_cache

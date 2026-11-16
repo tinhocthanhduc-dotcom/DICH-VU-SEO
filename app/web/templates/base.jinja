@@ -8,6 +8,7 @@
 {% block head %}{% endblock %}
 </head>
 <body>
+{% if is_staging() %}<div class="staging-bar" role="status">BẢN THỬ · không đăng, không gửi gì ra ngoài thật</div>{% endif %}
 {% if user %}
 <header class="top">
   <a class="brand" href="/">{{ app_name }}</a>

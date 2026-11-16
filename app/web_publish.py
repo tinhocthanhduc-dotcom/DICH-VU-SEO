@@ -90,6 +90,10 @@ class WordPress:
         self.client = client or httpx.Client(timeout=httpx.Timeout(60.0, connect=15.0), follow_redirects=True)
 
     def _call(self, method: str, path: str, **kw) -> dict:
+        if method.upper() != "GET" and get_settings().is_staging:
+            # Bản thử chỉ được đọc web, không được đăng/sửa/xóa gì (PRD S7).
+            raise BusinessError("STAGING_LOCKED", "Đây là BẢN THỬ nên không đăng hay sửa gì lên web thật. "
+                                "Muốn đăng thật thì làm trên bản chính marketing.quanlythanhduc.com.")
         try:
             headers = {**self.headers, **kw.pop("headers", {})}
             r = self.client.request(method, f"{self.url}/wp-json/{path}", headers=headers, **kw)

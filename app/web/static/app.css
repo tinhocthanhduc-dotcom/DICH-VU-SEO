@@ -472,3 +472,5 @@ p.warn, label.warn { color: #b54708; }
 .team-xong { background: #d1fadf; color: #05603a; }
 .team-loi { background: #fee4e2; color: #912018; }
 .team-bo { background: var(--line); }
+
+.staging-bar{background:#B4141B;color:#fff;text-align:center;font-weight:700;padding:8px 12px;position:sticky;top:0;z-index:50}
