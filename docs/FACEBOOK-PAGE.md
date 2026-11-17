@@ -28,5 +28,5 @@ trong 30 ngày đầu. Miễn phí, không cần Meta xét duyệt app.
 Không cần n8n mới: lượt đồng bộ mỗi giờ (`/n8n/dong-bo-erp`) đọc luôn số Facebook, mỗi bài tối đa ~1 lần/ngày.
 Mã Page bị Facebook từ chối (đổi mật khẩu, gỡ quyền) thì tab Facebook hiện lỗi đỏ, bấm **Kết nối lại**.
 
-Code: `app/facebook.py`, `app/web/facebook_views.py`, test `tests/test_facebook.py`, migration 0056.
+Code: `app/facebook.py`, `app/web/facebook_views.py`, test `tests/test_facebook.py`, migration 0057.
 Phiên bản Graph API: `SEO_FACEBOOK_GRAPH_VERSION` (mặc định v24.0).
