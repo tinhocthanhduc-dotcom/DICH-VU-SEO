@@ -72,7 +72,7 @@
   {% if conn.comments_error %}<p class="error">Chưa đọc được bình luận: {{ conn.comments_error }}</p>{% endif %}
   {% if comments %}
   <table><thead><tr><th>Lúc</th><th>Bình luận</th><th>Loại</th><th>Trả lời</th><th>Trạng thái</th></tr></thead><tbody>
-  {% for c in comments %}<tr>
+  {% for c in comments %}<tr id="bl-{{ c.id }}">
     <td>{{ (c.commented_at or c.created_at) | vn_time }}</td>
     <td>{% if c.author %}<b>{{ c.author }}</b>: {% endif %}{{ c.message }}</td>
     <td>{{ COMMENT_KINDS.get(c.kind, '') }}{% if c.reason %}<br><span class="muted">{{ c.reason }}</span>{% endif %}</td>

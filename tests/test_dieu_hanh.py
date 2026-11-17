@@ -76,21 +76,23 @@ def setup(db, owner, td, ngoai):
 def test_hang_cho_gom_moi_thu_va_canh_bao(db, owner, setup):
     o = ops_center.build(db, owner)
     kinds = {(q.kind, q.id) for q in o.queue}
-    assert ("BAI", setup["fix"].id) in kinds and ("BAI", setup["other"].id) in kinds
-    assert ("KE_HOACH", setup["camp"].id) in kinds
-    card = next(q for q in o.queue if q.id == setup["fix"].id)
+    assert ("BAI", setup["other"].id) in kinds and ("KE_HOACH", setup["camp"].id) in kinds
+    # Việc sẽ tự đăng trong 24 giờ tới: khối riêng "Máy tự làm" để anh Hoãn kịp, không nằm lẫn trong hàng chờ.
+    assert ("BAI", setup["fix"].id) not in kinds
+    card = next(q for q in o.auto_soon if q.id == setup["fix"].id)
     assert card.task.id == setup["task"].id and card.auto_due is not None  # bài + phiếu gộp một thẻ, có giờ tự đăng
-    assert o.queue[0].id == setup["fix"].id  # việc sắp tự đăng lên đầu
+    assert o.stats.queue == len(o.queue) + len(o.auto_soon)
     assert [k.c.id for k in o.campaigns] == [setup["camp"].id] and o.campaigns[0].plan_status == "NHAP"
     assert any("Tiệm Ngoài" in a.text or "việc AI đang nằm chờ" in a.text for a in o.alerts)
     assert "allocated" in o.cost
 
 
 def test_trang_va_nut_tren_the(browser, db, owner, setup, monkeypatch):
+    monkeypatch.setattr("app.seo_score.score_draft", lambda item: (80, []))  # bài đủ điểm: có nút duyệt nhanh
     browser.login("tuan")
     page = browser.get("/dieu-hanh")
-    assert page.status_code == 200 and "Hàng chờ duyệt" in page.text and "136X tháng 1" in page.text
-    assert "Sẽ tự đăng lúc" in page.text
+    assert page.status_code == 200 and "Cần anh quyết" in page.text and "136X tháng 1" in page.text
+    assert "Sẽ tự đăng trong 24 giờ tới (1)" in page.text and "Sẽ tự đăng lúc" in page.text
     r = browser.submit(f"/dieu-hanh/phieu/{setup['task'].id}/hoan", {}, page="/dieu-hanh")
     assert "ok=" in r.headers["location"]
     db.expire_all()
@@ -117,3 +119,61 @@ def test_bien_tap_chi_thay_khach_duoc_giao_khong_thay_doanh_thu(browser, db, own
     assert page.status_code == 200 and "Sửa bài nạp mực" not in page.text and "Nhóm duyệt" not in page.text
     r = browser.submit(f"/dieu-hanh/bai/{setup['fix'].id}/duyet", {}, page="/dieu-hanh")
     assert r.status_code == 404  # bài của khách không được giao: không thấy
+
+
+# ---------- Điều hành là trang chủ duy nhất (rà soát màn hình 17/11/2026) ----------
+
+def test_bai_diem_seo_thap_khong_duyet_nhanh(browser, db, owner, td, monkeypatch):
+    item = _draft(db, owner, td, "Bài ngắn quá")
+    monkeypatch.setattr("app.seo_score.score_draft", lambda i: (18, []))
+    o = ops_center.build(db, owner)
+    card = next(q for q in o.queue if q.kind == "BAI" and q.id == item.id)
+    assert card.seo == 18 and not card.quick_ok
+    browser.login("tuan")
+    page = browser.get("/dieu-hanh").text
+    assert "SEO 18" in page and "Mở bài sửa" in page and f"/dieu-hanh/bai/{item.id}/duyet" not in page
+    done = []
+    monkeypatch.setattr("app.content.approve_and_publish", lambda s, u, i, http=None, **kw: done.append(i))
+    r = browser.submit(f"/dieu-hanh/bai/{item.id}/duyet", {}, page="/dieu-hanh")
+    assert "loi=" in r.headers["location"] and done == []  # gõ thẳng đường dẫn cũng bị chặn
+
+
+def test_gom_binh_luan_khach_hoi_co_hoi_vao_hang_cho(browser, db, owner, td, make_user):
+    from app.models import FacebookComment, Lead, SalesOpportunity
+    now = datetime.now(timezone.utc)
+    db.add_all([
+        FacebookComment(client_id=td.id, comment_id="c1", message="Giá bao nhiêu shop?", status="CHO_ANH", kind="HOI_GIA"),
+        FacebookComment(client_id=td.id, comment_id="c2", message="Cảm ơn shop", status="DA_TRA_LOI", kind="THUONG",
+                        replied_by="Máy tự trả lời", replied_at=now - timedelta(hours=1)),
+        Lead(client_id=td.id, code="L1", at=now - timedelta(hours=30), channel="ZALO", need="Nạp mực 3 máy"),
+        Lead(client_id=td.id, code="L2", at=now - timedelta(hours=30), channel="ZALO", need="Đã báo", status="DA_BAO_GIA"),
+        SalesOpportunity(client_id=td.id, kind="TON_CHAM", key="A", title="Đẩy hộp mực tồn chậm", score=3),
+        SalesOpportunity(client_id=td.id, kind="BIEN_TOT", key="B", title="Mã biên tốt", score=9),
+    ])
+    db.commit()
+    o = ops_center.build(db, owner)
+    by_kind = {}
+    for q in o.queue:
+        by_kind.setdefault(q.kind, []).append(q)
+    assert [q.title for q in by_kind["BINH_LUAN"]] == ["Bình luận Facebook · Hỏi giá"]
+    assert [q.title for q in by_kind["KHACH_HOI"]] == ["Khách hỏi L1"] and by_kind["KHACH_HOI"][0].late
+    assert {q.title for q in by_kind["CO_HOI"]} == {"Đẩy hộp mực tồn chậm", "Mã biên tốt"}
+    assert o.queue[0].late  # việc quá hạn lên đầu
+    assert any("Tự trả lời 1 bình luận" in d.text for d in o.auto_done)
+    assert o.stats.leads_7d == 2
+    # Người duyệt được giao khách: không thấy đề xuất Biên tốt (chỉ Chủ).
+    nv = make_user("duyet", "approver")
+    assign_member(db, owner, td.id, nv.id, True)
+    titles = {q.title for q in ops_center.build(db, nv).queue if q.kind == "CO_HOI"}
+    assert titles == {"Đẩy hộp mực tồn chậm"}
+    browser.login("tuan")
+    page = browser.get("/dieu-hanh").text
+    assert "Chưa báo giá, quá 24 giờ" in page and "Hỏi giá: máy không tự trả lời" in page and "Xem đề xuất" in page
+
+
+def test_trang_chu_chuyen_ve_dieu_hanh_menu_bo_viec_hom_nay(browser, owner):
+    browser.login("tuan")
+    r = browser.get("/", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/dieu-hanh"
+    page = browser.get("/dieu-hanh").text
+    assert ">Việc hôm nay<" not in page and "Hệ thống ổn" in page

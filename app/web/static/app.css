@@ -718,3 +718,22 @@ td[colspan] { color: var(--muted); text-align: center; padding: 22px 12px; }
   table.stack td[colspan]::before { display: none; }
   .table-wrap:has(> table.stack) { overflow-x: visible; }
 }
+
+/* Điều hành là trang chủ (17/11/2026): dải số, thẻ gọn, việc quá hạn có viền đỏ */
+.ops-stats b small { font-size: .9rem; font-weight: 500; }
+.health-ok { margin: 0 0 12px; }
+.health-ok .muted { font-weight: 400; }
+.queue-card .q-head { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.queue-card .q-meta { font-size: .88rem; }
+.queue-card .q-why { font-weight: 500; }
+.queue-card.is-late { border-left: 4px solid var(--error); }
+.queue-card .q-preview { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#viec-khac h3:first-of-type { margin-top: .2em; }
+@media (max-width: 640px) {
+  .ops-stats { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .ops-stats > div { padding: 8px 10px; }
+  .ops-stats b { font-size: 1.25rem; }
+  .queue-card { padding: 10px; margin: 8px 0; }
+  .queue-card .q-preview { -webkit-line-clamp: 1; }
+  .queue-card .actions .button, .queue-card .actions button { padding: 6px 12px; }
+}

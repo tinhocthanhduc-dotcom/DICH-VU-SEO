@@ -100,21 +100,25 @@ def test_bien_tap_chi_thay_khach_duoc_giao(db, owner, tiem, make_user):
     assert [i.title for i in dashboard.build(db, ed, BASE).to_review] == ["Của A"]
 
 
-def test_trang_chu_la_viec_hom_nay(browser, db, owner, tiem):
-    _item(db, owner, tiem, "Bài cần duyệt", "DRAFT")
+def test_trang_chu_la_dieu_hanh_gom_viec_hom_nay(browser, db, owner, tiem):
+    """Trang "Việc hôm nay" đã gộp vào Điều hành (17/11/2026): mở / là vào Điều hành, không mất việc nào."""
+    _item(db, owner, tiem, "Bài cần duyệt", "DRAFT", body="Nội dung bài.")
     cu = _item(db, owner, tiem, "Chờ khách lâu", "TEAM_OK")
     content.send_to_client(db, owner, cu.id)
     db.execute(update(ContentEvent).where(ContentEvent.content_id == cu.id).values(at=datetime(2026, 1, 1, tzinfo=timezone.utc)))
     _item(db, owner, tiem, "Máy lỗi", ai_status="FAILED", ai_error="Hết lượt", planned="2026-01-02")
     db.commit()
     browser.login("tuan")
-    r = browser.get("/")
-    assert r.status_code == 200
-    assert "Việc hôm nay" in r.text and "Chờ anh duyệt (1)" in r.text and "Bài cần duyệt" in r.text
+    r = browser.get("/", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/dieu-hanh"
+    r = browser.get("/dieu-hanh")
+    assert r.status_code == 200 and "Việc hôm nay" not in r.text
+    assert "Cần anh quyết (1)" in r.text and "Bài cần duyệt" in r.text
     assert "Tin nhắc khách qua Zalo" in r.text and "Hết lượt" in r.text and "Quá ngày đăng" in r.text
     db.execute(update(ContentItem).values(status="PUBLISHED"))
     db.commit()
-    assert "Không có việc nào đang chờ" in browser.get("/").text
+    page = browser.get("/dieu-hanh").text
+    assert "Không có gì chờ anh quyết" in page and "Việc khác đang chờ" not in page
 
 
 def test_dang_nhap_xong_vao_viec_hom_nay(browser, owner):

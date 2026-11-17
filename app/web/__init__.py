@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import clients as client_svc
-from .. import dashboard, opportunities, overview
+from .. import opportunities, overview
 from .. import users as user_svc
 from ..config import get_settings
 from ..db import get_session
@@ -166,13 +166,10 @@ async def logout(request: Request, user: User = Depends(web_user)):
     return resp
 
 
-@router.get("/", response_class=HTMLResponse)
-def home(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
-    """Việc hôm nay: mọi việc đang chờ người làm của các khách mình được xem."""
-    t = dashboard.build(session, user, str(request.base_url).rstrip("/"))
-    return render(request, "today.jinja", user, t=t, now=datetime.now(timezone.utc), CONTENT_STATUSES=CONTENT_STATUSES,
-                  CHANNELS=CHANNELS, MEDIA_STATUSES=MEDIA_STATUSES, remind_after=dashboard.REMIND_AFTER_DAYS,
-                  last_month=(datetime.now(timezone.utc).date().replace(day=1) - timedelta(days=1)).strftime("%Y-%m"))
+@router.get("/")
+def home(user: User = Depends(web_user)):
+    """Trang chủ là Điều hành (đã gộp trang "Việc hôm nay" cũ, 17/11/2026)."""
+    return RedirectResponse("/dieu-hanh", status_code=303)
 
 
 # ---------- Khách hàng ----------

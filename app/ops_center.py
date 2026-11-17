@@ -1,4 +1,8 @@
-"""Growth OS Đợt 4 (D4-4): Trung tâm điều hành (UI-01) + hàng chờ duyệt chung (UI-02).
+"""Trung tâm điều hành: trang chủ duy nhất của app (gộp trang "Việc hôm nay" cũ, rà soát màn hình 17/11/2026).
+
+Thứ tự trên trang: dải số tuần → sức khỏe hệ thống → Cần anh quyết (một hàng chờ gom mọi nguồn, mỗi việc một lần)
+→ Máy sắp tự đăng / đã tự làm 24 giờ qua → việc khác đang chờ (gửi khách, chờ khách, lên web, ảnh, báo cáo...)
+→ trợ lý, chiến dịch, chi phí AI.
 
 Một trang cho anh mở mỗi sáng: thẻ chiến dịch (tiến độ, KPI, lượt AI), MỘT hàng chờ duyệt gom mọi thứ đang chờ anh
 (bài nháp, phiếu Đội AI chờ duyệt, kế hoạch chiến dịch, trả lời đánh giá), cảnh báo (máy AI, việc AI nằm chờ, ngân sách,
@@ -16,11 +20,15 @@ from sqlalchemy.orm import Session
 
 from . import ai_gate, campaigns, dashboard, orders, team
 from .clients import _visible
-from .models import (AiRun, Budget, Campaign, CampaignPlan, Client, ContentItem, OutboxEvent, ReviewReply, TeamTask,
-                     User)
+from .models import (AiRun, AuditLog, Budget, Campaign, CampaignPlan, Client, ContentItem, ErpOrder, FacebookComment,
+                     Lead, OutboxEvent, ReviewReply, SalesOpportunity, TeamTask, User)
 from .web_publish import today_vn
 
 QUEUE_LIMIT = 60
+LEAD_DAYS = 14        # khách hỏi trạng thái Mới trong 14 ngày gần nhất mới vào hàng chờ (cũ hơn xem ở trang Khách hỏi)
+LEAD_LATE_HOURS = 24  # quá 24 giờ chưa báo giá thì thẻ ghi "quá 24 giờ"
+AUTO_SOON_HOURS = 24  # việc sẽ tự đăng trong 24 giờ tới: tách khối riêng để anh Hoãn kịp
+QUICK_MIN_SEO = 50    # bài web dưới mức này không có nút duyệt nhanh ở Điều hành (mở bài sửa, hoặc duyệt ở trang bài)
 ERP_LATE_HOURS = 3  # n8n đồng bộ mỗi giờ; quá 3 giờ không có lần nào thành công là có vấn đề
 
 
@@ -38,7 +46,7 @@ class CampaignCard:
 
 @dataclass
 class QueueCard:
-    kind: str            # BAI / PHIEU / KE_HOACH / DANH_GIA
+    kind: str            # BAI / PHIEU / KE_HOACH / NHAP_CD / DANH_GIA / BINH_LUAN / KHACH_HOI / CO_HOI
     id: int
     client: Client
     title: str
@@ -49,6 +57,35 @@ class QueueCard:
     auto_due: datetime | None = None   # phiếu sẽ tự đăng lúc này nếu anh không làm gì
     never_auto: str = ""
     need_owner: str = ""               # có chữ: Người duyệt không duyệt được, phải chờ Chủ (lý do)
+    why: str = ""                      # vì sao cần anh (hỏi giá, khiếu nại, quá 24 giờ...)
+    seo: int | None = None             # điểm SEO dự kiến của bài web nháp
+    planned: date | None = None        # ngày đăng trong lịch
+    late: bool = False                 # quá hạn (quá ngày đăng, khách hỏi quá 24 giờ)
+
+    @property
+    def quick_ok(self) -> bool:
+        """Được bấm duyệt nhanh ngay trên thẻ (bài web điểm SEO quá thấp thì phải mở bài)."""
+        return self.seo is None or self.seo >= QUICK_MIN_SEO
+
+    @property
+    def anchor(self) -> str:
+        return f"q-{self.kind.lower()}-{self.id}"
+
+
+@dataclass
+class Done:
+    at: datetime
+    text: str
+    url: str = ""
+
+
+@dataclass
+class Stats:
+    queue: int = 0
+    leads_7d: int = 0
+    orders_7d: int = 0
+    posted_week: int = 0
+    target_week: int = 0
 
 
 @dataclass
@@ -68,6 +105,15 @@ class Ops:
     reviews: list = field(default_factory=list)    # chiến dịch đã kết thúc chờ Chủ chốt đánh giá
     auto_stopped: str = ""                         # tự đăng đang Dừng: lý do (trống = đang chạy)
     auto_on: bool = False                          # có khách nội bộ đang bật tự đăng
+    auto_soon: list[QueueCard] = field(default_factory=list)  # sẽ tự đăng trong 24 giờ nếu anh không duyệt / hoãn
+    auto_done: list[Done] = field(default_factory=list)       # máy đã tự làm trong 24 giờ qua
+    today: dashboard.Today | None = None           # các việc khác đang chờ (gửi khách, chờ khách, lên web...)
+    stats: Stats = field(default_factory=Stats)
+    machines: list = field(default_factory=list)
+
+    @property
+    def decide_count(self) -> int:
+        return len(self.queue) + len(self.auto_soon)
 
 
 def _preview(text: str, n: int = 220) -> str:
@@ -95,8 +141,23 @@ def campaign_cards(session: Session, clients: list[Client], today: date) -> list
     return out
 
 
-def queue(session: Session, clients: list[Client], now: datetime) -> list[QueueCard]:
+def _bai_card(session: Session, i: ContentItem, client: Client, t: TeamTask | None, today: date) -> QueueCard:
     from .autopublish_policy import never_reason
+    from .seo_score import score_draft
+    due = team.due_at(session, t, client) if t is not None and team.auto(client)["tu_dang"] else None
+    scored = score_draft(i)
+    return QueueCard("BAI", i.id, client, i.title, _preview(i.meta_description or i.body), f"/bai/{i.id}",
+                     i.updated_at, task=t, auto_due=due, never_auto=never_reason(session, f"content:{i.id}"),
+                     seo=scored[0] if scored else None, planned=i.planned_date,
+                     late=bool(i.planned_date and i.planned_date < today))
+
+
+def queue(session: Session, clients: list[Client], now: datetime, user: User | None = None) -> list[QueueCard]:
+    """Mọi việc đang chờ một quyết định của người: mỗi việc đúng một thẻ."""
+    from .autopublish_policy import never_reason
+    from . import auto_campaigns, sales_opps
+    from .facebook_comments import KINDS as FB_KINDS
+    today = today_vn()
     ids = [c.id for c in clients]
     by_id = {c.id: c for c in clients}
     out: list[QueueCard] = []
@@ -116,11 +177,7 @@ def queue(session: Session, clients: list[Client], now: datetime) -> list[QueueC
                                                        ContentItem.ai_status.is_(None), ContentItem.body != "")
                              .order_by(ContentItem.updated_at).limit(QUEUE_LIMIT)).all()
     for i in drafts:
-        t = task_of_content.pop(i.id, None)
-        client = by_id[i.client_id]
-        due = team.due_at(session, t, client) if t is not None and team.auto(client)["tu_dang"] else None
-        out.append(QueueCard("BAI", i.id, client, i.title, _preview(i.meta_description or i.body), f"/bai/{i.id}",
-                             i.updated_at, task=t, auto_due=due, never_auto=never_reason(session, f"content:{i.id}")))
+        out.append(_bai_card(session, i, by_id[i.client_id], task_of_content.pop(i.id, None), today))
     for cid, t in task_of_content.items():  # phiếu gắn bài không còn là nháp (vd. đã duyệt ở trang khác): vẫn hiện
         client = by_id[t.client_id]
         out.append(QueueCard("PHIEU", t.id, client, t.title, _preview(t.reason or t.note), team.link(t), t.ready_at,
@@ -131,17 +188,109 @@ def queue(session: Session, clients: list[Client], now: datetime) -> list[QueueC
         p = campaigns.latest_plan(session, c)
         if p is not None and p.status == "NHAP":
             msg = (p.plan or {}).get("message", "")
-            out.append(QueueCard("KE_HOACH", c.id, by_id[c.client_id], f"Kế hoạch {c.code} · {c.name}",
-                                 _preview(msg), f"/chien-dich/{c.id}", p.created_at,
-                                 need_owner="kế hoạch và ngân sách chiến dịch"))
+            if auto_campaigns.is_auto(c) and c.status == "NHAP":
+                post = auto_campaigns.parts(session, c)["post"]
+                out.append(QueueCard("NHAP_CD", c.id, by_id[c.client_id], f"Nháp chiến dịch {c.code} · {c.name}",
+                                     _preview(msg), f"/chien-dich/{c.id}", c.created_at,
+                                     need_owner="kế hoạch và ngân sách chiến dịch",
+                                     why=f"Tự tạo từ Cơ hội bán. Bài Facebook: {post.lower()}."))
+            else:
+                out.append(QueueCard("KE_HOACH", c.id, by_id[c.client_id], f"Kế hoạch {c.code} · {c.name}",
+                                     _preview(msg), f"/chien-dich/{c.id}", p.created_at,
+                                     need_owner="kế hoạch và ngân sách chiến dịch"))
     for r in session.scalars(select(ReviewReply).where(ReviewReply.client_id.in_(ids), ReviewReply.status == "CHO_DUYET")
                              .order_by(ReviewReply.id).limit(QUEUE_LIMIT)):
         out.append(QueueCard("DANH_GIA", r.id, by_id[r.client_id], f"Trả lời đánh giá {r.stars} sao",
                              _preview(r.reply), f"/khach-hang/{r.client_id}/danh-gia", r.ai_changed_at))
+    # Bình luận Facebook máy không tự trả lời (hỏi giá, khiếu nại, quá giới hạn / đã tắt tự trả lời).
+    for r in session.scalars(select(FacebookComment).where(FacebookComment.client_id.in_(ids),
+                                                          FacebookComment.status.in_(("CHO_ANH", "CHO_DUYET")))
+                             .order_by(FacebookComment.id).limit(QUEUE_LIMIT)):
+        kind = FB_KINDS.get(r.kind, "") if r.kind else ""
+        why = (f"{kind}: máy không tự trả lời" if r.status == "CHO_ANH" and kind
+               else r.reason or ("Máy đã soạn, chờ anh bấm Gửi" if r.reply else "Chờ người trả lời"))
+        out.append(QueueCard("BINH_LUAN", r.id, by_id[r.client_id], "Bình luận Facebook" + (f" · {kind}" if kind else ""),
+                             _preview(r.message), f"/khach-hang/{r.client_id}/facebook#bl-{r.id}",
+                             r.commented_at or r.created_at, why=why, late=r.status == "CHO_ANH"))
+    # Khách hỏi chưa báo giá: việc ra tiền, để lâu là mất khách.
+    since = now - timedelta(days=LEAD_DAYS)
+    for ld in session.scalars(select(Lead).where(Lead.client_id.in_(ids), Lead.status == "MOI", Lead.at >= since)
+                              .order_by(Lead.at).limit(QUEUE_LIMIT)):
+        late = ld.at < now - timedelta(hours=LEAD_LATE_HOURS)
+        out.append(QueueCard("KHACH_HOI", ld.id, by_id[ld.client_id], f"Khách hỏi {ld.code}", _preview(ld.need),
+                             f"/khach-hang/{ld.client_id}/khach-hoi", ld.at,
+                             why="Chưa báo giá" + (", quá 24 giờ" if late else ""), late=late))
+    # Đề xuất Cơ hội bán còn mới (đề xuất Biên tốt chỉ Chủ thấy).
+    for o in session.scalars(select(SalesOpportunity).where(SalesOpportunity.client_id.in_(ids),
+                                                           SalesOpportunity.status == "MOI")
+                             .order_by(SalesOpportunity.score.desc()).limit(QUEUE_LIMIT)):
+        if user is not None and not sales_opps.visible(user, o):
+            continue
+        out.append(QueueCard("CO_HOI", o.id, by_id[o.client_id], o.title or "Cơ hội bán", _preview(o.reason),
+                             f"/khach-hang/{o.client_id}/co-hoi-ban", o.found_at,
+                             why="Đề xuất Cơ hội bán: Tạo chiến dịch nháp, Bỏ qua hoặc Đã làm"))
     far = datetime.max.replace(tzinfo=timezone.utc)
-    # Việc sắp tự đăng lên trước (anh cần biết để Hoãn), rồi việc chờ lâu nhất.
-    out.sort(key=lambda q: (q.auto_due or far, q.since or far))
+    # Việc sắp tự đăng lên trước (anh cần biết để Hoãn), rồi việc quá hạn, rồi việc chờ lâu nhất.
+    out.sort(key=lambda q: (q.auto_due or far, not q.late, q.since or far))
     return out[:QUEUE_LIMIT]
+
+
+def split_auto(cards: list[QueueCard], now: datetime) -> tuple[list[QueueCard], list[QueueCard]]:
+    """(việc chờ anh, việc sẽ tự đăng trong 24 giờ tới nếu anh không làm gì)."""
+    soon = [q for q in cards if q.auto_due is not None and not (q.task and q.task.hold)
+            and q.auto_due <= now + timedelta(hours=AUTO_SOON_HOURS)]
+    keep = {id(q) for q in soon}
+    return [q for q in cards if id(q) not in keep], soon
+
+
+AUTO_ACTIONS = {"team.autopublish": "Tự đăng", "auto_campaigns.draft": "Tự tạo nháp chiến dịch"}
+
+
+def auto_done(session: Session, clients: list[Client], now: datetime) -> list[Done]:
+    """Máy đã tự làm trong 24 giờ qua: tự đăng, tự tạo nháp chiến dịch, tự trả lời bình luận Facebook."""
+    ids = [c.id for c in clients]
+    since = now - timedelta(hours=24)
+    out: list[Done] = []
+    for a in session.scalars(select(AuditLog).where(AuditLog.client_id.in_(ids), AuditLog.at >= since,
+                                                    AuditLog.action.in_(tuple(AUTO_ACTIONS)))
+                             .order_by(AuditLog.at.desc()).limit(30)):
+        d = a.detail or {}
+        if a.action == "team.autopublish":
+            t = session.get(TeamTask, d.get("task_id") or 0)
+            out.append(Done(a.at, f"Tự đăng: {t.title if t else d.get('ref', '')}",
+                            f"/doi-ai?khach={a.client_id}" if t else ""))
+        else:
+            c = session.get(Campaign, d.get("campaign_id") or 0)
+            out.append(Done(a.at, f"Tự tạo nháp chiến dịch: {c.code + ' · ' + c.name if c else ''}",
+                            f"/chien-dich/{c.id}" if c else ""))
+    n = session.scalar(select(func.count()).select_from(FacebookComment).where(
+        FacebookComment.client_id.in_(ids), FacebookComment.status == "DA_TRA_LOI",
+        FacebookComment.replied_by == "Máy tự trả lời", FacebookComment.replied_at >= since)) or 0
+    if n:
+        cid = session.scalar(select(FacebookComment.client_id).where(
+            FacebookComment.client_id.in_(ids), FacebookComment.replied_by == "Máy tự trả lời",
+            FacebookComment.replied_at >= since).limit(1))
+        out.append(Done(now, f"Tự trả lời {n} bình luận Facebook câu thường", f"/khach-hang/{cid}/facebook"))
+    out.sort(key=lambda d: d.at, reverse=True)
+    return out
+
+
+def stats(session: Session, clients: list[Client], now: datetime) -> Stats:
+    ids = [c.id for c in clients]
+    today = today_vn()
+    monday = today - timedelta(days=today.weekday())
+    week_ago = now - timedelta(days=7)
+    out = Stats()
+    out.leads_7d = session.scalar(select(func.count()).select_from(Lead).where(
+        Lead.client_id.in_(ids), Lead.at >= week_ago)) or 0
+    out.orders_7d = session.scalar(select(func.count()).select_from(ErpOrder).where(
+        ErpOrder.client_id.in_(ids), ErpOrder.kind == "DON", ErpOrder.status.in_(("XAC_NHAN", "HOAN")),
+        ErpOrder.order_date >= today - timedelta(days=7))) or 0
+    out.posted_week = session.scalar(select(func.count()).select_from(ContentItem).where(
+        ContentItem.client_id.in_(ids), ContentItem.channel == "WEB", ContentItem.status == "PUBLISHED",
+        ContentItem.planned_date >= monday, ContentItem.planned_date <= monday + timedelta(days=6))) or 0
+    out.target_week = sum(c.weekly_posts or 0 for c in clients if c.status == "ACTIVE")
+    return out
 
 
 def alerts(session: Session, user: User, clients: list[Client], now: datetime) -> list[Alert]:
@@ -208,7 +357,7 @@ def cost(session: Session, user: User, clients: list[Client], now: datetime) -> 
     return out
 
 
-def build(session: Session, user: User, now: datetime | None = None) -> Ops:
+def build(session: Session, user: User, now: datetime | None = None, base_url: str = "") -> Ops:
     now = now or datetime.now(timezone.utc)
     clients = list(session.scalars(_visible(user).where(Client.status != "ENDED").order_by(Client.code)))
     out = Ops()
@@ -218,8 +367,24 @@ def build(session: Session, user: User, now: datetime | None = None) -> Ops:
     if not clients:
         return out
     out.campaigns = campaign_cards(session, clients, today_vn())
-    out.queue = queue(session, clients, now)
+    out.queue, out.auto_soon = split_auto(queue(session, clients, now, user), now)
+    out.auto_done = auto_done(session, clients, now)
+    out.today = dashboard.build(session, user, base_url, now=now)
+    in_queue = {q.id for q in out.queue + out.auto_soon if q.kind == "BAI"}
+    # Bài đã có thẻ ở hàng chờ thì không nhắc lại ở "quá ngày" / "sắp tới ngày" (thẻ đã ghi ngày đăng).
+    out.today.overdue = [i for i in out.today.overdue if i.id not in in_queue]
+    out.today.soon = [i for i in out.today.soon if i.id not in in_queue]
+    out.machines = out.today.machines
     out.alerts = alerts(session, user, clients, now)
+    t = out.today
+    for i in t.ai_failed:
+        out.alerts.append(Alert("warn", f"Máy viết lỗi: {i.title} ({i.client.code}). {i.ai_error or ''}".strip(),
+                                f"/bai/{i.id}"))
+    for j in t.image_failed:
+        out.alerts.append(Alert("warn", f"Máy vẽ lỗi: {j.headline}. {j.error or ''}".strip(),
+                                f"/bai/{j.content_id}" if j.content_id else f"/xuong-anh/{j.project_id}"))
+    out.stats = stats(session, clients, now)
+    out.stats.queue = out.decide_count
     out.cost = cost(session, user, clients, now)
     from . import analyst
     out.recs = analyst.open_for(session, clients)
