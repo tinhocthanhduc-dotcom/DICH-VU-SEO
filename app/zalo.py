@@ -80,20 +80,41 @@ def set_chat_id(session: Session, actor: User, user_id: int, chat_id: str) -> Us
     return u
 
 
-def send(session: Session, chat_id: str, text: str, http: httpx.Client | None = None) -> bool:
-    """Nhắn một tin. Trả False khi chưa cài, bản thử, thiếu mã chat hoặc Zalo từ chối (không ném lỗi: nhắc việc không
-    được làm hỏng nghiệp vụ)."""
-    if not chat_id or not text or not enabled(session):
-        return False
+def try_send(session: Session, chat_id: str, text: str, http: httpx.Client | None = None) -> str:
+    """Nhắn một tin. Trả "" nếu được, còn không trả lý do dễ hiểu (không ném lỗi: nhắc việc không làm hỏng nghiệp vụ).
+    Không bao giờ đưa token vào lý do."""
+    if get_settings().is_staging:
+        return "Bản thử không nhắn Zalo."
+    token = _token(session)
+    if not token:
+        return "Chưa lưu token bot."
+    if not chat_id:
+        return "Tài khoản này chưa có mã chat Zalo (ô Mã chat Zalo ở bảng Người làm)."
+    if not text:
+        return "Tin trống."
     client = http or httpx.Client(timeout=15)
     try:
-        r = client.post(f"{API}{_token(session)}/sendMessage", json={"chat_id": chat_id, "text": text[:MAX_TEXT]})
-        return r.status_code == 200 and bool(r.json().get("ok", True))
-    except (httpx.HTTPError, ValueError):
-        return False
+        r = client.post(f"{API}{token}/sendMessage", json={"chat_id": chat_id, "text": text[:MAX_TEXT]})
+    except httpx.HTTPError as e:
+        return f"Z2 không gọi được máy chủ Zalo ({type(e).__name__})."
     finally:
         if http is None:
             client.close()
+    try:
+        body = r.json()
+    except ValueError:
+        body = {}
+    if r.status_code == 200 and body.get("ok", True):
+        return ""
+    desc = str(body.get("description") or body.get("message") or "")[:200].replace(token, "…")
+    code = body.get("error_code", r.status_code)
+    if r.status_code in (401, 404) or code in (401, 404):
+        return f"Zalo báo token bot không đúng (mã {code}). Chép lại nguyên token của bot. {desc}".strip()
+    return f"Zalo từ chối (mã {code}): {desc or 'không rõ lý do'}. Thường do mã chat sai hoặc người đó chưa nhắn bot."
+
+
+def send(session: Session, chat_id: str, text: str, http: httpx.Client | None = None) -> bool:
+    return try_send(session, chat_id, text, http) == ""
 
 
 def owner_chat(session: Session) -> str:

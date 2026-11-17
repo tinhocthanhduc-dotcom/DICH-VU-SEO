@@ -183,3 +183,16 @@ def test_app_tu_gui_hop_thu_khi_da_cai_zalo(db, owner):  # noqa: F811
     assert zalo.flush_outbox(db, "https://app", http=_zalo(sent)) == 1
     assert sent[0]["chat_id"] == "chu111" and "abc1234" in sent[0]["text"]
     assert outbox.take(db, "https://app")["co_tin"] is False                  # đã ghi đã gửi
+
+
+def test_nhan_thu_bao_ro_ly_do(db, owner):  # noqa: F811
+    import httpx
+    from app import zalo
+    assert "token" in zalo.try_send(db, "chu111", "x")
+    zalo.save_token(db, owner, "1234567890:abcdefghijklmnopqrstuvwxyz")
+    assert "mã chat" in zalo.try_send(db, "", "x")
+    bad = httpx.Client(transport=httpx.MockTransport(
+        lambda r: httpx.Response(400, json={"ok": False, "error_code": 400, "description": "chat not found"})))
+    why = zalo.try_send(db, "sai", "x", http=bad)
+    assert "chat not found" in why and "abcdefghij" not in why
+    assert zalo.try_send(db, "chu111", "x", http=_zalo([])) == ""
