@@ -160,6 +160,8 @@ def plan(session: Session, base: str) -> dict:
     results = planner.plan_all(session, owner, today_vn())
     from .opportunities import scan_all
     found = scan_all(session)  # tìm việc tối ưu từ Search Console, lỗi Google không làm hỏng việc lập lịch
+    from . import sales_opps
+    sales = sales_opps.scan_all(session)  # cơ hội bán hàng từ số app quản lý, chỉ đề xuất
     total = sum(len(r.items) for r in results)
     blocks = []
     for r in results:
@@ -182,6 +184,10 @@ def plan(session: Session, base: str) -> dict:
     opt = sum(found.values())
     if opt:
         blocks.append(f"Có {opt} gợi ý tối ưu mới từ số liệu Google: mở Tổng quan khách, mục Nên tối ưu.")
+    codes = {c.code: c.id for c in session.scalars(select(Client).where(Client.code.in_(list(sales))))}
+    for code, n in sales.items():
+        if n:
+            blocks.append(f"Cơ hội bán hàng {code}: {n} đề xuất tuần này: {base}/khach-hang/{codes[code]}/co-hoi-ban")
     if not blocks:
         return {"so_bai": 0, "co_tin": False, "tin": ""}
     week = planner.next_monday(today_vn())
