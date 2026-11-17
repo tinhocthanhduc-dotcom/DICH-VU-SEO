@@ -78,8 +78,16 @@ def _prompt(client, title: str, outline: str, job: ImageJob) -> str:
     if job.note:
         parts.append(f"Yêu cầu thêm (ưu tiên hơn các ý trên): {job.note}")
     parts += [
-        "Phong cách ảnh chụp thật, ánh sáng tự nhiên, bối cảnh ở Việt Nam (văn phòng, cửa hàng, nhà ở TP.HCM), "
-        "người trong ảnh là người Việt Nam.",
+        # Anh Tuấn dặn 17/11/2026: thật hơn, sát nội dung bài, cảnh tự nhiên, văn phòng hiện đại có cây kiểng nhỏ,
+        # không phải lúc nào cũng có người.
+        "Ảnh phải giống ảnh chụp thật bằng máy ảnh: ánh sáng tự nhiên từ cửa sổ, màu trung thực, độ sâu trường ảnh "
+        "nhẹ, chi tiết đời thường; không kiểu tranh vẽ, 3D, ảnh quảng cáo bóng bẩy hay quá hoàn hảo.",
+        "Bối cảnh bám sát nội dung bài: chụp cận đúng thiết bị và tình huống bài nói tới (vd. máy in trên bàn, hộp "
+        "mực, khay giấy, tờ giấy in bị lỗi), không vẽ cảnh chung chung.",
+        "Ưu tiên khung cảnh tự nhiên, thoáng: văn phòng công ty hiện đại ở TP.HCM, gọn gàng, có cây kiểng nhỏ để bàn "
+        "hoặc chậu cây xanh, ánh sáng ban ngày.",
+        "Không bắt buộc có người: chỉ vẽ người khi nội dung thật sự cần (vd. thợ đang sửa máy); khi có thì là người "
+        "Việt Nam, tư thế tự nhiên, không nhìn vào ống kính.",
         "Chủ thể nằm ở nửa trên ảnh; nửa dưới đơn giản, ít chi tiết, để đặt chữ trắng lên."
         if job.template not in NO_TEXT else "Ảnh dùng nguyên khung (không ghép chữ), chủ thể rõ, ở giữa ảnh.",
         "Thiết bị, máy móc vẽ đúng hình dáng thực tế, không bịa chi tiết lạ.",
@@ -101,8 +109,8 @@ def _background_prompt(client, title: str, job: ImageJob, ratio: str) -> str:
         f"Doanh nghiệp: {client.name}" + (f" ({client.industry})" if client.industry else "") + ".",
         f"Sản phẩm sẽ được ghép vào sau (ảnh chụp thật): {title}",
         f"Bố cục: {spot}.",
-        "Bối cảnh hợp sản phẩm: văn phòng, bàn làm việc, cửa hàng thiết bị ở Việt Nam; ánh sáng mềm, chiều sâu nhẹ"
-        " (hậu cảnh hơi mờ).",
+        "Bối cảnh hợp sản phẩm: bàn làm việc trong văn phòng công ty hiện đại ở Việt Nam, có cây kiểng nhỏ để bàn;"
+        " ánh sáng tự nhiên từ cửa sổ, chiều sâu nhẹ (hậu cảnh hơi mờ), trông như ảnh chụp thật.",
     ]
     if brand.colors:
         parts.append(f"Tông màu hài hòa với màu thương hiệu: {', '.join(brand.colors)}.")
@@ -123,7 +131,7 @@ def queue(session: Session, user: User, item_id: int, template: str, sizes: list
         raise BusinessError("NOT_DRAWABLE", f"Mẫu \"{TEMPLATES.get(template, ('?',))[0]}\" cần ảnh chụp thật. "
                                             "Nhờ Codex vẽ dùng cho mẫu Mẹo / bài viết, Ưu đãi, Giữ nguyên ảnh (Sản phẩm trên nền AI: vẽ nền ở Xưởng ảnh).")
     sizes, headline, subline, tag = _validate(item, template, sizes, headline, subline, tag)
-    if any(j.status in ("QUEUED", "RUNNING") for j in item.image_jobs):
+    if any(j.status in ("QUEUED", "RUNNING") and not j.slot for j in item.image_jobs):
         raise BusinessError("ALREADY_QUEUED", "Bài này đang chờ Codex vẽ một ảnh rồi, đợi xong hoặc hủy trước.")
     job = ImageJob(template=template, sizes=sizes, headline=headline, subline=subline, tag=tag,
                    show_phone=show_phone, note=" ".join((note or "").split())[:300], status="QUEUED",
@@ -137,7 +145,7 @@ def queue(session: Session, user: User, item_id: int, template: str, sizes: list
 def auto_featured(item: ContentItem) -> ImageJob | None:
     """Máy vừa viết xong bài web chưa có ảnh: tự nhờ Codex vẽ ảnh đại diện (mẫu Mẹo, cỡ ngang) để lúc anh mở bài
     duyệt là đã có ảnh. Chữ trên ảnh không qua kiểm tra (vd. lỡ ghi giá) thì bỏ qua, người làm ảnh tay."""
-    if any(j.status in ("QUEUED", "RUNNING") for j in item.image_jobs):
+    if any(j.status in ("QUEUED", "RUNNING") and not j.slot for j in item.image_jobs):
         return None
     try:
         sizes, headline, subline, tag = _validate(item, "MEO", ["NGANG"], item.title, "", TEMPLATES["MEO"][3])
@@ -148,6 +156,59 @@ def auto_featured(item: ContentItem) -> ImageJob | None:
     item.image_jobs.append(job)
     _event(item, "Tự động", "Nhờ Codex vẽ ảnh đại diện")
     return job
+
+
+MAX_SLOT_DRAWS = 2  # mỗi bài tự vẽ tối đa chừng này ảnh giữa bài (anh Tuấn chốt 17/11/2026)
+
+
+def auto_slots(item: ContentItem) -> list[ImageJob]:
+    """Chỗ [ẢNH: mô tả] máy viết để lại mà Thư viện không có ảnh khớp: nhờ Codex vẽ ảnh minh họa (không chữ, không
+    số, không logo), tối đa MAX_SLOT_DRAWS chỗ. Vẽ xong ảnh vào Thư viện và thay đúng dòng đó. Bài giới thiệu sản
+    phẩm cần ảnh chụp thật nên không vẽ."""
+    if item.channel != "WEB" or item.product_ref:
+        return []
+    have = {j.slot for j in item.image_jobs if j.slot}
+    out = []
+    for about in markdown.image_slots(item.body or ""):
+        if len(have) + len(out) >= MAX_SLOT_DRAWS:
+            break
+        about = " ".join(about.split())[:300]
+        if not about or about in have or any(j.slot == about for j in out):
+            continue
+        job = ImageJob(template="GIU_NGUYEN", sizes=["NGANG"], headline=about[:200], subline="", tag="",
+                       show_phone=False, note=f"Ảnh minh họa giữa bài cho đoạn: {about}"[:300], slot=about,
+                       status="QUEUED", changed_at=func.now(), created_by="Tự động")
+        item.image_jobs.append(job)
+        out.append(job)
+    if out:
+        _event(item, "Tự động", f"Nhờ Codex vẽ {len(out)} ảnh giữa bài cho chỗ chưa có ảnh Thư viện khớp")
+    return out
+
+
+def _submit_slot(session: Session, job: ImageJob, item: ContentItem, image_b64: str) -> int:
+    """Ảnh giữa bài vẽ xong: lưu vào Thư viện (tư liệu gốc) rồi thay dòng [ẢNH: ...] tương ứng. Chỗ đó đã bị người
+    sửa / xóa thì ảnh vẫn nằm trong Thư viện để chọn tay."""
+    from .inline_images import _clean_alt
+    from .studio import save_raw
+    data = _decode(session, job, image_b64)
+    a = save_raw(session, item.client_id, "Codex (Z2)", data, "ảnh Codex vẽ", f"Ảnh giữa bài: {job.slot}"[:200])
+    a.description = job.slot[:500]
+    a.tags = ["Ảnh giữa bài AI vẽ"]
+    session.flush()
+    lines = (item.body or "").split("\n")
+    for i, x in enumerate(lines):
+        m = markdown.SLOT_LINE.match(x.strip())
+        if m and " ".join(m.group(1).split())[:300] == job.slot:
+            lines[i] = f"![{_clean_alt(job.slot)}](thu-vien:{a.id})"
+            item.body = "\n".join(lines)
+            _event(item, "Codex (Z2)", "Vẽ xong ảnh giữa bài, đã chèn vào chỗ gợi ý", job.slot)
+            break
+    else:
+        _event(item, "Codex (Z2)", "Vẽ xong ảnh giữa bài nhưng chỗ gợi ý không còn: ảnh để trong Thư viện", job.slot)
+    item.image_jobs.remove(job)
+    session.delete(job)
+    session.commit()
+    return len(item.images)
 
 
 def _get(session: Session, user: User, job_id: int) -> tuple[ImageJob, ContentItem]:
@@ -328,6 +389,8 @@ def submit(session: Session, job_id: int, image_b64: str) -> int:
         job.status, job.error = "FAILED", "Bài đã gửi duyệt trong lúc Codex vẽ. Đưa về nháp rồi nhờ vẽ lại."
         session.commit()
         raise BusinessError("LOCKED", job.error, status=409)
+    if job.slot:
+        return _submit_slot(session, job, item, image_b64)
     try:
         try:
             data = base64.b64decode(image_b64 or "", validate=True)

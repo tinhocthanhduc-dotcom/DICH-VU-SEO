@@ -106,3 +106,10 @@ link Hoãn. Giá / bảo hành / thông số và tin gửi khách hàng loạt v
 - Migration 0059 thêm phiên bản chính sách mới cho khách đang chờ bài mới hơn 24 giờ hoặc điểm dưới 75.
 - **Gỡ bài** (`team.undo_auto`, nút trên phiếu ở Đội AI, chỉ Chủ, trong 7 ngày): bài web mới về nháp trên WordPress,
   bài sửa trả lại bản cũ, bài Facebook bị xóa khỏi Page. Bài trong app về Nháp, phiếu ghi Đã gỡ, không tự đăng lại.
+
+## Tự vẽ ảnh giữa bài (17/11/2026)
+
+Máy viết xong bài web (khách bật tự viết): chỗ `[ẢNH: mô tả]` nào Thư viện không có ảnh khớp thì app nhờ Codex vẽ
+ảnh minh họa (mẫu Giữ nguyên ảnh, khổ ngang, không chữ / số / logo), tối đa 2 chỗ mỗi bài (`image_jobs.MAX_SLOT_DRAWS`).
+Vẽ xong ảnh vào Thư viện (thẻ "Ảnh giữa bài AI vẽ") và thay đúng dòng đó (`image_jobs.slot`, migration 0060).
+Bài giới thiệu sản phẩm không vẽ (cần ảnh chụp thật). Việc vẽ ảnh giữa bài không chặn nút nhờ vẽ ảnh tay.
