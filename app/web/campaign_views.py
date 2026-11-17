@@ -175,6 +175,11 @@ async def campaign_action(request: Request, campaign_id: int, action: str, user:
         elif action == "landing-day":
             landing_svc.push(session, user, campaign_id)
             msg = "Đã đẩy lên web dạng NHÁP. Vào wp-admin xem trước rồi bấm Đăng, sau đó bấm Kiểm tra đã đăng."
+        elif action == "landing-dang":
+            c = landing_svc.push(session, user, campaign_id, publish=True)
+            msg = ("Đã đăng landing công khai trên web và tạo link theo dõi (Facebook, Zalo, Google Maps)."
+                   if landing_svc.landing(c).get("status") == "DA_DANG" else
+                   "Đã gửi lên web nhưng web chưa báo đăng công khai, bấm Kiểm tra đã đăng.")
         elif action == "landing-kiem":
             _, made = landing_svc.check_live(session, user, campaign_id)
             msg = "Trang đã chạy trên web." + (f" Đã tạo {made} link theo dõi (Facebook, Zalo, Google Maps)." if made else "")

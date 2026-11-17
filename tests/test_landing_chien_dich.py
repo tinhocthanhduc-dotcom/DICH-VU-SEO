@@ -207,3 +207,15 @@ def test_man_hinh_chien_dich(db, owner, camp, browser):
     assert "Duyệt landing" in html and "Bản nháp" in html
     r = browser.submit(f"{page}/landing", {"tieu_de": "Rẻ nhất", "loi_ich": "A\nB"}, page=page)
     assert r.status_code == 400 and "so sánh tuyệt đối" in r.text
+
+
+def test_dang_cong_khai_luon(db, owner, camp):
+    web = FakeWeb()
+    lp.save(db, owner, camp.id, {"tieu_de": "Hộp mực 136X tận nơi", "mo_ta": "Gọi là có.", "loi_ich": "Có mặt trong ngày\nHóa đơn VAT",
+                                 "hoi_dap": "Có hóa đơn? | Có.", "noi_dung": "Đoạn một"})
+    lp.approve(db, owner, camp.id)
+    c = lp.push(db, owner, camp.id, http=web.client(), publish=True)
+    [page] = web.pages.values()
+    assert page["status"] == "publish" and c.landing["status"] == "DA_DANG" and c.landing["link"]
+    links = db.query(TrackingLink).filter_by(campaign_id=camp.id).all()
+    assert sorted(x.channel for x in links) == ["FACEBOOK", "GBP", "ZALO"]

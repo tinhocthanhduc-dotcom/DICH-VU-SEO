@@ -15,7 +15,7 @@
 {% if auto %}
 <div class="card" id="nhap-tu-dong">
   <h2>Nháp tự tạo từ Cơ hội bán</h2>
-  <p class="muted">App tự làm sẵn các phần dưới. {% if c.status == 'NHAP' %}Anh xem nhanh rồi bấm <b>Chạy</b>: duyệt kế hoạch, duyệt landing và đưa lên web dạng trang nháp, duyệt bài Facebook nếu máy đã viết xong. Giá và bảo hành vẫn phải anh duyệt tay.{% endif %}</p>
+  <p class="muted">App tự làm sẵn các phần dưới. {% if c.status == 'NHAP' %}Anh xem nhanh rồi bấm <b>Chạy</b>: duyệt kế hoạch, đăng landing công khai trên web, tự duyệt và đăng bài Facebook, tự duyệt bộ ảnh và đưa lên trang sản phẩm. Phần nào máy chưa làm xong thì app tự duyệt khi xong. Bài có giá, bảo hành hoặc thông số lệch web vẫn chờ anh duyệt tay.{% endif %}</p>
   <ul>
     <li>Kế hoạch: {{ PLAN_STATUSES[plan.status] if plan else 'chưa có' }}{% if plan and plan.plan.cost_note %} · <span class="muted">{{ plan.plan.cost_note }}</span>{% endif %}</li>
     <li>Landing: {{ LP_STATUSES.get(auto.landing, auto.landing) if auto.landing else 'chưa có' }}</li>
@@ -103,6 +103,7 @@
   {% if lp.status == 'NHAP' and lp_problems %}<div class="blockers"><b>Vì sao chưa duyệt được</b><ul class="plain">{% for b in lp_problems %}<li>! {{ b }}</li>{% endfor %}</ul></div>{% endif %}
   {% if user.is_owner %}<div class="actions wrap">
     {% if lp.status == 'NHAP' and not lp_problems %}<form method="post" action="/chien-dich/{{ c.id }}/landing-duyet"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Duyệt landing</button></form>{% endif %}
+    {% if lp.status in ('DA_DUYET', 'DA_DAY') %}<form method="post" action="/chien-dich/{{ c.id }}/landing-dang"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Đăng công khai lên web</button></form>{% endif %}
     {% if lp.status in ('DA_DUYET', 'DA_DAY') %}<form method="post" action="/chien-dich/{{ c.id }}/landing-day"><input type="hidden" name="csrf" value="{{ csrf }}"><button>{{ 'Đẩy lại lên web (nháp)' if lp.status == 'DA_DAY' else 'Đẩy lên web (nháp)' }}</button></form>{% endif %}
   </div>{% endif %}
   {% if lp.status == 'DA_DUYET' %}<p class="ok">Duyệt bởi {{ lp.approved_by }}. Sửa nội dung thì phải duyệt lại.</p>{% endif %}

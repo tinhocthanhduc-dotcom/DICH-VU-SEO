@@ -3,8 +3,9 @@
 Sáng Thứ 2, ngay sau lượt quét Cơ hội bán, app lấy đề xuất Biên tốt / Tồn chậm / Bán kèm (điểm cao trước) và tự làm
 NHÁP chiến dịch đủ phần: chiến dịch 4 tuần từ mẫu (hộp mực: "Đẩy một mã hộp mực", hàng khác: "Đẩy một mã sản phẩm"),
 mục tiêu tính từ nhịp bán, ngân sách gợi ý 0đ, landing nháp, bài Giới thiệu sản phẩm Facebook (máy viết) và bộ ảnh
-sản phẩm (máy vẽ). Anh chỉ bấm "Chạy" (duyệt kế hoạch + landing, đẩy landing lên web nháp, duyệt bài Facebook nếu bài
-đã viết xong và qua kiểm thông số) hoặc "Bỏ" (xóa nháp, ẩn đề xuất 4 tuần).
+sản phẩm (máy vẽ, thông số lấy từ web tự xác nhận). Anh chỉ bấm "Chạy" (duyệt kế hoạch + landing, đăng landing công
+khai, tự duyệt + đăng bài Facebook và bộ ảnh; phần máy chưa xong thì lượt mỗi giờ làm nốt) hoặc "Bỏ" (xóa nháp, ẩn
+đề xuất 4 tuần).
 
 Giới hạn: mỗi khách tối đa `per_week` nháp mỗi tuần (mặc định 2, chọn 0–3); chỉ mã đã ghép trang sản phẩm trên web.
 Giá / bảo hành không bao giờ được máy tự duyệt: bài có giá / bảo hành vẫn bị chặn như mọi bài (product_post.blockers).
@@ -131,7 +132,9 @@ def _sheet(session: Session, owner: User, client: Client, w: WebItem, http=None)
     from . import product_sets
     from .team import product_dict
     try:
-        return product_sets.create_set(session, owner, client.id, product_dict(w), http).id, ""
+        sheet = product_sets.create_set(session, owner, client.id, product_dict(w), http)
+        confirm_web_specs(session, owner, sheet.id)
+        return sheet.id, ""
     except BusinessError as e:
         if e.status == 403:
             raise
@@ -139,6 +142,29 @@ def _sheet(session: Session, owner: User, client: Client, w: WebItem, http=None)
         old = session.scalar(select(ProductSheet.id).where(ProductSheet.client_id == client.id,
                                                            ProductSheet.product_ref == str(w.wp_id)))
         return old, ("" if old else f"Chưa làm được bộ ảnh: {e.message}")
+
+
+def confirm_web_specs(session: Session, owner: User, sheet_id: int) -> int:
+    """Thông số lấy nguyên từ trang sản phẩm trên web thì khớp web sẵn: tự tick xác nhận để ghép ảnh 03 và giao
+    Codex soạn chữ ảnh 04 (anh chốt 17/11/2026: nháp chiến dịch tự duyệt ảnh). Dòng người gõ tay không đụng."""
+    from . import product_sets
+    sheet = session.get(ProductSheet, sheet_id)
+    rows = [dict(r) for r in sheet.rows or []]
+    n = 0
+    for r in rows:
+        if r.get("source") == "Web" and r.get("value") and not r.get("ok"):
+            r["ok"], n = True, n + 1
+    if not n:
+        return 0
+    sheet.rows = rows
+    product_sets._log(sheet, "Máy (nháp chiến dịch)", f"Tự xác nhận {n} thông số lấy từ trang sản phẩm trên web")
+    try:
+        product_sets._refresh(session, owner, sheet)
+        product_sets._auto_choose(session, owner, sheet)
+    except BusinessError as e:
+        product_sets._log(sheet, "Máy (nháp chiến dịch)", f"Chưa làm tiếp được ảnh 03/04: {e.message}")
+    session.commit()
+    return n
 
 
 def make_draft(session: Session, owner: User, client: Client, opp_id: int, http=None) -> Campaign:
@@ -260,8 +286,7 @@ def parts(session: Session, c: Campaign) -> dict:
 
 
 def run(session: Session, user: User, campaign_id: int, http=None) -> list[str]:
-    """Nút Chạy: duyệt kế hoạch, duyệt + đẩy landing (trang nháp trên web), duyệt bài Facebook nếu đã viết xong."""
-    from . import content
+    """Nút Chạy: duyệt kế hoạch, duyệt + đăng landing công khai trên web, duyệt bài Facebook nếu đã viết xong."""
     campaigns._owner(user)
     c = campaigns.get_campaign(session, user, campaign_id)
     if not is_auto(c):
@@ -274,33 +299,129 @@ def run(session: Session, user: User, campaign_id: int, http=None) -> list[str]:
     try:
         if campaign_landing.landing(session.get(Campaign, cid)).get("status") == "NHAP":
             campaign_landing.approve(session, user, cid)
-        campaign_landing.push(session, user, cid, http)
-        done.append("Landing đã duyệt và lên web dạng trang nháp, anh xem rồi bấm Đăng trong wp-admin.")
+        lp = campaign_landing.landing(campaign_landing.push(session, user, cid, http, publish=True))
+        done.append("Landing đã đăng công khai trên web" + (f": {lp['link']}" if lp.get("link") else "")
+                    + ", đã tạo link theo dõi Facebook, Zalo, Google Maps." if lp.get("status") == "DA_DANG"
+                    else "Landing đã lên web nhưng web chưa báo đăng công khai, anh kiểm lại trong wp-admin.")
     except BusinessError as e:
         if e.status == 403:
             raise
         session.rollback()
         done.append(f"Landing chưa lên web: {e.message}")
-    item = session.get(ContentItem, content_id) if content_id else None
+    notes, pending = finish_parts(session, user, cid, http)
+    done += notes
+    if pending:
+        done.append("Phần máy chưa làm xong, app tự duyệt và đăng khi xong (kiểm mỗi giờ).")
+    c = session.get(Campaign, cid)
+    c.auto = {**(c.auto or {}), "ran_by": user.full_name, "ran_at": datetime.now(timezone.utc).isoformat(),
+              "pending": pending}
+    audit.log(session, user.id, "auto_campaigns.run", c.client_id, campaign_id=cid)
+    session.commit()
+    return done
+
+
+def _post_part(session: Session, owner: User, a: dict, http=None) -> tuple[str, bool]:
+    """(ghi chú, còn chờ máy). Bài đã viết xong thì duyệt + đăng như anh bấm Duyệt (vẫn qua kiểm thông số;
+    bài có giá / bảo hành bị chặn thì để anh duyệt tay)."""
+    from . import content
+    if a.get("post_done"):
+        return "", False
+    item = session.get(ContentItem, a["content_id"]) if a.get("content_id") else None
     if item is None:
-        done.append("Không có bài Facebook đi kèm.")
-    elif item.status in ("DRAFT", "TEAM_OK") and item.ai_status is None:
+        return "Không có bài Facebook đi kèm.", False
+    if item.status in ("APPROVED", "ON_WEB_DRAFT", "PUBLISHED"):
+        return "Bài Facebook đã duyệt.", False
+    qc = (item.qc or {}).get("status", "")
+    if item.status not in ("DRAFT", "TEAM_OK") or item.ai_status is not None or qc in ("CHO", "DANG", "VIET_LAI"):
+        return "", True
+    try:
+        content.approve_and_publish(session, owner, item.id, http=http)
+        return "Bài Facebook đã tự duyệt, Page đã nối thì app hẹn đăng.", False
+    except BusinessError as e:
+        if e.status == 403:
+            raise
+        session.rollback()
+        return f"Bài Facebook chờ anh duyệt tay: {e.message}", False
+
+
+def _images_part(session: Session, owner: User, a: dict, http=None) -> tuple[str, bool]:
+    """Tự duyệt các ảnh của bộ đã ghép xong, rồi đưa bộ ảnh lên trang sản phẩm khi không còn ảnh nào máy đang làm."""
+    from . import product_sets, studio
+    from .studio_auto import busy
+    if a.get("images_done") or not a.get("sheet_id"):
+        return "", False
+    sheet = session.get(ProductSheet, a["sheet_id"])
+    if sheet is None:
+        return "", False
+    pending, approved = False, 0
+    for p in product_sets.set_projects(session, sheet).values():
+        if p.status == "DONE":
+            continue
         try:
-            content.approve_and_publish(session, user, item.id, http=http)
-            done.append("Bài Facebook đã duyệt, Page đã nối thì app hẹn đăng.")
+            if p.status == "DRAFT":
+                if not studio.ready_to_send(p) or busy(p) or p.ai_status in ("QUEUED", "RUNNING"):
+                    pending = True
+                    continue
+                studio.team_approve(session, owner, p.id)
+            if p.status in ("TEAM_OK", "CLIENT_REVIEW"):
+                studio.approve_on_behalf(session, owner, p.id, "Tự duyệt khi bấm Chạy chiến dịch")
+                approved += 1
         except BusinessError as e:
             if e.status == 403:
                 raise
             session.rollback()
-            done.append(f"Bài Facebook chờ anh duyệt tay: {e.message}")
-    elif item.status in ("APPROVED", "ON_WEB_DRAFT", "PUBLISHED"):
-        done.append("Bài Facebook đã duyệt từ trước.")
-    else:
-        done.append("Bài Facebook máy chưa viết xong, viết xong anh duyệt ở trang bài.")
-    c = session.get(Campaign, cid)
-    c.auto = {**(c.auto or {}), "ran_by": user.full_name, "ran_at": datetime.now(timezone.utc).isoformat()}
-    audit.log(session, user.id, "auto_campaigns.run", c.client_id, campaign_id=cid)
+    if pending:
+        return "", True
+    sheet = session.get(ProductSheet, a["sheet_id"])
+    if product_sets.web_state(sheet).get("new"):
+        return "", False
+    try:
+        product_sets.publish(session, owner, sheet.id, http=http)
+        return f"Bộ ảnh đã tự duyệt ({approved} ảnh mới) và lên trang sản phẩm.", False
+    except BusinessError as e:
+        if e.status == 403:
+            raise
+        session.rollback()
+        return f"Bộ ảnh chưa lên web: {e.message}", False
+
+
+def finish_parts(session: Session, owner: User, campaign_id: int, http=None) -> tuple[list[str], bool]:
+    """Duyệt + đăng phần bài và bộ ảnh của nháp đã bấm Chạy. Phần nào máy còn làm thì để lượt sau."""
+    a = dict(session.get(Campaign, campaign_id).auto or {})
+    notes = []
+    note, post_wait = _post_part(session, owner, a, http)
+    if note:
+        notes.append(note)
+    note, img_wait = _images_part(session, owner, a, http)
+    if note:
+        notes.append(note)
+    c = session.get(Campaign, campaign_id)
+    c.auto = {**(c.auto or {}), "post_done": a.get("post_done") or not post_wait,
+              "images_done": a.get("images_done") or not img_wait, "pending": post_wait or img_wait,
+              "notes": ((c.auto or {}).get("notes", []) + notes)[-10:]}
     session.commit()
+    return notes, post_wait or img_wait
+
+
+FOLLOW_DAYS = 7  # quá chừng này ngày sau khi Chạy mà máy vẫn chưa xong thì thôi, để anh làm tay
+
+
+def follow_up(session: Session, owner: User, http=None) -> int:
+    """n8n mỗi giờ: nháp đã bấm Chạy mà phần bài / bộ ảnh lúc đó máy chưa xong thì giờ duyệt và đăng nốt."""
+    since = datetime.now(timezone.utc) - timedelta(days=FOLLOW_DAYS)
+    done = 0
+    for c in list(session.scalars(select(Campaign).where(Campaign.status == "DANG_CHAY",
+                                                        Campaign.auto["pending"].astext == "true"))):
+        cid = c.id
+        try:
+            if datetime.fromisoformat(c.auto.get("ran_at")) < since:
+                c.auto = {**c.auto, "pending": False}
+                session.commit()
+                continue
+            finish_parts(session, owner, cid, http)
+            done += 1
+        except Exception:  # noqa: BLE001  một chiến dịch lỗi không chặn các chiến dịch khác
+            session.rollback()
     return done
 
 
