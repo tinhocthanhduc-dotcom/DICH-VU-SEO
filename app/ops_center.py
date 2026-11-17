@@ -48,6 +48,7 @@ class QueueCard:
     task: TeamTask | None = None
     auto_due: datetime | None = None   # phiếu sẽ tự đăng lúc này nếu anh không làm gì
     never_auto: str = ""
+    need_owner: str = ""               # có chữ: Người duyệt không duyệt được, phải chờ Chủ (lý do)
 
 
 @dataclass
@@ -121,13 +122,16 @@ def queue(session: Session, clients: list[Client], now: datetime) -> list[QueueC
     for cid, t in task_of_content.items():  # phiếu gắn bài không còn là nháp (vd. đã duyệt ở trang khác): vẫn hiện
         client = by_id[t.client_id]
         out.append(QueueCard("PHIEU", t.id, client, t.title, _preview(t.reason or t.note), team.link(t), t.ready_at,
-                             task=t))
+                             task=t, never_auto=never_reason(session, t.ref)))
+    for q in out:
+        q.need_owner = q.never_auto
     for c in session.scalars(select(Campaign).where(Campaign.client_id.in_(ids), Campaign.status.in_(("NHAP", "DANG_CHAY")))):
         p = campaigns.latest_plan(session, c)
         if p is not None and p.status == "NHAP":
             msg = (p.plan or {}).get("message", "")
             out.append(QueueCard("KE_HOACH", c.id, by_id[c.client_id], f"Kế hoạch {c.code} · {c.name}",
-                                 _preview(msg), f"/chien-dich/{c.id}", p.created_at))
+                                 _preview(msg), f"/chien-dich/{c.id}", p.created_at,
+                                 need_owner="kế hoạch và ngân sách chiến dịch"))
     for r in session.scalars(select(ReviewReply).where(ReviewReply.client_id.in_(ids), ReviewReply.status == "CHO_DUYET")
                              .order_by(ReviewReply.id).limit(QUEUE_LIMIT)):
         out.append(QueueCard("DANH_GIA", r.id, by_id[r.client_id], f"Trả lời đánh giá {r.stars} sao",

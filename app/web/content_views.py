@@ -187,7 +187,11 @@ def _item_page(request, session, user, item_id, **extra):
     base = str(request.base_url).rstrip("/")
     review_url = f"{base}/duyet/{item.review_token}" if item.review_token else ""
     has_web = session.get(WebConnection, item.client_id) is not None
+    from .. import permissions
+    ref = f"content:{item.id}"
     return render(request, "content_item.jinja", user, item=item, writer=content_svc.writer_of(item),
+                  can_ok=permissions.can_approve(session, user, ref),
+                  owner_why="" if user.is_owner else permissions.owner_reason(session, ref),
                   checks=content_svc.checks(item), draft_score=seo_score.score_draft(item), old_web=_old_web(session, item),
                   review_url=review_url, has_web=has_web, pubs=publications.of_content(session, item),
                   blockers=content_svc.publish_blockers(session, item),

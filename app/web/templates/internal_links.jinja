@@ -33,7 +33,7 @@
     {% endif %}
     <div class="actions wrap" style="margin-top:10px">
       {% if pending %}
-        {% if user.is_owner and has_conn %}<button name="do" value="chen">Chèn lên web các dòng đã tick (tối đa {{ APPLY_MAX }})</button>
+        {% if user.can_review and has_conn %}<button name="do" value="chen">Chèn lên web các dòng đã tick (tối đa {{ APPLY_MAX }})</button>
         {% elif not has_conn %}<span class="muted">Cần <a href="/khach-hang/{{ client.id }}/ket-noi">kết nối web</a> để chèn.</span>
         {% else %}<span class="muted">Tài khoản Chủ duyệt chèn.</span>{% endif %}
         <button name="do" value="bo-qua" class="secondary-btn">Bỏ qua các dòng đã tick</button>
@@ -51,7 +51,7 @@
       {% for s in b.links %}<span class="tag">{{ s.anchor }} → {{ s.target.title if s.target else s.target_link }}</span> {% endfor %}
       <span class="muted">· {{ b.applied_by }} · {{ b.applied_at | vn_time }}</span>
       {% if b.undone_at %}<span class="muted">· đã hoàn tác</span>
-      {% elif user.is_owner %}<form method="post" action="/khach-hang/{{ client.id }}/lien-ket/hoan-tac/{{ b.id }}" class="inline-block"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Hoàn tác</button></form>{% endif %}
+      {% elif user.can_review %}<form method="post" action="/khach-hang/{{ client.id }}/lien-ket/hoan-tac/{{ b.id }}" class="inline-block"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Hoàn tác</button></form>{% endif %}
     </li>{% endfor %}</ul>
 </section>
 {% endif %}

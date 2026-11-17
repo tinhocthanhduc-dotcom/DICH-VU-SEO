@@ -147,8 +147,8 @@ def scan_all(session: Session, today: date | None = None) -> dict[str, int]:
 
 def scan_now(session: Session, user: User, client_id: int, google: Google | None = None) -> int:
     client = get_client(session, user, client_id)
-    if not user.is_owner:
-        raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ mới quét được.", status=403)
+    if not user.can_review:
+        raise BusinessError("FORBIDDEN", "Chỉ Chủ hoặc Người duyệt mới quét được.", status=403)
     if not client.gsc_site:
         raise BusinessError("NO_GSC", "Khách chưa nhập Search Console. Vào Báo cáo để nhập địa chỉ Search Console.")
     n = scan(session, client, google)

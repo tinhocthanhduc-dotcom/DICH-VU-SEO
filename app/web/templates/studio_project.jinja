@@ -57,7 +57,8 @@
 
     {# Nút chính #}
     <div class="primary-bar">
-    {% if user.is_owner %}
+    {% if not can_ok %}<span class="muted">{{ 'Phiếu này chờ Chủ duyệt (' ~ owner_why ~ ').' if owner_why and user.can_review else 'Người duyệt hoặc Chủ sẽ duyệt.' }}</span>{% endif %}
+    {% if can_ok %}
       {% if p.status in ('DRAFT', 'TEAM_OK', 'CHANGES') and internal %}
         <form method="post" action="/xuong-anh/{{ p.id }}/duyet-dang">{{ csrf_field() }}
           <button class="big" {% if not ready %}disabled title="Chưa có ảnh ghép đủ cỡ"{% endif %}>{{ 'Duyệt và đưa lên web' if p.target_kind else 'Duyệt, đưa vào Thư viện' }}</button></form>
@@ -81,7 +82,7 @@
         </details>
       {% endif %}
     {% endif %}
-    {% if p.status in ('TEAM_OK', 'CLIENT_REVIEW') and user.is_owner and not internal %}
+    {% if p.status in ('TEAM_OK', 'CLIENT_REVIEW') and can_ok and not internal %}
       <form method="post" action="/xuong-anh/{{ p.id }}/duyet-thay" class="filters">{{ csrf_field() }}
         <input name="note" placeholder="Khách duyệt cách nào, ví dụ: qua Zalo 10/12"><button class="secondary-btn">Ghi nhận khách đã duyệt</button></form>
     {% endif %}
@@ -99,7 +100,7 @@
         {% if p.target_src %}<img src="{{ p.target_src }}" alt="Ảnh cũ trên web" referrerpolicy="no-referrer">{% else %}<div class="no-img">{{ WEB_SLOTS[p.target_slot] }}</div>{% endif %}</div>
       <div><span class="muted">{% if p.replaced %}Đã {{ 'thay' if p.target_src else 'thêm' }} lên web, {{ p.replaced.by }}{% else %}Sẽ {{ 'thay' if p.target_src else 'thêm' }}: {{ WEB_SLOTS[p.target_slot] | lower }}{% endif %}</span>
         {% if p.replaced %}<img src="{{ p.replaced.src }}" alt="Ảnh mới trên web" referrerpolicy="no-referrer">
-          {% if user.is_owner %}<form method="post" action="/xuong-anh/{{ p.id }}/hoan-tac-web" onsubmit="return confirm('Hoàn tác trên web?')">{{ csrf_field() }}<button class="link">{{ 'Hoàn tác: đặt lại ảnh cũ' if p.target_src else 'Hoàn tác: gỡ ảnh đã thêm' }}</button></form>{% endif %}
+          {% if can_ok %}<form method="post" action="/xuong-anh/{{ p.id }}/hoan-tac-web" onsubmit="return confirm('Hoàn tác trên web?')">{{ csrf_field() }}<button class="link">{{ 'Hoàn tác: đặt lại ảnh cũ' if p.target_src else 'Hoàn tác: gỡ ảnh đã thêm' }}</button></form>{% endif %}
         {% elif previews %}<img src="/media/{{ previews[0].id }}" alt="Ảnh mới">{% endif %}
       </div>
       <p class="wide"><a href="/xuong-anh/web/{{ p.target_kind }}/{{ p.target_id }}?khach={{ p.client_id }}">Mọi ảnh của {{ 'sản phẩm' if p.target_kind == 'PRODUCT' else 'bài' }} này</a>{% if p.source_url %} · <a href="{{ p.source_url }}" target="_blank" rel="noopener">xem trên web</a>{% endif %}</p>
