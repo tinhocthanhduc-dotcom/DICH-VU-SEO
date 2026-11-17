@@ -89,6 +89,10 @@ def _auto_lines(base: str, ar) -> list[str]:
             out.append(f"  Hoãn việc này: {sw.hold_link(base, t.id)}")
         if len(ar.upcoming) > MAX_LINES:
             out.append(f"- và {len(ar.upcoming) - MAX_LINES} việc khác (hoãn ở): {base}/dieu-hanh")
+    if ar.spec_blocked:
+        out.append(f"Bài sản phẩm chờ anh duyệt vì thông số lệch web ({len(ar.spec_blocked)}):")
+        out += [f"- {t.client.code} · {t.title}: {why.split(': ', 1)[-1]}{_link(base, t)}"
+                for t, why in ar.spec_blocked[:MAX_LINES]]
     if ar.capped:
         out.append(f"{len(ar.capped)} việc đến hạn nhưng hôm nay đã đủ số bài tự đăng, để sang ngày sau.")
     if ar.failed:
