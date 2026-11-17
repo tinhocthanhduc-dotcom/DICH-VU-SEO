@@ -135,3 +135,42 @@ def fail_landing(campaign_id: int, body: Failure, session: Session = Depends(get
     ai_runs.failed(session, "LANDING_CD", campaign_id,
                    lambda: campaign_landing.fail(session, campaign_id, body.ly_do), body.ly_do, claim=claim)
     return {"ok": True}
+
+
+# ---------- Trợ lý phân tích: lời nhận xét tuần / cuối kỳ chiến dịch ----------
+
+def _nx(kind: str):
+    from . import analyst_ai
+    return {"NHAN_XET_TUAN": (analyst_ai.take_week, analyst_ai.submit_week, analyst_ai.fail_week),
+            "NHAN_XET_CD": (analyst_ai.take_campaign, analyst_ai.submit_campaign, analyst_ai.fail_campaign)}[kind]
+
+
+_NX_PATHS = {"tuan": "NHAN_XET_TUAN", "chien-dich": "NHAN_XET_CD"}
+
+
+@router.get("/nhan-xet/{loai}/viec", dependencies=[Depends(worker_key)])
+def take_comments(loai: str, may: str = "codex", session: Session = Depends(get_session)):
+    kind = _NX_PATHS.get(loai)
+    if kind is None:
+        raise BusinessError("NOT_FOUND", "Không có loại nhận xét này.", status=404)
+    return ai_runs.taken(session, kind, _nx(kind)[0](session, may), may)
+
+
+@router.post("/nhan-xet/{loai}/viec/{ref_id}/tra-loi", dependencies=[Depends(worker_key)])
+def submit_comment(loai: str, ref_id: int, body: Answer, session: Session = Depends(get_session),
+                   claim: str = Depends(claim_of)):
+    kind = _NX_PATHS.get(loai)
+    if kind is None:
+        raise BusinessError("NOT_FOUND", "Không có loại nhận xét này.", status=404)
+    return ai_runs.submitted(session, kind, ref_id, lambda: _nx(kind)[1](session, ref_id, body.tra_loi), body.tra_loi,
+                             claim=claim)
+
+
+@router.post("/nhan-xet/{loai}/viec/{ref_id}/loi", dependencies=[Depends(worker_key)])
+def fail_comment(loai: str, ref_id: int, body: Failure, session: Session = Depends(get_session),
+                 claim: str = Depends(claim_of)):
+    kind = _NX_PATHS.get(loai)
+    if kind is None:
+        raise BusinessError("NOT_FOUND", "Không có loại nhận xét này.", status=404)
+    ai_runs.failed(session, kind, ref_id, lambda: _nx(kind)[2](session, ref_id, body.ly_do), body.ly_do, claim=claim)
+    return {"ok": True}

@@ -38,12 +38,15 @@ ERROR_CLASS = {"KEY_LOI": "CAN_NGUOI", "HET_HAN_MUC": "HET_LUOT", "TAM_THOI": "T
 
 def handlers() -> dict:
     """Loại việc -> (take(session, may), submit(session, id, text), fail(session, id, reason))."""
-    from . import alt_seo, campaign_ai, campaign_landing, content, cross_check, review_replies, studio_auto
+    from . import (alt_seo, analyst_ai, campaign_ai, campaign_landing, content, cross_check, review_replies,
+                   studio_auto)
     return {
         "VIET_BAI": (content.ai_take_jobs, content.ai_submit, content.ai_fail),
         "SOAT_CHEO": (cross_check.take, cross_check.submit, cross_check.fail),
         "KE_HOACH_CD": (campaign_ai.take, campaign_ai.submit, campaign_ai.fail),
         "LANDING_CD": (campaign_landing.take, campaign_landing.submit, campaign_landing.fail),
+        "NHAN_XET_TUAN": (analyst_ai.take_week, analyst_ai.submit_week, analyst_ai.fail_week),
+        "NHAN_XET_CD": (analyst_ai.take_campaign, analyst_ai.submit_campaign, analyst_ai.fail_campaign),
         "ALT": (alt_seo.take, alt_seo.submit, alt_seo.fail),
         "TRA_LOI_DANH_GIA": (review_replies.take, review_replies.submit, review_replies.fail),
         "CHU_ANH": (studio_auto.take, studio_auto.submit, studio_auto.fail),

@@ -140,6 +140,8 @@ def grade(session: Session, c: Campaign, today: date | None = None) -> dict:
     rv.update(state=state, at=datetime.now(timezone.utc).isoformat(), so=so, chu=chu, goi_y=pick, ly_do=why,
               ly_do_chu=owner)
     c.review = rv
+    from . import analyst_ai
+    analyst_ai.queue_campaign(c)  # máy Z2 viết lời nhận xét cho phiếu (tạm, rồi chốt)
     audit.log(session, None, "campaign.grade", c.client_id, campaign_id=c.id, state=state, goi_y=pick)
     return rv
 

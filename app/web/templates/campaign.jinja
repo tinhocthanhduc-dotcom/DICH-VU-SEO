@@ -108,6 +108,8 @@
     {% if user.is_owner %}<tr><th>Doanh thu A/B</th><td>{{ rv.chu.doanh_thu|money }}</td></tr>
     {% if rv.chu.lai %}<tr><th>Lãi đóng góp</th><td>{{ rv.chu.lai.lai_dong_gop|money }}{% if rv.chu.lai.uoc_tinh %} (ước tính){% endif %}{% if rv.chu.lai.thieu_chu %} · {{ rv.chu.lai.thieu_chu }}{% endif %}</td></tr>{% endif %}{% endif %}
   </tbody></table></div>
+  {% if rv.ai and rv.ai.status == 'XONG' and rv.ai.text %}<p><b>Nhận xét của trợ lý:</b> {{ rv.ai.text }}</p>
+  {% elif rv.ai and rv.ai.status in ('CHO', 'DANG') %}<p class="muted">Máy AI đang viết lời nhận xét.</p>{% endif %}
   <p><b>Trợ lý gợi ý: {{ REVIEW_CHOICES[rv.goi_y] }}.</b> {{ rv.ly_do }}{% if user.is_owner and rv.ly_do_chu %} {{ rv.ly_do_chu }}{% endif %}</p>
   {% if rv.quyet_dinh %}
   <p class="ok">Đã chốt: {{ REVIEW_CHOICES[rv.quyet_dinh] }} · {{ rv.by }}{% if rv.ghi_chu %} · {{ rv.ghi_chu }}{% endif %}
