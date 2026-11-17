@@ -8,6 +8,7 @@ from sqlalchemy import text
 from app import campaigns, sales_opps
 from app.clients import ClientInput, assign_member, create_client
 from app.config import get_settings
+from app.errors import BusinessError
 from app.models import ErpOrder, Product, SalesOpportunity
 
 TODAY = date(2027, 3, 1)
@@ -213,3 +214,27 @@ def test_tao_chien_dich_nhap_tu_de_xuat(db, owner, td, data, browser):
     # Mã đã vào chiến dịch thì lượt quét sau không đề xuất lại.
     sales_opps.scan(db, td, today=TODAY + timedelta(days=7))
     assert ("TON_CHAM", "TD-SLOW") not in _new(db, td)
+
+
+def test_ban_lai_doc_so_dem_app_quan_ly(db, owner, td, data, monkeypatch):
+    monkeypatch.setattr(get_settings(), "erp_api_key", "tdai_test")
+    monkeypatch.setattr(get_settings(), "erp_client_code", td.code)
+    state = {"ink": 404}
+
+    def fake(request):
+        if request.url.path == "/marketing/v1/ink-rhythm/summary":
+            if state["ink"] == 404:
+                return httpx.Response(404)
+            return httpx.Response(200, json={"goi": 18, "sap": 7, "hen": 3, "xong_tuan": 5,
+                                             "list_path": "/khach-hang/nhac-muc"})
+        return httpx.Response(200, json={"band": None})
+    http = httpx.Client(base_url="http://api:8000", transport=httpx.MockTransport(fake))
+    res = sales_opps.scan(db, td, today=TODAY, http=http)
+    assert ("BAN_LAI", "MUC") not in _new(db, td) and not res.notes  # cổng chưa có: lặng lẽ bỏ qua
+    state["ink"] = 200
+    sales_opps.scan(db, td, today=TODAY, http=http)
+    o = _new(db, td)[("BAN_LAI", "MUC")]
+    assert "18 khách đã quá nhịp" in o.reason and "7 khách sắp đến hạn" in o.reason
+    assert o.numbers["link"] == "https://quanlythanhduc.com/khach-hang/nhac-muc" and o.codes == []
+    with pytest.raises(BusinessError, match="không tạo chiến dịch"):
+        sales_opps.create_campaign(db, owner, td.id, o.id)

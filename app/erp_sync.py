@@ -181,6 +181,33 @@ def refresh_bands(session: Session, client: Client, products: list[Product], htt
     return res.bands
 
 
+def ink_summary(client: Client, http: httpx.Client | None = None) -> dict | None:
+    """Số khách đến hạn lấy mực do app quản lý tính (màn Nhắc mực), chỉ số đếm, không thông tin khách.
+    None khi chưa nối, không phải khách nhận ERP, hoặc app quản lý chưa có cổng này (404)."""
+    if not enabled() or client.code != get_settings().erp_client_code:
+        return None
+    own = http is None
+    http = http or _client()
+    try:
+        r = http.get("/marketing/v1/ink-rhythm/summary")
+    except httpx.HTTPError as e:
+        raise BusinessError("ERP_DOWN", f"Không gọi được app quản lý ({type(e).__name__}).", status=502) from None
+    finally:
+        if own:
+            http.close()
+    if r.status_code == 404:
+        return None
+    if r.status_code in ERRORS:
+        raise BusinessError("ERP_REFUSED", ERRORS[r.status_code], status=502)
+    if r.status_code != 200:
+        raise BusinessError("ERP_ERROR", f"App quản lý trả lỗi {r.status_code} ở /ink-rhythm/summary.", status=502)
+    data = r.json()
+    out = {k: int(data.get(k) or 0) for k in ("goi", "sap", "hen", "xong_tuan")}
+    path = str(data.get("list_path") or "/khach-hang/nhac-muc")
+    out["link"] = get_settings().erp_web_url.rstrip("/") + (path if path.startswith("/") else "/" + path)
+    return out
+
+
 def _fetch_bands(http: httpx.Client, products: list[Product], res: SyncResult) -> None:
     for p in products:
         try:
