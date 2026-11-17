@@ -82,9 +82,20 @@ def never_reason(session: Session, ref: str) -> str:
         item = session.get(ContentItem, int(rid))
         if item is None:
             return "không thấy bài"
-        if item.product_ref or item.specs or item.purpose:
+        text = " ".join([item.title or "", item.meta_description or "", item.body or ""])
+        if item.product_ref:
+            # Bài giới thiệu sản phẩm (anh chốt 17/11/2026): giá / bảo hành luôn duyệt tay; thông số tự qua khi AI đối
+            # chiếu khớp hết với trang sản phẩm trên web (app/spec_verify.py).
+            if _PRICE.search(text) or any(_PRICE.search(f"{v} {lb}") for v, lb in item.specs or []):
+                return "có giá tiền"
+            if _WARRANTY.search(text):
+                return "có nội dung bảo hành"
+            from .spec_verify import problems
+            bad = problems(session, item)
+            return ("thông số chưa khớp trang sản phẩm trên web: " + "; ".join(bad)) if bad else ""
+        if item.specs or item.purpose:
             return "bài giới thiệu sản phẩm (có thông số / giá)"
-        return text_reason(" ".join([item.title or "", item.meta_description or "", item.body or ""]))
+        return text_reason(text)
     if kind == "media":
         from .models import MediaProject
         p = session.get(MediaProject, int(rid))

@@ -113,3 +113,12 @@ Máy viết xong bài web (khách bật tự viết): chỗ `[ẢNH: mô tả]` 
 ảnh minh họa (mẫu Giữ nguyên ảnh, khổ ngang, không chữ / số / logo), tối đa 2 chỗ mỗi bài (`image_jobs.MAX_SLOT_DRAWS`).
 Vẽ xong ảnh vào Thư viện (thẻ "Ảnh giữa bài AI vẽ") và thay đúng dòng đó (`image_jobs.slot`, migration 0060).
 Bài giới thiệu sản phẩm không vẽ (cần ảnh chụp thật). Việc vẽ ảnh giữa bài không chặn nút nhờ vẽ ảnh tay.
+
+## AI tự duyệt thông số có kiểm chứng (17/11/2026)
+
+App quản lý không có trường thông số, nên nguồn kiểm chứng là trang sản phẩm trên web (thuộc tính WooCommerce ở
+`web_items.specs`). Bài giới thiệu sản phẩm (`product_ref`) qua luật tự đăng khi `app/spec_verify.problems` rỗng:
+sản phẩm còn trên web, có từ 3 thông số, thông số web không đổi từ lúc tạo bài (`product_data.fp`), mọi thông số dùng
+cho ảnh có đúng trên web, mọi số + đơn vị trong tiêu đề / mô tả / bài / chữ trên ảnh có trong thông số web, không có
+model lạ. Lúc tự đăng app đánh dấu "Đã kiểm thông số (AI đối chiếu trang sản phẩm trên web)". Lệch thì Zalo báo một
+lần số nào lệch, bài chờ anh. Giá và bảo hành vẫn luôn duyệt tay. Tối đa 1 bài sản phẩm tự đăng mỗi ngày.

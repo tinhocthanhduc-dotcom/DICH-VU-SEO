@@ -55,7 +55,7 @@ KINDS_SHORT = {"BAI_SUA": "Bài sửa: ", "BAI_MOI": "Bài mới: ", "ANH_DD": "
 NOTICE_HOURS = 16       # tin Zalo 8:00 / 16:00: báo trước việc sẽ đến hạn trước lần nhắn sau
 NOTICE_MIN_HOURS = 4    # Zalo báo (gửi thành công) rồi ít nhất 4 giờ mới được tự đăng (anh chốt 17/11/2026)
 # Trần tự đăng mỗi ngày (giờ VN) cho mỗi khách, theo loại việc. Quá trần thì việc đã báo nằm chờ sang ngày sau.
-DAILY_CAP = {"BAI_MOI": 1, "BAI_SUA": 3, "ANH_DD": 5, "LINK": 5, "BAI_MXH": 1}
+DAILY_CAP = {"BAI_MOI": 1, "BAI_SUA": 3, "ANH_DD": 5, "LINK": 5, "BAI_MXH": 1, "SAN_PHAM": 1}  # SAN_PHAM: bài có thông số
 UNDO_DAYS = 7           # việc Đội AI tự đăng: Chủ bấm Gỡ được trong chừng này ngày
 RESCAN_HOURS = 20
 FINAL = ("XONG", "BO")
@@ -756,6 +756,13 @@ def _publish(session: Session, owner: User, t: TeamTask, hours: int, version: in
     from .studio_auto import approve_publish
     kind, _, rid = t.ref.partition(":")
     if kind == "content":
+        item = session.get(ContentItem, int(rid))
+        if item is not None and item.product_ref and not item.specs_checked:
+            # Đã qua never_reason nên thông số khớp trang sản phẩm trên web: AI đánh dấu thay anh, có ghi lịch sử.
+            item.specs_checked = True
+            _event(item, ACTOR, "Đã kiểm thông số (AI đối chiếu trang sản phẩm trên web)",
+                   "Mọi con số và đơn vị trong bài, ảnh khớp thông số trên web.")
+            session.flush()
         # Bài Facebook chỉ lên Page khi phiếu là BAI_MXH (đã qua ô "Bài Facebook cũng tự lên Page"), giờ đăng 19:30.
         content.approve_and_publish(session, owner, int(rid), post_social=t.kind == "BAI_MXH")
         item = session.get(ContentItem, int(rid))
@@ -781,6 +788,7 @@ class AutoRun:
     upcoming: list[tuple[TeamTask, datetime]] = field(default_factory=list)
     failed: list[TeamTask] = field(default_factory=list)
     capped: list[TeamTask] = field(default_factory=list)       # đến hạn nhưng hôm nay đã đủ trần: để ngày sau
+    spec_blocked: list[tuple[TeamTask, str]] = field(default_factory=list)  # bài sản phẩm: thông số lệch web (báo 1 lần)
     newly_notified: list[int] = field(default_factory=list)    # phiếu lượt này mới ghi "đã báo" (chờ Zalo gửi được)
     stopped: str = ""                                          # đang Dừng tự đăng: lý do
 
@@ -795,7 +803,15 @@ def _done_today(session: Session, client_id: int, now: datetime) -> dict[str, in
                                                     TeamTask.done_at >= start)):
         if (t.data or {}).get("auto"):
             out[t.kind] = out.get(t.kind, 0) + 1
+            if _is_product(session, t):
+                out["SAN_PHAM"] = out.get("SAN_PHAM", 0) + 1
     return out
+
+
+def _is_product(session: Session, t: TeamTask) -> bool:
+    kind, _, rid = t.ref.partition(":")
+    item = session.get(ContentItem, int(rid)) if kind == "content" and rid.isdigit() else None
+    return bool(item is not None and item.product_ref)
 
 
 def autopublish(session: Session, owner: User, now: datetime | None = None) -> AutoRun:
@@ -825,18 +841,27 @@ def autopublish(session: Session, owner: User, now: datetime | None = None) -> A
                 break
             due = due_at(session, t, c)
             if due is None:
+                if _is_product(session, t):
+                    from .autopublish_policy import never_reason
+                    why = never_reason(session, t.ref)
+                    if why.startswith("thông số chưa khớp") and (t.data or {}).get("spec_note") != why:
+                        t.data = {**(t.data or {}), "spec_note": why}
+                        out.spec_blocked.append((t, why))
                 continue
             if t.notified_at and (t.data or {}).get("policy_version") != version:
                 # Chính sách đổi sau khi đã báo trước: báo lại theo phiên bản mới rồi mới được tự đăng.
                 t.notified_at = None
             if due <= now and t.notified_at and t.notified_at <= now - timedelta(hours=NOTICE_MIN_HOURS):
-                if today.get(t.kind, 0) >= DAILY_CAP.get(t.kind, 1):
+                if today.get(t.kind, 0) >= DAILY_CAP.get(t.kind, 1) or (
+                        _is_product(session, t) and today.get("SAN_PHAM", 0) >= DAILY_CAP["SAN_PHAM"]):
                     out.capped.append(t)
                     continue
                 try:
                     _publish(session, owner, t, wait_hours(session, t, c), version)
                     out.published.append(t)
                     today[t.kind] = today.get(t.kind, 0) + 1
+                    if _is_product(session, t):
+                        today["SAN_PHAM"] = today.get("SAN_PHAM", 0) + 1
                     sw.record_ok(session)
                     session.commit()
                 except BusinessError as e:
