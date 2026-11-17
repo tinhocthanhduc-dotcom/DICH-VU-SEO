@@ -292,6 +292,15 @@ async def client_assign(request: Request, client_id: int, user: User = Depends(w
     return RedirectResponse(f"/khach-hang/{client_id}", status_code=303)
 
 
+# ---------- Hướng dẫn theo vai ----------
+
+@router.get("/huong-dan", response_class=HTMLResponse)
+def guide(request: Request, vai: str = "", user: User = Depends(web_user)):
+    """Một trang việc mỗi ngày / mỗi tuần cho từng vai. Chủ xem được hướng dẫn của mọi vai để dặn nhân viên."""
+    role = vai if (user.is_owner and vai in ROLES) else user.role
+    return render(request, "guide.jinja", user, role=role, ROLES=ROLES)
+
+
 # ---------- Tài khoản ----------
 
 def _zalo_last4(session: Session, user: User) -> str:

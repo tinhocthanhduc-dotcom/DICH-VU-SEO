@@ -481,3 +481,9 @@ p.warn, label.warn { color: #b54708; }
 .queue-card p { margin: 6px 0; }
 .queue-card .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .queue-card .actions form { margin: 0; }
+.more-tabs { display: inline-flex; flex-wrap: wrap; align-items: center; }
+.more-tabs summary { padding: 8px 12px; color: var(--muted); cursor: pointer; list-style: none; }
+.more-tabs summary::after { content: " ▾"; }
+.more-tabs[open] summary::after { content: " ▴"; }
+.guide ol, .guide ul { margin: 6px 0 12px 20px; }
+.guide li { margin: 4px 0; }
