@@ -143,8 +143,11 @@
       <form method="post" action="/bai/{{ item.id }}/len-web"><input type="hidden" name="csrf" value="{{ csrf }}"><button>{{ 'Đăng lại lên web' if item.wp_post_id else 'Đăng lên web' }}</button></form>
       <p class="muted">{{ publish_when | capitalize }}</p>
       {% else %}<p class="muted">Chưa có kết nối web. <a href="/khach-hang/{{ item.client_id }}/ket-noi">Nhập kết nối</a> hoặc chép bài đăng tay.</p>{% endif %}
+    {% elif item.channel == 'FACEBOOK' and item.status == 'ON_WEB_DRAFT' %}
+      <p>Đã hẹn Facebook tự đăng (xem giờ ở Lịch sử bên dưới). Tới giờ app tự chuyển bài sang Đã đăng, không phải làm gì thêm.</p>
     {% elif item.channel == 'FACEBOOK' and fb_ready and item.status == 'APPROVED' and can_ok %}
-      <form method="post" action="/bai/{{ item.id }}/len-facebook" onsubmit="return confirm('Đăng bài này lên Facebook Page ngay?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Đăng lên Facebook</button></form>
+      <p class="muted">Bài đã duyệt nhưng chưa lên Facebook (ngày đăng còn xa thì app tự hẹn khi gần ngày; lần trước lỗi thì xem Lịch sử). Muốn đăng ngay thì bấm nút.</p>
+      <form method="post" action="/bai/{{ item.id }}/len-facebook" onsubmit="return confirm('Đăng bài này lên Facebook Page ngay?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Đăng lên Facebook ngay</button></form>
       <p class="muted">Đăng ngay lên Page, kèm {{ item.images | length }} ảnh của bài (tối đa 10). App lưu link bài và mỗi ngày đọc số tương tác.</p>
     {% else %}
       <p>Chép bài ở mục "Bản để chép" rồi đăng lên {{ CHANNELS[item.channel] }}.{% if item.channel == 'FACEBOOK' and not fb_ready %} <a href="/khach-hang/{{ item.client_id }}/facebook">Nối Facebook Page</a> để app đăng thẳng.{% endif %}</p>

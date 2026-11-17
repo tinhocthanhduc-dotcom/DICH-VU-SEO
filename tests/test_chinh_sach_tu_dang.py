@@ -79,7 +79,7 @@ def test_bai_co_gia_hay_thong_so_khong_bao_gio_tu_dang(db, owner, td, monkeypatc
     prod.product_ref = "product:5"  # bài giới thiệu sản phẩm
     db.commit()
     done = []
-    monkeypatch.setattr("app.content.approve_and_publish", lambda s, u, i, http=None: done.append(i))
+    monkeypatch.setattr("app.content.approve_and_publish", lambda s, u, i, http=None, **kw: done.append(i))
     r = team.autopublish(db, owner, NOW)
     assert [t.id for t, _ in r.upcoming] == [ok_t.id]  # chỉ bài không giá/thông số được báo trước
     r = team.autopublish(db, owner, NOW + timedelta(hours=8))
@@ -94,7 +94,7 @@ def test_doi_chinh_sach_sau_khi_bao_thi_phai_bao_lai(db, owner, td, monkeypatch)
     db.commit()
     item, t = _fix(db, owner, td)
     done = []
-    monkeypatch.setattr("app.content.approve_and_publish", lambda s, u, i, http=None: done.append(i))
+    monkeypatch.setattr("app.content.approve_and_publish", lambda s, u, i, http=None, **kw: done.append(i))
     team.autopublish(db, owner, NOW)
     assert db.get(TeamTask, t.id).data["policy_version"] == 1
     ap.save(db, owner, td, True, 20, 48, 70)  # anh đổi giờ chờ sau khi Zalo đã báo

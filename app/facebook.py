@@ -38,6 +38,10 @@ MAX_PHOTOS = 10
 METRICS_EVERY = timedelta(hours=20)   # mỗi bài đọc số tối đa ~1 lần/ngày
 METRICS_DAYS = 30                     # chỉ đọc số các bài đăng trong 30 ngày gần nhất
 PUBLISH_FAILED = "Đăng lên Facebook không được"
+VN = timezone(timedelta(hours=7))
+POST_TIME = (19, 30)          # giờ đăng bài Facebook (giờ Việt Nam): buổi tối nhiều người xem
+SCHEDULE_MIN = timedelta(minutes=15)   # Facebook chỉ nhận hẹn giờ cách lúc này ít nhất 10 phút
+SCHEDULE_MAX_DAYS = 25                 # và không quá xa: xa hơn thì để app hẹn sau
 
 
 # ---------- Mã hóa ----------
@@ -289,8 +293,10 @@ def _event(item: ContentItem, actor: str, action: str, note: str = "") -> None:
     item.events.append(ContentEvent(actor=actor[:120], action=action, note=(note or "")[:2000]))
 
 
-def publish(session: Session, user: User, item_id: int, http: httpx.Client | None = None) -> ContentItem:
-    """Bài Facebook đã duyệt lên Page: có ảnh thì tải ảnh (ẩn) rồi đăng một bài kèm các ảnh, không ảnh thì đăng chữ."""
+def publish(session: Session, user: User, item_id: int, http: httpx.Client | None = None,
+            at: datetime | None = None) -> ContentItem:
+    """Bài Facebook đã duyệt lên Page: có ảnh thì tải ảnh (ẩn) rồi đăng một bài kèm các ảnh, không ảnh thì đăng chữ.
+    `at`: hẹn giờ trên Facebook (Facebook tự đăng lúc đó, bài chuyển "chờ đăng" tới khi app thấy đã lên)."""
     from .content import get_item
     from .images import path_of
     from . import permissions
@@ -322,6 +328,8 @@ def publish(session: Session, user: User, item_id: int, http: httpx.Client | Non
                             files={"source": (path.name, f.read(), "image/jpeg")})
             media.append(up["id"])
         data = {"message": message_of(item), "access_token": token}
+        if at is not None:
+            data.update(published="false", scheduled_publish_time=str(int(at.timestamp())))
         for i, mid in enumerate(media):
             data[f"attached_media[{i}]"] = f'{{"media_fbid":"{mid}"}}'
         post_id = str(g.post(f"{conn.page_id}/feed", data).get("id", ""))
@@ -341,14 +349,96 @@ def publish(session: Session, user: User, item_id: int, http: httpx.Client | Non
     except BusinessError:
         link = ""
     link = link or f"https://www.facebook.com/{post_id}"
-    item.status = "PUBLISHED"
-    _event(item, user.full_name, "Đăng lên Facebook", link)
-    publications.for_content(session, item, "DA_DANG", user.full_name, link, level=1, ext_id=post_id,
-                             bundle_hash=bundle.hash)
+    if at is None:
+        item.status = "PUBLISHED"
+        _event(item, user.full_name, "Đăng lên Facebook", link)
+    else:
+        item.status = "ON_WEB_DRAFT"
+        _event(item, user.full_name, f"Hẹn Facebook tự đăng lúc {at.astimezone(VN):%H:%M %d/%m/%Y}", link)
+    publications.for_content(session, item, "DA_DANG" if at is None else "LEN_LICH", user.full_name, link, level=1,
+                             ext_id=post_id, bundle_hash=bundle.hash)
     bundles.finish(session, key, {"post_id": post_id, "link": link[:500], "photos": len(media)})
     audit.log(session, user.id, "content.push_facebook", item.client_id, content_id=item.id, post_id=post_id)
     session.commit()
     return item
+
+
+# ---------- Tự đăng bài đã duyệt (anh chọn 17/11: duyệt xong không phải bấm thêm) ----------
+
+def when(item: ContentItem, now: datetime | None = None) -> datetime | None:
+    """Lúc đăng của bài đã duyệt: None = đăng ngay (ngày đăng đã tới và đã qua 19:30, hoặc không có ngày)."""
+    now = now or datetime.now(timezone.utc)
+    if item.planned_date is None:
+        return None
+    at = datetime(item.planned_date.year, item.planned_date.month, item.planned_date.day, *POST_TIME, tzinfo=VN)
+    return at if at - now >= SCHEDULE_MIN else None
+
+
+def describe(item: ContentItem) -> str:
+    at = when(item)
+    return f"tự lên Facebook lúc {at.astimezone(VN):%H:%M ngày %d/%m}" if at else "lên Facebook ngay"
+
+
+def after_approve(session: Session, user: User, item: ContentItem, http: httpx.Client | None = None,
+                  now: datetime | None = None) -> ContentItem:
+    """Gọi ngay sau khi người duyệt bấm duyệt bài Facebook: Page đã nối thì đăng ngay hoặc hẹn giờ 19:30 ngày đăng.
+    Ngày đăng quá xa (Facebook không nhận hẹn) thì để Đã duyệt, lượt mỗi giờ hẹn sau."""
+    if item.channel != "FACEBOOK" or item.status != "APPROVED" or not ready(connection(session, item.client_id)):
+        return item
+    at = when(item, now)
+    if at is not None and at - (now or datetime.now(timezone.utc)) > timedelta(days=SCHEDULE_MAX_DAYS):
+        return item
+    return publish(session, user, item.id, http=http, at=at)
+
+
+def _owner_user(session: Session) -> User | None:
+    return session.scalar(select(User).where(User.role == "owner", User.active).order_by(User.id).limit(1))
+
+
+def run_due(session: Session, http: httpx.Client | None = None, now: datetime | None = None) -> dict:
+    """Lượt mỗi giờ: (1) bài Facebook đã duyệt, ngày đăng từ hôm nay trở đi, chưa lên → hẹn/đăng (bài duyệt lúc
+    chưa nối Page, hoặc ngày đăng còn xa); (2) bài đã hẹn mà Facebook đã đăng → chuyển Đã đăng."""
+    from .web_publish import today_vn
+    now = now or datetime.now(timezone.utc)
+    owner = _owner_user(session)
+    done = {"hen": 0, "da_len": 0}
+    if owner is None:
+        return done
+    ids = session.scalars(select(ContentItem.id).where(
+        ContentItem.channel == "FACEBOOK", ContentItem.status == "APPROVED",
+        ContentItem.planned_date >= today_vn(),
+        ContentItem.planned_date <= today_vn() + timedelta(days=SCHEDULE_MAX_DAYS))).all()
+    for cid in ids:
+        item = session.get(ContentItem, cid)
+        if not ready(connection(session, item.client_id)):
+            continue
+        try:
+            after_approve(session, owner, item, http=http, now=now)
+            done["hen"] += 1
+        except BusinessError:
+            session.rollback()  # lỗi đã ghi vào lịch sử bài; bài sửa sau duyệt thì chờ duyệt lại
+    g = Graph(http)
+    pubs = session.scalars(select(Publication).where(Publication.channel == "FACEBOOK", Publication.level == 1,
+                                                     Publication.status == "LEN_LICH", Publication.ext_id != "")).all()
+    for p in pubs:
+        conn = connection(session, p.client_id)
+        if not ready(conn):
+            continue
+        try:
+            data = g.get(p.ext_id, {"fields": "is_published,permalink_url", "access_token": decrypt(conn.page_token_enc)})
+        except BusinessError:
+            continue
+        if not data.get("is_published"):
+            continue
+        p.status = "DA_DANG"
+        p.url = str(data.get("permalink_url") or p.url)[:500]
+        item = session.get(ContentItem, p.content_id) if p.content_id else None
+        if item is not None and item.status == "ON_WEB_DRAFT":
+            item.status = "PUBLISHED"
+            _event(item, "Facebook", "Đã đăng trên Facebook (theo giờ hẹn)", p.url)
+        done["da_len"] += 1
+    session.commit()
+    return done
 
 
 # ---------- Số liệu ----------
