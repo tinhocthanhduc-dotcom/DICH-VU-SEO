@@ -195,3 +195,37 @@ def test_trang_facebook_va_nut_dang(db, owner, noi_bo, connected, browser):  # n
     assert f"/bai/{item.id}/len-facebook" in browser.get(f"/bai/{item.id}").text
     r = browser.get(f"/ket-noi/facebook/callback?state={noi_bo.id}.sai&code=x", follow_redirects=False)
     assert r.status_code == 303 and "loi=" in r.headers["location"]
+
+
+def test_page_trong_doanh_nghiep_va_khong_co_page(db, owner, noi_bo, browser):  # noqa: F811
+    facebook.save_app(db, owner, noi_bo.id, APP_ID, SECRET)
+    state = parse_qs(urlparse(facebook.login_url(db, owner, noi_bo.id)).query)["state"][0]
+    biz_page = {"id": "111", "name": "Thành Đức", "access_token": "BIZ_TOKEN", "tasks": ["CREATE_CONTENT"]}
+
+    def handler(req: httpx.Request):
+        path = req.url.path.split("/", 2)[2]
+        if path == "oauth/access_token":
+            return httpx.Response(200, json={"access_token": "LONG"})
+        if path == "me/accounts":
+            return httpx.Response(200, json={"data": []})
+        if path == "me/businesses":
+            return httpx.Response(200, json={"data": [{"id": "900", "name": "Thành Đức"}]})
+        if path == "900/owned_pages":
+            return httpx.Response(200, json={"data": [biz_page]})
+        return httpx.Response(200, json={"data": []})
+    conn = facebook.finish_login(db, owner, state, "CODE", http=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert conn.page_id == "111" and facebook.decrypt(conn.page_token_enc) == "BIZ_TOKEN"
+    # Không thấy Page nào: trang báo rõ cách xử lý
+    facebook.disconnect(db, owner, noi_bo.id)
+    conn = facebook.connection(db, noi_bo.id)
+    conn.user_token_enc = facebook.encrypt("LONG")
+    db.commit()
+    import app.facebook as fbmod
+    orig = fbmod.Graph.__init__
+    fbmod.Graph.__init__ = lambda self, http=None: orig(self, _fb([], pages=[]))
+    try:
+        browser.login("tuan")
+        page = browser.get(f"/khach-hang/{noi_bo.id}/facebook").text
+    finally:
+        fbmod.Graph.__init__ = orig
+    assert "không cho app thấy Page nào" in page

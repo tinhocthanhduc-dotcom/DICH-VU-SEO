@@ -15,7 +15,7 @@ trong 30 ngày đầu. Miễn phí, không cần Meta xét duyệt app.
 ## Cài đặt (anh làm một lần)
 
 1. App Meta (developers.facebook.com) → **Trường hợp sử dụng** → **Quản lý mọi thứ trên Trang** → **Tùy chỉnh**:
-   thêm quyền `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `read_insights`.
+   thêm quyền `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `read_insights`, `business_management` (cần khi Page nằm trong Meta Business Suite).
 2. **Đăng nhập bằng Facebook** → **Cài đặt**: bật *Đăng nhập OAuth trên web*, thêm URI chuyển hướng
    `https://marketing.quanlythanhduc.com/ket-noi/facebook/callback`.
 3. **Cài đặt ứng dụng** → **Thông tin cơ bản**: Miền ứng dụng `marketing.quanlythanhduc.com`; bấm Hiện để chép App Secret.
