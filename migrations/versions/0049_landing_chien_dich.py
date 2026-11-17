@@ -1,14 +1,14 @@
 """Landing page chiến dịch: nội dung, trạng thái duyệt/đẩy web và việc máy soạn nằm trên campaigns.landing.
 
-Revision ID: 0048
-Revises: 0047
+Revision ID: 0049
+Revises: 0048
 """
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
-revision = "0048"
-down_revision = "0047"
+revision = "0049"
+down_revision = "0048"
 branch_labels = None
 depends_on = None
 

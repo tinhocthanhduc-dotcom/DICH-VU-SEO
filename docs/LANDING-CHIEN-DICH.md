@@ -10,4 +10,4 @@ Trang chiến dịch → mục **Landing page**. Cần web có plugin thanhduc-t
 4. Vào wp-admin xem trước, bấm **Đăng**.
 5. **Kiểm tra đã đăng**: app lấy link thật, tạo sẵn link theo dõi Facebook / Zalo / Google Maps (utm_content=landing), một lần.
 
-Dữ liệu nằm ở `campaigns.landing` (migration 0048). Test: `tests/test_landing_chien_dich.py`.
+Dữ liệu nằm ở `campaigns.landing` (migration 0049). Test: `tests/test_landing_chien_dich.py`.
