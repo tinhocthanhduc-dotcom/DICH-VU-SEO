@@ -120,6 +120,7 @@ def test_tu_dang_co_bao_truoc_va_hoan(db, owner, td, monkeypatch):
     # Bài mới đạt soát chéo + đủ điểm: tự đăng sau 48 giờ; anh bấm Hoãn thì không.
     new = db.get(ContentItem, new.id)
     new.qc = {"status": "DAT", "score": 80}
+    new.featured_ref = "anh:1"  # Đợt 2 tự đăng hoàn toàn: bài mới phải có ảnh
     db.commit()
     later = now + timedelta(hours=9)
     assert [t.id for t, _ in team.autopublish(db, owner, later).upcoming] == [t_new.id]
@@ -204,6 +205,7 @@ def test_bat_24h_nhung_bai_moi_van_duyet_tay(db, owner, td):
         content.set_body(db, owner, i.id, pasted=AI)
         i.ai_status = None
     new.qc = {"status": "DAT", "score": 90}
+    new.featured_ref = "anh:1"
     db.commit()
     t_fix = _ready(db, td, "BAI_SUA", f"content:{fix.id}", 30, now)
     t_new = _ready(db, td, "BAI_MOI", f"content:{new.id}", 99, now)

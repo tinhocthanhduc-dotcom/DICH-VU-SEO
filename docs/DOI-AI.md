@@ -94,3 +94,15 @@ link Hoãn. Giá / bảo hành / thông số và tin gửi khách hàng loạt v
 - **Dừng khẩn**: nút Dừng tự đăng / Bật lại ở /dieu-hanh (Chủ); link "Dừng hết tự đăng" trong tin Zalo.
 - **Link Hoãn từng việc** trong tin Zalo: `/hoan/{id}?k=…` ký bằng SECRET_KEY, không cần đăng nhập, mở ra hỏi lại một
   lần rồi mới hoãn (để Zalo xem trước link không tự bấm). Link chỉ hoãn / dừng được, không bao giờ đăng.
+
+## Tự đăng hoàn toàn: Đợt 2 (17/11/2026)
+
+- **Bài Facebook tự lên Page**: ô "Bài Facebook cũng tự lên Page" ở Đội AI → Cài đặt (cột `autopublish_policies.social`,
+  mặc định tắt). Phiếu `BAI_MXH` kênh FACEBOOK, Page đã nối, chờ theo "cho_moi"; đến hạn thì duyệt + hẹn 19:30 ngày đăng.
+  Trần 1 bài/ngày. Bài có giá / bảo hành / thông số vẫn chờ duyệt tay.
+- **Bài web mới** (`team.block_reason`): đạt soát chéo và từ 75 điểm (`autopublish_policy.MIN_SCORE`, dù chính sách ghi
+  thấp hơn), có ảnh (ảnh đại diện chọn sẵn, ảnh đăng kèm hoặc ảnh trong bài), không có cảnh báo trùng, không trùng từ
+  khóa với bài web đã duyệt/đăng. Mặc định chờ 24 giờ.
+- Migration 0059 thêm phiên bản chính sách mới cho khách đang chờ bài mới hơn 24 giờ hoặc điểm dưới 75.
+- **Gỡ bài** (`team.undo_auto`, nút trên phiếu ở Đội AI, chỉ Chủ, trong 7 ngày): bài web mới về nháp trên WordPress,
+  bài sửa trả lại bản cũ, bài Facebook bị xóa khỏi Page. Bài trong app về Nháp, phiếu ghi Đã gỡ, không tự đăng lại.
