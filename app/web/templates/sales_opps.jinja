@@ -1,0 +1,42 @@
+{% extends "base.jinja" %}
+{% block title %}Cơ hội bán hàng · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'sales_opps' %}{% include "_client_tabs.jinja" %}
+<div class="head"><h1>Cơ hội bán hàng</h1>
+  {% if user.is_owner %}<form method="post" action="/khach-hang/{{ client.id }}/co-hoi-ban/quet">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">Quét ngay</button></form>{% endif %}</div>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<p class="muted">Sáng Thứ 2 app tự quét số của app quản lý (tồn, nhóm biên, đơn đã chốt) và đưa tối đa {{ MAX_SHOWN }} đề xuất.
+  Tính theo luật, không dùng máy AI, không tốn tiền. Đây chỉ là <b>đề xuất</b>: anh bấm Bỏ qua (ẩn 4 tuần) hoặc Đã làm (ẩn 8 tuần).
+  {% if user.is_owner %}Đề xuất <b>Biên tốt</b> chỉ tài khoản Chủ thấy. App không có số giá vốn, chỉ có nhóm biên do app quản lý tính.{% endif %}</p>
+{% if last.at %}<p class="muted">Lần quét gần nhất: {{ last.at[:16].replace('T', ' ') }} (giờ máy chủ, UTC), {{ last.found }} đề xuất.
+  {% for n in last.notes %}{{ n }} {% endfor %}</p>{% else %}<p class="muted">Chưa quét lần nào.</p>{% endif %}
+{% for o in rows %}
+<div class="card">
+  <p><span class="tag {{ 'tag-active' if o.kind == 'BIEN_TOT' else 'tag-paused' }}">{{ KINDS[o.kind] }}</span> <b>{{ o.title }}</b></p>
+  <p>{{ o.reason }}</p>
+  {% if o.kind == 'TON_CHAM' and user.is_owner and o.numbers.bien %}
+  <p class="muted">Nhóm biên {{ MARGIN_BANDS.get(o.numbers.bien, o.numbers.bien) }}.{% if o.numbers.bien == 'AM' %} Bán theo giá hiện tại đang lỗ: cân nhắc xả có kiểm soát, đừng giảm giá thêm.{% elif o.numbers.bien == 'CAO' %} Còn chỗ để giảm giá hoặc tặng kèm.{% endif %}</p>
+  {% endif %}
+  <div class="actions">
+    {% for act, label in [('da-lam', 'Đã làm'), ('bo-qua', 'Bỏ qua')] %}
+    <form method="post" action="/khach-hang/{{ client.id }}/co-hoi-ban/{{ act }}" style="display:inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ma" value="{{ o.id }}">
+      <button class="{{ 'secondary' if act == 'bo-qua' }}">{{ label }}</button></form>
+    {% endfor %}
+  </div>
+</div>
+{% else %}
+<div class="card"><p class="muted">Chưa có đề xuất nào tuần này.</p></div>
+{% endfor %}
+{% if done %}
+<div class="card table-wrap"><h2>Đã xử lý 8 tuần gần đây</h2><table>
+  <thead><tr><th>Đề xuất</th><th>Kết quả</th><th>Người · Ngày</th></tr></thead>
+  <tbody>{% for o in done %}
+  <tr><td>{{ KINDS[o.kind] }} · {{ o.title }}</td>
+    <td>{{ STATUSES[o.status] }}{% if o.campaign %} → <a href="/chien-dich/{{ o.campaign.id }}">{{ o.campaign.code }}</a>{% endif %}</td>
+    <td>{{ o.decided_by }} · {{ o.decided_at.strftime('%d/%m/%Y') }}</td></tr>
+  {% endfor %}</tbody></table></div>
+{% endif %}
+{% endblock %}
