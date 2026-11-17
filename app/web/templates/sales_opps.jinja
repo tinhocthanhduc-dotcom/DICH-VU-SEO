@@ -10,16 +10,8 @@
 <p class="muted">Sáng Thứ 2 app tự quét số của app quản lý (tồn, nhóm biên, đơn đã chốt) và đưa tối đa {{ MAX_SHOWN }} đề xuất.
   Tính theo luật, không dùng máy AI, không tốn tiền. Đây chỉ là <b>đề xuất</b>: anh bấm Tạo chiến dịch nháp (vẫn soạn và duyệt kế hoạch như thường), Bỏ qua (ẩn 4 tuần) hoặc Đã làm (ẩn 8 tuần).
   {% if user.is_owner %}Đề xuất <b>Biên tốt</b> chỉ tài khoản Chủ thấy. App không có số giá vốn, chỉ có nhóm biên do app quản lý tính.{% endif %}</p>
-{% if user.is_owner %}
-<div class="card"><h2>Tự tạo nháp chiến dịch</h2>
-  <p class="muted">Sáng Thứ 2, sau lượt quét, app tự làm nháp chiến dịch cho đề xuất Biên tốt, Tồn chậm, Bán kèm (điểm cao trước): chiến dịch 4 tuần từ mẫu, mục tiêu, landing, bài Facebook, bộ ảnh. Zalo báo anh, anh mở nháp bấm <b>Chạy</b> hoặc <b>Bỏ</b>. Chỉ làm cho mã đã ghép trang sản phẩm trên web.</p>
-  <form method="post" action="/khach-hang/{{ client.id }}/co-hoi-ban/tu-tao" class="actions wrap">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label><input type="checkbox" name="bat" value="1" {{ 'checked' if auto.on }}> Bật</label>
-    <label>Tối đa <select name="so">{% for n in range(AUTO_MAX + 1) %}<option value="{{ n }}" {{ 'selected' if n == auto.per_week }}>{{ n }}</option>{% endfor %}</select> nháp mỗi tuần</label>
-    <button class="secondary">Lưu</button>
-  </form></div>
-{% endif %}
+<p class="auto-status">Tự tạo nháp chiến dịch: {% if auto.on and auto.per_week %}<span class="tag tag-active">Đang bật</span> tối đa {{ auto.per_week }} nháp/tuần{% else %}<span class="tag tag-paused">Đang tắt</span>{% endif %}
+  · <a href="/tu-dong#khach-{{ client.id }}-nhap_cd">Bật / tắt ở trang Tự động</a></p>
 {% if last.at %}<p class="muted">Lần quét gần nhất: {{ last.at[:16].replace('T', ' ') }} (giờ máy chủ, UTC), {{ last.found }} đề xuất.
   {% for n in last.notes %}{{ n }} {% endfor %}</p>{% else %}<p class="muted">Chưa quét lần nào.</p>{% endif %}
 {% for o in rows %}

@@ -737,3 +737,26 @@ td[colspan] { color: var(--muted); text-align: center; padding: 22px 12px; }
   .queue-card .q-preview { -webkit-line-clamp: 1; }
   .queue-card .actions .button, .queue-card .actions button { padding: 6px 12px; }
 }
+
+/* Trang Tự động (rà soát màn hình Đợt 2): mỗi công tắc một dòng, nút bên phải */
+.auto-row { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; padding: 12px 0; border-top: 1px solid var(--line); }
+.auto-row:first-of-type { border-top: 0; }
+.auto-row > div:first-child { flex: 1 1 auto; min-width: 0; }
+.auto-row p { margin: 4px 0; }
+.auto-row .tag { margin-left: 6px; }
+.auto-act { flex: 0 0 auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.auto-act form.nhap-cd { display: flex; gap: 8px; align-items: center; }
+.auto-act form.nhap-cd label.check { margin: 0; align-items: center; }
+.auto-act form.nhap-cd label.check input { margin: 0; }
+.auto-act select { width: auto; margin: 0; }
+.auto-form { margin-top: 8px; }
+.auto-form summary { cursor: pointer; color: var(--link); font-weight: 500; }
+.auto-form form { margin-top: 10px; }
+.stop-all { margin: 0; border-top: 1px solid var(--line); }
+.auto-row button, .auto-row .button { white-space: nowrap; }
+form.inline { display: inline-flex; margin: 0; }
+.auto-status .tag { margin-right: 4px; }
+@media (max-width: 640px) { .auto-row { flex-direction: column; } .auto-act { justify-content: flex-start; } }
+/* Ô tick / ô chọn nằm trong nhãn thường (không có class check): đứng cạnh chữ, không chiếm cả dòng */
+label:has(> input[type=checkbox]:first-child), label:has(> input[type=radio]:first-child) { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; }
+label > input[type=checkbox], label > input[type=radio] { width: auto; margin-top: 4px; flex: 0 0 auto; }

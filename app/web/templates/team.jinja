@@ -49,21 +49,12 @@
       <label>{{ label }}
         <input name="{{ k }}" type="number" min="0" max="10" value="{{ quota[k] }}" {% if not user.is_owner %}disabled{% endif %}></label>
       {% endfor %}
-      <div class="wide"><h3>Tự đăng có hẹn giờ</h3>
-        {% if client.package != 'NOI_BO' %}<p class="muted">Chỉ dành cho khách nội bộ. Khách ngoài luôn phải qua nhóm duyệt và khách duyệt.</p>{% endif %}
-        <label><input type="checkbox" name="tu_dang" value="1" {{ 'checked' if auto.tu_dang }} {% if not user.is_owner or client.package != 'NOI_BO' %}disabled{% endif %}>
-          Cho Đội AI tự đăng khi anh chưa duyệt kịp</label>
-        <label><input type="checkbox" name="tu_dang_moi" value="1" {{ 'checked' if auto.tu_dang_moi }} {% if not user.is_owner or client.package != 'NOI_BO' %}disabled{% endif %}>
-          Bài web mới cũng tự đăng (bỏ tick: bài mới luôn chờ anh bấm Duyệt &amp; đăng)</label>
-        <label><input type="checkbox" name="tu_dang_mxh" value="1" {{ 'checked' if auto.tu_dang_mxh }} {% if not user.is_owner or client.package != 'NOI_BO' %}disabled{% endif %}>
-          Bài Facebook cũng tự lên Page lúc 19:30 (tối đa 1 bài/ngày; bài có giá, thông số vẫn chờ anh duyệt)</label>
-        <p class="muted">Chính sách tự đăng {% if auto.version %}phiên bản {{ auto.version }}{% else %}mặc định (tắt){% endif %}.
-          Mỗi lần lưu thay đổi là một phiên bản mới. Bài/ảnh có giá, bảo hành hoặc thông số sản phẩm không bao giờ tự đăng.</p></div>
-      {% for k, label in AUTO_LABELS.items() %}
-      <label>{{ label }}
-        <input name="{{ k }}" type="number" value="{{ auto[k] }}" {% if not user.is_owner %}disabled{% endif %}></label>
-      {% endfor %}
-      {% if user.is_owner %}<div class="wide"><button>Lưu cài đặt</button></div>{% endif %}
+      <div class="wide auto-status"><h3>Tự đăng</h3>
+        <p>{% if client.package != 'NOI_BO' %}<span class="tag">Chỉ khách nội bộ</span>
+          {% elif auto.tu_dang %}<span class="tag tag-active">Đang bật</span> bài sửa sau {{ auto.cho_sua }} giờ{% if auto.tu_dang_moi %}, bài mới sau {{ auto.cho_moi }} giờ{% endif %}{% if auto.tu_dang_mxh %}, Facebook 19:30{% endif %}
+          {% else %}<span class="tag tag-paused">Đang tắt</span> mọi việc chờ anh duyệt{% endif %}
+          · <a href="/tu-dong#khach-{{ client.id }}-tu_dang">Cài ở trang Tự động</a></p></div>
+      {% if user.is_owner %}<div class="wide"><button>Lưu hạn mức</button></div>{% endif %}
     </form>
     <p class="muted">Từ 2 bài web/tuần thì 1 bài là sửa bài cũ (gợi ý Search Console được ưu tiên). Hạn mức giữ số bản nháp vừa sức anh duyệt.
       Tự đăng: tin Zalo 8:00/16:00 báo trước từng việc kèm link Hoãn; bộ ảnh có thông số, tin gửi khách và bài chưa đạt soát chéo luôn chờ anh duyệt tay.</p>

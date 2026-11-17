@@ -41,6 +41,8 @@ from .web import review_views  # noqa: E402
 app.include_router(review_views.router)
 from .web import team_views  # noqa: E402
 app.include_router(team_views.router)
+from .web import automation_views  # noqa: E402
+app.include_router(automation_views.router)
 from .web import ai_cost_views  # noqa: E402
 
 app.include_router(ai_cost_views.router)

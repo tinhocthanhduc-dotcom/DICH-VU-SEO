@@ -99,7 +99,7 @@
 {# ---- Máy tự làm ---- #}
 {% if o.auto_soon or o.auto_done or o.auto_on %}
 <div class="card" id="may-tu-lam">
-  <h2>Máy tự làm</h2>
+  <div class="head"><h2>Máy tự làm</h2><a href="/tu-dong">Bật / tắt ở trang Tự động</a></div>
   {% if o.auto_on and not o.auto_stopped %}
   <p class="muted">Tự đăng đang chạy: mỗi việc được Zalo báo trước ít nhất 4 giờ (có link Hoãn), mỗi ngày tối đa 1 bài mới,
     3 bài sửa, 1 bài Facebook. Việc đã tự đăng gỡ được trong 7 ngày ở trang Đội AI. Lỗi 2 lần liên tiếp thì tự dừng.</p>
