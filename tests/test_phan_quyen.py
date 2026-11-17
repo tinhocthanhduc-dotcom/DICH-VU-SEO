@@ -75,7 +75,8 @@ def test_chu_doi_vai_tro(db, owner, nhan_vien, duyet):  # noqa: F811
         users.set_role(db, duyet, nhan_vien.id, "approver")  # chỉ Chủ đổi vai
 
 
-def test_trang_bai_va_dieu_hanh_theo_vai(db, owner, noi_bo, duyet, nhan_vien, browser):  # noqa: F811
+def test_trang_bai_va_dieu_hanh_theo_vai(db, owner, noi_bo, duyet, nhan_vien, browser, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("app.seo_score.score_draft", lambda item: (80, []))  # bài đủ điểm: Điều hành có nút duyệt nhanh
     thuong = _draft(db, owner, noi_bo)
     co_gia = content.create_item(db, owner, noi_bo.id, "Bảng giá nạp mực", "WEB", "")
     content.set_body(db, owner, co_gia.id, pasted=CO_GIA)

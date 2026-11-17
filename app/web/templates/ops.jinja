@@ -1,71 +1,173 @@
 {% extends "base.jinja" %}
 {% block title %}Điều hành{% endblock %}
+{% set KIND_LABEL = {'BAI': 'Bài nháp', 'PHIEU': 'Phiếu Đội AI', 'KE_HOACH': 'Kế hoạch chiến dịch',
+  'NHAP_CD': 'Nháp chiến dịch tự tạo', 'DANH_GIA': 'Trả lời đánh giá', 'BINH_LUAN': 'Bình luận Facebook',
+  'KHACH_HOI': 'Khách hỏi', 'CO_HOI': 'Cơ hội bán'} %}
+{% macro row(i, note="") %}
+<li>
+  <a href="/bai/{{ i.id }}">{{ i.title }}</a>
+  <span class="muted">· {{ i.client.code }} · {{ CHANNELS[i.channel] }}{% if i.planned_date %} · đăng {{ i.planned_date.strftime("%d/%m") }}{% endif %}</span>
+  {% if note %}<div class="muted">{{ note }}</div>{% endif %}
+</li>
+{% endmacro %}
+{% macro card(q) %}
+{% set can = user.is_owner or (user.can_review and not q.need_owner) %}
+<div class="card queue-card{{ ' is-late' if q.late }}" id="{{ q.anchor }}">
+  <div class="q-head"><b><a href="{{ q.url }}">{{ q.title }}</a></b>
+    {% if q.late %}<span class="tag tag-ended">{{ 'Quá ngày đăng' if q.kind == 'BAI' else 'Cần làm ngay' }}</span>{% endif %}
+    {% if q.seo is not none %}<span class="score score-{{ 'tot' if q.seo >= 80 else 'kha' if q.seo >= 50 else 'kem' }}" title="Điểm SEO dự kiến">SEO {{ q.seo }}</span>{% endif %}
+  </div>
+  <div class="muted q-meta">{{ q.client.code }} · {{ KIND_LABEL[q.kind] }}{% if q.planned %} · đăng {{ q.planned.strftime('%d/%m') }}{% endif %}{% if q.since %} · từ {{ q.since | vn_time }}{% endif %}</div>
+  {% if q.why %}<p class="q-why">{{ q.why }}</p>{% endif %}
+  {% if q.preview %}<p class="muted q-preview">{{ q.preview }}</p>{% endif %}
+  {% if q.auto_due %}<p class="error">Sẽ tự đăng lúc {{ q.auto_due | vn_time }} nếu anh không duyệt hoặc hoãn.</p>
+  {% elif q.task and q.task.hold %}<p class="muted">Đã hoãn: chờ anh duyệt tay.</p>
+  {% elif q.never_auto %}<p class="muted">Không tự đăng ({{ q.never_auto }}): chờ anh duyệt tay.</p>{% endif %}
+  {% if q.need_owner and not user.is_owner %}<p class="muted">Chờ Chủ duyệt ({{ q.need_owner }}).</p>{% endif %}
+  {% if q.kind == 'BAI' and not q.quick_ok %}<p class="error">Điểm SEO dưới {{ quick_min }}: mở bài sửa trước khi duyệt.</p>{% endif %}
+  <div class="actions">
+    {% if q.kind == 'BAI' %}
+      {% if can and q.quick_ok %}
+      <form method="post" action="/dieu-hanh/bai/{{ q.id }}/duyet"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button>{{ 'Duyệt & đăng' if q.client.package == 'NOI_BO' else 'Nhóm duyệt' }}</button></form>
+      <a class="button secondary" href="{{ q.url }}">Xem / sửa</a>
+      {% else %}<a class="button" href="{{ q.url }}">Mở bài sửa</a>{% endif %}
+    {% elif q.kind == 'KE_HOACH' %}
+      {% if can %}<form method="post" action="/dieu-hanh/ke-hoach/{{ q.id }}/duyet"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button>Duyệt kế hoạch</button></form>{% endif %}
+      <a class="button secondary" href="{{ q.url }}">Xem / sửa</a>
+    {% elif q.kind == 'NHAP_CD' %}
+      {% if user.is_owner %}<form method="post" action="/dieu-hanh/nhap-cd/{{ q.id }}/chay"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button>Chạy</button></form>{% endif %}
+      <a class="button secondary" href="{{ q.url }}">Xem nháp / Bỏ</a>
+    {% elif q.kind == 'DANH_GIA' %}<a class="button" href="{{ q.url }}">Xem / duyệt</a>
+    {% elif q.kind == 'BINH_LUAN' %}<a class="button" href="{{ q.url }}">Trả lời</a>
+    {% elif q.kind == 'KHACH_HOI' %}<a class="button" href="{{ q.url }}">Mở khách hỏi</a>
+    {% elif q.kind == 'CO_HOI' %}<a class="button" href="{{ q.url }}">Xem đề xuất</a>
+    {% else %}<a class="button secondary" href="{{ q.url }}">Xem / sửa</a>{% endif %}
+    {% if q.task %}
+      <form method="post" action="/dieu-hanh/phieu/{{ q.task.id }}/{{ 'bo-hoan' if q.task.hold else 'hoan' }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">{{ 'Bỏ hoãn' if q.task.hold else 'Hoãn' }}</button></form>
+      <form method="post" action="/dieu-hanh/phieu/{{ q.task.id }}/tu-choi">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">Từ chối</button></form>
+    {% endif %}
+  </div>
+</div>
+{% endmacro %}
 {% block content %}
-<div class="head"><h1>Trung tâm điều hành</h1><span class="muted">{{ now | vn_time }}</span></div>
+<div class="head"><h1>Điều hành</h1><span class="muted">{{ now | vn_time }}</span></div>
 {% if message %}<p class="ok">{{ message }}</p>{% endif %}
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 
-{% if user.is_owner and (o.auto_on or o.auto_stopped) %}
-<div class="card {{ 'warn-box' if o.auto_stopped else '' }}">
-  {% if o.auto_stopped %}
+<div class="stats ops-stats">
+  <div><span>Cần anh quyết</span><b>{{ o.stats.queue }}</b></div>
+  <div><span>Khách hỏi 7 ngày</span><b>{{ o.stats.leads_7d }}</b></div>
+  <div><span>Đơn 7 ngày</span><b>{{ o.stats.orders_7d }}</b></div>
+  <div><span>Bài web tuần này</span><b>{{ o.stats.posted_week }}{% if o.stats.target_week %}<small class="muted"> / {{ o.stats.target_week }}</small>{% endif %}</b></div>
+</div>
+
+{# ---- Sức khỏe hệ thống: một dòng khi ổn, mở ra khi có lỗi ---- #}
+{% if o.auto_stopped and user.is_owner %}
+<div class="card warn-box">
   <h2>Tự đăng đang DỪNG</h2>
   <p class="error">{{ o.auto_stopped }}</p>
   <form method="post" action="/dieu-hanh/tu-dang/bat"><input type="hidden" name="csrf" value="{{ csrf }}">
     <button>Bật lại tự đăng</button></form>
-  {% else %}
-  <h2>Tự đăng đang chạy</h2>
-  <p class="muted">Mỗi việc được Zalo báo trước ít nhất 4 giờ (có link Hoãn), mỗi ngày tối đa 1 bài mới, 3 bài sửa, 1 bài Facebook. Việc đã tự đăng gỡ được trong 7 ngày ở trang Đội AI.
-    Lỗi 2 lần liên tiếp thì tự dừng.</p>
-  <form method="post" action="/dieu-hanh/tu-dang/dung"><input type="hidden" name="csrf" value="{{ csrf }}">
-    <button class="danger-btn">Dừng tự đăng</button></form>
-  {% endif %}
 </div>
 {% endif %}
-
 {% if o.alerts %}
-<div class="card warn-box">
-  <h2>Cảnh báo ({{ o.alerts | length }})</h2>
+<div class="card warn-box" id="suc-khoe">
+  <h2>Sức khỏe hệ thống · {{ o.alerts | length }} việc cần xem</h2>
   <ul class="plain">{% for a in o.alerts %}
     <li class="{{ 'error' if a.level == 'error' else '' }}">{{ a.text }}{% if a.url %} <a href="{{ a.url }}">Xem</a>{% endif %}</li>
   {% endfor %}</ul>
 </div>
+{% else %}
+<p class="ok health-ok" id="suc-khoe">Hệ thống ổn.
+  <span class="muted">{% for m in o.machines %}{{ m.name }}: {% if m.seen_at %}hỏi việc lúc {{ m.seen_at | vn_time }}{% else %}chưa chạy{% endif %}{% if m.queued or m.running %} ({{ m.running }} đang làm, {{ m.queued }} chờ){% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</span></p>
 {% endif %}
 
-<div class="card">
-  <h2>Hàng chờ duyệt ({{ o.queue | length }})</h2>
-  {% if not o.queue %}<p class="ok">Không có gì chờ anh duyệt.</p>{% endif %}
-  {% for q in o.queue %}
-  <div class="card queue-card">
-    <div><b><a href="{{ q.url }}">{{ q.title }}</a></b>
-      <span class="muted">· {{ q.client.code }} ·
-        {{ {'BAI': 'Bài nháp', 'PHIEU': 'Phiếu Đội AI', 'KE_HOACH': 'Kế hoạch chiến dịch', 'DANH_GIA': 'Trả lời đánh giá'}[q.kind] }}
-        {% if q.since %}· chờ từ {{ q.since | vn_time }}{% endif %}</span></div>
-    {% if q.preview %}<p class="muted">{{ q.preview }}</p>{% endif %}
-    {% if q.auto_due %}<p class="error">Sẽ tự đăng lúc {{ q.auto_due | vn_time }} nếu anh không duyệt hoặc hoãn.</p>
-    {% elif q.task and q.task.hold %}<p class="muted">Đã hoãn: chờ anh duyệt tay.</p>
-    {% elif q.never_auto %}<p class="muted">Không tự đăng ({{ q.never_auto }}): chờ anh duyệt tay.</p>{% endif %}
-    {% if q.need_owner and not user.is_owner %}<p class="muted">Chờ Chủ duyệt ({{ q.need_owner }}).</p>{% endif %}
-    <div class="actions">
-      {% if user.is_owner or (user.can_review and not q.need_owner) %}
-        {% if q.kind == 'BAI' %}
-        <form method="post" action="/dieu-hanh/bai/{{ q.id }}/duyet"><input type="hidden" name="csrf" value="{{ csrf }}">
-          <button>{{ 'Duyệt & đăng' if q.client.package == 'NOI_BO' else 'Nhóm duyệt' }}</button></form>
-        {% elif q.kind == 'KE_HOACH' %}
-        <form method="post" action="/dieu-hanh/ke-hoach/{{ q.id }}/duyet"><input type="hidden" name="csrf" value="{{ csrf }}">
-          <button>Duyệt kế hoạch</button></form>
-        {% endif %}
-      {% endif %}
-      <a class="button secondary" href="{{ q.url }}">{{ 'Xem / sửa' if q.kind != 'DANH_GIA' else 'Xem / duyệt' }}</a>
-      {% if q.task %}
-        <form method="post" action="/dieu-hanh/phieu/{{ q.task.id }}/{{ 'bo-hoan' if q.task.hold else 'hoan' }}">
-          <input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">{{ 'Bỏ hoãn' if q.task.hold else 'Hoãn' }}</button></form>
-        <form method="post" action="/dieu-hanh/phieu/{{ q.task.id }}/tu-choi">
-          <input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">Từ chối</button></form>
-      {% endif %}
-    </div>
-  </div>
-  {% endfor %}
+{# ---- Cần anh quyết ---- #}
+<div class="card" id="can-quyet">
+  <h2>Cần anh quyết ({{ o.queue | length }})</h2>
+  {% if not o.queue %}<p class="ok">Không có gì chờ anh quyết.</p>
+  {% elif not user.can_review %}<p class="muted">Duyệt là bước của Người duyệt hoặc Chủ.</p>
+  {% elif not user.is_owner %}<p class="muted">Việc có giá, bảo hành, thông số sản phẩm thì chờ Chủ duyệt.</p>{% endif %}
+  {% for q in o.queue %}{{ card(q) }}{% endfor %}
 </div>
+
+{# ---- Máy tự làm ---- #}
+{% if o.auto_soon or o.auto_done or o.auto_on %}
+<div class="card" id="may-tu-lam">
+  <h2>Máy tự làm</h2>
+  {% if o.auto_on and not o.auto_stopped %}
+  <p class="muted">Tự đăng đang chạy: mỗi việc được Zalo báo trước ít nhất 4 giờ (có link Hoãn), mỗi ngày tối đa 1 bài mới,
+    3 bài sửa, 1 bài Facebook. Việc đã tự đăng gỡ được trong 7 ngày ở trang Đội AI. Lỗi 2 lần liên tiếp thì tự dừng.</p>
+  {% if user.is_owner %}<form method="post" action="/dieu-hanh/tu-dang/dung"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="danger-btn">Dừng tự đăng</button></form>{% endif %}
+  {% endif %}
+  <h3>Sẽ tự đăng trong 24 giờ tới ({{ o.auto_soon | length }})</h3>
+  {% if not o.auto_soon %}<p class="muted">Không có việc nào sắp tự đăng.</p>{% endif %}
+  {% for q in o.auto_soon %}{{ card(q) }}{% endfor %}
+  <h3>Đã tự làm 24 giờ qua ({{ o.auto_done | length }})</h3>
+  {% if not o.auto_done %}<p class="muted">Chưa có.</p>{% endif %}
+  <ul class="plain">{% for d in o.auto_done %}
+    <li>{% if d.url %}<a href="{{ d.url }}">{{ d.text }}</a>{% else %}{{ d.text }}{% endif %} <span class="muted">· {{ d.at | vn_time }}</span></li>
+  {% endfor %}</ul>
+</div>
+{% endif %}
+
+{# ---- Các việc khác đang chờ (từ trang Việc hôm nay cũ, bỏ phần trùng hàng chờ) ---- #}
+{% if t and (t.overdue or t.changes or t.to_send or t.waiting or t.to_publish or t.dup_held or t.media_waiting or t.soon or t.reports_due or t.optimize or t.contracts) %}
+<div class="card" id="viec-khac">
+  <h2>Việc khác đang chờ</h2>
+  {% if t.overdue %}<h3>Quá ngày đăng mà chưa duyệt xong ({{ t.overdue | length }})</h3>
+  <ul class="plain">{% for i in t.overdue %}{{ row(i, CONTENT_STATUSES[i.status]) }}{% endfor %}</ul>{% endif %}
+  {% if t.changes %}<h3>Khách yêu cầu sửa ({{ t.changes | length }})</h3>
+  <ul class="plain">{% for i in t.changes %}{{ row(i, "Khách ghi: " ~ i.client_feedback) }}{% endfor %}</ul>{% endif %}
+  {% if t.to_send %}<h3>Đã duyệt nội bộ, chờ gửi khách ({{ t.to_send | length }})</h3>
+  <ul class="plain">{% for i in t.to_send %}{{ row(i) }}{% endfor %}</ul>{% endif %}
+  {% if t.waiting %}<h3>Chờ khách duyệt ({{ t.waiting | length }}){% if t.remind_count %} · <span class="error">{{ t.remind_count }} bài quá {{ remind_after }} ngày</span>{% endif %}</h3>
+  <ul class="plain">
+  {% for w in t.waiting %}
+    <li>
+      <a href="/bai/{{ w.item.id }}">{{ w.item.title }}</a>
+      <span class="muted">· {{ w.item.client.code }} · gửi {{ w.days }} ngày trước</span>
+      {% if w.days >= remind_after and w.reminder %}
+      <details>
+        <summary>Tin nhắc khách qua Zalo</summary>
+        <textarea rows="4" readonly id="nhac-{{ w.item.id }}">{{ w.reminder }}</textarea>
+        <button type="button" class="secondary-btn" onclick="var t=document.getElementById('nhac-{{ w.item.id }}');t.select();navigator.clipboard&&navigator.clipboard.writeText(t.value);this.textContent='Đã chép'">Chép tin</button>
+        {% if w.item.client.phone %}<span class="muted">Số khách: {{ w.item.client.phone }}</span>{% endif %}
+      </details>
+      {% endif %}
+    </li>
+  {% endfor %}
+  </ul>{% endif %}
+  {% if t.to_publish %}<h3>Khách đã duyệt, chờ lên web / đăng ({{ t.to_publish | length }})</h3>
+  <ul class="plain">{% for i in t.to_publish %}{{ row(i, CONTENT_STATUSES[i.status]) }}{% endfor %}</ul>{% endif %}
+  {% if t.dup_held %}<h3>Có thể trùng bài trên web, chưa tự viết ({{ t.dup_held | length }})</h3>
+  <ul class="plain">{% for i in t.dup_held %}{{ row(i, i.dup_note) }}{% endfor %}</ul>{% endif %}
+  {% if t.media_waiting %}<h3>Ảnh trong Xưởng đang chờ</h3>
+  <ul class="plain">{% for c, st, n in t.media_waiting %}
+    <li><a href="/xuong-anh?khach={{ c.id }}&trang_thai={{ st }}">{{ n }} phiếu {{ MEDIA_STATUSES[st] | lower }}</a> <span class="muted">· {{ c.code }}</span></li>
+  {% endfor %}</ul>{% endif %}
+  {% if t.soon %}<h3>Sắp tới ngày đăng, chưa duyệt xong ({{ t.soon | length }})</h3>
+  <ul class="plain">{% for i in t.soon %}{{ row(i, CONTENT_STATUSES[i.status]) }}{% endfor %}</ul>{% endif %}
+  {% if t.reports_due %}<h3>Báo cáo tháng trước chưa gửi khách ({{ t.reports_due | length }})</h3>
+  <ul class="plain">{% for c in t.reports_due %}
+    <li><a href="/khach-hang/{{ c.id }}/bao-cao?thang={{ last_month }}">{{ c.code }} {{ c.name }}</a></li>
+  {% endfor %}</ul>{% endif %}
+  {% if t.optimize %}<h3>Nên tối ưu theo số liệu Google</h3>
+  <ul class="plain">{% for c, n in t.optimize %}
+    <li><a href="/khach-hang/{{ c.id }}#toi-uu">{{ n }} bài nên sửa để lên top</a> <span class="muted">· {{ c.code }}</span></li>
+  {% endfor %}</ul>{% endif %}
+  {% if t.contracts %}<h3>Hợp đồng sắp hết hạn</h3>
+  <ul class="plain">{% for c in t.contracts %}
+    <li><a href="/khach-hang/{{ c.id }}">{{ c.code }} {{ c.name }}</a> <span class="muted">· hết hạn {{ c.contract_end.strftime("%d/%m/%Y") }}</span></li>
+  {% endfor %}</ul>{% endif %}
+</div>
+{% endif %}
 
 {% if o.reviews %}
 <div class="card">
@@ -101,24 +203,24 @@
 <div class="card">
   <h2>Chiến dịch ({{ o.campaigns | length }})</h2>
   {% if not o.campaigns %}<p class="muted">Chưa có chiến dịch đang chạy. Tạo ở trang Chiến dịch của khách.</p>{% endif %}
-  <div class="table-wrap"><table>
+  {% if o.campaigns %}<div class="table-wrap"><table class="stack">
     <thead><tr><th>Chiến dịch</th><th>Tiến độ</th><th>KPI 30 ngày</th><th>AI</th></tr></thead>
     <tbody>{% for k in o.campaigns %}{% set c = k.c %}
-    <tr><td><a href="/chien-dich/{{ c.id }}"><b>{{ c.code }}</b></a> · {{ c.name }}<br>
+    <tr><td data-label="Chiến dịch"><a href="/chien-dich/{{ c.id }}"><b>{{ c.code }}</b></a> · {{ c.name }}<br>
         <span class="muted">{{ c.client.code }} · {{ CAMPAIGN_STATUSES[c.status] }}{% if c.paused %} · tạm dừng{% endif %}
         · {{ c.start_date.strftime('%d/%m') }}–{{ c.end_date.strftime('%d/%m') }}</span></td>
-      <td>{% if k.week %}Tuần {{ k.week }}/{{ k.weeks }}{% else %}Chưa bắt đầu ({{ k.weeks }} tuần){% endif %}<br>
+      <td data-label="Tiến độ">{% if k.week %}Tuần {{ k.week }}/{{ k.weeks }}{% else %}Chưa bắt đầu ({{ k.weeks }} tuần){% endif %}<br>
         <span class="muted">Việc {{ k.tasks_done }}/{{ k.tasks_total }}{% if k.plan_status %} · kế hoạch {{ PLAN_STATUSES[k.plan_status] | lower }}{% endif %}</span></td>
-      <td>{% if k.kpi %}{{ k.kpi.leads }} khách hỏi · {{ k.kpi.orders_a + k.kpi.orders_b }} đơn
+      <td data-label="KPI 30 ngày">{% if k.kpi %}{{ k.kpi.leads }} khách hỏi · {{ k.kpi.orders_a + k.kpi.orders_b }} đơn
         {% if user.is_owner %}<br><span class="muted">{{ (k.kpi.revenue_a + k.kpi.revenue_b) | money }}đ doanh thu (mức A+B)</span>{% endif %}
         {% else %}<span class="muted">chưa có số</span>{% endif %}</td>
-      <td>{{ k.ai_runs }} lượt</td></tr>
+      <td data-label="AI">{{ k.ai_runs }} lượt</td></tr>
     {% endfor %}</tbody>
-  </table></div>
+  </table></div>{% endif %}
 </div>
 
-<div class="card">
-  <h2>AI tháng {{ o.cost.period[5:] if o.cost.period }}/{{ o.cost.period[:4] if o.cost.period }}</h2>
+<details class="card fold">
+  <summary><h2>AI tháng {{ o.cost.period[5:] if o.cost.period }}/{{ o.cost.period[:4] if o.cost.period }}{% if o.cost %} · {{ o.cost.done }} lượt xong, {{ o.cost.failed }} lỗi{% endif %}</h2></summary>
   {% if o.cost %}
   <p>{{ o.cost.done }} lượt xong, {{ o.cost.failed }} lượt lỗi{% if o.cost.running %}, {{ o.cost.running }} đang chạy{% endif %}.</p>
   {% if user.is_owner %}
@@ -126,5 +228,5 @@
     {% if o.cost.missing_fee %}<span class="error">(chưa nhập phí gói {{ o.cost.missing_fee | join(', ') }}: chưa đủ)</span>{% endif %}
     · <a href="/chi-phi-ai">Chi phí AI</a></p>
   {% endif %}{% endif %}
-</div>
+</details>
 {% endblock %}

@@ -18,8 +18,16 @@ router = APIRouter(include_in_schema=False)
 @router.get("/dieu-hanh", response_class=HTMLResponse)
 def page(request: Request, ok: str = "", loi: str = "", user: User = Depends(web_user),
          session: Session = Depends(get_session)):
-    return render(request, "ops.jinja", user, o=ops_center.build(session, user), now=datetime.now(timezone.utc),
-                  CAMPAIGN_STATUSES=CAMPAIGN_STATUSES, PLAN_STATUSES=PLAN_STATUSES, message=ok, error=loi)
+    from ..dashboard import REMIND_AFTER_DAYS
+    from ..models import CHANNELS, CONTENT_STATUSES, MEDIA_STATUSES
+    from datetime import timedelta
+    now = datetime.now(timezone.utc)
+    o = ops_center.build(session, user, now=now, base_url=str(request.base_url).rstrip("/"))
+    return render(request, "ops.jinja", user, o=o, t=o.today, now=now,
+                  CAMPAIGN_STATUSES=CAMPAIGN_STATUSES, PLAN_STATUSES=PLAN_STATUSES, message=ok, error=loi,
+                  CONTENT_STATUSES=CONTENT_STATUSES, CHANNELS=CHANNELS, MEDIA_STATUSES=MEDIA_STATUSES,
+                  remind_after=REMIND_AFTER_DAYS, quick_min=ops_center.QUICK_MIN_SEO,
+                  last_month=(now.date().replace(day=1) - timedelta(days=1)).strftime("%Y-%m"))
 
 
 @router.post("/dieu-hanh/{kind}/{item_id}/{action}")
@@ -30,6 +38,11 @@ async def act(kind: str, item_id: int, action: str, request: Request, user: User
     try:
         if kind == "bai" and action == "duyet":
             item = content.get_item(session, user, item_id)
+            from ..seo_score import score_draft
+            scored = score_draft(item)
+            if scored and scored[0] < ops_center.QUICK_MIN_SEO:
+                raise BusinessError("LOW_SEO", f"\"{item.title}\" mới {scored[0]}/100 điểm SEO: mở bài sửa trước "
+                                    "(hoặc duyệt ở trang bài nếu anh vẫn muốn đăng).")
             if item.client.package == "NOI_BO":
                 content.approve_and_publish(session, user, item_id)
                 msg = f"Đã duyệt và đăng \"{item.title}\"."
@@ -42,6 +55,9 @@ async def act(kind: str, item_id: int, action: str, request: Request, user: User
         elif kind == "phieu" and action == "tu-choi":
             team.skip(session, user, item_id)
             msg = "Đã bỏ phiếu."
+        elif kind == "nhap-cd" and action == "chay":
+            from .. import auto_campaigns
+            msg = " ".join(auto_campaigns.run(session, user, item_id))
         elif kind == "ke-hoach" and action == "duyet":
             p = campaigns.approve_plan(session, user, item_id)
             msg = f"Đã duyệt kế hoạch phiên bản {p.version}."

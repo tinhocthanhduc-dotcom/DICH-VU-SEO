@@ -72,13 +72,18 @@ Tab **Giới thiệu sản phẩm**: chọn sản phẩm đang có trên web →
 Zalo kèm ảnh mẫu Thông số từ cùng dữ liệu sản phẩm, dẫn link về trang sản phẩm cũ, không tạo bài web mới → duyệt
 (phải tick "Đã kiểm thông số") → lịch. Hướng dẫn: `docs/GIOI-THIEU-SAN-PHAM.md`.
 
-## Việc hôm nay (trang chủ)
+## Điều hành (trang chủ)
 
-Mở app là vào trang **Việc hôm nay**, gom việc đang chờ của các khách mình được xem: bài chờ duyệt, chờ gửi khách,
-khách chưa duyệt (quá 3 ngày thì có tin nhắc Zalo soạn sẵn kèm link duyệt, bấm Chép tin), khách yêu cầu sửa,
-chờ lên web, bài quá ngày đăng hoặc sắp tới ngày đăng, máy viết/vẽ bị lỗi, bài có thể trùng chưa tự viết,
-phiếu ảnh trong Xưởng đang chờ, hợp đồng sắp hết hạn. Máy Codex/Claude trên Z2 có việc chờ mà quá 15 phút không hỏi
-việc thì hiện cảnh báo đỏ ở đầu trang. Code: `app/dashboard.py`.
+Mở app là vào **Điều hành** (trang "Việc hôm nay" cũ đã gộp vào đây, link `/` tự chuyển sang). Thứ tự trên trang:
+dải số tuần (cần anh quyết, khách hỏi 7 ngày, đơn 7 ngày, bài web tuần này / mục tiêu) → **sức khỏe hệ thống** (một
+dòng xanh khi ổn; máy Z2 không hỏi việc, máy viết/vẽ lỗi, Zalo kẹt, ERP chưa đồng bộ thì mở ra) → **Cần anh quyết**:
+một hàng chờ gom bài nháp, phiếu Đội AI, kế hoạch và nháp chiến dịch tự tạo (nút Chạy), trả lời đánh giá, bình luận
+Facebook máy không tự trả lời (hỏi giá, khiếu nại), khách hỏi chưa báo giá (quá 24 giờ thì đỏ), đề xuất Cơ hội bán;
+mỗi việc một thẻ, việc quá hạn lên đầu. Thẻ bài web hiện điểm SEO; dưới 50 điểm thì không có nút duyệt nhanh, phải mở
+bài sửa → **Máy tự làm**: việc sẽ tự đăng trong 24 giờ (nút Hoãn) và việc máy đã tự làm 24 giờ qua → **Việc khác đang
+chờ**: gửi khách, chờ khách duyệt (quá 3 ngày có tin nhắc Zalo soạn sẵn), chờ lên web, ảnh trong Xưởng, báo cáo tháng
+chưa gửi, nên tối ưu, hợp đồng sắp hết → trợ lý phân tích, chiến dịch, chi phí AI. Code: `app/ops_center.py`
+(gom việc của `app/dashboard.py`).
 
 ## n8n nhắn Zalo việc chờ
 
@@ -107,7 +112,7 @@ danh sách. Trang Lịch có nút lập ngay. Code: `app/planner.py`, workflow `
   lượt từ Google, lượt liên hệ (sự kiện chính GA4); bài đã duyệt / đã đăng, ảnh làm trong tháng. So với cùng kỳ tháng
   trước, có câu tóm tắt tự động (không dùng AI).
 - Chủ ghi nhận xét, xem kỹ rồi bấm **tạo link cho khách** (không cần đăng nhập), có tin Zalo soạn sẵn; thu hồi được.
-- Từ ngày 3 hằng tháng, trang Việc hôm nay nhắc khách nào chưa được gửi báo cáo tháng trước.
+- Từ ngày 3 hằng tháng, trang Điều hành nhắc khách nào chưa được gửi báo cáo tháng trước.
 
 ## Sắp làm
 
