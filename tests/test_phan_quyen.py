@@ -167,5 +167,6 @@ def test_the_va_huong_dan_theo_vai(db, owner, noi_bo, duyet, nhan_vien, browser)
     assert "Hướng dẫn cho Người duyệt" in browser.get("/huong-dan").text
     browser.login("tuan")
     page = browser.get(f"/khach-hang/{noi_bo.id}").text
-    assert 'class="more-tabs"' not in page and "Chiến dịch</a>" in page            # Chủ thấy đủ như cũ
+    head, _, more = page.partition('<details class="more-tabs"')
+    assert "Chiến dịch</a>" in head and "Facebook</a>" in more                       # Chủ: 6 thẻ chính, còn lại ở "Thêm"
     assert "Hướng dẫn cho Người duyệt" in browser.get("/huong-dan?vai=approver").text

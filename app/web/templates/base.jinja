@@ -3,35 +3,55 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#102A4C">
 <title>{% block title %}{{ app_name }}{% endblock %} · {{ app_name }}</title>
+<link rel="icon" href="/static/logo.png">
+<link rel="preload" href="/font/regular.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="/static/app.css?v={{ css_version }}">
 {% block head %}{% endblock %}
 </head>
 <body>
 {% if is_staging() %}<div class="staging-bar" role="status">BẢN THỬ · không đăng, không gửi gì ra ngoài thật</div>{% endif %}
 {% if user %}
+{% macro nav_link(url, label, match=None) -%}
+  {%- set path = request.url.path if request else '' -%}
+  {%- set m = match or url -%}
+  <a href="{{ url }}" class="{{ 'on' if (path == url) or (m != '/' and path.startswith(m)) }}"{% if path == url %} aria-current="page"{% endif %}>{{ label }}</a>
+{%- endmacro %}
 <header class="top">
-  <a class="brand" href="/">{{ app_name }}</a>
-  <nav>
-    <a href="/dieu-hanh">Điều hành</a>
-    <a href="/">Việc hôm nay</a>
-    <a href="/khach-hang">Khách hàng</a>
-    <a href="/doi-ai">Đội AI</a>
-    <a href="/xuong-anh">Xưởng ảnh</a>
-    <a href="/thu-vien">Thư viện</a>
-    <a href="/tai-khoan">Tài khoản</a>
-    <a href="/huong-dan">Hướng dẫn</a>
-    {% if user.is_owner %}<a href="/chi-phi-ai">Chi phí AI</a><a href="/khoa-ai">Khóa AI</a><a href="/cai-dat/google">Cài đặt Google</a>{% endif %}
+  <a class="brand" href="/"><img src="/static/logo.png" alt="" width="28" height="32"><span>{{ app_name }}</span></a>
+  <input type="checkbox" id="nav-open" class="nav-toggle" aria-hidden="true">
+  <label for="nav-open" class="nav-burger" aria-label="Mở menu"><span></span></label>
+  <nav class="main-nav">
+    {{ nav_link("/dieu-hanh", "Điều hành") }}
+    {{ nav_link("/", "Việc hôm nay") }}
+    {{ nav_link("/khach-hang", "Khách hàng") }}
+    {{ nav_link("/doi-ai", "Đội AI") }}
+    {{ nav_link("/xuong-anh", "Xưởng ảnh") }}
+    {{ nav_link("/thu-vien", "Thư viện") }}
+    {{ nav_link("/huong-dan", "Hướng dẫn") }}
+    <details class="user-menu">
+      <summary><span class="avatar" aria-hidden="true">{{ (user.full_name or user.username)[:1] | upper }}</span><span class="who">{{ user.full_name }}</span></summary>
+      <div class="user-menu-box">
+        {{ nav_link("/tai-khoan", "Tài khoản") }}
+        {% if user.is_owner %}
+        {{ nav_link("/chi-phi-ai", "Chi phí AI") }}
+        {{ nav_link("/khoa-ai", "Khóa AI") }}
+        {{ nav_link("/cai-dat/google", "Cài đặt Google") }}
+        {% endif %}
+        <form method="post" action="/dang-xuat" class="logout">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="link">Đăng xuất</button>
+        </form>
+      </div>
+    </details>
   </nav>
-  <form method="post" action="/dang-xuat" class="logout">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <span class="who">{{ user.full_name }}</span>
-    <button class="link">Đăng xuất</button>
-  </form>
 </header>
 {% endif %}
 <main>
 {% block content %}{% endblock %}
 </main>
+{% if user %}<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>{% endif %}
+<script src="/static/giao-dien.js?v={{ css_version }}" defer></script>
 </body>
 </html>

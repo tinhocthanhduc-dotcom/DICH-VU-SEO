@@ -10,7 +10,7 @@ Miễn phí. Làm phần A một lần, phần B cho mỗi khách.
    - Google Analytics Data API
 3. **IAM và quản trị → Tài khoản dịch vụ → Tạo tài khoản dịch vụ**: tên `bao-cao`, bấm Xong (không cần cấp vai trò).
 4. Bấm vào tài khoản vừa tạo → tab **Khóa** → **Thêm khóa → Tạo khóa mới → JSON**. Máy tải về một tệp `.json`.
-5. Trong app: menu **Cài đặt Google** → chọn tệp `.json` → **Lưu khóa**. App hiện email dạng
+5. Trong app: bấm tên mình ở góc phải trên cùng → **Cài đặt Google** → chọn tệp `.json` → **Lưu khóa**. App hiện email dạng
    `bao-cao@dich-vu-seo.iam.gserviceaccount.com`, chép email này để dùng ở phần B. Xóa tệp `.json` trên máy sau khi tải lên.
 
 ## B. Mỗi web khách
