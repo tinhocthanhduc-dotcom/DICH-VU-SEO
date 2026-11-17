@@ -66,3 +66,11 @@ def test_bai_san_pham_khong_ve(db, owner, khach):
     item = content.create_item(db, owner, khach.id, "Máy in HP 108w")
     item.body, item.product_ref = AI, "product:5"
     assert image_jobs.auto_slots(item) == []
+
+
+def test_loi_dan_ve_that_sat_bai_khong_bat_buoc_nguoi(db, owner, khach):
+    item = content.create_item(db, owner, khach.id, "Nạp mực Bình Tân")
+    item.body = AI
+    job = ImageJob(template="MEO", sizes=["NGANG"], headline="Nạp mực", slot="")
+    lenh = image_jobs.build_prompt(item, job)
+    assert "cây kiểng nhỏ" in lenh and "Không bắt buộc có người" in lenh and "bám sát nội dung bài" in lenh

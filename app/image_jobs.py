@@ -78,8 +78,16 @@ def _prompt(client, title: str, outline: str, job: ImageJob) -> str:
     if job.note:
         parts.append(f"Yêu cầu thêm (ưu tiên hơn các ý trên): {job.note}")
     parts += [
-        "Phong cách ảnh chụp thật, ánh sáng tự nhiên, bối cảnh ở Việt Nam (văn phòng, cửa hàng, nhà ở TP.HCM), "
-        "người trong ảnh là người Việt Nam.",
+        # Anh Tuấn dặn 17/11/2026: thật hơn, sát nội dung bài, cảnh tự nhiên, văn phòng hiện đại có cây kiểng nhỏ,
+        # không phải lúc nào cũng có người.
+        "Ảnh phải giống ảnh chụp thật bằng máy ảnh: ánh sáng tự nhiên từ cửa sổ, màu trung thực, độ sâu trường ảnh "
+        "nhẹ, chi tiết đời thường; không kiểu tranh vẽ, 3D, ảnh quảng cáo bóng bẩy hay quá hoàn hảo.",
+        "Bối cảnh bám sát nội dung bài: chụp cận đúng thiết bị và tình huống bài nói tới (vd. máy in trên bàn, hộp "
+        "mực, khay giấy, tờ giấy in bị lỗi), không vẽ cảnh chung chung.",
+        "Ưu tiên khung cảnh tự nhiên, thoáng: văn phòng công ty hiện đại ở TP.HCM, gọn gàng, có cây kiểng nhỏ để bàn "
+        "hoặc chậu cây xanh, ánh sáng ban ngày.",
+        "Không bắt buộc có người: chỉ vẽ người khi nội dung thật sự cần (vd. thợ đang sửa máy); khi có thì là người "
+        "Việt Nam, tư thế tự nhiên, không nhìn vào ống kính.",
         "Chủ thể nằm ở nửa trên ảnh; nửa dưới đơn giản, ít chi tiết, để đặt chữ trắng lên."
         if job.template not in NO_TEXT else "Ảnh dùng nguyên khung (không ghép chữ), chủ thể rõ, ở giữa ảnh.",
         "Thiết bị, máy móc vẽ đúng hình dáng thực tế, không bịa chi tiết lạ.",
@@ -101,8 +109,8 @@ def _background_prompt(client, title: str, job: ImageJob, ratio: str) -> str:
         f"Doanh nghiệp: {client.name}" + (f" ({client.industry})" if client.industry else "") + ".",
         f"Sản phẩm sẽ được ghép vào sau (ảnh chụp thật): {title}",
         f"Bố cục: {spot}.",
-        "Bối cảnh hợp sản phẩm: văn phòng, bàn làm việc, cửa hàng thiết bị ở Việt Nam; ánh sáng mềm, chiều sâu nhẹ"
-        " (hậu cảnh hơi mờ).",
+        "Bối cảnh hợp sản phẩm: bàn làm việc trong văn phòng công ty hiện đại ở Việt Nam, có cây kiểng nhỏ để bàn;"
+        " ánh sáng tự nhiên từ cửa sổ, chiều sâu nhẹ (hậu cảnh hơi mờ), trông như ảnh chụp thật.",
     ]
     if brand.colors:
         parts.append(f"Tông màu hài hòa với màu thương hiệu: {', '.join(brand.colors)}.")
