@@ -22,8 +22,10 @@ CTX = dict(CAMPAIGN_GOALS=CAMPAIGN_GOALS, CAMPAIGN_STATUSES=CAMPAIGN_STATUSES, P
 
 def _list(request, session, user, client_id, **extra):
     client = client_svc.get_client(session, user, client_id)
+    from .. import campaign_templates as tpl
     return render(request, "campaigns.jinja", user, client=client, rows=svc.list_campaigns(session, user, client.id),
-                  products=product_svc.list_products(session, user, client.id), **CTX, **extra)
+                  products=product_svc.list_products(session, user, client.id), TEMPLATES=tpl.TEMPLATES,
+                  next_monday=tpl.next_monday().isoformat(), **CTX, **extra)
 
 
 def _detail(request, session, user, campaign_id, **extra):
@@ -72,6 +74,22 @@ async def campaign_add(request: Request, client_id: int, user: User = Depends(we
         return _list(request, session, user, client_id, error=e.message, form=form, http_status=400)
     return RedirectResponse(f"/chien-dich/{c.id}?ok=" + quote(f"Đã tạo chiến dịch {c.code}. Soạn kế hoạch bên dưới."),
                             status_code=303)
+
+
+@router.post("/khach-hang/{client_id}/chien-dich/tu-mau")
+async def campaign_from_template(request: Request, client_id: int, user: User = Depends(web_user),
+                                 session: Session = Depends(get_session)):
+    from .. import campaign_templates as tpl
+    form, getlist = await _form(request)
+    try:
+        c = tpl.create_from(session, user, client_id, form, getlist)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _list(request, session, user, client_id, error=e.message, http_status=400)
+    return RedirectResponse(f"/chien-dich/{c.id}?ok=" + quote(f"Đã tạo {c.code} từ mẫu: kế hoạch nháp và landing nháp có sẵn, "
+                                                               "sửa rồi duyệt."), status_code=303)
 
 
 @router.get("/chien-dich/{campaign_id}", response_class=HTMLResponse)

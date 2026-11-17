@@ -11,3 +11,9 @@ Trang chiến dịch → mục **Landing page**. Cần web có plugin thanhduc-t
 5. **Kiểm tra đã đăng**: app lấy link thật, tạo sẵn link theo dõi Facebook / Zalo / Google Maps (utm_content=landing), một lần.
 
 Dữ liệu nằm ở `campaigns.landing` (migration 0049). Test: `tests/test_landing_chien_dich.py`.
+
+## Mẫu chiến dịch
+Trang Chiến dịch → **Tạo nhanh từ mẫu**: Nạp mực định kỳ cho văn phòng, Sửa máy in tận nơi theo quận, Đẩy một mã hộp mực
+(cần chọn sản phẩm), Ưu đãi theo mùa. Mỗi mẫu tạo chiến dịch 4 tuần (mặc định từ Thứ 2 tới) với kênh, kế hoạch **nháp** và landing
+**nháp**; `{sp}` = tên sản phẩm đầu tiên, `{kv}` = khu vực. Chủ sửa rồi duyệt như thường. Mẫu ở `app/campaign_templates.py`;
+test kiểm mọi chữ trong mẫu theo luật cứng.
