@@ -65,6 +65,7 @@ def _objects(db, client, wp):
                              start_date=date(2026, 12, 1), end_date=date(2026, 12, 31), goal="DOANH_SO",
                              status="NHAP").id,
         "lead_id": _make(db, models.Lead, client_id=client.id, code=f"L-2612-{client.id:04d}", channel="ZALO").id,
+        "comment_id": _make(db, models.FacebookComment, client_id=client.id, comment_id=f"c{client.id}").id,
         "wp_id": wp, "slot": "01", "kind": "post", "maker": "hp", "action": "x",
     }
     db.commit()
