@@ -80,6 +80,7 @@ def _auto_lines(base: str, ar) -> list[str]:
     if ar.published:
         out.append(f"Đội AI đã tự đăng ({len(ar.published)}):")
         out += [f"- {t.client.code} · {t.title}{_link(base, t)}" for t in ar.published[:MAX_LINES]]
+        out.append(f"Không ổn thì bấm Gỡ (trong {team.UNDO_DAYS} ngày) ở trang Đội AI: {base}/doi-ai")
     if ar.upcoming:
         out.append(f"Đội AI sẽ tự đăng nếu anh không bấm Hoãn ({len(ar.upcoming)}):")
         for t, at in ar.upcoming[:MAX_LINES]:

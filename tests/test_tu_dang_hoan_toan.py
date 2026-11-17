@@ -131,3 +131,104 @@ def test_link_dung_va_nut_bat_lai(db, owner, td, on, browser, make_user):  # noq
     db.expire_all()
     assert sw.stopped(db) == ""
     assert "Dừng tự đăng" in browser.get("/dieu-hanh").text
+
+
+# ---------- Đợt 2: Facebook tự lên Page, rào chắn bài mới, nút Gỡ ----------
+
+def _fb(db, td):  # noqa: F811
+    from app import facebook
+    from app.models import FacebookConnection
+    db.add(FacebookConnection(client_id=td.id, app_id="1", page_id="555", page_name="Mực in Thành Đức",
+                              page_token_enc=facebook.encrypt("tok")))
+    db.commit()
+
+
+def _post(db, owner, td, kind, channel="WEB", **kw):  # noqa: F811
+    item = content.create_item(db, owner, td.id, f"Bài {kind}", channel, "")
+    content.set_body(db, owner, item.id, pasted=AI)
+    item.ai_status = None
+    for k, v in kw.items():
+        setattr(item, k, v)
+    db.commit()
+    return item, _ready(db, td, kind, f"content:{item.id}", 30, NOW)
+
+
+def test_bai_facebook_chi_tu_len_page_khi_bat(db, owner, td, monkeypatch):  # noqa: F811
+    autopublish_policy.save(db, None, td, True, 24, 24, 75)
+    db.commit()
+    item, t = _post(db, owner, td, "BAI_MXH", "FACEBOOK")
+    assert team.wait_hours(db, t, td) is None                     # chưa bật ô Facebook
+    autopublish_policy.save(db, None, td, True, 24, 24, 75, social=True)
+    db.commit()
+    assert team.block_reason(db, t, item, td) == "chưa nối Facebook Page"
+    _fb(db, td)
+    assert team.wait_hours(db, t, td) == 24
+    calls = []
+    monkeypatch.setattr("app.content.approve_and_publish", lambda s, u, i, http=None, **kw: calls.append((i, kw)))
+    team.autopublish(db, owner, NOW)
+    r = team.autopublish(db, owner, NOW + timedelta(hours=8))
+    assert [x.id for x in r.published] == [t.id] and calls == [(item.id, {"post_social": True})]
+
+
+def test_bai_moi_can_75_diem_co_anh_khong_trung(db, owner, td):  # noqa: F811
+    from app.models import Keyword
+    autopublish_policy.save(db, None, td, True, 24, 24, 70, new_posts=True)  # chính sách cũ ghi 70 điểm
+    kw = Keyword(client_id=td.id, keyword="nạp mực bình tân", keyword_plain="nap muc binh tan")
+    db.add(kw)
+    db.commit()
+    item, t = _post(db, owner, td, "BAI_MOI", qc={"status": "DAT", "score": 72}, keyword_id=kw.id)
+    assert "75 điểm" in team.block_reason(db, t, item, td)
+    item.qc = {"status": "DAT", "score": 80}
+    db.commit()
+    assert team.block_reason(db, t, item, td) == "chưa có ảnh"
+    item.featured_ref = "anh:1"
+    db.commit()
+    assert team.block_reason(db, t, item, td) == "" and team.wait_hours(db, t, td) == 24
+    old = content.create_item(db, owner, td.id, "Bài cũ cùng từ khóa", "WEB", "")
+    old.keyword_id, old.status = kw.id, "PUBLISHED"
+    db.commit()
+    assert team.block_reason(db, t, item, td) == "trùng từ khóa với bài đã đăng" and team.wait_hours(db, t, td) is None
+
+
+def _done_auto(db, t, days_ago=1):
+    t.status, t.done_at = "XONG", datetime.now(timezone.utc) - timedelta(days=days_ago)
+    t.data = {"auto": True}
+    db.commit()
+
+
+def test_go_bai_web_moi_ve_nhap(db, owner, td, make_user):  # noqa: F811
+    content.save_connection(db, owner, td.id, "https://thanhduc.vn", "admin", "abcd efgh ijkl")
+    item, t = _post(db, owner, td, "BAI_MOI", status="PUBLISHED", wp_post_id=77)
+    _done_auto(db, t)
+    seen = []
+
+    def handler(req):
+        seen.append((req.method, req.url.path, json.loads(req.content or b"{}")))
+        return httpx.Response(200, json={"id": 77, "status": "draft"})
+    with pytest.raises(BusinessError):
+        team.undo_auto(db, make_user("lan", "approver"), t.id)
+    team.undo_auto(db, owner, t.id, http=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert seen == [("POST", "/wp-json/wp/v2/posts/77", {"status": "draft"})]
+    db.expire_all()
+    t, item = db.get(TeamTask, t.id), db.get(type(item), item.id)
+    assert item.status == "DRAFT" and t.data["go_luc"] and "về nháp" in t.note and not team.can_undo(t)
+
+
+def test_go_bai_facebook_va_qua_7_ngay(db, owner, td):  # noqa: F811
+    from app import publications
+    _fb(db, td)
+    item, t = _post(db, owner, td, "BAI_MXH", "FACEBOOK", status="PUBLISHED")
+    publications.for_content(db, item, "DA_DANG", "Tuấn", "https://fb/1", level=1, ext_id="555_1")
+    _done_auto(db, t)
+    seen = []
+
+    def handler(req):
+        seen.append((req.method, req.url.path))
+        return httpx.Response(200, json={"success": True})
+    team.undo_auto(db, owner, t.id, http=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert seen and seen[0][0] == "DELETE" and seen[0][1].endswith("/555_1")
+    item2, t2 = _post(db, owner, td, "BAI_MOI", status="PUBLISHED")
+    _done_auto(db, t2, days_ago=8)
+    with pytest.raises(BusinessError) as e:
+        team.undo_auto(db, owner, t2.id)
+    assert "7 ngày" in e.value.message

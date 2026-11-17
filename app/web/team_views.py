@@ -26,7 +26,7 @@ def _page(request, session, user, khach: int | None, tuan: str = "", http_status
     if client is None:
         client = next((c for c in rows if c.team_on), rows[0] if rows else None)
     ctx = dict(clients=rows, client=client, ROLES=TEAM_ROLES, KINDS=TEAM_KINDS, STATUSES=TEAM_STATUSES, LATER=LATER,
-               QUOTA_LABELS=team.QUOTA_LABELS, today=today_vn(), late=team.late, link=team.link, **extra)
+               QUOTA_LABELS=team.QUOTA_LABELS, today=today_vn(), late=team.late, link=team.link, can_undo=team.can_undo, **extra)
     if client is not None:
         team.refresh(session, [client.id])
         weeks = team.weeks(session, client.id)
@@ -74,6 +74,9 @@ async def team_action(request: Request, client_id: int, action: str, user: User 
             team.set_hold(session, user, int(form.get("id", "0") or 0), action == "hoan")
             msg = ("Đã hoãn: việc này không tự đăng, chờ anh duyệt tay." if action == "hoan"
                    else "Đã bỏ hoãn: Zalo sẽ báo lại trước khi tự đăng.")
+        elif action == "go-bai":
+            t = team.undo_auto(session, user, int(form.get("id", "0") or 0))
+            msg = f"Đã gỡ \"{t.title}\". Bài về Nháp, chờ anh duyệt tay nếu muốn đăng lại."
         elif action == "xong-phieu":
             team.finish(session, user, int(form.get("id", "0") or 0))
             msg = "Đã ghi xong việc."

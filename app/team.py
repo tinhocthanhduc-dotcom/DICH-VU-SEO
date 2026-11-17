@@ -44,17 +44,19 @@ SHARE_DAYS = 30               # chia sẻ bài web cập nhật trong 30 ngày
 PRODUCT_REPEAT_DAYS = 60      # một sản phẩm không quảng bá lại trong 60 ngày
 REVIEW_DAYS = 14
 # Tự đăng có hẹn giờ (anh Tuấn chốt 14/11/2026): tắt mặc định; giờ chờ và điểm SEO tối thiểu chỉnh ở trang Đội AI.
-AUTO = {"tu_dang": 0, "tu_dang_moi": 0, "cho_sua": 24, "cho_moi": 48, "diem_moi": 70}
+AUTO = {"tu_dang": 0, "tu_dang_moi": 0, "tu_dang_mxh": 0, "cho_sua": 24, "cho_moi": 24, "diem_moi": 75}
 AUTO_LABELS = {"cho_sua": "Bài sửa, ảnh đại diện, link nội bộ: tự đăng sau (giờ)",
-               "cho_moi": "Bài web mới: tự đăng sau (giờ), chỉ khi đạt soát chéo",
-               "diem_moi": "Điểm SEO tối thiểu của bài mới"}
+               "cho_moi": "Bài web mới, bài Facebook: tự đăng sau (giờ); bài mới phải đạt soát chéo",
+               "diem_moi": "Điểm SEO tối thiểu của bài mới (tự đăng luôn cần từ 75)"}
 AUTO_RANGE = {"tu_dang": (0, 1), "cho_sua": (4, 240), "cho_moi": (12, 336), "diem_moi": (40, 100)}
-AUTO_KINDS = {"BAI_SUA": "cho_sua", "ANH_DD": "cho_sua", "LINK": "cho_sua", "BAI_MOI": "cho_moi"}
-KINDS_SHORT = {"BAI_SUA": "Bài sửa: ", "BAI_MOI": "Bài mới: ", "ANH_DD": "Ảnh đại diện: ", "LINK": ""}
+AUTO_KINDS = {"BAI_SUA": "cho_sua", "ANH_DD": "cho_sua", "LINK": "cho_sua", "BAI_MOI": "cho_moi", "BAI_MXH": "cho_moi"}
+KINDS_SHORT = {"BAI_SUA": "Bài sửa: ", "BAI_MOI": "Bài mới: ", "ANH_DD": "Ảnh đại diện: ", "LINK": "",
+               "BAI_MXH": "Facebook: "}
 NOTICE_HOURS = 16       # tin Zalo 8:00 / 16:00: báo trước việc sẽ đến hạn trước lần nhắn sau
 NOTICE_MIN_HOURS = 4    # Zalo báo (gửi thành công) rồi ít nhất 4 giờ mới được tự đăng (anh chốt 17/11/2026)
 # Trần tự đăng mỗi ngày (giờ VN) cho mỗi khách, theo loại việc. Quá trần thì việc đã báo nằm chờ sang ngày sau.
-DAILY_CAP = {"BAI_MOI": 1, "BAI_SUA": 3, "ANH_DD": 5, "LINK": 5}
+DAILY_CAP = {"BAI_MOI": 1, "BAI_SUA": 3, "ANH_DD": 5, "LINK": 5, "BAI_MXH": 1}
+UNDO_DAYS = 7           # việc Đội AI tự đăng: Chủ bấm Gỡ được trong chừng này ngày
 RESCAN_HOURS = 20
 FINAL = ("XONG", "BO")
 DESIGN_DAYS = 3                               # việc ảnh: hạn 3 ngày sau khi giao
@@ -642,7 +644,8 @@ def save_settings(session: Session, user: User, client_id: int, form: dict) -> C
             raise BusinessError("BAD_QUOTA", f"{QUOTA_LABELS[k]}: nhập số từ 0 đến {QUOTA_MAX[k]}.")
         q[k] = int(raw)
     a = {"tu_dang": 1 if str(form.get("tu_dang", "")) in ("1", "on") else 0,
-         "tu_dang_moi": 1 if str(form.get("tu_dang_moi", "")) in ("1", "on") else 0}
+         "tu_dang_moi": 1 if str(form.get("tu_dang_moi", "")) in ("1", "on") else 0,
+         "tu_dang_mxh": 1 if str(form.get("tu_dang_mxh", "")) in ("1", "on") else 0}
     for k, label in AUTO_LABELS.items():
         raw, (lo, hi) = str(form.get(k, AUTO[k])).strip(), AUTO_RANGE[k]
         if not raw.isdigit() or not lo <= int(raw) <= hi:
@@ -655,7 +658,7 @@ def save_settings(session: Session, user: User, client_id: int, form: dict) -> C
     c.weekly_posts = int(weekly)
     from . import autopublish_policy
     autopublish_policy.save(session, user, c, bool(a["tu_dang"]), a["cho_sua"], a["cho_moi"], a["diem_moi"],
-                            new_posts=bool(a["tu_dang_moi"]))
+                            new_posts=bool(a["tu_dang_moi"]), social=bool(a["tu_dang_mxh"]))
     audit.log(session, user.id, "team.settings", c.id, quota=q, weekly_posts=c.weekly_posts)
     session.commit()
     return c
@@ -698,18 +701,49 @@ def wait_hours(session: Session, t: TeamTask, client: Client) -> int | None:
     from .autopublish_policy import never_reason
     if never_reason(session, t.ref):  # giá / bảo hành / thông số: luôn chờ anh duyệt tay
         return None
-    if t.kind in ("BAI_MOI", "BAI_SUA"):
-        from .cross_check import passed
+    if t.kind in ("BAI_MOI", "BAI_SUA", "BAI_MXH"):
         item = session.get(ContentItem, int(t.ref.split(":")[1]))
         if item is None or item.status not in ("DRAFT", "TEAM_OK") or item.ai_status:
             return None
-        if t.kind == "BAI_MOI" and not auto(client).get("tu_dang_moi", 1):
-            return None  # chính sách: bài mới luôn chờ anh duyệt tay
-        if t.kind == "BAI_MOI" and not passed(item):
-            return None  # bài mới chỉ tự đăng khi máy kia soát đạt và đủ điểm SEO
         if (item.qc or {}).get("status") == "KHONG_DAT":
             return None
+        if block_reason(session, t, item, client):
+            return None
     return auto(client)[key]
+
+
+def block_reason(session: Session, t: TeamTask, item: ContentItem, client: Client) -> str:
+    """Rào chắn tự đăng theo loại việc (Đợt 2 tự đăng hoàn toàn). Trống = qua; có chữ = chờ anh duyệt tay."""
+    a = auto(client)
+    if t.kind == "BAI_MXH":
+        from . import facebook
+        if not a.get("tu_dang_mxh"):
+            return "chưa bật tự đăng Facebook"
+        if item.channel != "FACEBOOK":
+            return "chỉ bài Facebook tự lên Page"
+        if not facebook.ready(facebook.connection(session, client.id)):
+            return "chưa nối Facebook Page"
+        return ""
+    if t.kind != "BAI_MOI":
+        return ""
+    from . import markdown
+    from .autopublish_policy import MIN_SCORE
+    from .cross_check import passed
+    if not a.get("tu_dang_moi", 1):
+        return "chưa bật tự đăng bài mới"
+    qc = item.qc or {}
+    if not passed(item) or not isinstance(qc.get("score"), int) or qc["score"] < MIN_SCORE:
+        return f"chưa đạt soát chéo từ {MIN_SCORE} điểm"
+    if not (item.featured_ref or list(item.images) or markdown.image_refs(item.body or "")):
+        return "chưa có ảnh"
+    if item.dup_note:
+        return "có thể trùng bài khác"
+    if item.keyword_id is not None and session.scalar(select(ContentItem.id).where(
+            ContentItem.client_id == item.client_id, ContentItem.keyword_id == item.keyword_id,
+            ContentItem.id != item.id, ContentItem.channel == "WEB",
+            ContentItem.status.in_(("APPROVED", "ON_WEB_DRAFT", "PUBLISHED"))).limit(1)) is not None:
+        return "trùng từ khóa với bài đã đăng"
+    return ""
 
 
 def due_at(session: Session, t: TeamTask, client: Client) -> datetime | None:
@@ -722,8 +756,8 @@ def _publish(session: Session, owner: User, t: TeamTask, hours: int, version: in
     from .studio_auto import approve_publish
     kind, _, rid = t.ref.partition(":")
     if kind == "content":
-        # máy tự duyệt: bài Facebook không tự lên Page (anh chưa bật mức tự đăng Facebook), chỉ chuyển Đã duyệt
-        content.approve_and_publish(session, owner, int(rid), post_social=False)
+        # Bài Facebook chỉ lên Page khi phiếu là BAI_MXH (đã qua ô "Bài Facebook cũng tự lên Page"), giờ đăng 19:30.
+        content.approve_and_publish(session, owner, int(rid), post_social=t.kind == "BAI_MXH")
         item = session.get(ContentItem, int(rid))
         _event(item, ACTOR, "Tự đăng có hẹn giờ", f"Chờ duyệt {hours} giờ, Zalo đã báo trước, anh không hoãn.")
     elif kind == "media":
@@ -884,3 +918,61 @@ def brief(session: Session, client: Client, week: date) -> list[str]:
     lines.append("Tự đăng: " + (f"bật (bài sửa/ảnh/link sau {a['cho_sua']} giờ, {new})." if a["tu_dang"] and client.package == "NOI_BO"
                                 else "tắt, mọi việc chờ anh duyệt."))
     return lines
+
+
+# ---------- Gỡ việc Đội AI đã tự đăng (Đợt 2 tự đăng hoàn toàn) ----------
+
+def can_undo(t: TeamTask, now: datetime | None = None) -> bool:
+    now = now or datetime.now(timezone.utc)
+    d = t.data or {}
+    return (t.status == "XONG" and bool(d.get("auto")) and not d.get("go_luc") and t.ref.startswith("content:")
+            and t.kind in ("BAI_MOI", "BAI_SUA", "BAI_MXH") and t.done_at is not None
+            and now - t.done_at <= timedelta(days=UNDO_DAYS))
+
+
+def undo_auto(session: Session, user: User, task_id: int, http=None) -> TeamTask:
+    """Chủ gỡ việc Đội AI đã tự đăng: bài web mới về nháp trên web, bài sửa trả lại bản cũ, bài Facebook bị xóa khỏi
+    Page. Bài trong app về Nháp và phiếu đánh dấu Đã gỡ (không tự đăng lại)."""
+    from . import content, facebook
+    from .models import Publication
+    if not user.is_owner:
+        raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ gỡ bài Đội AI đã tự đăng.", status=403)
+    t = session.get(TeamTask, task_id)
+    if t is None:
+        raise BusinessError("NOT_FOUND", "Không thấy phiếu này.", status=404)
+    get_client(session, user, t.client_id)
+    if not can_undo(t):
+        raise BusinessError("CANT_UNDO", f"Chỉ gỡ được bài Đội AI tự đăng trong {UNDO_DAYS} ngày gần đây.")
+    item = session.get(ContentItem, int(t.ref.split(":")[1]))
+    if item is None:
+        raise BusinessError("NOT_FOUND", "Bài đã bị xóa.", status=404)
+    pubs = list(session.scalars(select(Publication).where(Publication.content_id == item.id,
+                                                          Publication.status.in_(("DA_DANG", "LEN_LICH")))))
+    if item.channel == "FACEBOOK":
+        conn = facebook.connection(session, item.client_id)
+        if not facebook.ready(conn):
+            raise BusinessError("NO_FACEBOOK", "Facebook Page đang mất kết nối. Nối lại rồi bấm Gỡ, hoặc xóa tay trên Page.")
+        g, token = facebook.Graph(http), facebook.decrypt(conn.page_token_enc)
+        for p in pubs:
+            if p.channel == "FACEBOOK" and p.ext_id:
+                g._do("DELETE", p.ext_id, params={"access_token": token})
+        how = "Đã xóa bài khỏi Facebook Page"
+    elif item.update_ref:
+        if item.status == "PUBLISHED" and (item.update_backup or {}).get("content") \
+                and not (item.update_backup or {}).get("restored_at"):
+            content.undo_update(session, user, item.id, http)
+        how = "Đã trả lại bài cũ trên web"
+    else:
+        if item.wp_post_id:
+            wp = content.wordpress_for(session, item.client_id, http)
+            wp._call("POST", f"wp/v2/posts/{int(item.wp_post_id)}", json={"status": "draft"})
+        how = "Đã đưa bài về nháp trên web"
+    for p in pubs:
+        p.status = "DA_GO"
+    item.status = "DRAFT"
+    _event(item, user.full_name, "Gỡ bài Đội AI đã tự đăng", how)
+    t.data = {**(t.data or {}), "go_luc": datetime.now(timezone.utc).isoformat(), "go_boi": user.full_name}
+    t.note = f"{how} ({user.full_name} bấm Gỡ). Bài về Nháp, chờ anh duyệt tay nếu muốn đăng lại."
+    audit.log(session, user.id, "team.undo_auto", t.client_id, task_id=t.id, content_id=item.id)
+    session.commit()
+    return t

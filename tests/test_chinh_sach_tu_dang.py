@@ -42,9 +42,9 @@ def _fix(db, owner, td, body=AI, hours_ago=30):
     db.commit()
     return item, t
 
-
 def test_moi_lan_doi_la_mot_phien_ban(db, owner, td):
-    assert team.auto(td) == {"tu_dang": 0, "tu_dang_moi": 0, "cho_sua": 24, "cho_moi": 48, "diem_moi": 70, "version": 0}  # mặc định tắt
+    assert team.auto(td) == {"tu_dang": 0, "tu_dang_moi": 0, "tu_dang_mxh": 0, "cho_sua": 24, "cho_moi": 24,
+                             "diem_moi": 75, "version": 0}  # mặc định tắt; Đợt 2: bài mới 24 giờ, 75 điểm
     ap.save(db, owner, td, True, 24, 48, 70)
     ap.save(db, owner, td, True, 24, 48, 70)  # không đổi gì: không thêm phiên bản
     ap.save(db, owner, td, True, 12, 48, 75)
