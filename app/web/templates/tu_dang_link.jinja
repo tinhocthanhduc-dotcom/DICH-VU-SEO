@@ -1,0 +1,12 @@
+{% extends "base.jinja" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<div class="card narrow">
+  <h1>{{ title }}</h1>
+  <p class="{{ 'ok' if done else '' }}">{{ text }}</p>
+  {% if action %}
+  <form method="post" action="{{ action }}"><button class="danger-btn">{{ button }}</button></form>
+  {% endif %}
+  <p><a href="/dieu-hanh">Mở trang Điều hành</a></p>
+</div>
+{% endblock %}

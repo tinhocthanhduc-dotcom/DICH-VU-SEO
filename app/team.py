@@ -52,7 +52,9 @@ AUTO_RANGE = {"tu_dang": (0, 1), "cho_sua": (4, 240), "cho_moi": (12, 336), "die
 AUTO_KINDS = {"BAI_SUA": "cho_sua", "ANH_DD": "cho_sua", "LINK": "cho_sua", "BAI_MOI": "cho_moi"}
 KINDS_SHORT = {"BAI_SUA": "Bài sửa: ", "BAI_MOI": "Bài mới: ", "ANH_DD": "Ảnh đại diện: ", "LINK": ""}
 NOTICE_HOURS = 16       # tin Zalo 8:00 / 16:00: báo trước việc sẽ đến hạn trước lần nhắn sau
-NOTICE_MIN_HOURS = 1    # báo rồi ít nhất 1 giờ mới được tự đăng
+NOTICE_MIN_HOURS = 4    # Zalo báo (gửi thành công) rồi ít nhất 4 giờ mới được tự đăng (anh chốt 17/11/2026)
+# Trần tự đăng mỗi ngày (giờ VN) cho mỗi khách, theo loại việc. Quá trần thì việc đã báo nằm chờ sang ngày sau.
+DAILY_CAP = {"BAI_MOI": 1, "BAI_SUA": 3, "ANH_DD": 5, "LINK": 5}
 RESCAN_HOURS = 20
 FINAL = ("XONG", "BO")
 DESIGN_DAYS = 3                               # việc ảnh: hạn 3 ngày sau khi giao
@@ -744,13 +746,36 @@ class AutoRun:
     published: list[TeamTask] = field(default_factory=list)
     upcoming: list[tuple[TeamTask, datetime]] = field(default_factory=list)
     failed: list[TeamTask] = field(default_factory=list)
+    capped: list[TeamTask] = field(default_factory=list)       # đến hạn nhưng hôm nay đã đủ trần: để ngày sau
+    newly_notified: list[int] = field(default_factory=list)    # phiếu lượt này mới ghi "đã báo" (chờ Zalo gửi được)
+    stopped: str = ""                                          # đang Dừng tự đăng: lý do
+
+
+def _done_today(session: Session, client_id: int, now: datetime) -> dict[str, int]:
+    """Số việc đã TỰ đăng hôm nay (ngày giờ VN) theo loại, để giữ trần mỗi ngày."""
+    from zoneinfo import ZoneInfo
+    vn = ZoneInfo("Asia/Ho_Chi_Minh")
+    start = now.astimezone(vn).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+    out: dict[str, int] = {}
+    for t in session.scalars(select(TeamTask).where(TeamTask.client_id == client_id, TeamTask.status == "XONG",
+                                                    TeamTask.done_at >= start)):
+        if (t.data or {}).get("auto"):
+            out[t.kind] = out.get(t.kind, 0) + 1
+    return out
 
 
 def autopublish(session: Session, owner: User, now: datetime | None = None) -> AutoRun:
     """Gọi mỗi lần n8n nhắn Zalo (8:00, 16:00): đăng việc đã đến hạn mà lần nhắn trước đã báo, rồi báo trước việc
-    sẽ đến hạn trước lần nhắn sau. Chỉ khách nội bộ, bật Đội AI và bật Tự đăng. Bấm Hoãn là không bao giờ tự đăng."""
+    sẽ đến hạn trước lần nhắn sau. Chỉ khách nội bộ, bật Đội AI và bật Tự đăng. Bấm Hoãn là không bao giờ tự đăng.
+
+    Rào chắn (Đợt 1 tự đăng hoàn toàn): công tắc Dừng chung; trần mỗi ngày DAILY_CAP; lỗi MAX_FAILS lần liên tiếp thì
+    tự Dừng. Mốc "đã báo" ghi ở đây là TẠM: người gọi (n8n_api.notify) xóa đi nếu Zalo không gửi được."""
+    from . import autopublish_switch as sw
     now = now or datetime.now(timezone.utc)
     out = AutoRun()
+    out.stopped = sw.stopped(session)
+    if out.stopped:
+        return out
     clients = [c for c in session.scalars(select(Client).where(Client.team_on, Client.status == "ACTIVE",
                                                               Client.package == "NOI_BO")) if auto(c)["tu_dang"]]
     if not clients:
@@ -758,9 +783,12 @@ def autopublish(session: Session, owner: User, now: datetime | None = None) -> A
     refresh(session, [c.id for c in clients])
     for c in clients:
         version = auto(c)["version"]
+        today = _done_today(session, c.id, now)
         for t in session.scalars(select(TeamTask).where(TeamTask.client_id == c.id, TeamTask.status == "CHO_DUYET",
                                                         TeamTask.kind.in_(list(AUTO_KINDS)), TeamTask.hold.is_(False))
                                  .order_by(TeamTask.id)).all():
+            if out.stopped:
+                break
             due = due_at(session, t, c)
             if due is None:
                 continue
@@ -768,22 +796,43 @@ def autopublish(session: Session, owner: User, now: datetime | None = None) -> A
                 # Chính sách đổi sau khi đã báo trước: báo lại theo phiên bản mới rồi mới được tự đăng.
                 t.notified_at = None
             if due <= now and t.notified_at and t.notified_at <= now - timedelta(hours=NOTICE_MIN_HOURS):
+                if today.get(t.kind, 0) >= DAILY_CAP.get(t.kind, 1):
+                    out.capped.append(t)
+                    continue
                 try:
                     _publish(session, owner, t, wait_hours(session, t, c), version)
                     out.published.append(t)
+                    today[t.kind] = today.get(t.kind, 0) + 1
+                    sw.record_ok(session)
+                    session.commit()
                 except BusinessError as e:
                     session.rollback()
                     t = session.get(TeamTask, t.id)
                     t.status, t.note = "LOI", f"Tự đăng không được: {e.message}"
                     session.commit()
                     out.failed.append(t)
+                    if sw.record_fail(session, e.message):
+                        out.stopped = sw.stopped(session)
             elif due <= now + timedelta(hours=NOTICE_HOURS):
                 if t.notified_at is None:
                     t.notified_at = now
                     t.data = {**(t.data or {}), "policy_version": version}
+                    out.newly_notified.append(t.id)
+                    session.commit()  # lỗi đăng việc sau (rollback) không xóa mất mốc báo của việc này
                 out.upcoming.append((t, max(due, t.notified_at + timedelta(hours=NOTICE_MIN_HOURS))))
+        if out.stopped:
+            break
     session.commit()
     return out
+
+
+def unnotify(session: Session, task_ids: list[int]) -> None:
+    """Zalo không gửi được: xóa mốc "đã báo" của lượt vừa rồi, để không tự đăng việc anh chưa được báo."""
+    if not task_ids:
+        return
+    for t in session.scalars(select(TeamTask).where(TeamTask.id.in_(task_ids))):
+        t.notified_at = None
+    session.commit()
 
 
 def set_hold(session: Session, user: User, task_id: int, hold: bool) -> TeamTask:

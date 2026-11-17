@@ -11,8 +11,9 @@ from app.clients import ClientInput, assign_member, create_client
 from app.main import app
 
 # Đường không thuộc phạm vi test này: cổng máy AI (/ai, khóa máy riêng), link khách duyệt/xem báo cáo (mã bí mật
-# riêng từng bài, test ở dưới), font dùng chung, đổi trạng thái tài khoản (chỉ Chủ).
-SKIP = re.compile(r"^/(ai/|duyet/|duyet-anh/|xem-bao-cao/|font/|tai-khoan/|r/)")
+# riêng từng bài, test ở dưới), font dùng chung, đổi trạng thái tài khoản (chỉ Chủ), link Hoãn tự đăng trong tin Zalo
+# (ký bằng SECRET_KEY, chỉ hoãn được, test ở test_tu_dang_hoan_toan.py).
+SKIP = re.compile(r"^/(ai/|duyet/|duyet-anh/|xem-bao-cao/|font/|tai-khoan/|r/|hoan/)")
 
 
 def _dummy(col):

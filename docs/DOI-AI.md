@@ -79,3 +79,18 @@ lên Facebook/Zalo/Google và bấm Đã đăng. **Không bao giờ tự đăng*
 **Trả lời đánh giá Google**: mỗi đánh giá anh dán vào app (14 ngày gần nhất, chưa đăng trả lời) có một phiếu để theo
 dõi: máy đang soạn → chờ anh duyệt → xong khi anh bấm Đã đăng. Đánh giá 1–3 sao ghi rõ để trả lời sớm. Không tính
 vào hạn mức.
+
+## Tự đăng hoàn toàn: rào chắn Đợt 1 (17/11/2026)
+
+Anh Tuấn chốt: bài web mới, bài sửa, ảnh đại diện, link nội bộ tự đăng không cần bấm duyệt, chỉ Zalo báo trước kèm
+link Hoãn. Giá / bảo hành / thông số và tin gửi khách hàng loạt vẫn duyệt tay.
+
+- **Chỉ tính "đã báo" khi app tự nhắn Zalo được cho Chủ.** Chưa cài token bot hoặc mã chat của Chủ (Tài khoản → Zalo
+  nhắc việc) thì không báo, không đăng gì; tin nhắc việc ghi "Tự đăng đang chờ". Zalo gửi lỗi thì xóa mốc đã báo.
+  Migration 0058 xóa mốc đã báo cũ, mọi việc được báo lại.
+- **Báo trước ít nhất 4 giờ** (`team.NOTICE_MIN_HOURS`): báo lúc 8:00 thì sớm nhất đăng ở lượt 16:00.
+- **Trần mỗi ngày mỗi khách** (`team.DAILY_CAP`): 1 bài mới, 3 bài sửa, 5 ảnh đại diện, 5 phiếu link. Quá trần để ngày sau.
+- **Tự dừng** khi tự đăng lỗi 2 lần liên tiếp (`app/autopublish_switch.py`, bảng `app_flags`).
+- **Dừng khẩn**: nút Dừng tự đăng / Bật lại ở /dieu-hanh (Chủ); link "Dừng hết tự đăng" trong tin Zalo.
+- **Link Hoãn từng việc** trong tin Zalo: `/hoan/{id}?k=…` ký bằng SECRET_KEY, không cần đăng nhập, mở ra hỏi lại một
+  lần rồi mới hoãn (để Zalo xem trước link không tự bấm). Link chỉ hoãn / dừng được, không bao giờ đăng.

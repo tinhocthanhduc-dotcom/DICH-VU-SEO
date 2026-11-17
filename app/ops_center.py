@@ -66,6 +66,8 @@ class Ops:
     cost: dict = field(default_factory=dict)
     recs: list = field(default_factory=list)       # đề xuất tuần còn mới của Trợ lý phân tích
     reviews: list = field(default_factory=list)    # chiến dịch đã kết thúc chờ Chủ chốt đánh giá
+    auto_stopped: str = ""                         # tự đăng đang Dừng: lý do (trống = đang chạy)
+    auto_on: bool = False                          # có khách nội bộ đang bật tự đăng
 
 
 def _preview(text: str, n: int = 220) -> str:
@@ -210,6 +212,9 @@ def build(session: Session, user: User, now: datetime | None = None) -> Ops:
     now = now or datetime.now(timezone.utc)
     clients = list(session.scalars(_visible(user).where(Client.status != "ENDED").order_by(Client.code)))
     out = Ops()
+    from . import autopublish_switch, team
+    out.auto_stopped = autopublish_switch.stopped(session)
+    out.auto_on = any(c.package == "NOI_BO" and c.team_on and team.auto(c)["tu_dang"] for c in clients)
     if not clients:
         return out
     out.campaigns = campaign_cards(session, clients, today_vn())

@@ -73,19 +73,38 @@ def _image_lines(base: str, session: Session, owner: User) -> list[str]:
 
 
 def _auto_lines(base: str, ar) -> list[str]:
+    from . import autopublish_switch as sw
     out = []
+    if ar.stopped:
+        out.append(f"Tự đăng đang DỪNG: {ar.stopped} Bật lại ở {base}/dieu-hanh")
     if ar.published:
         out.append(f"Đội AI đã tự đăng ({len(ar.published)}):")
         out += [f"- {t.client.code} · {t.title}{_link(base, t)}" for t in ar.published[:MAX_LINES]]
     if ar.upcoming:
         out.append(f"Đội AI sẽ tự đăng nếu anh không bấm Hoãn ({len(ar.upcoming)}):")
-        out += [f"- {t.client.code} · {team.KINDS_SHORT.get(t.kind, '')}{t.title}, sau {at.astimezone(VN):%H:%M %d/%m}: "
-                f"{base}/doi-ai?khach={t.client_id}#phieu-{t.id}" for t, at in ar.upcoming[:MAX_LINES]]
+        for t, at in ar.upcoming[:MAX_LINES]:
+            out.append(f"- {t.client.code} · {team.KINDS_SHORT.get(t.kind, '')}{t.title}, sau {at.astimezone(VN):%H:%M %d/%m}: "
+                       f"{base}/doi-ai?khach={t.client_id}#phieu-{t.id}")
+            out.append(f"  Hoãn việc này: {sw.hold_link(base, t.id)}")
         if len(ar.upcoming) > MAX_LINES:
-            out.append(f"- và {len(ar.upcoming) - MAX_LINES} việc khác: {base}/doi-ai")
+            out.append(f"- và {len(ar.upcoming) - MAX_LINES} việc khác (hoãn ở): {base}/dieu-hanh")
+    if ar.capped:
+        out.append(f"{len(ar.capped)} việc đến hạn nhưng hôm nay đã đủ số bài tự đăng, để sang ngày sau.")
     if ar.failed:
         out.append(f"Đội AI tự đăng không được ({len(ar.failed)}), anh xem: {base}/doi-ai")
+    if (ar.upcoming or ar.published) and not ar.stopped:
+        out.append(f"Dừng hết tự đăng: {sw.stop_link(base)}")
     return out
+
+
+def _auto_waiting_lines(session: Session, base: str) -> list[str]:
+    """Có khách bật tự đăng mà app chưa tự nhắn Zalo được cho Chủ: không báo, không đăng gì, chỉ nhắc cài."""
+    on = [c for c in session.scalars(select(Client).where(Client.team_on, Client.status == "ACTIVE",
+                                                         Client.package == "NOI_BO")) if team.auto(c)["tu_dang"]]
+    if not on:
+        return []
+    return [f"Tự đăng đang chờ: app chưa tự nhắn Zalo được cho anh (thiếu token bot hoặc mã chat của anh), nên chưa "
+            f"báo trước và chưa đăng gì. Cài ở {base}/tai-khoan"]
 
 
 def _link(base: str, t) -> str:
@@ -120,15 +139,19 @@ def approver_messages(session: Session, base: str, now: datetime | None = None) 
     return out
 
 
-def summary(session: Session, base: str, now: datetime | None = None, handed: dict[int, str] | None = None) -> dict:
+def summary(session: Session, base: str, now: datetime | None = None, handed: dict[int, str] | None = None,
+            allow_auto: bool = True) -> dict:
     """Việc chờ người làm của mọi khách (nhìn như tài khoản Chủ), kèm tin Zalo soạn sẵn. Không có việc thì tin rỗng.
-    `handed` = {id bài: tên Người duyệt đã được nhắn}: các bài này không liệt kê lại cho Chủ, chỉ ghi một dòng tổng."""
+    `handed` = {id bài: tên Người duyệt đã được nhắn}: các bài này không liệt kê lại cho Chủ, chỉ ghi một dòng tổng.
+    `allow_auto` = False khi app chưa tự nhắn Zalo được: không chạy tự đăng (không báo, không đăng).
+    Khóa "_moi_bao" = phiếu lượt này mới ghi "đã báo"; người gọi xóa mốc đó nếu Zalo không gửi được."""
     now = now or datetime.now(timezone.utc)
     handed = handed or {}
     owner = _owner(session)
     if owner is None:
         return {"so_viec": 0, "co_tin": False, "tin": ""}
-    ar = team.autopublish(session, owner, now)  # đăng việc đã báo trước và đến hạn, báo trước việc sắp đến hạn
+    # đăng việc đã báo trước và đến hạn, báo trước việc sắp đến hạn
+    ar = team.autopublish(session, owner, now) if allow_auto else None
     t = dashboard.build(session, owner, base, today=today_vn(), now=now)
     given = [i for i in t.to_review if i.id in handed]
     blocks = [
@@ -139,7 +162,7 @@ def summary(session: Session, base: str, now: datetime | None = None, handed: di
         _lines(base, "Máy viết bị lỗi", t.ai_failed, now),
         _lines(base, "Quá ngày đăng mà chưa duyệt xong", t.overdue, now),
         _image_lines(base, session, owner),
-        _auto_lines(base, ar),
+        _auto_lines(base, ar) if ar is not None else _auto_waiting_lines(session, base),
     ]
     extra = []
     if given:
@@ -168,10 +191,10 @@ def summary(session: Session, base: str, now: datetime | None = None, handed: di
     blocks = [b for b in blocks if b]
     if not blocks:
         return {"so_viec": 0, "co_tin": False, "tin": ""}
-    total = t.total + len(images_waiting(session, owner)) + len(ar.upcoming)
+    total = t.total + len(images_waiting(session, owner)) + (len(ar.upcoming) if ar else 0)
     head = f"Dịch vụ SEO: {total} việc đang chờ"
     text = "\n\n".join([head] + ["\n".join(b) for b in blocks] + [f"Mở app: {base}/"])
-    return {"so_viec": total, "co_tin": True, "tin": text[:1900]}
+    return {"so_viec": total, "co_tin": True, "tin": text[:1900], "_moi_bao": ar.newly_notified if ar else []}
 
 
 @router.get("/viec-cho", dependencies=[Depends(n8n_key)])
@@ -189,7 +212,14 @@ def notify(session: Session, base: str, now: datetime | None = None, http=None) 
         for m in approver_messages(session, base, now):
             if zalo.send(session, m["chat_id"], m["tin"], http):
                 handed.update({i: m["ten"] for i in m["bai"]})
-    return zalo.deliver(session, summary(session, base, now, handed), http)
+    # Tự đăng chỉ chạy khi app tự nhắn Zalo được cho Chủ: phải biết chắc tin báo trước đã tới anh.
+    zalo_ok = zalo.enabled(session) and bool(zalo.owner_chat(session))
+    res = summary(session, base, now, handed, allow_auto=zalo_ok)
+    fresh = res.pop("_moi_bao", [])
+    out = zalo.deliver(session, res, http)
+    if fresh and not out.get("app_da_nhan"):
+        team.unnotify(session, fresh)  # Zalo không gửi được: coi như chưa báo, chưa được tự đăng
+    return out
 
 
 def plan(session: Session, base: str) -> dict:
