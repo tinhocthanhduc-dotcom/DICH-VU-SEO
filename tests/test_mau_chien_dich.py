@@ -81,7 +81,7 @@ def test_mau_hop_muc_can_san_pham(db, owner, td):
 def test_man_hinh_tao_tu_mau(db, owner, td, browser):
     browser.login("tuan")
     page = f"/khach-hang/{td.id}/chien-dich"
-    assert "Tạo nhanh từ mẫu" in browser.get(page).text and "Nạp mực định kỳ cho văn phòng" in browser.get(page).text
+    assert "2. Từ mẫu" in browser.get(page).text and "1. Từ đề xuất" in browser.get(page).text and "Nạp mực định kỳ cho văn phòng" in browser.get(page).text
     r = browser.submit(f"{page}/tu-mau", {"mau": "NAP_MUC_DINH_KY", "khu_vuc": "Bình Tân"}, page=page)
     assert r.status_code == 303
     html = browser.get(r.headers["location"]).text

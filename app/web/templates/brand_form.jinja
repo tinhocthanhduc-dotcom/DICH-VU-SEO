@@ -1,7 +1,7 @@
 {% extends "base.jinja" %}
 {% block title %}Thương hiệu · {{ client.name }}{% endblock %}
 {% block content %}
-<p class="crumb"><a href="/khach-hang">Khách hàng</a> › <a href="/khach-hang/{{ client.id }}">{{ client.code }}</a> › Hồ sơ thương hiệu</p>
+{% set tab = 'brand' %}{% include "_client_tabs.jinja" %}
 <h1>Hồ sơ thương hiệu: {{ client.name }}</h1>
 <p class="muted">Mọi công cụ viết bài, làm ảnh, làm video sẽ đọc hồ sơ này. Viết ngắn, rõ, đúng như khách muốn.</p>
 {% if error %}<p class="error" data-field="{{ error_field or '' }}">{{ error }}</p>{% endif %}

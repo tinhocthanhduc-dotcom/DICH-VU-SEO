@@ -10,6 +10,7 @@
 <p>{{ c.start_date.strftime('%d/%m/%Y') }} – {{ c.end_date.strftime('%d/%m/%Y') }} · {{ CAMPAIGN_GOALS[c.goal] }}
   {% if c.ref_code %}· mã giới thiệu <b>{{ c.ref_code }}</b>{% endif %}
   {% if c.kpi %}· chỉ tiêu {% if c.kpi.khach_hoi %}{{ c.kpi.khach_hoi }} khách hỏi{% endif %}{% if c.kpi.don %}, {{ c.kpi.don }} đơn{% endif %}{% endif %}</p>
+<ol class="steps" aria-label="Các bước chiến dịch">{% for st in steps %}<li class="{{ 'done' if st.done }}{{ ' now' if st.now }}"><a href="{{ st.url }}">{{ st.label }}{% if st.hint %}<span class="muted">{{ st.hint }}</span>{% endif %}</a></li>{% endfor %}</ol>
 <p>Sản phẩm: {% for p in chosen %}<a href="/san-pham/{{ p.id }}">{{ p.ext_code }}</a>{{ ', ' if not loop.last }}{% else %}<span class="muted">chưa chọn</span>{% endfor %}</p>
 
 {% if auto %}
@@ -31,13 +32,14 @@
 </div>
 {% endif %}
 
+<span id="chay"></span>
 {% if user.is_owner and c.status == 'DANG_CHAY' %}
 <div class="actions wrap">
   <form method="post" action="/chien-dich/{{ c.id }}/{{ 'tiep-tuc' if c.paused else 'tam-dung' }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">{{ 'Chạy tiếp' if c.paused else 'Tạm dừng' }}</button></form>
   <form method="post" action="/chien-dich/{{ c.id }}/ket-thuc"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">Kết thúc chiến dịch</button></form>
 </div>{% endif %}
 
-<div class="card">
+<div class="card" id="ke-hoach">
   <h2>Kế hoạch {% if plan %}· phiên bản {{ plan.version }} <span class="tag {{ 'tag-active' if plan.status == 'DA_DUYET' else 'tag-paused' }}">{{ PLAN_STATUSES[plan.status] }}</span>{% endif %}</h2>
   {% if plan %}<p class="muted">Bản này do {{ plan.made_by }} soạn.</p>{% endif %}
   {% set ai = c.ai or {} %}
@@ -144,7 +146,7 @@
 </div>
 {% endif %}
 
-<div class="card">
+<div class="card" id="ket-qua">
   <h2>Kết quả theo cửa sổ</h2>
   <div class="table-wrap"><table>
     <thead><tr><th>Cửa sổ</th><th>Khách hỏi</th><th>Báo giá</th><th>Đơn A</th><th>Doanh thu A</th><th>Đơn B</th><th>Doanh thu B</th><th>Hủy / hoàn</th><th>Dữ liệu</th></tr></thead>
@@ -198,7 +200,7 @@
 </div>
 {% endif %}
 
-<div class="card">
+<div class="card" id="link-theo-doi">
   <h2>Link theo dõi (cho kênh ngoài)</h2>
   <p class="muted">Chỉ dùng cho link đăng ở Facebook, Zalo, Google Maps, sàn, email, tin nhắn dẫn về web {{ site or '(chưa có web)' }}.
     Link giữa các trang trên web không gắn UTM. Link ngắn đếm lượt bấm và vẫn chạy sau khi chiến dịch kết thúc.</p>

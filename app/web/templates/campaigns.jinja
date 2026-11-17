@@ -6,20 +6,15 @@
 {% if message %}<p class="ok">{{ message }}</p>{% endif %}
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 <p class="muted">Mỗi chiến dịch có <b>mã chiến dịch</b> (nhân viên ghi vào báo giá/đơn) và <b>mã giới thiệu</b> ngắn (khách đọc khi gọi/nhắn). Kế hoạch do Chủ duyệt; tạm dừng không hủy việc nào.</p>
-<div class="card table-wrap"><table>
-  <thead><tr><th>Mã · Tên</th><th>Thời gian</th><th>Mục tiêu</th><th>Trạng thái</th></tr></thead>
-  <tbody>
-  {% for c in rows %}
-  <tr><td><a href="/chien-dich/{{ c.id }}"><b>{{ c.code }}</b></a><br>{{ c.name }}{% if c.ref_code %} · mã giới thiệu <b>{{ c.ref_code }}</b>{% endif %}</td>
-    <td>{{ c.start_date.strftime('%d/%m/%Y') }} – {{ c.end_date.strftime('%d/%m/%Y') }}</td>
-    <td>{{ CAMPAIGN_GOALS[c.goal] }}</td>
-    <td><span class="tag {{ 'tag-active' if c.status == 'DANG_CHAY' and not c.paused else 'tag-paused' }}">{{ 'Tạm dừng' if c.paused else CAMPAIGN_STATUSES[c.status] }}</span></td></tr>
-  {% else %}<tr><td colspan="4" class="muted">Chưa có chiến dịch.</td></tr>{% endfor %}
-  </tbody>
-</table></div>
-<form method="post" action="/khach-hang/{{ client.id }}/chien-dich/tu-mau" class="card grid" id="tu-mau">
-  <h2 class="wide">Tạo nhanh từ mẫu</h2>
-  <p class="wide muted">Chiến dịch 4 tuần, có sẵn mục tiêu, kênh, kế hoạch nháp và landing nháp. Chủ sửa rồi duyệt như thường.</p>
+{# Một lối vào tạo chiến dịch (rà soát màn hình Đợt 3): hỏi "Từ đề xuất / Từ mẫu / Tự làm" thay vì 3 chỗ rời. #}
+<details class="card fold" id="tao" {{ 'open' if form or error or cach }}>
+  <summary><h2>+ Tạo chiến dịch</h2><span class="fold-hint">Từ đề xuất, từ mẫu hoặc tự làm</span></summary>
+  <div class="create-ways">
+    <a class="way" href="/khach-hang/{{ client.id }}/co-hoi-ban"><b>1. Từ đề xuất</b>
+      <span class="muted">Máy đọc số liệu bán hàng, đề xuất nên đẩy gì. Chọn một đề xuất bấm Tạo, có sẵn kế hoạch, landing, bài và ảnh nháp.</span></a>
+    <details class="way" id="tu-mau" {{ 'open' if cach == 'mau' }}>
+      <summary><b>2. Từ mẫu</b> <span class="muted">Chiến dịch 4 tuần có sẵn mục tiêu, kênh, kế hoạch nháp và landing nháp. Chủ sửa rồi duyệt như thường.</span></summary>
+      <form method="post" action="/khach-hang/{{ client.id }}/chien-dich/tu-mau" class="grid">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <fieldset class="wide"><legend>Mẫu</legend>
     {% for k, t in TEMPLATES.items() %}<label class="inline"><input type="radio" name="mau" value="{{ k }}" {% if loop.first %}checked{% endif %}> <b>{{ t.ten }}</b> <span class="muted">· {{ t.tom_tat }}</span></label><br>{% endfor %}
@@ -32,10 +27,26 @@
   </fieldset>
   <div class="wide actions"><button>Tạo từ mẫu</button></div>
 </form>
-<form method="post" action="/khach-hang/{{ client.id }}/chien-dich/them" class="card grid">
-  <h2 class="wide">Tạo chiến dịch</h2>
+    </details>
+    <details class="way" id="tu-lam" {{ 'open' if form or cach == 'tu-lam' }}>
+      <summary><b>3. Tự làm</b> <span class="muted">Điền từ đầu: tên, thời gian, mục tiêu, kênh, sản phẩm.</span></summary>
+      <form method="post" action="/khach-hang/{{ client.id }}/chien-dich/them" class="grid">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   {% set f = form or {} %}{% set picked = [] %}{% include "_campaign_fields.jinja" %}
   <div class="wide actions"><button>Tạo chiến dịch</button></div>
 </form>
+    </details>
+  </div>
+</details>
+<div class="card table-wrap"><table>
+  <thead><tr><th>Mã · Tên</th><th>Thời gian</th><th>Mục tiêu</th><th>Trạng thái</th></tr></thead>
+  <tbody>
+  {% for c in rows %}
+  <tr><td><a href="/chien-dich/{{ c.id }}"><b>{{ c.code }}</b></a><br>{{ c.name }}{% if c.ref_code %} · mã giới thiệu <b>{{ c.ref_code }}</b>{% endif %}</td>
+    <td>{{ c.start_date.strftime('%d/%m/%Y') }} – {{ c.end_date.strftime('%d/%m/%Y') }}</td>
+    <td>{{ CAMPAIGN_GOALS[c.goal] }}</td>
+    <td><span class="tag {{ 'tag-active' if c.status == 'DANG_CHAY' and not c.paused else 'tag-paused' }}">{{ 'Tạm dừng' if c.paused else CAMPAIGN_STATUSES[c.status] }}</span></td></tr>
+  {% else %}<tr><td colspan="4" class="muted">Chưa có chiến dịch.</td></tr>{% endfor %}
+  </tbody>
+</table></div>
 {% endblock %}

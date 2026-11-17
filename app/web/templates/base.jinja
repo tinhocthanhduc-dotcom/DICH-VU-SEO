@@ -18,22 +18,19 @@
   {%- set m = match or url -%}
   <a href="{{ url }}" class="{{ 'on' if (path == url) or (m != '/' and path.startswith(m)) }}"{% if path == url %} aria-current="page"{% endif %}>{{ label }}</a>
 {%- endmacro %}
+{% set cur = nav_section(request.url.path, request.url.query) if request else '' %}
 <header class="top">
   <a class="brand" href="/dieu-hanh"><img src="/static/logo.png" alt="" width="28" height="32"><span>{{ app_name }}</span></a>
   <input type="checkbox" id="nav-open" class="nav-toggle" aria-hidden="true">
   <label for="nav-open" class="nav-burger" aria-label="Mở menu"><span></span></label>
   <nav class="main-nav">
-    {{ nav_link("/dieu-hanh", "Điều hành") }}
-    {{ nav_link("/khach-hang", "Khách hàng") }}
-    {{ nav_link("/doi-ai", "Đội AI") }}
-    {{ nav_link("/tu-dong", "Tự động") }}
-    {{ nav_link("/xuong-anh", "Xưởng ảnh") }}
-    {{ nav_link("/thu-vien", "Thư viện") }}
-    {{ nav_link("/huong-dan", "Hướng dẫn") }}
+    {% for key, url, label in NAV_MENU %}<a href="{{ url }}" class="{{ 'on' if cur == key }}"{% if cur == key %} aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
     <details class="user-menu">
       <summary><span class="avatar" aria-hidden="true">{{ (user.full_name or user.username)[:1] | upper }}</span><span class="who">{{ user.full_name }}</span></summary>
       <div class="user-menu-box">
         {{ nav_link("/tai-khoan", "Tài khoản") }}
+        {{ nav_link("/huong-dan", "Hướng dẫn") }}
         {% if user.is_owner %}
         {{ nav_link("/chi-phi-ai", "Chi phí AI") }}
         {{ nav_link("/khoa-ai", "Khóa AI") }}

@@ -1,7 +1,7 @@
 {% extends "base.jinja" %}
 {% block title %}{{ client.name if client else "Thêm khách" }}{% endblock %}
 {% block content %}
-{% if client %}<p class="crumb"><a href="/khach-hang">Khách hàng</a> › <a href="/khach-hang/{{ client.id }}">{{ client.code }} {{ client.name }}</a> › Sửa thông tin</p>{% endif %}
+{% if client %}{% set tab = 'edit' %}{% include "_client_tabs.jinja" %}{% endif %}
 <h1>{{ "Sửa thông tin " ~ client.code if client else "Thêm khách hàng" }}</h1>
 {% if error %}<p class="error" data-field="{{ error_field or '' }}">{{ error }}</p>{% endif %}
 <form method="post" class="card grid">

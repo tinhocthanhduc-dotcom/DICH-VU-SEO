@@ -26,7 +26,7 @@ def _list(request, session, user, client_id, **extra):
     from .. import campaign_templates as tpl
     return render(request, "campaigns.jinja", user, client=client, rows=svc.list_campaigns(session, user, client.id),
                   products=product_svc.list_products(session, user, client.id), TEMPLATES=tpl.TEMPLATES,
-                  next_monday=tpl.next_monday().isoformat(), **CTX, **extra)
+                  next_monday=tpl.next_monday().isoformat(), cach=extra.pop("cach", request.query_params.get("cach", "")), **CTX, **extra)
 
 
 def _detail(request, session, user, campaign_id, **extra):
@@ -35,18 +35,44 @@ def _detail(request, session, user, campaign_id, **extra):
     campaign_review.refresh(session, c)
     plan = svc.latest_plan(session, c)
     base = str(request.base_url).rstrip("/")
+    links, auto = svc.links(session, c), _auto_ctx(session, c)
     return render(request, "campaign.jinja", user, client=c.client, c=c, plan=plan, plans=svc.plans(session, c),
                   schedule=svc.schedule_text(plan), problems=svc.plan_problems(session, c, plan),
                   chosen=svc.products_of(session, c), products=product_svc.list_products(session, user, c.client_id),
-                  links=svc.links(session, c), full_url=svc.full_url, short_base=f"{base}/r/",
+                  links=links, full_url=svc.full_url, short_base=f"{base}/r/",
                   site=svc.web_host(session, c.client), report=order_svc.report(session, c),
                   DATA_STATES=order_svc.DATA_STATES,
                   channel_only=order_svc.channel_only(session, c.client_id, c.start_date, c.end_date),
                   lp=landing_svc.landing(c), lp_form=landing_svc.form_text(c), lp_problems=landing_svc.problems(session, c),
                   lp_edit=landing_svc.edit_url(c, _wp_url(session, c.client_id)), LP_STATUSES=landing_svc.STATUSES,
                   REVIEW_CHOICES=campaign_review.CHOICES, REVIEW_STATES=campaign_review.STATES,
-                  WAIT_DAYS=order_svc.WAIT_DAYS, auto=_auto_ctx(session, c), **_profit_ctx(session, user, c), **CTX,
+                  WAIT_DAYS=order_svc.WAIT_DAYS, auto=auto, steps=steps(c, plan, landing_svc.landing(c), links, auto), **_profit_ctx(session, user, c), **CTX,
                   **extra)
+
+
+def steps(c, plan, lp: dict, links: list, auto: dict | None) -> list[dict]:
+    """Thanh bước trang chiến dịch (rà soát màn hình Đợt 3): Kế hoạch → Landing → Bài và ảnh → Chạy → Kết quả.
+    Bước đầu tiên chưa xong là bước "đang ở"."""
+    started = c.status in ("DANG_CHAY", "KET_THUC", "DA_DANH_GIA")
+    plan_ok = started or bool(plan and plan.status == "DA_DUYET")
+    lp_status = lp.get("status") or ""
+    post = (auto or {}).get("item")
+    out = [
+        dict(label="Kế hoạch", url="#ke-hoach", done=plan_ok,
+             hint="Đã duyệt" if plan_ok else ("Chờ duyệt" if plan else "Chưa có")),
+        dict(label="Landing", url="#landing", done=lp_status == "DA_DANG",
+             hint=landing_svc.STATUSES.get(lp_status, lp_status)),
+        dict(label="Bài và ảnh", url="#nhap-tu-dong" if auto else "#link-theo-doi", done=bool(links or post),
+             hint=f"{len(links)} link theo dõi" if links else ("Có bài Facebook" if post else "Chưa có")),
+        dict(label="Chạy", url="#chay", done=started, hint=CAMPAIGN_STATUSES.get(c.status, c.status)),
+        dict(label="Kết quả", url="#ket-qua", done=c.status == "DA_DANH_GIA",
+             hint="Đã chấm" if c.status == "DA_DANH_GIA" else ("Đang đo" if started else "")),
+    ]
+    for s in out:
+        if not s["done"]:
+            s["now"] = True
+            break
+    return out
 
 
 def _auto_ctx(session, c):
@@ -106,7 +132,7 @@ async def campaign_from_template(request: Request, client_id: int, user: User = 
         if e.status != 400:
             raise
         session.rollback()
-        return _list(request, session, user, client_id, error=e.message, http_status=400)
+        return _list(request, session, user, client_id, error=e.message, cach="mau", http_status=400)
     return RedirectResponse(f"/chien-dich/{c.id}?ok=" + quote(f"Đã tạo {c.code} từ mẫu: kế hoạch nháp và landing nháp có sẵn, "
                                                                "sửa rồi duyệt."), status_code=303)
 
