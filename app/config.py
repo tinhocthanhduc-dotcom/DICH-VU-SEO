@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     # anh tự dán vào deploy/.env (ERP_API_KEY). Trống thì tắt đồng bộ. Chỉ gọi được từ trong Z2 (mạng deploy_default).
     erp_api_url: str = "http://api:8000"
     erp_api_key: str = ""
+    # Khóa thứ hai "Growth OS · Lãi đóng góp (có giá vốn)" (phạm vi marketing_cost), chỉ để gọi POST /contribution.
+    # Trống thì không tính lãi; phần còn lại vẫn chạy.
+    erp_cost_api_key: str = ""
     erp_client_code: str = "KH001"   # khách nhận dữ liệu ERP (Thành Đức)
     erp_web_url: str = "https://quanlythanhduc.com"  # địa chỉ app quản lý mở trên trình duyệt (link Nhắc mực)
 

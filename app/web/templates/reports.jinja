@@ -71,6 +71,19 @@ Anh/chị xem giúp em, có gì cần trao đổi anh/chị nhắn lại nhé. C
   {% endif %}
 </details>
 
+{% if profit_rank %}
+<div class="card">
+  <h2>Chiến dịch theo lãi đóng góp <span class="muted">(30 ngày, chỉ tài khoản Chủ thấy)</span></h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Chiến dịch</th><th>Đơn</th><th>Doanh thu thuần</th><th>Chi phí</th><th>Lãi đóng góp</th></tr></thead>
+    <tbody>{% for r in profit_rank %}
+      <tr><td><a href="/chien-dich/{{ r.campaign.id }}">{{ r.ma }}</a><br><span class="muted">{{ r.ten }}</span></td>
+        <td>{{ r.so_don }}</td><td>{{ r.doanh_thu_thuan|money }}</td><td>{{ (r.chi_phi_chien_dich + r.chi_phi_ai)|money }}</td>
+        <td><b>{{ r.lai_dong_gop|money }}</b>{% if r.uoc_tinh %}<br><span class="muted" title="Thiếu: {{ r.thieu_chu }}">ước tính</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+  <p class="muted">Số này không có trong link gửi khách xem.</p>
+</div>
+{% endif %}
+
 {% if history %}
 <div class="card">
   <h2>Các tháng đã lấy</h2>

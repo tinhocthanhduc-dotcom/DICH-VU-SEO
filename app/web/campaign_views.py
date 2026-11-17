@@ -10,6 +10,7 @@ from .. import campaigns as svc
 from .. import clients as client_svc
 from .. import orders as order_svc
 from .. import products as product_svc
+from .. import profit as profit_svc
 from ..db import get_session
 from ..errors import BusinessError
 from ..models import CAMPAIGN_GOALS, CAMPAIGN_STATUSES, LINK_CHANNELS, PLAN_STATUSES, User
@@ -41,7 +42,16 @@ def _detail(request, session, user, campaign_id, **extra):
                   channel_only=order_svc.channel_only(session, c.client_id, c.start_date, c.end_date),
                   lp=landing_svc.landing(c), lp_form=landing_svc.form_text(c), lp_problems=landing_svc.problems(session, c),
                   lp_edit=landing_svc.edit_url(c, _wp_url(session, c.client_id)), LP_STATUSES=landing_svc.STATUSES,
-                  **CTX, **extra)
+                  **_profit_ctx(session, user, c), **CTX, **extra)
+
+
+def _profit_ctx(session, user, c) -> dict:
+    """Lãi đóng góp: chỉ tài khoản Chủ thấy (giá vốn nằm trong số này)."""
+    if not user.is_owner:
+        return {}
+    return dict(profit=profit_svc.snapshots(session, c), costs=profit_svc.costs(session, c),
+                profit_on=profit_svc.enabled(c.client), missing_text=profit_svc.missing_text,
+                today_iso=profit_svc._today().isoformat())
 
 
 def _wp_url(session, client_id) -> str:
@@ -142,6 +152,21 @@ async def campaign_action(request: Request, campaign_id: int, action: str, user:
         elif action == "landing-kiem":
             _, made = landing_svc.check_live(session, user, campaign_id)
             msg = "Trang đã chạy trên web." + (f" Đã tạo {made} link theo dõi (Facebook, Zalo, Google Maps)." if made else "")
+        elif action == "chi-phi":
+            row = profit_svc.add_cost(session, user, svc.get_campaign(session, user, campaign_id), form)
+            msg = f"Đã ghi khoản chi {row.label}. Bấm Tính lãi ngay để cập nhật số lãi."
+        elif action == "chi-phi-xoa":
+            profit_svc.remove_cost(session, user, svc.get_campaign(session, user, campaign_id),
+                                   int("".join(ch for ch in form.get("cost_id", "") if ch.isdigit()) or 0))
+            msg = "Đã xóa khoản chi."
+        elif action == "tinh-lai":
+            try:
+                snaps = profit_svc.refresh(session, user, svc.get_campaign(session, user, campaign_id))
+            except BusinessError as e:
+                if e.status == 403:
+                    raise
+                raise BusinessError(e.code, e.message, status=400) from None
+            msg = f"Đã tính lãi: {snaps[-1].orders} đơn trong cửa sổ 30 ngày."
         else:
             raise BusinessError("NOT_FOUND", "Không có thao tác này.", status=404)
     except BusinessError as e:

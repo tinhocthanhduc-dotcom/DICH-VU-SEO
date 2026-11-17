@@ -39,3 +39,22 @@ Không ghi gì sang app quản lý, không thấy giá vốn, tên hay SĐT khá
 | App quản lý từ chối: gọi từ ngoài Z2 | Chạy lại `len-z2.sh` để nối mạng `deploy_default` (app quản lý phải đang chạy trước) |
 | Giám đốc đang tạm dừng khóa | Bật lại khóa ở app quản lý › Trợ lý AI |
 | Không gọi được app quản lý | App quản lý đang tắt hoặc chưa nối mạng; xem `docker network inspect deploy_default` |
+
+## Lãi đóng góp theo chiến dịch (tùy chọn)
+
+App quản lý tính lãi từng đơn (doanh thu thuần − giá vốn lúc xuất kho − phí nội bộ) ở `POST /marketing/v1/contribution`.
+App Marketing cộng theo chiến dịch (đơn mức A/B đã chốt, cửa sổ 7 và 30 ngày, nhân phần đơn tính cho chiến dịch), rồi trừ
+chi phí chiến dịch anh nhập và chi phí AI đã ghi. Code: `app/profit.py`.
+
+1. **Tạo khóa thứ hai**: app quản lý › Quản trị › Trợ lý AI › dòng **Growth OS · Lãi đóng góp (có giá vốn)** › Tạo khóa.
+2. **Dán khóa**: `deploy/.env` thêm dòng `ERP_COST_API_KEY=tdai_…` (khác khóa `ERP_API_KEY`). Không gửi khóa qua chat.
+3. **Cập nhật**: `git fetch && scripts/len-z2.sh <commit> that`.
+4. **Thử**: mở một chiến dịch đang chạy › ô **Lãi đóng góp** › nhập khoản chi (quảng cáo, in ấn...) › bấm **Tính lãi ngay**.
+
+- Chỉ tài khoản Chủ thấy ô lãi, bảng **Chiến dịch theo lãi đóng góp** ở trang Báo cáo. Link báo cáo gửi khách không có số lãi.
+- Chỉ lưu một dòng tổng mỗi chiến dịch, mỗi cửa sổ (bảng `profit_snapshots`). Không lưu giá vốn từng đơn hay từng mã.
+- Tự tính lại cùng lượt n8n đồng bộ mỗi giờ, nhưng mỗi chiến dịch tối đa 6 giờ một lần; chỉ chiến dịch đang chạy hoặc vừa
+  hết (trong 44 ngày). Lỗi tính lãi không làm hỏng lượt đồng bộ, n8n nhắn Zalo một dòng.
+- Luôn ghi **ước tính** khi còn thiếu phần nào: phí sàn, phí cổng thanh toán (app quản lý chưa ghi), đơn nhập tay, giá vốn
+  vài dòng hàng, hoặc chưa nhập chi phí chiến dịch.
+- Trợ lý phân tích đọc bằng `profit.summary(session, campaign)` và `profit.ranking(session, client_id)`.

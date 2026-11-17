@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
+from .. import profit
 from .. import clients as client_svc
 from .. import google_api
 from .. import reports
@@ -74,7 +75,13 @@ def _page(request, session, user, client_id, thang="", **extra):
     share_url = f"{base}/xem-bao-cao/{report.share_token}" if report and report.share_token else ""
     return render(request, "reports.jinja", user, client=client, month=month, report=report, share_url=share_url,
                   history=reports.list_reports(session, user, client_id), has_key=bool(google_api.service_email(session)),
-                  CHANNELS=CHANNELS, **extra)
+                  CHANNELS=CHANNELS, profit_rank=_profit_rank(session, user, client.id),
+                  missing_text=profit.missing_text, **extra)
+
+
+def _profit_rank(session, user, client_id) -> list[dict]:
+    """Bảng chiến dịch xếp theo lãi (cửa sổ 30 ngày): chỉ tài khoản Chủ. Không có trong link khách xem."""
+    return profit.ranking(session, client_id) if user.is_owner else []
 
 
 @router.get("/khach-hang/{client_id}/bao-cao", response_class=HTMLResponse)

@@ -216,7 +216,14 @@ def erp_sync(session: Session = Depends(get_session)):
         res = svc.run(session)
     except BusinessError as e:
         return {"ok": False, "co_tin": True, "tin": f"Dịch vụ SEO: chưa đọc được app quản lý. {e.message}"}
-    return {"ok": True, "co_tin": False, "tin": res.summary(), "don": res.orders, "san_pham": res.products}
+    from . import profit
+    lai, note = 0, ""
+    try:
+        lai = profit.refresh_due(session)
+    except BusinessError as e:  # lỗi tính lãi không làm hỏng lượt đồng bộ
+        note = f" Chưa tính được lãi: {e.message}"
+    return {"ok": True, "co_tin": bool(note), "tin": (f"Dịch vụ SEO:{note}" if note else res.summary()),
+            "don": res.orders, "san_pham": res.products, "lai_chien_dich": lai}
 
 
 # ---------- Hộp thư ra (Đợt 4, D4-1): tin ghi cùng giao dịch với thay đổi nghiệp vụ ----------
