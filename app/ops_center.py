@@ -144,7 +144,7 @@ def alerts(session: Session, user: User, clients: list[Client], now: datetime) -
                                       + (f"{m.seen_at.astimezone(timezone(timedelta(hours=7))):%d/%m %H:%M}"
                                          if m.seen_at else "trước tới giờ") + f", còn {m.queued} việc chờ.", "/"))
     for c in clients:
-        why = ai_gate.cli_block_reason(c)
+        why = ai_gate.waiting_reason(session, c)
         if why and c.status == "ACTIVE":
             out.append(Alert("warn", f"{c.code}: việc AI đang nằm chờ. {why}", "/chi-phi-ai" if user.is_owner else ""))
     period = ai_gate.period_of(now)

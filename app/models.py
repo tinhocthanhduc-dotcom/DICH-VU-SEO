@@ -922,6 +922,49 @@ class AiPlanFee(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
+AI_TIERS = {"RE": "Rẻ", "VUA": "Vừa", "MANH": "Mạnh"}
+AI_PROVIDERS = {"ANTHROPIC": "Anthropic (Claude)"}
+CREDENTIAL_STATUSES = {"CHUA_KIEM": "Chưa kiểm tra", "OK": "Dùng được", "LOI": "Khóa lỗi",
+                       "HET_HAN_MUC": "Hết hạn mức nhà cung cấp", "TAT": "Đã tắt"}
+
+
+class AiCredential(Base):
+    """BYOK: khóa API AI của một khách. Khóa gốc chỉ nằm ở secret_enc (mã hóa); giao diện chỉ hiện last4.
+
+    Không có đường nào trả khóa gốc ra ngoài: chỉ máy gọi API (app/api_worker.py) giải mã ngay lúc gọi. Xóa khóa thì
+    xóa secret_enc nhưng giữ dòng (lượt AI cũ vẫn trỏ tới để đối soát chi phí)."""
+    __tablename__ = "ai_credentials"
+    __table_args__ = (UniqueConstraint("client_id", "id", name="ai_credentials_client_id_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    provider: Mapped[str] = mapped_column(String(20))
+    label: Mapped[str] = mapped_column(String(80), default="")
+    secret_enc: Mapped[str] = mapped_column(Text, default="")
+    last4: Mapped[str] = mapped_column(String(4), default="")
+    models: Mapped[dict] = mapped_column(JSONB, default=dict)
+    status: Mapped[str] = mapped_column(String(12), default="CHUA_KIEM")
+    status_note: Mapped[str] = mapped_column(Text, default="")
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    def __repr__(self) -> str:  # không bao giờ in secret_enc
+        return f"<AiCredential {self.id} {self.provider} …{self.last4} {self.status}>"
+
+
+class AiPrice(Base):
+    """Đơn giá model (đồng / 1 triệu token), Chủ nhập, có ngày hiệu lực. Chi phí BYOK là ước tính phía app."""
+    __tablename__ = "ai_prices"
+    __table_args__ = (UniqueConstraint("provider", "model", "effective_from", name="ai_prices_model_day"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    provider: Mapped[str] = mapped_column(String(20))
+    model: Mapped[str] = mapped_column(String(80))
+    in_vnd_per_mtok: Mapped[int] = mapped_column(BigInteger)
+    out_vnd_per_mtok: Mapped[int] = mapped_column(BigInteger)
+    effective_from: Mapped[date] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class OutboxEvent(Base):
     """Hộp thư ra (D4-1): việc cần báo ra ngoài (tin Zalo...), ghi cùng giao dịch với thay đổi nghiệp vụ.
 

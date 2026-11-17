@@ -324,14 +324,15 @@ def ai_take_jobs(session: Session, may: str = "codex", limit: int = 3) -> list[d
     writer = MACHINES.get(may)
     if writer is None:
         raise BusinessError("BAD_MACHINE", "Tên máy phải là codex hoặc claude.")
-    name = f"{may}-z2"
-    hb = session.get(WorkerHeartbeat, name) or WorkerHeartbeat(name=name)
-    hb.seen_at = func.now()
-    session.add(hb)
+    from . import ai_gate
+    if ai_gate.lane() == "CLI":  # máy gọi API (khóa của khách) không phải máy gói trên Z2: không ghi "máy còn sống"
+        name = f"{may}-z2"
+        hb = session.get(WorkerHeartbeat, name) or WorkerHeartbeat(name=name)
+        hb.seen_at = func.now()
+        session.add(hb)
     stuck = datetime.now(timezone.utc) - timedelta(minutes=AI_STUCK_MINUTES)
     session.execute(update(ContentItem).where(ContentItem.ai_status == "RUNNING", ContentItem.ai_changed_at < stuck)
                     .values(ai_status="QUEUED"))
-    from . import ai_gate
     mine = func.coalesce(ContentItem.ai_writer, Client.ai_writer) == writer
     blocked = ai_gate.blocked_client_ids(session)
     items = session.scalars(select(ContentItem).join(Client, Client.id == ContentItem.client_id)

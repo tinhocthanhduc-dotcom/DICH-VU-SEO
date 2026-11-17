@@ -46,6 +46,26 @@ services:
     ports:
       - "127.0.0.1:8020:8000"
 
+  # Máy gọi API AI bằng khóa riêng của khách (BYOK, app/api_worker.py). Không có khóa nào thì chỉ hỏi việc rồi nghỉ.
+  # Không mở cổng; khóa giải mã bằng SECRET_KEY ngay lúc gọi.
+  ai-api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
+    restart: unless-stopped
+    command: ["python", "-m", "app.api_worker"]
+    environment:
+      SEO_DATABASE_URL: postgresql+psycopg://seo:${DB_PASSWORD}@db:5432/seo
+      SEO_SECRET_KEY: ${SECRET_KEY:?Đặt SECRET_KEY trong deploy/.env}
+      SEO_MEDIA_DIR: /data/media
+    volumes:
+      - media:/data/media
+    depends_on:
+      web:
+        condition: service_started
+
   # Cloudflare lo HTTPS cho marketing.quanlythanhduc.com, không mở cổng modem.
   cloudflared:
     image: cloudflare/cloudflared:latest
