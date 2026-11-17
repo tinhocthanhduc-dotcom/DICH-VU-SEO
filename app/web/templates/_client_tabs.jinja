@@ -27,17 +27,19 @@
 {% set daily = {
   "editor": ["info", "cal", "leads", "review", "studio", "library"],
   "approver": ["info", "cal", "leads", "web", "diem", "review", "team", "studio", "library"]
-}.get(user.role if user else "owner") %}
+}.get(user.role if user else "owner", ["info", "cal", "kw", "campaigns", "leads", "report"]) %}
+{# Giao diện 17/11: Chủ cũng chỉ thấy 6 thẻ chính, còn lại trong "Thêm". Thẻ đang mở nằm trong "Thêm" thì hiện thêm ra
+   ngoài để biết mình đang ở đâu. #}
 <nav class="tabs">
-  {% for key, url, label in all_tabs if not daily or key in daily %}
+  {% for key, url, label in all_tabs if key in daily or key == tab %}
   <a href="{{ url }}" class="{{ 'on' if tab == key }}">{{ label }}</a>
   {% endfor %}
-  {% if daily %}
-  <details class="more-tabs" {{ 'open' if tab and tab not in daily }}>
+  <details class="more-tabs">
     <summary>Thêm</summary>
-    {% for key, url, label in all_tabs if key not in daily %}
-    <a href="{{ url }}" class="{{ 'on' if tab == key }}">{{ label }}</a>
+    <div class="more-menu">
+    {% for key, url, label in all_tabs if key not in daily and key != tab %}
+    <a href="{{ url }}">{{ label }}</a>
     {% endfor %}
+    </div>
   </details>
-  {% endif %}
 </nav>

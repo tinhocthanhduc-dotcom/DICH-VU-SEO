@@ -1,12 +1,15 @@
 {% extends "base.jinja" %}
 {% block title %}Đăng nhập{% endblock %}
 {% block content %}
-<form method="post" action="/dang-nhap" class="card narrow">
-  <h1>{{ app_name }}</h1>
+<form method="post" action="/dang-nhap" class="card narrow login-card">
+  <div class="login-head">
+    <img src="/static/logo.png" alt="Thành Đức" width="56" height="63">
+    <div><h1>{{ app_name }}</h1><p class="muted">Đăng nhập để làm việc</p></div>
+  </div>
   {% if error %}<p class="error">{{ error }}</p>{% endif %}
   <input type="hidden" name="next" value="{{ next }}">
   <label>Tên đăng nhập <input name="username" value="{{ username or '' }}" autocomplete="username" required autofocus></label>
   <label>Mật khẩu <input type="password" name="password" autocomplete="current-password" required></label>
-  <button>Đăng nhập</button>
+  <button class="block">Đăng nhập</button>
 </form>
 {% endblock %}
