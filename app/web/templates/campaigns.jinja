@@ -17,6 +17,21 @@
   {% else %}<tr><td colspan="4" class="muted">Chưa có chiến dịch.</td></tr>{% endfor %}
   </tbody>
 </table></div>
+<form method="post" action="/khach-hang/{{ client.id }}/chien-dich/tu-mau" class="card grid" id="tu-mau">
+  <h2 class="wide">Tạo nhanh từ mẫu</h2>
+  <p class="wide muted">Chiến dịch 4 tuần, có sẵn mục tiêu, kênh, kế hoạch nháp và landing nháp. Chủ sửa rồi duyệt như thường.</p>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <fieldset class="wide"><legend>Mẫu</legend>
+    {% for k, t in TEMPLATES.items() %}<label class="inline"><input type="radio" name="mau" value="{{ k }}" {% if loop.first %}checked{% endif %}> <b>{{ t.ten }}</b> <span class="muted">· {{ t.tom_tat }}</span></label><br>{% endfor %}
+  </fieldset>
+  <label>Khu vực (không bắt buộc) <input name="khu_vuc" placeholder="Bình Tân và các quận lân cận" maxlength="60"></label>
+  <label>Bắt đầu <input type="date" name="start_date" value="{{ next_monday }}"></label>
+  <label>Mã giới thiệu (khách đọc khi gọi/nhắn) <input name="ref_code" placeholder="vd. TDNAPMUC" maxlength="12"></label>
+  <fieldset class="wide"><legend>Sản phẩm (mẫu "Đẩy một mã hộp mực" cần chọn)</legend>
+    {% for p in products %}<label class="inline"><input type="checkbox" name="product_ids" value="{{ p.id }}"> {{ p.ext_code }} · {{ p.name[:50] }}</label><br>{% else %}<span class="muted">Chưa có sản phẩm.</span>{% endfor %}
+  </fieldset>
+  <div class="wide actions"><button>Tạo từ mẫu</button></div>
+</form>
 <form method="post" action="/khach-hang/{{ client.id }}/chien-dich/them" class="card grid">
   <h2 class="wide">Tạo chiến dịch</h2>
   <input type="hidden" name="csrf" value="{{ csrf }}">
