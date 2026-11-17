@@ -599,3 +599,83 @@ body:has(.login-card) { background: linear-gradient(180deg, var(--navy) 0 300px,
 .login-head h1 { margin: 0; }
 .login-head p { margin: 2px 0 0; }
 button.block { width: 100%; padding: 11px; margin-top: 4px; }
+
+/* ---------- Đợt 2: form nhập liệu ---------- */
+.req-star { color: var(--primary); font-weight: 700; margin-left: 2px; }
+label .muted, label > small, .hint { display: block; font-weight: 400; font-size: .84rem; color: var(--muted); margin-top: 5px; line-height: 1.45; }
+label.check .muted { display: inline; margin: 0; }
+label.check.box .muted { display: block; margin-top: 2px; }
+label.has-error > input, label.has-error > select, label.has-error > textarea, label.has-error .drop, label.has-error .pw-wrap input { border-color: var(--error); box-shadow: 0 0 0 3px color-mix(in srgb, var(--error) 15%, transparent); }
+.field-error { display: flex; gap: 6px; align-items: flex-start; color: var(--error); font-size: .85rem; font-weight: 500; margin-top: 5px; }
+.field-error::before { content: "!"; flex: 0 0 16px; height: 16px; margin-top: 2px; border-radius: 50%; background: var(--error); color: #fff; font-size: .7rem; font-weight: 700; display: grid; place-items: center; }
+p.error.error-pinned { font-size: .92rem; }
+/* Nhóm trong form dài */
+form .group { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; border: 0; border-top: 1px solid var(--line); margin: 6px 0 0; padding: 16px 0 0; min-width: 0; }
+form .group:first-of-type { border-top: 0; padding-top: 0; margin-top: 0; }
+form .group > legend, form .group-title { grid-column: 1 / -1; float: left; width: 100%; padding: 0; margin: 0 0 12px; font-weight: 700; font-size: 1rem; color: var(--text); display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+form .group > legend small { font-weight: 400; color: var(--muted); font-size: .85rem; }
+form .group > .wide, form .group > .hint { grid-column: 1 / -1; }
+@media (max-width: 640px) { form .group { grid-template-columns: 1fr; } }
+fieldset:not(.group) { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px 12px; margin: 0 0 12px; }
+fieldset:not(.group) > legend { font-weight: 600; padding: 0 6px; }
+label.inline { display: inline-flex; gap: 6px; align-items: center; font-weight: 400; margin: 4px 14px 4px 0; }
+label.inline input { width: auto; margin: 0; }
+/* Ô bật/tắt dạng thẻ */
+label.check.box { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--bg); align-items: flex-start; }
+label.check.box:has(input:checked) { border-color: color-mix(in srgb, var(--primary) 45%, transparent); background: var(--primary-soft); }
+/* Ô có đơn vị phía sau (đồng, bài/tuần) */
+.with-unit { display: flex; align-items: stretch; margin-top: 5px; }
+.with-unit input { margin: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.with-unit > span { display: flex; align-items: center; padding: 0 12px; border: 1px solid var(--field-line); border-left: 0; border-radius: 0 8px 8px 0; background: var(--bg); color: var(--muted); font-weight: 500; white-space: nowrap; }
+input[data-money] { text-align: right; font-variant-numeric: tabular-nums; }
+/* Thanh nút Lưu dính cuối màn hình ở form dài */
+.save-sticky { position: sticky; bottom: 0; z-index: 5; background: var(--card); box-shadow: 0 -6px 16px rgba(16, 42, 76, .06);
+  margin: 12px -20px -18px; padding: 12px 20px; border-top: 1px solid var(--line); border-radius: 0 0 var(--radius) var(--radius); }
+@media (max-width: 640px) { .save-sticky { margin: 12px -14px -14px; padding: 10px 14px; } }
+.actions a:not(.button) { color: var(--muted); font-weight: 500; }
+/* Nút đang gửi */
+button.is-busy { position: relative; color: transparent !important; pointer-events: none; opacity: 1; }
+button.is-busy::after { content: ""; position: absolute; width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .5); border-top-color: #fff; animation: spin .8s linear infinite; }
+button.secondary.is-busy::after, .secondary-btn.is-busy::after { border-color: var(--line); border-top-color: var(--primary); }
+/* Ô tải file kéo thả */
+.drop { position: relative; display: flex; flex-direction: column; gap: 8px; margin-top: 5px; padding: 14px 16px; border: 2px dashed var(--field-line); border-radius: 10px; background: var(--bg); transition: border-color .15s, background .15s; font-weight: 400; }
+.drop:hover, .drop.over { border-color: var(--primary); background: var(--primary-soft); }
+.drop > input[type=file] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; margin: 0; z-index: 1; }
+.drop-text { display: flex; flex-direction: column; gap: 2px; color: var(--text); }
+.drop-text::before { content: "⬆"; width: 34px; height: 34px; border-radius: 50%; background: var(--card); border: 1px solid var(--line); display: grid; place-items: center; color: var(--primary); font-weight: 700; margin-bottom: 4px; }
+.drop-text b { color: var(--link); }
+.drop-text small { color: var(--muted); font-size: .8rem; }
+.drop.inline { flex: 1 1 260px; flex-direction: row; align-items: center; padding: 10px 14px; }
+.drop.inline .drop-text { flex-direction: row; gap: 6px; align-items: center; flex-wrap: wrap; }
+.drop.inline .drop-text::before { margin: 0; width: 28px; height: 28px; }
+.drop.has-file .drop-text { display: none; }
+.drop-files { display: flex; flex-direction: column; gap: 6px; }
+.drop-file { display: flex; gap: 10px; align-items: center; font-size: .88rem; font-weight: 500; word-break: break-all; }
+.drop-file img { width: 52px; height: 52px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); background: #fff; flex: 0 0 52px; }
+.drop.has-file::after { content: "Bấm để đổi file"; font-size: .8rem; color: var(--muted); }
+.drop.inline.has-file::after { margin-left: auto; }
+.actions.wrap:has(.drop.inline) { align-items: center; }
+/* Ô mật khẩu có nút Hiện */
+.pw-wrap { position: relative; display: block; flex: 1 1 200px; }
+.pw-wrap input { padding-right: 64px; }
+.pw-eye { position: absolute; right: 6px; top: calc(50% + 2px); transform: translateY(-50%); background: none; color: var(--muted); border: 0; padding: 4px 8px; font-size: .82rem; font-weight: 600; }
+.pw-eye:hover { background: var(--bg); color: var(--text); }
+/* Đếm ký tự */
+label:has(> .count) { position: relative; }
+.count { display: block; text-align: right; font-size: .78rem; color: var(--muted); font-weight: 400; margin-top: 3px; font-variant-numeric: tabular-nums; }
+.count.near { color: var(--warn); font-weight: 600; }
+/* Màu thương hiệu: ô màu xem trước */
+.color-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.color-chip { position: relative; display: flex; gap: 8px; align-items: center; margin: 0; padding: 6px 10px 6px 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); font-size: .8rem; font-weight: 600; line-height: 1.25; cursor: pointer; }
+.color-chip code { background: none; padding: 0; font-weight: 400; color: var(--muted); }
+.color-chip .sw { width: 30px; height: 30px; border-radius: 7px; border: 1px solid rgba(0, 0, 0, .12); display: grid; place-items: center; color: var(--muted); }
+.color-chip.bad { border-color: var(--error); color: var(--error); }
+.color-chip.add { border-style: dashed; color: var(--muted); }
+.color-chip input[type=color] { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; margin: 0; padding: 0; }
+/* Ô chỉ đọc (lấy từ app quản lý) */
+input.lock, input[readonly] { background: var(--bg); color: var(--muted); }
+.filters .pw-wrap { flex: 1 1 320px; }
+.filters .pw-wrap input { width: 100%; margin: 0; }
+.pw-wrap .pw-eye { top: 50%; }
+label .pw-wrap .pw-eye { top: calc(50% + 2px); }
+.head > form.wrap { display: flex; gap: 8px; align-items: center; } .head > form.wrap input { margin: 0; min-width: 220px; }

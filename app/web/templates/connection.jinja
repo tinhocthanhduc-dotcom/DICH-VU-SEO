@@ -3,16 +3,20 @@
 {% block content %}
 {% set tab = 'conn' %}{% include "_client_tabs.jinja" %}
 <h1>Kết nối WordPress</h1>
-{% if message %}<p class="ok">{{ message }}</p>{% endif %}
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if message %}<p class="ok alert">{{ message }}</p>{% endif %}
+{% if error %}<p class="error" data-field="{{ error_field or '' }}">{{ error }}</p>{% endif %}
 {% if user.is_owner %}
 <form method="post" class="card">
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  <label>Địa chỉ web <input name="wp_url" value="{{ (form.wp_url if form else (conn.wp_url if conn else client.website)) or '' }}" placeholder="https://..."></label>
-  <label>Tên đăng nhập WordPress <input name="wp_user" value="{{ (form.wp_user if form else (conn.wp_user if conn else '')) or '' }}"></label>
-  <label>Mật khẩu ứng dụng {% if conn %}<span class="muted">(để trống nếu không đổi)</span>{% endif %}
-    <input type="password" name="wp_password" autocomplete="new-password" placeholder="xxxx xxxx xxxx xxxx xxxx xxxx"></label>
-  <button>Lưu và thử đăng nhập</button>
+  {% if conn %}<p class="ok alert">Đang nối với {{ conn.wp_url }} bằng tài khoản {{ conn.wp_user }}.</p>{% endif %}
+  <label>Địa chỉ web <input name="wp_url" value="{{ (form.wp_url if form else (conn.wp_url if conn else client.website)) or '' }}" placeholder="https://..." required inputmode="url">
+    <span class="muted">Trang chủ web của khách, ví dụ https://thanhduc.vn</span></label>
+  <label>Tên đăng nhập WordPress <input name="wp_user" value="{{ (form.wp_user if form else (conn.wp_user if conn else '')) or '' }}" required autocomplete="off">
+    <span class="muted">Tên dùng để vào trang quản trị web (wp-admin).</span></label>
+  <label>Mật khẩu ứng dụng
+    <input type="password" name="wp_password" autocomplete="new-password" placeholder="xxxx xxxx xxxx xxxx xxxx xxxx" {% if not conn %}required{% endif %}>
+    <span class="muted">{% if conn %}Để trống nếu không đổi. {% endif %}Không phải mật khẩu đăng nhập: là dãy 24 ký tự lấy theo hướng dẫn bên dưới.</span></label>
+  <div class="actions"><button>Lưu và thử đăng nhập</button></div>
 </form>
 <section class="card">
   <h2>Lấy mật khẩu ứng dụng</h2>

@@ -4,13 +4,14 @@
 <h1>Tài khoản</h1>
 <section class="card">
   <h2>Đổi mật khẩu của tôi</h2>
-  {% if request.query_params.get('da_doi') %}<p class="ok">Đã đổi mật khẩu.</p>{% endif %}
+  {% if request.query_params.get('da_doi') %}<p class="ok alert">Đã đổi mật khẩu.</p>{% endif %}
   {% if pw_error %}<p class="error">{{ pw_error }}</p>{% endif %}
-  <form method="post" action="/tai-khoan/doi-mat-khau" class="filters">
+  <form method="post" action="/tai-khoan/doi-mat-khau" class="grid">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="password" name="old" placeholder="Mật khẩu hiện tại" autocomplete="current-password" required>
-    <input type="password" name="new" placeholder="Mật khẩu mới (≥10 ký tự)" autocomplete="new-password" required>
-    <button>Đổi</button>
+    <label>Mật khẩu hiện tại <input type="password" name="old" autocomplete="current-password" required></label>
+    <label>Mật khẩu mới <input type="password" name="new" autocomplete="new-password" required minlength="10">
+      <span class="muted">Ít nhất 10 ký tự. Đổi xong, các máy khác đang đăng nhập phải đăng nhập lại.</span></label>
+    <div class="wide actions"><button>Đổi mật khẩu</button></div>
   </form>
 </section>
 {% if user.is_owner %}
@@ -44,13 +45,16 @@
   </div>
   <p class="muted">Người duyệt: duyệt và đăng bài, ảnh thường, link nội bộ của khách mình được giao. Việc có giá, bảo hành, thông số sản phẩm vẫn chờ Chủ. Nhân viên: soạn, ghi khách hỏi, không duyệt. Nhớ giao khách cho người đó ở trang khách hàng.</p>
   <h3>Thêm người làm</h3>
-  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  {% if error %}<p class="error" data-field="{{ error_field or '' }}">{{ error }}</p>{% endif %}
   <form method="post" action="/tai-khoan/moi" class="grid">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label>Họ tên <input name="full_name" value="{{ form.full_name or '' }}" required></label>
-    <label>Tên đăng nhập <input name="username" value="{{ form.username or '' }}" required></label>
-    <label>Mật khẩu ban đầu <input type="password" name="password" autocomplete="new-password" required></label>
-    <label>Vai trò <select name="role">{% for k, v in ROLES.items() %}<option value="{{ k }}" {% if (form.role or 'editor') == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+    <label>Họ tên <input name="full_name" value="{{ form.full_name or '' }}" required placeholder="Ví dụ: Nguyễn Văn An"></label>
+    <label>Tên đăng nhập <input name="username" value="{{ form.username or '' }}" required autocomplete="off" placeholder="Ví dụ: an.nguyen">
+      <span class="muted">Chữ không dấu, số, dấu chấm hoặc gạch; 3–50 ký tự.</span></label>
+    <label>Mật khẩu ban đầu <input type="password" name="password" autocomplete="new-password" required minlength="10">
+      <span class="muted">Ít nhất 10 ký tự. Người đó tự đổi lại ở trang Tài khoản.</span></label>
+    <label>Vai trò <select name="role">{% for k, v in ROLES.items() %}<option value="{{ k }}" {% if (form.role or 'editor') == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+      <span class="muted">Nhân viên: soạn, không duyệt. Người duyệt: duyệt việc thường của khách được giao.</span></label>
     <div class="wide actions"><button>Tạo tài khoản</button></div>
   </form>
 </section>

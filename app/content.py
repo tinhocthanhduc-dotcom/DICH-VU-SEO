@@ -557,14 +557,14 @@ def save_connection(session: Session, user: User, client_id: int, url: str, wp_u
     _owner(user)
     url = (url or "").strip().rstrip("/")
     if not url.startswith("https://"):
-        raise BusinessError("BAD_URL", "Địa chỉ web phải bắt đầu bằng https://")
+        raise BusinessError("BAD_URL", "Địa chỉ web phải bắt đầu bằng https://", field="wp_url")
     if not (wp_user or "").strip():
-        raise BusinessError("USER_REQUIRED", "Cần tên đăng nhập WordPress.")
+        raise BusinessError("USER_REQUIRED", "Cần tên đăng nhập WordPress.", field="wp_user")
     conn = session.get(WebConnection, client.id)
     password = " ".join((password or "").split())
     if conn is None:
         if not password:
-            raise BusinessError("PASSWORD_REQUIRED", "Cần mật khẩu ứng dụng.")
+            raise BusinessError("PASSWORD_REQUIRED", "Cần mật khẩu ứng dụng.", field="wp_password")
         conn = WebConnection(client_id=client.id, wp_url=url, wp_user=wp_user.strip(), wp_password_enc=encrypt(password))
         session.add(conn)
     else:

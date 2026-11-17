@@ -207,7 +207,7 @@ async def client_create(request: Request, user: User = Depends(web_user), sessio
         if e.status != 400:
             raise
         session.rollback()
-        return render(request, "client_form.jinja", user, http_status=400, client=None, form=form, error=e.message)
+        return render(request, "client_form.jinja", user, http_status=400, client=None, form=form, error=e.message, error_field=e.field)
     return RedirectResponse(f"/khach-hang/{client.id}", status_code=303)
 
 
@@ -248,7 +248,7 @@ async def client_update(request: Request, client_id: int, user: User = Depends(w
             raise
         session.rollback()
         client = client_svc.get_client(session, user, client_id)
-        return render(request, "client_form.jinja", user, http_status=400, client=client, form=form, error=e.message)
+        return render(request, "client_form.jinja", user, http_status=400, client=client, form=form, error=e.message, error_field=e.field)
     return RedirectResponse(f"/khach-hang/{client_id}", status_code=303)
 
 
@@ -276,7 +276,7 @@ async def brand_save(request: Request, client_id: int, user: User = Depends(web_
             raise
         session.rollback()
         client = client_svc.get_client(session, user, client_id)
-        return render(request, "brand_form.jinja", user, http_status=400, client=client, form=form, error=e.message)
+        return render(request, "brand_form.jinja", user, http_status=400, client=client, form=form, error=e.message, error_field=e.field)
     return RedirectResponse(f"/khach-hang/{client_id}", status_code=303)
 
 
@@ -325,7 +325,7 @@ async def account_create(request: Request, user: User = Depends(web_user), sessi
             raise
         session.rollback()
         return render(request, "accounts.jinja", user, zalo_last4=_zalo_last4(session, user), http_status=400, users=user_svc.all_users(session),
-                      form=form, error=e.message)
+                      form=form, error=e.message, error_field=e.field)
     return RedirectResponse("/tai-khoan", status_code=303)
 
 
