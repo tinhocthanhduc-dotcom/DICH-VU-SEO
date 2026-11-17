@@ -98,16 +98,41 @@ def _owner(session: Session) -> User | None:
     return session.scalar(select(User).where(User.role == "owner", User.active).order_by(User.id))
 
 
-def summary(session: Session, base: str, now: datetime | None = None) -> dict:
-    """Việc chờ người làm của mọi khách (nhìn như tài khoản Chủ), kèm tin Zalo soạn sẵn. Không có việc thì tin rỗng."""
+def approver_messages(session: Session, base: str, now: datetime | None = None) -> list[dict]:
+    """Tin nhắc riêng cho từng Người duyệt có mã chat Zalo: chỉ những bài người đó tự duyệt được (khách được giao, không
+    dính giá / bảo hành / thông số). Trả [{user_id, ten, chat_id, tin, bai: [id]}]."""
+    from . import permissions
     now = now or datetime.now(timezone.utc)
+    out = []
+    for u in session.scalars(select(User).where(User.role == "approver", User.active, User.zalo_chat_id != "")
+                             .order_by(User.id)):
+        t = dashboard.build(session, u, base, today=today_vn(), now=now)
+        mine = [i for i in t.to_review if permissions.can_approve(session, u, f"content:{i.id}")]
+        blocks = [b for b in (_lines(base, "Chờ bạn duyệt", mine, now, mark_old=True),
+                              _lines(base, "Khách yêu cầu sửa", t.changes, now)) if b]
+        if not blocks:
+            continue
+        n = len(mine) + len(t.changes)
+        text = "\n\n".join([f"Dịch vụ SEO: {n} việc chờ {u.full_name}"] + ["\n".join(b) for b in blocks]
+                           + [f"Duyệt nhanh: {base}/dieu-hanh"])
+        out.append({"user_id": u.id, "ten": u.full_name, "chat_id": u.zalo_chat_id, "tin": text[:1900],
+                    "bai": [i.id for i in mine]})
+    return out
+
+
+def summary(session: Session, base: str, now: datetime | None = None, handed: dict[int, str] | None = None) -> dict:
+    """Việc chờ người làm của mọi khách (nhìn như tài khoản Chủ), kèm tin Zalo soạn sẵn. Không có việc thì tin rỗng.
+    `handed` = {id bài: tên Người duyệt đã được nhắn}: các bài này không liệt kê lại cho Chủ, chỉ ghi một dòng tổng."""
+    now = now or datetime.now(timezone.utc)
+    handed = handed or {}
     owner = _owner(session)
     if owner is None:
         return {"so_viec": 0, "co_tin": False, "tin": ""}
     ar = team.autopublish(session, owner, now)  # đăng việc đã báo trước và đến hạn, báo trước việc sắp đến hạn
     t = dashboard.build(session, owner, base, today=today_vn(), now=now)
+    given = [i for i in t.to_review if i.id in handed]
     blocks = [
-        _lines(base, "Chờ anh duyệt", t.to_review, now, mark_old=True),
+        _lines(base, "Chờ anh duyệt", [i for i in t.to_review if i.id not in handed], now, mark_old=True),
         _lines(base, "Khách yêu cầu sửa", t.changes, now),
         _lines(base, "Đã duyệt, chưa lên web", t.to_publish, now),
         _lines(base, "Có thể trùng, máy chưa viết", t.dup_held, now),
@@ -117,6 +142,9 @@ def summary(session: Session, base: str, now: datetime | None = None) -> dict:
         _auto_lines(base, ar),
     ]
     extra = []
+    if given:
+        names = ", ".join(dict.fromkeys(handed[i.id] for i in given))
+        extra.append(f"- {len(given)} bài đã nhắn Người duyệt lo ({names})")
     if t.to_send:
         extra.append(f"- {len(t.to_send)} bài nhóm đã duyệt, chờ gửi khách")
     if t.remind_count:
@@ -148,7 +176,19 @@ def summary(session: Session, base: str, now: datetime | None = None) -> dict:
 
 @router.get("/viec-cho", dependencies=[Depends(n8n_key)])
 def waiting(session: Session = Depends(get_session)):
-    return summary(session, get_settings().public_url.rstrip("/"))
+    return notify(session, get_settings().public_url.rstrip("/"))
+
+
+def notify(session: Session, base: str, now: datetime | None = None, http=None) -> dict:
+    """Đã cài Zalo trong app: nhắn từng Người duyệt việc của họ, rồi nhắn Chủ phần còn lại; n8n khỏi nhắn.
+    Chưa cài: trả tin cho n8n nhắn Chủ như cũ."""
+    from . import zalo
+    handed: dict[int, str] = {}
+    if zalo.enabled(session):
+        for m in approver_messages(session, base, now):
+            if zalo.send(session, m["chat_id"], m["tin"], http):
+                handed.update({i: m["ten"] for i in m["bai"]})
+    return zalo.deliver(session, summary(session, base, now, handed), http)
 
 
 def plan(session: Session, base: str) -> dict:
@@ -207,7 +247,8 @@ def plan(session: Session, base: str) -> dict:
 
 @router.post("/lap-lich", dependencies=[Depends(n8n_key)])
 def plan_week(session: Session = Depends(get_session)):
-    return plan(session, get_settings().public_url.rstrip("/"))
+    from . import zalo
+    return zalo.deliver(session, plan(session, get_settings().public_url.rstrip("/")))
 
 
 @router.post("/dong-bo-erp", dependencies=[Depends(n8n_key)])
@@ -219,15 +260,19 @@ def erp_sync(session: Session = Depends(get_session)):
     try:
         res = svc.run(session)
     except BusinessError as e:
-        return {"ok": False, "co_tin": True, "tin": f"Dịch vụ SEO: chưa đọc được app quản lý. {e.message}"}
+        from . import zalo
+        return zalo.deliver(session, {"ok": False, "co_tin": True,
+                                      "tin": f"Dịch vụ SEO: chưa đọc được app quản lý. {e.message}"})
     from . import profit
     lai, note = 0, ""
     try:
         lai = profit.refresh_due(session)
     except BusinessError as e:  # lỗi tính lãi không làm hỏng lượt đồng bộ
         note = f" Chưa tính được lãi: {e.message}"
-    return {"ok": True, "co_tin": bool(note), "tin": (f"Dịch vụ SEO:{note}" if note else res.summary()),
-            "don": res.orders, "san_pham": res.products, "lai_chien_dich": lai}
+    from . import zalo
+    return zalo.deliver(session, {"ok": True, "co_tin": bool(note),
+                                  "tin": (f"Dịch vụ SEO:{note}" if note else res.summary()),
+                                  "don": res.orders, "san_pham": res.products, "lai_chien_dich": lai})
 
 
 # ---------- Hộp thư ra (Đợt 4, D4-1): tin ghi cùng giao dịch với thay đổi nghiệp vụ ----------
@@ -239,8 +284,12 @@ class OutboxAck(BaseModel):
 @router.get("/hop-thu", dependencies=[Depends(n8n_key)])
 def outbox_take(session: Session = Depends(get_session)):
     """n8n hỏi mỗi 10 phút: các tin đang chờ gửi, gộp sẵn thành một tin Zalo, kèm danh sách mã để báo đã gửi."""
-    from . import outbox
-    return outbox.take(session, get_settings().public_url.rstrip("/"))
+    from . import outbox, zalo
+    res = zalo.deliver(session, outbox.take(session, get_settings().public_url.rstrip("/")))
+    if res.get("app_da_nhan"):  # app đã nhắn Chủ: tự ghi đã gửi, n8n không còn gì để báo lại
+        outbox.ack(session, res.get("ma", []))
+        res = {**res, "ma": []}
+    return res
 
 
 @router.post("/hop-thu/da-gui", dependencies=[Depends(n8n_key)])
