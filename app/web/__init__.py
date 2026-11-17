@@ -323,6 +323,14 @@ async def account_active(request: Request, user_id: int, user: User = Depends(we
     return RedirectResponse("/tai-khoan", status_code=303)
 
 
+@router.post("/tai-khoan/{user_id}/vai-tro")
+async def account_role(request: Request, user_id: int, user: User = Depends(web_user),
+                       session: Session = Depends(get_session)):
+    form = await form_data(request)
+    user_svc.set_role(session, user, user_id, form.get("role", ""))
+    return RedirectResponse("/tai-khoan", status_code=303)
+
+
 @router.post("/tai-khoan/doi-mat-khau")
 async def account_password(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
     form = await form_data(request)

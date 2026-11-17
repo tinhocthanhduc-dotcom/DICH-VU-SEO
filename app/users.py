@@ -45,6 +45,25 @@ def set_active(session: Session, actor: User, user_id: int, active: bool) -> Non
     session.commit()
 
 
+def set_role(session: Session, actor: User, user_id: int, role: str) -> User:
+    """Chủ đổi vai của người làm (Nhân viên <-> Người duyệt). Không đổi vai của chính mình, không tạo thêm Chủ ở đây."""
+    if not actor.is_owner:
+        raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ mới đổi được vai trò.", status=403)
+    if actor.id == user_id:
+        raise BusinessError("SELF_ROLE", "Không tự đổi vai trò của mình.")
+    if role not in ("approver", "editor"):
+        raise BusinessError("BAD_ROLE", "Chỉ đổi giữa Nhân viên và Người duyệt.")
+    user = session.get(User, user_id)
+    if user is None:
+        raise BusinessError("NOT_FOUND", "Không tìm thấy tài khoản.", status=404)
+    if user.is_owner:
+        raise BusinessError("BAD_ROLE", "Không hạ vai tài khoản Chủ ở đây.")
+    old, user.role = user.role, role
+    audit.log(session, actor.id, "user.role", target=user.username, old=old, new=role)
+    session.commit()
+    return user
+
+
 def change_password(session: Session, user: User, old: str, new: str) -> None:
     if not verify_password(old, user.password_hash):
         raise BusinessError("BAD_PASSWORD", "Mật khẩu hiện tại không đúng.")
@@ -55,7 +74,7 @@ def change_password(session: Session, user: User, old: str, new: str) -> None:
 
 
 def editors(session: Session) -> list[User]:
-    return list(session.scalars(select(User).where(User.role == "editor", User.active).order_by(User.full_name)))
+    return list(session.scalars(select(User).where(User.role != "owner", User.active).order_by(User.full_name)))
 
 
 def all_users(session: Session) -> list[User]:

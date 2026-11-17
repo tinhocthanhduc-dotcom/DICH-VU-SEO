@@ -18,7 +18,7 @@ from datetime import date, datetime, timezone
 from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session, object_session
 
-from . import audit, markdown
+from . import audit, markdown, permissions
 from .clients import get_client, plain
 from .content import get_item, wordpress_for
 from .errors import BusinessError
@@ -407,7 +407,7 @@ def ready_to_send(p: MediaProject) -> bool:
 
 def team_approve(session: Session, user: User, project_id: int) -> MediaProject:
     p = get_project(session, user, project_id)
-    _owner(user)
+    permissions.require_approve(session, user, f"media:{p.id}")
     if p.status != "DRAFT":
         raise BusinessError("BAD_STEP", f"Phiếu đang ở bước \"{MEDIA_STATUSES[p.status]}\".")
     if not ready_to_send(p):
@@ -421,7 +421,7 @@ def team_approve(session: Session, user: User, project_id: int) -> MediaProject:
 def send_to_client(session: Session, user: User, client_id: int, project_ids: list[int]) -> MediaReview:
     """Gộp các phiếu Nhóm đã duyệt của một khách vào một link duyệt."""
     client = get_client(session, user, client_id)
-    _owner(user)
+    permissions.require_approve(session, user, "")
     rows = session.scalars(select(MediaProject).where(MediaProject.client_id == client.id,
                                                       MediaProject.id.in_(project_ids or [0]),
                                                       MediaProject.status == "TEAM_OK")).all()
@@ -451,7 +451,7 @@ def _finish(p: MediaProject, actor: str, action: str, note: str = "") -> None:
 
 def approve_on_behalf(session: Session, user: User, project_id: int, note: str) -> MediaProject:
     p = get_project(session, user, project_id)
-    _owner(user)
+    permissions.require_approve(session, user, f"media:{p.id}")
     if p.status not in ("TEAM_OK", "CLIENT_REVIEW"):
         raise BusinessError("BAD_STEP", "Nhóm duyệt trước rồi mới ghi nhận khách duyệt.")
     note = (note or "").strip()
@@ -918,7 +918,7 @@ def _replacement(p: MediaProject) -> MediaAsset:
 def replace_on_web(session: Session, user: User, project_id: int, http=None) -> MediaProject:
     """Thay ảnh cũ trên web bằng ảnh đã duyệt. Chỉ tài khoản Chủ, chỉ sau khi khách duyệt, ghi lại ảnh cũ để hoàn tác."""
     p = get_project(session, user, project_id)
-    _owner(user)
+    permissions.require_approve(session, user, f"media:{p.id}")
     if not p.target_kind:
         raise BusinessError("NO_TARGET", "Phiếu này không làm lại ảnh trên web.")
     if p.status != "DONE":
@@ -947,7 +947,7 @@ def replace_on_web(session: Session, user: User, project_id: int, http=None) -> 
 
 def undo_replace(session: Session, user: User, project_id: int, http=None) -> MediaProject:
     p = get_project(session, user, project_id)
-    _owner(user)
+    permissions.require_approve(session, user, f"media:{p.id}")
     if not p.replaced:
         raise BusinessError("NOT_REPLACED", "Ảnh chưa được thay lên web.")
     if not p.target_src:  # phiếu thêm ảnh: hoàn tác là gỡ ảnh mới ra (ảnh vẫn nằm trong thư viện WordPress)
@@ -1049,7 +1049,7 @@ def create_batch_from_web(session: Session, user: User, client_id: int, picks: l
                                     ai=True, note=note, template=template or "GIU_NGUYEN", batch=batch, data=data)
             made.append(p)
         except BusinessError as e:
-            if e.status == 403:
+            if e.status == 403 and e.code != permissions.NEED_OWNER:
                 raise
             session.rollback()
             skipped.append(f"{name}: {e.message}")
@@ -1152,7 +1152,7 @@ def batch_action(session: Session, user: User, action: str, project_ids: list[in
     """Làm một bước cho nhiều phiếu: phiếu nào không hợp bước đó thì bỏ qua, ghi lý do. Trả về (số làm được, lý do bỏ)."""
     if action not in BATCH_ACTIONS:
         raise BusinessError("BAD_ACTION", "Không rõ bước cần làm.")
-    _owner(user)
+    permissions.require_approve(session, user)
     ids = list(dict.fromkeys(i for i in project_ids if isinstance(i, int)))
     if not ids:
         raise BusinessError("NOTHING_CHOSEN", "Tick chọn ít nhất một phiếu.")

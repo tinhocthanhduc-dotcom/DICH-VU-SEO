@@ -169,8 +169,9 @@ def batches(session: Session, client_id: int, limit: int = 20) -> list[LinkBatch
 
 
 def _owner(user: User) -> None:
-    if not user.is_owner:
-        raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ mới duyệt chèn link lên web.", status=403)
+    """Chèn / hoàn tác link nội bộ: Chủ hoặc Người duyệt (app/permissions.py)."""
+    if not user.can_review:
+        raise BusinessError("FORBIDDEN", "Chỉ Chủ hoặc Người duyệt mới duyệt chèn link lên web.", status=403)
 
 
 def skip(session: Session, user: User, client_id: int, ids: list[int]) -> int:

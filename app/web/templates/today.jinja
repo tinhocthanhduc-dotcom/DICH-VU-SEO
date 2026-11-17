@@ -16,7 +16,7 @@
 {% if t.total == 0 and not t.soon and not t.waiting %}
 <div class="card"><p class="ok">Không có việc nào đang chờ. Mọi bài đều đã xử lý xong.</p></div>
 {% else %}
-<p class="muted">{{ t.total }} việc cần làm.{% if not user.is_owner %} Duyệt và gửi khách là bước của tài khoản Chủ.{% endif %}</p>
+<p class="muted">{{ t.total }} việc cần làm.{% if not user.can_review %} Duyệt là bước của Người duyệt hoặc Chủ.{% elif not user.is_owner %} Việc có giá, bảo hành, thông số sản phẩm thì chờ Chủ duyệt.{% endif %}</p>
 {% endif %}
 
 {% if t.machines | selectattr("late") | list %}

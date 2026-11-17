@@ -27,8 +27,9 @@
     {% if q.auto_due %}<p class="error">Sẽ tự đăng lúc {{ q.auto_due | vn_time }} nếu anh không duyệt hoặc hoãn.</p>
     {% elif q.task and q.task.hold %}<p class="muted">Đã hoãn: chờ anh duyệt tay.</p>
     {% elif q.never_auto %}<p class="muted">Không tự đăng ({{ q.never_auto }}): chờ anh duyệt tay.</p>{% endif %}
+    {% if q.need_owner and not user.is_owner %}<p class="muted">Chờ Chủ duyệt ({{ q.need_owner }}).</p>{% endif %}
     <div class="actions">
-      {% if user.is_owner %}
+      {% if user.is_owner or (user.can_review and not q.need_owner) %}
         {% if q.kind == 'BAI' %}
         <form method="post" action="/dieu-hanh/bai/{{ q.id }}/duyet"><input type="hidden" name="csrf" value="{{ csrf }}">
           <button>{{ 'Duyệt & đăng' if q.client.package == 'NOI_BO' else 'Nhóm duyệt' }}</button></form>
