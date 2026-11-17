@@ -13,6 +13,12 @@
   đề xuất khác thì mở trang liên quan tự làm rồi bấm Đã làm. Bỏ qua / Đã làm ẩn 4 tuần.</p>
 {% if last.at %}<p class="muted">Lần chạy gần nhất: {{ last.at[:16].replace('T', ' ') }} (giờ máy chủ, UTC), {{ last.found }} đề xuất.
   {% for n in last.notes %}{{ n }} {% endfor %}</p>{% else %}<p class="muted">Chưa chạy lần nào.</p>{% endif %}
+{% set ai = last.ai or {} %}
+{% if rows and ai.status == 'XONG' and ai.text %}
+<div class="card"><h2>Nhận xét của trợ lý</h2><p>{{ ai.text }}</p>
+  <p class="muted">Máy AI trên Z2 viết từ bảng số bên dưới (không có doanh thu, lãi, thông tin khách). Chỉ là nhận xét, không tự làm gì.</p></div>
+{% elif rows and ai.status in ('CHO', 'DANG') %}<p class="muted">Máy AI đang viết lời nhận xét tuần này.</p>
+{% elif rows and ai.status == 'LOI' %}<p class="muted">Máy AI chưa viết được nhận xét ({{ ai.error }}). Số và đề xuất bên dưới vẫn đủ.</p>{% endif %}
 {% for r in rows %}
 <div class="card">
   <p><span class="tag {{ 'tag-active' if r.kind in ('KENH_TOT',) else 'tag-paused' }}">{{ KINDS[r.kind] }}</span> <b>{{ r.title }}</b></p>

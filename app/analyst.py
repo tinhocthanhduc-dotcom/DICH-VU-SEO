@@ -345,6 +345,8 @@ def run(session: Session, client: Client, today: date | None = None, now: dateti
         st = SyncState(key=key, value={})
         session.add(st)
     st.value = {"at": now.isoformat(), "found": res.found, "notes": res.notes, "so": w.as_dict()}
+    from . import analyst_ai
+    analyst_ai.queue_week(session, client.id)  # máy Z2 viết lời nhận xét; hỏng thì trang vẫn đủ số
     audit.log(session, None, "analyst.run", client.id, found=res.found)
     session.commit()
     return res

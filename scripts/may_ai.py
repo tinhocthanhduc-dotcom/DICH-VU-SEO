@@ -319,6 +319,12 @@ def viec_ke_hoach(may: str = "codex") -> int:
     return _viec_co_anh("/ai/chien-dich/viec", may, "kế hoạch")
 
 
+def viec_nhan_xet(may: str = "codex") -> int:
+    """Trợ lý phân tích: 3–5 câu nhận xét cho đề xuất tuần và phiếu chấm chiến dịch (chỉ có số tổng)."""
+    return (_viec_co_anh("/ai/nhan-xet/tuan/viec", may, "nhận xét tuần")
+            + _viec_co_anh("/ai/nhan-xet/chien-dich/viec", may, "nhận xét cuối kỳ"))
+
+
 def viec_landing(may: str = "codex") -> int:
     """Soạn landing page chiến dịch (bản nháp, Chủ duyệt rồi app đẩy lên web dạng nháp)."""
     return _viec_co_anh("/ai/landing/viec", may, "landing")
@@ -343,6 +349,7 @@ def main(argv=None) -> int:
             viec_soat(may)
             viec_ke_hoach(may)
             viec_landing(may)
+            viec_nhan_xet(may)
             if may == "codex":  # chỉ Codex vẽ được ảnh (image_gen của gói ChatGPT)
                 ve_anh_z2.mot_luot(call, codex_bin(), log, GiuCho)
         except LoiApp as exc:
