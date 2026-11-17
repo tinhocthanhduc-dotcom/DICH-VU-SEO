@@ -62,7 +62,7 @@
   <h2>Zalo nhắc việc</h2>
   {% set z = request.query_params.get('zalo') %}
   {% if z == 'ok' %}<p class="ok">Đã nhắn tin thử vào Zalo của anh.</p>
-  {% elif z == 'loi' %}<p class="error">Chưa nhắn được. Kiểm tra token bot, mã chat của tài khoản anh ở bảng trên, và anh đã nhắn bot ít nhất một lần chưa.</p>
+  {% elif z == 'loi' %}<p class="error">Chưa nhắn được: {{ request.query_params.get('ly_do') or 'không rõ lý do' }}</p>
   {% elif z == 'luu' %}<p class="ok">Đã lưu.</p>{% endif %}
   <p>{% if zalo_last4 %}App đang tự nhắn Zalo bằng bot có token kết thúc <b>…{{ zalo_last4 }}</b>. Việc của Người duyệt nhắn cho Người duyệt, phần còn lại và cảnh báo nhắn cho Chủ.
      {% else %}Chưa cài: n8n đang nhắn Zalo như cũ, chỉ về một mình anh.{% endif %}</p>
