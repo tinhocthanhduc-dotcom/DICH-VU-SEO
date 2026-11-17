@@ -6,6 +6,7 @@ không tốn tiền. Mỗi đề xuất có lý do bằng số. Đề xuất ch�
 
   TON_CHAM  tồn nhiều mà bán chậm: tồn khả dụng chia nhịp bán 90 ngày, quá TON_CHAM_DAYS ngày mới hết.
   BIEN_TOT  nhóm biên Cao, đang bán, còn hàng, chưa nằm trong chiến dịch nào: đáng đẩy thêm. Chỉ tài khoản Chủ thấy.
+  BAN_KEM   cặp mã hay nằm chung một đơn (180 ngày): gợi ý ghi "mua kèm" trên trang / tin sàn, hoặc làm combo.
 
 Nhóm biên do app quản lý tự tính, Growth OS không bao giờ có số giá vốn. Lượt quét hỏi thêm nhóm biên cho mã đang xét
 (erp_sync.refresh_bands), vì đồng bộ mỗi giờ chỉ hỏi những mã đang dùng cho marketing.
@@ -36,6 +37,11 @@ DONE_DAYS = 56            # Đã làm / Đã tạo chiến dịch: ẩn 8 tuần
 OWNER_ONLY = ("BIEN_TOT",)  # đề xuất dựa trên nhóm biên: chỉ Chủ xem
 ORDER = ("BIEN_TOT", "TON_CHAM", "BAN_KEM", "BAN_LAI")  # thứ tự lấy luân phiên khi chọn 5 đề xuất
 SOLD = ("XAC_NHAN", "HOAN")  # đơn đã chốt (đơn có hoàn vẫn là đã bán)
+PAIR_WINDOW = 180         # bán kèm: xét đơn trong chừng này ngày
+PAIR_MIN = 3              # cặp phải cùng đơn ít nhất chừng này lần
+PAIR_SHARE = 0.2          # và ít nhất 20% số đơn có mã chính
+GOALS = {"TON_CHAM": "GIAI_PHONG_TON", "BIEN_TOT": "LOI_NHUAN", "BAN_KEM": "DOANH_SO"}
+CAMPAIGN_DAYS = 27        # chiến dịch nháp từ đề xuất: 4 tuần, bắt đầu Thứ 2 tới
 
 
 def _bad(msg: str) -> BusinessError:
@@ -161,6 +167,38 @@ def _good_margin(products: list[Product], s: Sales, busy: set[int]) -> list[Cand
     return out
 
 
+def _pairs(session: Session, client_id: int, today: date, products: list[Product]) -> list[Candidate]:
+    by_code = {p.ext_code.upper(): p for p in products}
+    n: dict[str, int] = defaultdict(int)
+    both: dict[tuple[str, str], int] = defaultdict(int)
+    for lines in session.scalars(select(ErpOrder.lines).where(
+            ErpOrder.client_id == client_id, ErpOrder.kind == "DON", ErpOrder.status.in_(SOLD),
+            ErpOrder.order_date > today - timedelta(days=PAIR_WINDOW), ErpOrder.order_date <= today)):
+        codes = sorted({str(ln.get("ma") or "").strip().upper() for ln in lines or []} & set(by_code))
+        for c in codes:
+            n[c] += 1
+        for i, a in enumerate(codes):
+            for b in codes[i + 1:]:
+                both[(a, b)] += 1
+    out = []
+    for (a, b), k in both.items():
+        if k < PAIR_MIN:
+            continue
+        # Mã chính là mã mà phần lớn đơn của nó có kèm mã kia (vd. máy in → hộp mực, không ngược lại).
+        main, extra = (a, b) if k / n[a] >= k / n[b] else (b, a)
+        share = k / n[main]
+        pm, pe = by_code[main], by_code[extra]
+        if share < PAIR_SHARE or any(x.stock_available is not None and x.stock_available <= 0 for x in (pm, pe)):
+            continue
+        why = (f"{PAIR_WINDOW} ngày qua có {n[main]} đơn mua {main}, {k} đơn trong đó mua kèm {extra} "
+               f"({share:.0%}). Gợi ý: ghi \"Mua kèm {pe.name}\" trên trang và tin sàn của {main}, hoặc làm combo.")
+        numbers = {"don_chinh": n[main], "cung_don": k, "ty_le": round(share, 3), "ngay": PAIR_WINDOW}
+        out.append(Candidate("BAN_KEM", f"{main}+{extra}", [main, extra], f"{pm.name} + {pe.name}", why, numbers,
+                             float(k) + share))
+    out.sort(key=lambda c: -c.score)
+    return out
+
+
 def _band_candidates(products: list[Product], s: Sales, busy: set[int]) -> list[Product]:
     """Mã nên hỏi nhóm biên trước khi xét: bán chạy nhất (cho Biên tốt) rồi tồn lớn nhất (để ghi biên âm cho Tồn chậm)."""
     selling = sorted((p for p in products if p.id not in busy and s.revenue.get(p.ext_code.upper(), 0) > 0),
@@ -199,7 +237,8 @@ def candidates(session: Session, client: Client, today: date, res: ScanResult, h
         slow = _slow(products, s, busy)
     # Một mã chỉ một loại: biên cao mà bán chậm là tồn chậm (trang ghi thêm "còn chỗ giảm giá").
     slow_codes = {c.key for c in slow}
-    return [c for c in _good_margin(products, s, busy) if c.key not in slow_codes] + slow
+    return ([c for c in _good_margin(products, s, busy) if c.key not in slow_codes] + slow
+            + _pairs(session, client.id, today, products))
 
 
 def _pick(cands: list[Candidate], blocked: set[tuple[str, str]]) -> list[Candidate]:
@@ -309,5 +348,32 @@ def decide(session: Session, user: User, client_id: int, opp_id: int, status: st
     o.status, o.snooze_until = status, today_vn() + timedelta(days=days)
     o.decided_by, o.decided_at = user.full_name, datetime.now(timezone.utc)
     audit.log(session, user.id, "sales_opps.decide", client_id, opp_id=o.id, status=status)
+    session.commit()
+    return o
+
+
+def create_campaign(session: Session, user: User, client_id: int, opp_id: int) -> SalesOpportunity:
+    """Tạo chiến dịch NHÁP từ đề xuất: đủ sản phẩm, mục tiêu, 4 tuần từ Thứ 2 tới, lý do ghi vào ghi chú.
+    Kế hoạch chiến dịch vẫn phải soạn và duyệt như mọi chiến dịch, không có gì tự đăng."""
+    from . import campaigns
+    from .models import SALES_OPP_KINDS
+    from .planner import next_monday
+    o = get(session, user, client_id, opp_id)
+    if o.status != "MOI":
+        raise _bad("Đề xuất này đã được xử lý.")
+    if o.kind not in GOALS:
+        raise _bad("Loại đề xuất này không tạo chiến dịch.")
+    ids = [str(i) for i in session.scalars(select(Product.id).where(
+        Product.client_id == client_id, func.upper(Product.ext_code).in_([c.upper() for c in o.codes])))]
+    start = next_monday(today_vn())
+    form = {"name": f"{SALES_OPP_KINDS[o.kind]}: {o.title}"[:200], "goal": GOALS[o.kind],
+            "start_date": start.isoformat(), "end_date": (start + timedelta(days=CAMPAIGN_DAYS)).isoformat(),
+            "note": f"Tạo từ đề xuất Cơ hội bán hàng ({o.found_at:%d/%m/%Y}). {o.reason}"}
+    oid = o.id
+    c = campaigns.create(session, user, client_id, form, lambda k: ids if k == "product_ids" else [])
+    o = session.get(SalesOpportunity, oid)
+    o.status, o.campaign_id, o.snooze_until = "DA_TAO_CD", c.id, today_vn() + timedelta(days=DONE_DAYS)
+    o.decided_by, o.decided_at = user.full_name, datetime.now(timezone.utc)
+    audit.log(session, user.id, "sales_opps.campaign", client_id, opp_id=o.id, campaign_id=c.id)
     session.commit()
     return o

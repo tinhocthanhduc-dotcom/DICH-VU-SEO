@@ -20,7 +20,7 @@ def _page(request, session, user, client_id, http_status=200, **extra):
     new, done = svc.listing(session, user, client.id)
     return render(request, "sales_opps.jinja", user, http_status=http_status, client=client, rows=new, done=done,
                   last=svc.last_scan(session, client.id), KINDS=SALES_OPP_KINDS, STATUSES=SALES_OPP_STATUSES,
-                  MARGIN_BANDS=MARGIN_BANDS, MAX_SHOWN=svc.MAX_SHOWN, **extra)
+                  MARGIN_BANDS=MARGIN_BANDS, MAX_SHOWN=svc.MAX_SHOWN, GOALS=svc.GOALS, **extra)
 
 
 @router.get("/khach-hang/{client_id}/co-hoi-ban", response_class=HTMLResponse)
@@ -45,6 +45,13 @@ async def opp_action(request: Request, client_id: int, action: str, user: User =
             o = svc.decide(session, user, client_id, int(raw), "BO_QUA" if action == "bo-qua" else "DA_LAM")
             msg = (f"Đã bỏ qua {o.key}, {svc.SKIP_DAYS // 7} tuần sau mới đề xuất lại." if o.status == "BO_QUA"
                    else f"Đã ghi nhận làm xong {o.key}.")
+        elif action == "tao-chien-dich":
+            raw = form.get("ma", "")
+            if not raw.isdigit():
+                raise BusinessError("NOT_FOUND", "Không tìm thấy đề xuất.", status=404)
+            o = svc.create_campaign(session, user, client_id, int(raw))
+            return RedirectResponse(f"/chien-dich/{o.campaign_id}?ok=" + quote(
+                "Đã tạo chiến dịch nháp từ đề xuất. Soạn kế hoạch rồi duyệt như thường."), status_code=303)
         else:
             raise BusinessError("NOT_FOUND", "Không có thao tác này.", status=404)
     except BusinessError as e:

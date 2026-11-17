@@ -172,3 +172,44 @@ def test_n8n_thu_hai_bao_co_hoi(db, td, data, browser, monkeypatch, owner):
     monkeypatch.setattr(get_settings(), "n8n_key", "khoa-n8n")
     out = browser.post("/n8n/lap-lich", headers={"Authorization": "Bearer khoa-n8n"}).json()
     assert out["co_tin"] and f"/khach-hang/{td.id}/co-hoi-ban" in out["tin"] and "3 đề xuất" in out["tin"]
+
+
+def test_ban_kem(db, td):
+    prod(db, td, "TD-MAY", 5, price=3000000, unit="máy")
+    prod(db, td, "TD-MUC", 40)
+    prod(db, td, "TD-CAP", 0)  # hết hàng: không gợi ý bán kèm
+    for i in range(10):  # 10 đơn máy in, 4 đơn kèm mực, 3 đơn kèm cáp; 30 đơn mực lẻ
+        lines = [{"ma": "TD-MAY", "sl": 1, "tien": 3000000}]
+        if i < 4:
+            lines.append({"ma": "TD-MUC", "sl": 1, "tien": 200000})
+        if i < 3:
+            lines.append({"ma": "TD-CAP", "sl": 1, "tien": 50000})
+        db.add(ErpOrder(client_id=td.id, ext_id=f"DM-{i}", kind="DON", status="XAC_NHAN",
+                        order_date=TODAY - timedelta(days=30), lines=lines, source_system="ERP"))
+    for i in range(30):
+        sold(db, td, 100 + i, "TD-MUC", 1, day=TODAY - timedelta(days=100 + i))
+    db.commit()
+    sales_opps.scan(db, td, today=TODAY)
+    got = _new(db, td)
+    pair = got[("BAN_KEM", "TD-MAY+TD-MUC")]  # máy là mã chính dù mực bán nhiều đơn hơn
+    assert "10 đơn mua TD-MAY, 4 đơn trong đó mua kèm TD-MUC (40%)" in pair.reason
+    assert not any(k[0] == "BAN_KEM" and "TD-CAP" in k[1] for k in got)
+
+
+def test_tao_chien_dich_nhap_tu_de_xuat(db, owner, td, data, browser):
+    sales_opps.scan(db, td, today=TODAY)
+    o = _new(db, td)[("TON_CHAM", "TD-SLOW")]
+    browser.login("tuan")
+    page = f"/khach-hang/{td.id}/co-hoi-ban"
+    assert "Tạo chiến dịch nháp" in browser.get(page).text
+    r = browser.submit(f"{page}/tao-chien-dich", {"ma": str(o.id)}, page=page)
+    assert r.status_code == 303 and r.headers["location"].startswith("/chien-dich/")
+    db.refresh(o)
+    c = o.campaign
+    assert o.status == "DA_TAO_CD" and c.status == "NHAP" and c.goal == "GIAI_PHONG_TON"
+    assert c.start_date == date(2027, 3, 8) and c.end_date == date(2027, 4, 4) and "720" not in c.name
+    assert [p.ext_code for p in campaigns.products_of(db, c)] == ["TD-SLOW"] and "Tồn 24 hộp" in c.note
+    assert "Đã tạo chiến dịch" in browser.get(page).text
+    # Mã đã vào chiến dịch thì lượt quét sau không đề xuất lại.
+    sales_opps.scan(db, td, today=TODAY + timedelta(days=7))
+    assert ("TON_CHAM", "TD-SLOW") not in _new(db, td)
