@@ -159,7 +159,30 @@ def _marketing_products(session: Session, client: Client) -> list[Product]:
 
 
 def sync_bands(session: Session, client: Client, http: httpx.Client, res: SyncResult) -> None:
-    for p in _marketing_products(session, client):
+    _fetch_bands(http, _marketing_products(session, client), res)
+
+
+def refresh_bands(session: Session, client: Client, products: list[Product], http: httpx.Client | None = None) -> int:
+    """Hỏi nhóm biên cho các mã ngoài danh sách marketing (vd. mã lượt quét Cơ hội bán hàng đang xét). Tối đa
+    BAND_LIMIT mã. Chỉ chạy khi đã nối app quản lý và đúng khách nhận dữ liệu ERP; trả số mã đã cập nhật."""
+    if not enabled() or client.code != get_settings().erp_client_code:
+        return 0
+    todo = [p for p in products if p.source == "ERP"][:BAND_LIMIT]
+    if not todo:
+        return 0
+    own = http is None
+    http = http or _client()
+    res = SyncResult()
+    try:
+        _fetch_bands(http, todo, res)
+    finally:
+        if own:
+            http.close()
+    return res.bands
+
+
+def _fetch_bands(http: httpx.Client, products: list[Product], res: SyncResult) -> None:
+    for p in products:
         try:
             data = _get(http, f"/marketing/v1/products/{p.ext_code}/margin-band")
         except BusinessError as e:

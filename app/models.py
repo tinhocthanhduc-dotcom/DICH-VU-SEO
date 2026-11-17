@@ -1190,6 +1190,40 @@ class Attribution(Base):
     campaign: Mapped["Campaign | None"] = relationship(viewonly=True)
 
 
+SALES_OPP_KINDS = {"TON_CHAM": "Tồn chậm", "BIEN_TOT": "Biên tốt", "BAN_KEM": "Bán kèm", "BAN_LAI": "Bán lại khách cũ"}
+SALES_OPP_STATUSES = {"MOI": "Mới", "BO_QUA": "Bỏ qua", "DA_LAM": "Đã làm", "DA_TAO_CD": "Đã tạo chiến dịch",
+                      "HET": "Không còn đúng"}
+
+
+class SalesOpportunity(Base):
+    """Cơ hội bán hàng máy tìm từ dữ liệu app quản lý (PRD 5.2). Chỉ là đề xuất: người bấm mới thành việc."""
+    __tablename__ = "sales_opportunities"
+    __table_args__ = (
+        UniqueConstraint("client_id", "kind", "key", name="sales_opportunities_unique"),
+        ForeignKeyConstraint(["client_id", "campaign_id"], ["campaigns.client_id", "campaigns.id"],
+                             name="sales_opportunities_campaign_cung_khach", ondelete="SET NULL (campaign_id)"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(10))                  # SALES_OPP_KINDS
+    key: Mapped[str] = mapped_column(String(100))                  # mã sản phẩm, hoặc "A+B" cho bán kèm
+    codes: Mapped[list] = mapped_column(JSONB, default=list)
+    title: Mapped[str] = mapped_column(String(300), default="")
+    reason: Mapped[str] = mapped_column(Text, default="")
+    numbers: Mapped[dict] = mapped_column(JSONB, default=dict)
+    score: Mapped[float] = mapped_column(Float, default=0)
+    status: Mapped[str] = mapped_column(String(10), default="MOI")  # SALES_OPP_STATUSES
+    snooze_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    campaign_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    decided_by: Mapped[str] = mapped_column(String(120), default="")
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    found_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    campaign: Mapped["Campaign | None"] = relationship(
+        primaryjoin="and_(SalesOpportunity.campaign_id == Campaign.id, SalesOpportunity.client_id == Campaign.client_id)",
+        foreign_keys="[SalesOpportunity.campaign_id]", viewonly=True)
+
+
 class SyncState(Base):
     """Mốc đồng bộ với hệ khác (vd. "erp:orders" → {"since": iso}). Không chứa khóa hay mật khẩu."""
     __tablename__ = "sync_state"
