@@ -157,7 +157,7 @@ def test_khach_ngoai_khong_dung_goi_cli(db, owner, td, api):
     assert any(e.payload["loai"] == "CHO_KEY" for e in db.scalars(select(OutboxEvent)))
     td.ai_policy = {"mode": "BYOK"}  # nội bộ chọn khóa riêng: chưa có máy gọi API thì cũng chờ, không tự về CLI
     db.commit()
-    assert "chưa có máy gọi API" in ai_gate.cli_block_reason(td)
+    assert "máy gọi API" in ai_gate.cli_block_reason(td)
 
 
 def test_phi_goi_phan_bo_theo_luot(db, owner, td):

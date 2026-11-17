@@ -15,6 +15,8 @@ Gói CLI tính theo lượt (chi phí tăng thêm ≈ 0đ); phí thuê bao thán
 from __future__ import annotations
 
 from collections import defaultdict
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -30,6 +32,25 @@ DEFAULT_PERIOD = "MAC_DINH"
 EST_VND: dict[str, int] = {}  # ước tính tối đa mỗi lượt khi gọi API (BYOK); gói CLI = 0đ
 OVER_PCT = 20  # chi phí thật vượt ước tính quá chừng này % thì báo
 ORPHAN_MINUTES = 60  # giữ chỗ không gắn được lượt chạy (lỗi ghi nhật ký) thì trả sau chừng này phút
+
+
+# Làn giao việc: "CLI" = máy gói đăng nhập trên Z2 hỏi việc qua /ai/*; "API" = máy gọi API bằng khóa của khách
+# (app/api_worker.py). Các hàm take() của từng loại việc gọi blocked_client_ids()/admit() như nhau; làn quyết định
+# khách nào được nhận. Một khách chỉ ở một làn theo chính sách của nó, nên không bao giờ "lùi" từ API về CLI.
+_LANE: ContextVar[str] = ContextVar("ai_lane", default="CLI")
+
+
+def lane() -> str:
+    return _LANE.get()
+
+
+@contextmanager
+def api_lane():
+    token = _LANE.set("API")
+    try:
+        yield
+    finally:
+        _LANE.reset(token)
 
 
 def period_of(now: datetime | None = None) -> str:
@@ -49,8 +70,27 @@ def cli_block_reason(client: Client) -> str:
         return "Khách ngoài không được dùng gói đăng nhập (điều khoản nhà cung cấp); cần khóa API riêng (BYOK)."
     mode = policy(client)
     if mode != "NOI_BO_CLI":
-        return f"Khách đặt chính sách AI \"{AI_POLICIES[mode]}\" nhưng chưa có máy gọi API."
+        return f"Khách đặt chính sách AI \"{AI_POLICIES[mode]}\", việc chạy ở máy gọi API."
     return ""
+
+
+def api_block_reason(session: Session, client: Client, kind: str | None = None) -> str:
+    """Trống: máy gọi API được nhận việc của khách này (chính sách BYOK + có khóa dùng được cho mức của loại việc)."""
+    from . import ai_keys
+    mode = policy(client)
+    if mode != "BYOK":
+        return f"Khách dùng \"{AI_POLICIES[mode]}\", không dùng khóa API riêng."
+    if kind is None:
+        return "" if client.id in ai_keys.usable_client_ids(session) else "Chưa có khóa API nào kiểm tra được."
+    return ai_keys.missing_reason(session, client, kind)
+
+
+def waiting_reason(session: Session, client: Client) -> str:
+    """Cho trang Điều hành: vì sao việc AI của khách đang không có máy nào nhận (trống: có máy nhận)."""
+    if policy(client) == "BYOK":
+        why = api_block_reason(session, client)
+        return f"Cần khóa API riêng (BYOK): {why}" if why else ""
+    return cli_block_reason(client)
 
 
 # ---------- Ngân sách ----------
@@ -84,13 +124,23 @@ def _alert(session: Session, client: Client, reason: str, detail: str) -> None:
 
 def admit(session: Session, client: Client, kind: str, ref_id: int, est_vnd: int | None = None) -> bool:
     """Gọi trong giao dịch giao việc, trước khi chuyển việc sang đang chạy. False: để việc nằm chờ, không giao."""
-    why = cli_block_reason(client)
+    api = lane() == "API"
+    why = api_block_reason(session, client, kind) if api else cli_block_reason(client)
     if why:
         _alert(session, client, "CHO_KEY", why)
         return False
+    has_price = True
+    if api and est_vnd is None:
+        from . import ai_keys
+        cred = ai_keys.for_tier(session, client, ai_keys.KIND_TIER[kind])
+        est_vnd, has_price = ai_keys.estimate(session, cred, kind)
     b = month_budget(session, client.id)
     if b is None:
         return True  # chưa đặt ngân sách: không giới hạn (vẫn đếm lượt trong ai_runs)
+    if not has_price and b.limit_vnd is not None:
+        _alert(session, client, "THIEU_DON_GIA",
+               "Khách có trần tiền AI nhưng model đang dùng chưa có đơn giá (nhập ở trang Chi phí AI).")
+        return False
     est = EST_VND.get(kind, 0) if est_vnd is None else est_vnd
     calls, vnd = _limits_left(b)
     if (calls is not None and calls < 1) or (vnd is not None and vnd < est):
@@ -110,10 +160,14 @@ def blocked_client_ids(session: Session) -> set[int]:
     của khách khác không bị chặn phía sau."""
     out = set()
     clients = session.scalars(select(Client)).all()
+    api = lane() == "API"
+    if api:
+        from . import ai_keys
+        keyed = ai_keys.usable_client_ids(session)
     budgets = {b.client_id: b for b in session.scalars(select(Budget).where(Budget.period == period_of()))}
     defaults = {b.client_id: b for b in session.scalars(select(Budget).where(Budget.period == DEFAULT_PERIOD))}
     for c in clients:
-        if cli_block_reason(c):
+        if (policy(c) != "BYOK" or c.id not in keyed) if api else bool(cli_block_reason(c)):
             out.add(c.id)
             continue
         b = budgets.get(c.id)

@@ -40,6 +40,9 @@ app.include_router(team_views.router)
 from .web import ai_cost_views  # noqa: E402
 
 app.include_router(ai_cost_views.router)
+from .web import ai_key_views  # noqa: E402
+
+app.include_router(ai_key_views.router)
 from .web import ops_views  # noqa: E402
 
 app.include_router(ops_views.router)

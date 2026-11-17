@@ -90,8 +90,12 @@ def _client_of(session: Session, kind: str, ref_id: int) -> int | None:
     return None
 
 
-def taken(session: Session, kind: str, jobs: list[dict], writer: str = "") -> list[dict]:
-    """Gọi ngay sau khi máy nhận việc: ghi lượt chạy, cấp claim cho từng việc (thêm khóa "claim" vào việc trả máy)."""
+def taken(session: Session, kind: str, jobs: list[dict], writer: str = "", provider: str = "CLI",
+          credential_of=None) -> list[dict]:
+    """Gọi ngay sau khi máy nhận việc: ghi lượt chạy, cấp claim cho từng việc (thêm khóa "claim" vào việc trả máy).
+
+    Máy gọi API (BYOK) truyền provider="API" và `credential_of(client_id) -> (credential_id, model)`: lượt ghi khóa nào,
+    model nào (mã khóa, không phải khóa)."""
     try:
         now = datetime.now(timezone.utc)
         expire(session, now)
@@ -110,9 +114,11 @@ def taken(session: Session, kind: str, jobs: list[dict], writer: str = "") -> li
             token = secrets.token_hex(16)
             client_id = _client_of(session, kind, ref)
             input_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
-            run = AiRun(client_id=client_id, kind=kind, ref_id=ref, writer=(writer or "")[:20],
+            cred_id, model = credential_of(client_id) if credential_of else (None, writer)
+            run = AiRun(client_id=client_id, kind=kind, ref_id=ref, writer=(writer or "")[:20], provider=provider,
+                        credential_id=cred_id,
                         prompt_version=PROMPT_VERSION, input_hash=input_hash, input_chars=len(text),
-                        cache_key=cache_key(client_id, kind, "CLI", writer, input_hash),
+                        cache_key=cache_key(client_id, kind, provider, model, input_hash),
                         claim_token=token, lease_until=now + timedelta(minutes=LEASE_MINUTES), heartbeat_at=now,
                         attempt=before + 1)
             session.add(run)
@@ -260,8 +266,8 @@ def submitted(session: Session, kind: str, ref_id: int, call, output: str = "", 
     return result
 
 
-def failed(session: Session, kind: str, ref_id: int, call, reason: str = "", claim: str = ""):
+def failed(session: Session, kind: str, ref_id: int, call, reason: str = "", claim: str = "", error_class: str = ""):
     check_claim(session, kind, ref_id, claim)
     result = call()
-    finished(session, kind, ref_id, False, error=reason or "Máy báo lỗi", claim=claim)
+    finished(session, kind, ref_id, False, error=reason or "Máy báo lỗi", claim=claim, error_class=error_class)
     return result
