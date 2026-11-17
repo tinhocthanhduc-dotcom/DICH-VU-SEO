@@ -112,6 +112,43 @@
     {% for ch, n in channel_only.items() %}{{ ch }} {{ n }}{{ ', ' if not loop.last }}{% endfor %}.</p>{% endif %}
 </div>
 
+{% if user.is_owner %}
+<div class="card">
+  <h2>Lãi đóng góp <span class="muted">(chỉ tài khoản Chủ thấy)</span></h2>
+  {% if profit %}<div class="table-wrap"><table>
+    <thead><tr><th>Cửa sổ</th><th>Đơn tính</th><th>Doanh thu thuần</th><th>Lãi trước marketing</th><th>Chi phí chiến dịch</th><th>Chi phí AI</th><th>Lãi đóng góp</th></tr></thead>
+    <tbody>{% for s in profit %}
+      <tr><td>{{ s.window_days }} ngày<br><span class="muted">{{ s.window_start.strftime('%d/%m') }}–{{ s.window_end.strftime('%d/%m') }}</span></td>
+        <td>{{ s.orders }}</td><td>{{ s.net_revenue|money }}</td><td>{{ s.contribution_before_marketing|money }}</td>
+        <td>{{ s.marketing_cost|money }}</td><td>{{ s.ai_cost|money }}</td>
+        <td><b>{{ s.contribution|money }}</b>{% if s.is_estimate %}<br><span class="muted">ước tính</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+    {% set last = profit[-1] %}
+    {% if last.missing %}<p class="muted"><b>Lãi ước tính</b>, còn thiếu: {{ missing_text(last.missing) }}.</p>{% endif %}
+    <p class="muted">Tính lúc {{ last.read_at|vn_time }}. App quản lý tính lãi từng đơn (doanh thu thuần − giá vốn lúc xuất kho − phí nội bộ),
+      app này cộng theo chiến dịch rồi trừ chi phí. Chỉ đơn mức A/B đã chốt. Không lưu giá vốn từng đơn hay từng mã.</p>
+  {% elif profit_on %}<p class="muted">Chưa tính lần nào. Bấm Tính lãi ngay, hoặc chờ lượt tự tính (6 giờ một lần khi chiến dịch đang chạy).</p>
+  {% else %}<p class="warn-box">Chưa có khóa Lãi đóng góp. Tạo khóa <b>Growth OS · Lãi đóng góp (có giá vốn)</b> ở app quản lý › Quản trị › Trợ lý AI,
+    dán vào <code>deploy/.env</code> dòng <code>ERP_COST_API_KEY=…</code> rồi cập nhật Z2. Xem docs/NOI-APP-QUAN-LY.md.</p>{% endif %}
+  {% if profit_on %}<form method="post" action="/chien-dich/{{ c.id }}/tinh-lai" class="actions"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">Tính lãi ngay</button></form>{% endif %}
+
+  <h3>Chi phí chiến dịch</h3>
+  {% if costs %}<div class="table-wrap"><table>
+    <thead><tr><th>Ngày</th><th>Khoản chi</th><th>Số tiền</th><th></th></tr></thead>
+    <tbody>{% for x in costs %}
+      <tr><td>{{ x.spent_on.strftime('%d/%m/%Y') }}</td><td>{{ x.label }}<br><span class="muted">{{ x.created_by }}</span></td><td>{{ x.amount|money }}</td>
+        <td><form method="post" action="/chien-dich/{{ c.id }}/chi-phi-xoa"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="cost_id" value="{{ x.id }}"><button class="secondary">Xóa</button></form></td></tr>{% endfor %}</tbody></table></div>
+  {% else %}<p class="muted">Chưa nhập khoản chi nào: lãi sẽ ghi "ước tính".</p>{% endif %}
+  <form method="post" action="/chien-dich/{{ c.id }}/chi-phi" class="grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Khoản chi <input name="label" placeholder="Quảng cáo Facebook tuần 1, in thẻ QR..." required></label>
+    <label>Số tiền (đồng) <input name="amount" inputmode="numeric" placeholder="500000" required></label>
+    <label>Ngày chi <input type="date" name="spent_on" value="{{ today_iso }}"></label>
+    <div class="actions"><button>Ghi khoản chi</button></div>
+  </form>
+  <p class="muted">Khoản chi tính vào cửa sổ nào có ngày chi nằm trước ngày cuối cửa sổ. Chi phí AI (soạn kế hoạch, landing) tự cộng khi máy có ghi giá.</p>
+</div>
+{% endif %}
+
 <div class="card">
   <h2>Link theo dõi (cho kênh ngoài)</h2>
   <p class="muted">Chỉ dùng cho link đăng ở Facebook, Zalo, Google Maps, sàn, email, tin nhắn dẫn về web {{ site or '(chưa có web)' }}.

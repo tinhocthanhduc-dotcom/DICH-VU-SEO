@@ -35,6 +35,7 @@ services:
       SEO_N8N_KEY: ${N8N_KEY:-}
       # Khóa đọc app quản lý (tạo ở app quản lý › Quản trị › Trợ lý AI › Growth OS). Trống thì không đồng bộ.
       SEO_ERP_API_KEY: ${ERP_API_KEY:-}
+      SEO_ERP_COST_API_KEY: ${ERP_COST_API_KEY:-}
       # Ảnh tải lên, logo khách, ảnh đã ghép.
       SEO_MEDIA_DIR: /data/media
     volumes:
