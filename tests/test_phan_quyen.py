@@ -88,3 +88,66 @@ def test_trang_bai_va_dieu_hanh_theo_vai(db, owner, noi_bo, duyet, nhan_vien, br
     assert "Chờ Chủ duyệt" in ops
     r = browser.submit(f"/tai-khoan/{nhan_vien.id}/vai-tro", {"role": "approver"})
     assert r.status_code == 403
+
+
+# ---------- Zalo nhắc việc theo từng người (PR 2) ----------
+
+def _zalo(sent, ok=True):
+    import httpx
+
+    def handler(req):
+        import json
+        sent.append(json.loads(req.content))
+        return httpx.Response(200 if ok else 500, json={"ok": ok})
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_chua_cai_zalo_thi_n8n_nhan_nhu_cu(db, owner, noi_bo, duyet):  # noqa: F811
+    from app import n8n_api
+    _draft(db, owner, noi_bo)
+    sent = []
+    res = n8n_api.notify(db, "https://app", http=_zalo(sent))
+    assert res["co_tin"] is True and "Chờ anh duyệt" in res["tin"] and sent == []
+
+
+def test_da_cai_zalo_nhan_dung_nguoi(db, owner, noi_bo, duyet):  # noqa: F811
+    from app import n8n_api, zalo
+    thuong = _draft(db, owner, noi_bo)
+    co_gia = content.create_item(db, owner, noi_bo.id, "Bảng giá nạp mực", "WEB", "")
+    content.set_body(db, owner, co_gia.id, pasted=CO_GIA)
+    zalo.save_token(db, owner, "1234567890:abcdefghijklmnopqrstuvwxyz")
+    assert zalo.last4(db) == "wxyz"
+    zalo.set_chat_id(db, owner, owner.id, "chu111")
+    zalo.set_chat_id(db, owner, duyet.id, "lan222")
+    sent = []
+    res = n8n_api.notify(db, "https://app", http=_zalo(sent))
+    assert res["co_tin"] is False and res["app_da_nhan"] is True  # n8n cũ không nhắn trùng
+    by = {m["chat_id"]: m["text"] for m in sent}
+    assert f"/bai/{thuong.id}" in by["lan222"] and f"/bai/{co_gia.id}" not in by["lan222"]   # việc có giá không giao
+    assert f"/bai/{co_gia.id}" in by["chu111"] and f"/bai/{thuong.id}" not in by["chu111"]
+    assert "đã nhắn Người duyệt lo (Lan)" in by["chu111"]
+
+
+def test_zalo_loi_thi_tra_tin_cho_n8n(db, owner, noi_bo):  # noqa: F811
+    from app import n8n_api, zalo
+    _draft(db, owner, noi_bo)
+    zalo.save_token(db, owner, "1234567890:abcdefghijklmnopqrstuvwxyz")
+    zalo.set_chat_id(db, owner, owner.id, "chu111")
+    res = n8n_api.notify(db, "https://app", http=_zalo([], ok=False))
+    assert res["co_tin"] is True   # app nhắn không được: n8n nhắn như cũ, không mất tin
+
+
+def test_chi_chu_cai_zalo(db, owner, duyet, browser):  # noqa: F811
+    from app import zalo
+    with pytest.raises(BusinessError):
+        zalo.save_token(db, duyet, "1234567890:abcdefghijklmnopqrstuvwxyz")
+    with pytest.raises(BusinessError):
+        zalo.set_chat_id(db, duyet, duyet.id, "abc123")
+    with pytest.raises(BusinessError):
+        zalo.save_token(db, owner, "ngắn")
+    zalo.save_token(db, owner, "1234567890:abcdefghijklmnopqrstuvwxyz")
+    browser.login("tuan")
+    page = browser.get("/tai-khoan").text
+    assert "…wxyz" in page and "1234567890" not in page
+    zalo.save_token(db, owner, "")
+    assert zalo.last4(db) == ""

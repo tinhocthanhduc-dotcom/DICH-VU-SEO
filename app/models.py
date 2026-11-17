@@ -32,6 +32,7 @@ class User(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     # Tăng lên khi khóa tài khoản hoặc đổi mật khẩu để mọi phiên cũ hết hiệu lực.
     token_version: Mapped[int] = mapped_column(Integer, default=0)
+    zalo_chat_id: Mapped[str] = mapped_column(String(40), default="", server_default="")  # nhắc việc đúng người (app/zalo.py)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     @property

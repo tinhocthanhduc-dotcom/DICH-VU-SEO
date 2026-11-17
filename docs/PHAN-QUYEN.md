@@ -18,3 +18,16 @@ bao giờ được tự đăng thì Người duyệt cũng không duyệt đư�
 
 Mỗi lần duyệt ghi tên người bấm vào lịch sử bài / phiếu; đổi vai ghi vào nhật ký (`user.role`).
 Code: `app/permissions.py`, test `tests/test_phan_quyen.py`, migration 0055.
+
+## Zalo nhắc việc đúng người (cài một lần trong app)
+
+Trước: token bot và mã chat dán trong từng workflow n8n, tin chỉ về một mình Chủ.
+Giờ: **Tài khoản → Zalo nhắc việc** nhập token bot một lần (lưu mã hóa, chỉ hiện 4 ký tự cuối); bảng Người làm có ô
+**Mã chat Zalo** cho từng người (người đó nhắn bot một lần, rồi xem mã chat ở quanlythanhduc.com/zalo/tin-nhan).
+
+- 8:00 và 16:00: Người duyệt nhận các bài mình tự duyệt được; Chủ nhận phần còn lại, cảnh báo, và một dòng
+  "N bài đã nhắn Người duyệt lo".
+- Tin lập lịch Thứ 2, lỗi đồng bộ app quản lý, cảnh báo máy AI: app nhắn Chủ.
+- n8n vẫn hẹn giờ như cũ. Khi app đã nhắn được thì cổng trả `co_tin: false` nên workflow cũ không nhắn trùng,
+  **không cần nhập lại workflow**. App nhắn lỗi (hoặc gỡ token) thì tự quay về để n8n nhắn như trước.
+- Bản thử không bao giờ nhắn. Code: `app/zalo.py`, migration 0056.

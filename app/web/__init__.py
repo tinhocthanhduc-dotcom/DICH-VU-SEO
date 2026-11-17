@@ -294,9 +294,14 @@ async def client_assign(request: Request, client_id: int, user: User = Depends(w
 
 # ---------- Tài khoản ----------
 
+def _zalo_last4(session: Session, user: User) -> str:
+    from .. import zalo
+    return zalo.last4(session) if user.is_owner else ""
+
+
 @router.get("/tai-khoan", response_class=HTMLResponse)
 def accounts(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
-    return render(request, "accounts.jinja", user, users=user_svc.all_users(session) if user.is_owner else [],
+    return render(request, "accounts.jinja", user, zalo_last4=_zalo_last4(session, user), users=user_svc.all_users(session) if user.is_owner else [],
                   form={})
 
 
@@ -310,7 +315,7 @@ async def account_create(request: Request, user: User = Depends(web_user), sessi
         if e.status != 400:
             raise
         session.rollback()
-        return render(request, "accounts.jinja", user, http_status=400, users=user_svc.all_users(session),
+        return render(request, "accounts.jinja", user, zalo_last4=_zalo_last4(session, user), http_status=400, users=user_svc.all_users(session),
                       form=form, error=e.message)
     return RedirectResponse("/tai-khoan", status_code=303)
 
@@ -331,6 +336,28 @@ async def account_role(request: Request, user_id: int, user: User = Depends(web_
     return RedirectResponse("/tai-khoan", status_code=303)
 
 
+@router.post("/tai-khoan/{user_id}/zalo")
+async def account_zalo(request: Request, user_id: int, user: User = Depends(web_user),
+                       session: Session = Depends(get_session)):
+    from .. import zalo
+    form = await form_data(request)
+    zalo.set_chat_id(session, user, user_id, form.get("chat_id", ""))
+    return RedirectResponse("/tai-khoan", status_code=303)
+
+
+@router.post("/tai-khoan/zalo-bot")
+async def account_zalo_bot(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    from .. import zalo
+    form = await form_data(request)
+    if form.get("do") == "thu":
+        if not user.is_owner:
+            raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ mới thử được.", status=403)
+        ok = zalo.send(session, user.zalo_chat_id, "Dịch vụ SEO: tin thử. App đã nhắn Zalo được cho tài khoản này.")
+        return RedirectResponse("/tai-khoan?zalo=" + ("ok" if ok else "loi"), status_code=303)
+    zalo.save_token(session, user, form.get("token", ""))
+    return RedirectResponse("/tai-khoan?zalo=luu", status_code=303)
+
+
 @router.post("/tai-khoan/doi-mat-khau")
 async def account_password(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
     form = await form_data(request)
@@ -338,7 +365,7 @@ async def account_password(request: Request, user: User = Depends(web_user), ses
         user_svc.change_password(session, user, form.get("old", ""), form.get("new", ""))
     except BusinessError as e:
         session.rollback()
-        return render(request, "accounts.jinja", user, http_status=400,
+        return render(request, "accounts.jinja", user, zalo_last4=_zalo_last4(session, user), http_status=400,
                       users=user_svc.all_users(session) if user.is_owner else [], form={}, pw_error=e.message)
     # Đổi mật khẩu làm mọi phiên cũ hết hạn, cấp lại phiên mới cho chính máy này.
     resp = RedirectResponse("/tai-khoan?da_doi=1", status_code=303)
