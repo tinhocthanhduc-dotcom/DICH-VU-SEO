@@ -95,6 +95,33 @@
   {% endif %}
 </div>
 
+{% set rv = c.review or {} %}
+{% if rv.state %}
+<div class="card" id="danh-gia">
+  <h2>Chấm cuối kỳ <span class="tag {{ 'tag-active' if rv.state == 'CHOT' else 'tag-paused' }}">{{ REVIEW_STATES[rv.state] }}</span></h2>
+  {% if rv.state == 'TAM' %}<p class="muted">Số còn có thể đổi (đơn hủy/hoàn, dữ liệu trễ). App tự chấm chốt sau {{ WAIT_DAYS }} ngày kể từ ngày đóng ({{ rv.dong[8:10] }}/{{ rv.dong[5:7] }}).</p>{% endif %}
+  <div class="table-wrap"><table><tbody>
+    <tr><th>Khách hỏi</th><td>{{ rv.so.khach_hoi }}{% if rv.so.chi_tieu.khach_hoi %} / {{ rv.so.chi_tieu.khach_hoi }} ({{ '%.0f' % (rv.so.dat.khach_hoi * 100) }}%){% endif %}</td></tr>
+    <tr><th>Đơn (A/B, đã chốt)</th><td>{{ rv.so.don }}{% if rv.so.chi_tieu.don %} / {{ rv.so.chi_tieu.don }} ({{ '%.0f' % (rv.so.dat.don * 100) }}%){% endif %}{% if rv.so.huy %} · {{ rv.so.huy }} đơn hủy{% endif %}</td></tr>
+    <tr><th>Khách hỏi theo kênh</th><td>{% for k, n in rv.so.kenh.items() %}{{ k }} {{ n }}{{ ', ' if not loop.last }}{% else %}—{% endfor %}</td></tr>
+    <tr><th>Việc Đội AI</th><td>{{ rv.so.viec_xong }}/{{ rv.so.viec_tong }} xong · {{ rv.so.luot_ai }} lượt AI soạn kế hoạch/landing</td></tr>
+    {% if user.is_owner %}<tr><th>Doanh thu A/B</th><td>{{ rv.chu.doanh_thu|money }}</td></tr>
+    {% if rv.chu.lai %}<tr><th>Lãi đóng góp</th><td>{{ rv.chu.lai.lai_dong_gop|money }}{% if rv.chu.lai.uoc_tinh %} (ước tính){% endif %}{% if rv.chu.lai.thieu_chu %} · {{ rv.chu.lai.thieu_chu }}{% endif %}</td></tr>{% endif %}{% endif %}
+  </tbody></table></div>
+  <p><b>Trợ lý gợi ý: {{ REVIEW_CHOICES[rv.goi_y] }}.</b> {{ rv.ly_do }}{% if user.is_owner and rv.ly_do_chu %} {{ rv.ly_do_chu }}{% endif %}</p>
+  {% if rv.quyet_dinh %}
+  <p class="ok">Đã chốt: {{ REVIEW_CHOICES[rv.quyet_dinh] }} · {{ rv.by }}{% if rv.ghi_chu %} · {{ rv.ghi_chu }}{% endif %}
+    {% if rv.noi_tiep %}· <a href="/chien-dich/{{ rv.noi_tiep }}">chiến dịch nối tiếp</a>{% endif %}</p>
+  {% elif user.is_owner %}
+  <form method="post" action="/chien-dich/{{ c.id }}/danh-gia" class="actions wrap">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <select name="chon">{% for k, v in REVIEW_CHOICES.items() %}<option value="{{ k }}" {{ 'selected' if k == rv.goi_y }}>{{ v }}</option>{% endfor %}</select>
+    <input name="ghi_chu" placeholder="Ghi chú (không bắt buộc)" maxlength="500">
+    <button>Chốt đánh giá</button></form>
+  {% endif %}
+</div>
+{% endif %}
+
 <div class="card">
   <h2>Kết quả theo cửa sổ</h2>
   <div class="table-wrap"><table>

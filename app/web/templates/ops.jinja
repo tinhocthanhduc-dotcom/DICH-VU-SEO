@@ -49,6 +49,16 @@
   {% endfor %}
 </div>
 
+{% if o.reviews %}
+<div class="card">
+  <h2>Chiến dịch chờ chốt đánh giá ({{ o.reviews | length }})</h2>
+  <ul class="plain">{% for c in o.reviews %}
+    <li><a href="/chien-dich/{{ c.id }}#danh-gia">{{ c.code }} · {{ c.name }}</a> <span class="muted">· {{ c.client.code }} ·
+      {{ 'chấm chốt' if c.review.state == 'CHOT' else 'chấm tạm' }} · trợ lý gợi ý {{ {'TIEP_TUC': 'Tiếp tục', 'SUA': 'Sửa', 'DUNG': 'Dừng'}[c.review.goi_y] }}</span></li>
+  {% endfor %}</ul>
+</div>
+{% endif %}
+
 <div class="card">
   <h2>Trợ lý phân tích tuần này ({{ o.recs | length }})</h2>
   {% if not o.recs %}<p class="muted">Không có đề xuất mới. Trợ lý chạy sáng Thứ 2.</p>{% endif %}

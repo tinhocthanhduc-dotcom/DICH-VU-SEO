@@ -1017,6 +1017,8 @@ class Campaign(Base):
     ai: Mapped[dict] = mapped_column(JSONB, default=dict)
     # Landing page (campaign_landing.py): {data, status, hash, wp_id, link, ai: {...}, warn, ...}
     landing: Mapped[dict] = mapped_column(JSONB, default=dict)
+    # Phiếu chấm cuối kỳ (campaign_review.py): {state TAM/CHOT, so, chu (chỉ Chủ), goi_y, ly_do, quyet_dinh, ...}
+    review: Mapped[dict] = mapped_column(JSONB, default=dict)
     approved_by: Mapped[str] = mapped_column(String(120), default="")
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by: Mapped[str] = mapped_column(String(120), default="")

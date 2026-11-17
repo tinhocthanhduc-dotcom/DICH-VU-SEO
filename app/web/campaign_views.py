@@ -30,7 +30,9 @@ def _list(request, session, user, client_id, **extra):
 
 
 def _detail(request, session, user, campaign_id, **extra):
+    from .. import campaign_review
     c = svc.get_campaign(session, user, campaign_id)
+    campaign_review.refresh(session, c)
     plan = svc.latest_plan(session, c)
     base = str(request.base_url).rstrip("/")
     return render(request, "campaign.jinja", user, client=c.client, c=c, plan=plan, plans=svc.plans(session, c),
@@ -42,7 +44,8 @@ def _detail(request, session, user, campaign_id, **extra):
                   channel_only=order_svc.channel_only(session, c.client_id, c.start_date, c.end_date),
                   lp=landing_svc.landing(c), lp_form=landing_svc.form_text(c), lp_problems=landing_svc.problems(session, c),
                   lp_edit=landing_svc.edit_url(c, _wp_url(session, c.client_id)), LP_STATUSES=landing_svc.STATUSES,
-                  **_profit_ctx(session, user, c), **CTX, **extra)
+                  REVIEW_CHOICES=campaign_review.CHOICES, REVIEW_STATES=campaign_review.STATES,
+                  WAIT_DAYS=order_svc.WAIT_DAYS, **_profit_ctx(session, user, c), **CTX, **extra)
 
 
 def _profit_ctx(session, user, c) -> dict:
@@ -129,6 +132,15 @@ async def campaign_action(request: Request, campaign_id: int, action: str, user:
         elif action == "ket-thuc":
             svc.close(session, user, campaign_id)
             msg = "Đã kết thúc chiến dịch. Link ngắn đã phát ra vẫn chạy."
+        elif action == "danh-gia":
+            from .. import campaign_review
+            c = campaign_review.decide(session, user, campaign_id, form.get("chon", ""), form.get("ghi_chu", ""))
+            nxt = (c.review or {}).get("noi_tiep")
+            if nxt:
+                return RedirectResponse(f"/chien-dich/{nxt}?ok=" + quote(
+                    f"Đã chốt đánh giá {c.code}: Tiếp tục. Đây là chiến dịch nối tiếp (nháp): soạn kế hoạch rồi duyệt."),
+                    status_code=303)
+            msg = f"Đã chốt đánh giá: {campaign_review.CHOICES[c.review['quyet_dinh']]}."
         elif action == "nho-ai":
             from .. import campaign_ai
             campaign_ai.request(session, user, campaign_id, form.get("may", "codex"))
