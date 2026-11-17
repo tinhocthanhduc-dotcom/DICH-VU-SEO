@@ -2,15 +2,15 @@
 
 Mỗi (khách, loại, khóa) một dòng; chạy lại thì cập nhật số. Chiến dịch gắn kèm dùng khóa ghép cùng khách.
 
-Revision ID: 0050
-Revises: 0049
+Revision ID: 0053
+Revises: 0052
 """
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
-revision = "0050"
-down_revision = "0049"
+revision = "0053"
+down_revision = "0052"
 branch_labels = None
 depends_on = None
 
