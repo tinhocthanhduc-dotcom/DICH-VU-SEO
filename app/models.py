@@ -351,6 +351,8 @@ class ImageJob(Base):
     subline: Mapped[str] = mapped_column(String(300), default="")
     show_phone: Mapped[bool] = mapped_column(Boolean, default=True)
     note: Mapped[str] = mapped_column(String(300), default="")      # dặn thêm khi vẽ
+    # Ảnh giữa bài: mô tả chỗ [ẢNH: ...] máy viết để lại; vẽ xong thì thay đúng dòng đó (trống = ảnh mẫu của bài).
+    slot: Mapped[str] = mapped_column(String(300), default="")
     status: Mapped[str] = mapped_column(String(10), default="QUEUED")  # QUEUED, RUNNING, FAILED
     error: Mapped[str] = mapped_column(Text, default="")
     changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

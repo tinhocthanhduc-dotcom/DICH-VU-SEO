@@ -373,9 +373,11 @@ def ai_submit(session: Session, item_id: int, text: str) -> ContentItem:
         n = auto_fill(session, item)
         if n:
             _event(item, "Tự động", f"Chèn {n} ảnh Thư viện vào chỗ gợi ý")
-    if item.channel == "WEB" and item.client.auto_write and not item.images:
-        from .image_jobs import auto_featured
-        auto_featured(item)
+    if item.channel == "WEB" and item.client.auto_write:
+        from .image_jobs import auto_featured, auto_slots
+        if not item.images:
+            auto_featured(item)
+        auto_slots(item)  # chỗ [ẢNH] chưa có ảnh Thư viện khớp: nhờ vẽ, tối đa 2 ảnh
     from .cross_check import queue as queue_cross_check
     queue_cross_check(item)  # Đội AI: máy kia soát chéo
     session.commit()
