@@ -7,6 +7,8 @@ không tốn tiền. Mỗi đề xuất có lý do bằng số. Đề xuất ch�
   TON_CHAM  tồn nhiều mà bán chậm: tồn khả dụng chia nhịp bán 90 ngày, quá TON_CHAM_DAYS ngày mới hết.
   BIEN_TOT  nhóm biên Cao, đang bán, còn hàng, chưa nằm trong chiến dịch nào: đáng đẩy thêm. Chỉ tài khoản Chủ thấy.
   BAN_KEM   cặp mã hay nằm chung một đơn (180 ngày): gợi ý ghi "mua kèm" trên trang / tin sàn, hoặc làm combo.
+  BAN_LAI   khách quá nhịp lấy mực: app quản lý tự tính (màn Nhắc mực), ở đây chỉ có số đếm + link mở danh sách.
+            Gọi và gửi tin cho khách vẫn làm bên app quản lý, có duyệt.
 
 Nhóm biên do app quản lý tự tính, Growth OS không bao giờ có số giá vốn. Lượt quét hỏi thêm nhóm biên cho mã đang xét
 (erp_sync.refresh_bands), vì đồng bộ mỗi giờ chỉ hỏi những mã đang dùng cho marketing.
@@ -238,7 +240,23 @@ def candidates(session: Session, client: Client, today: date, res: ScanResult, h
     # Một mã chỉ một loại: biên cao mà bán chậm là tồn chậm (trang ghi thêm "còn chỗ giảm giá").
     slow_codes = {c.key for c in slow}
     return ([c for c in _good_margin(products, s, busy) if c.key not in slow_codes] + slow
-            + _pairs(session, client.id, today, products))
+            + _pairs(session, client.id, today, products) + _rebuy(client, res, http))
+
+
+def _rebuy(client: Client, res: ScanResult, http=None) -> list[Candidate]:
+    try:
+        ink = erp_sync.ink_summary(client, http)
+    except BusinessError as e:
+        res.notes.append(f"Chưa đọc được số khách đến hạn mực ({e.message}).")
+        return []
+    if ink is None or not ink["goi"]:
+        return []
+    why = f"App quản lý có {ink['goi']} khách đã quá nhịp lấy mực"
+    why += f", thêm {ink['sap']} khách sắp đến hạn trong 7 ngày." if ink["sap"] else "."
+    if ink["xong_tuan"]:
+        why += f" Tuần này đã gọi {ink['xong_tuan']} cuộc."
+    why += " Mở danh sách Nhắc mực bên app quản lý để gọi hỏi thăm; tin gửi khách vẫn duyệt bên đó."
+    return [Candidate("BAN_LAI", "MUC", [], "Khách lâu chưa lấy mực", why, ink, float(ink["goi"]))]
 
 
 def _pick(cands: list[Candidate], blocked: set[tuple[str, str]]) -> list[Candidate]:

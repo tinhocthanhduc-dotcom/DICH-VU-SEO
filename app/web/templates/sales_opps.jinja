@@ -16,6 +16,7 @@
 <div class="card">
   <p><span class="tag {{ 'tag-active' if o.kind == 'BIEN_TOT' else 'tag-paused' }}">{{ KINDS[o.kind] }}</span> <b>{{ o.title }}</b></p>
   <p>{{ o.reason }}</p>
+  {% if o.kind == 'BAN_LAI' and o.numbers.link %}<p><a href="{{ o.numbers.link }}" target="_blank" rel="noopener">Mở danh sách Nhắc mực (app quản lý)</a></p>{% endif %}
   {% if o.kind == 'TON_CHAM' and user.is_owner and o.numbers.bien %}
   <p class="muted">Nhóm biên {{ MARGIN_BANDS.get(o.numbers.bien, o.numbers.bien) }}.{% if o.numbers.bien == 'AM' %} Bán theo giá hiện tại đang lỗ: cân nhắc xả có kiểm soát, đừng giảm giá thêm.{% elif o.numbers.bien == 'CAO' %} Còn chỗ để giảm giá hoặc tặng kèm.{% endif %}</p>
   {% endif %}

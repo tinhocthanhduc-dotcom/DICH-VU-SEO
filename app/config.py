@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     erp_api_url: str = "http://api:8000"
     erp_api_key: str = ""
     erp_client_code: str = "KH001"   # khách nhận dữ liệu ERP (Thành Đức)
+    erp_web_url: str = "https://quanlythanhduc.com"  # địa chỉ app quản lý mở trên trình duyệt (link Nhắc mực)
 
     @property
     def is_staging(self) -> bool:
