@@ -1,0 +1,385 @@
+"""Nối Facebook Page (Đợt A API kênh, 17/11/2026): bài Facebook đã duyệt bấm một nút là lên Page, app lưu link bài và
+đọc số tương tác về.
+
+Cách nối: mỗi khách dùng app Meta của chính mình (developers.facebook.com, trường hợp "Quản lý mọi thứ trên Trang"),
+để ở chế độ Development. Người quản trị Page cũng là quản trị app nên dùng được quyền pages_manage_posts ngay, không
+cần Meta xét duyệt app. Chủ nhập App ID + App Secret, bấm "Kết nối Facebook" → đăng nhập Facebook, cho phép → app đổi
+sang mã dài hạn → chọn Page → lưu mã Page (mã hóa). Mã Page lấy từ mã người dùng dài hạn nên không tự hết hạn.
+
+Luật giữ nguyên: chỉ bài đã có người duyệt mới đăng; đăng theo đúng bộ xuất bản đã duyệt (bundles); mỗi bộ chỉ đăng
+một lần (actions); bản thử (staging) không bao giờ ghi lên Facebook.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import secrets
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode
+
+import httpx
+from cryptography.fernet import Fernet, InvalidToken
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from . import audit, bundles, markdown, publications
+from .clients import get_client
+from .config import get_settings
+from .errors import BusinessError
+from .models import ContentEvent, ContentItem, FacebookConnection, Publication, User
+
+SCOPES = ("pages_show_list", "pages_read_engagement", "pages_manage_posts", "read_insights")
+MAX_PHOTOS = 10
+METRICS_EVERY = timedelta(hours=20)   # mỗi bài đọc số tối đa ~1 lần/ngày
+METRICS_DAYS = 30                     # chỉ đọc số các bài đăng trong 30 ngày gần nhất
+PUBLISH_FAILED = "Đăng lên Facebook không được"
+
+
+# ---------- Mã hóa ----------
+
+def _fernet() -> Fernet:
+    key = hashlib.sha256(("facebook:" + get_settings().secret_key).encode()).digest()
+    return Fernet(base64.urlsafe_b64encode(key))
+
+
+def encrypt(secret: str) -> str:
+    return _fernet().encrypt(secret.encode()).decode() if secret else ""
+
+
+def decrypt(token: str) -> str:
+    if not token:
+        return ""
+    try:
+        return _fernet().decrypt(token.encode()).decode()
+    except InvalidToken:
+        raise BusinessError("BAD_SECRET", "Không đọc được mã Facebook đã lưu (khóa máy chủ đã đổi). "
+                                          "Nhập lại App Secret rồi bấm Kết nối Facebook.")
+
+
+# ---------- Gọi Graph API ----------
+
+def explain(status: int, err: dict) -> str:
+    code, sub = err.get("code"), err.get("error_subcode")
+    msg = str(err.get("message") or "")[:300]
+    detail = f" (Chi tiết: lỗi {status}, mã {code}{'/' + str(sub) if sub else ''}: {msg})"
+    if code == 190:
+        text = ("Facebook không nhận mã đăng nhập nữa: mã đã hết hạn, người cấp đổi mật khẩu hoặc gỡ quyền app. "
+                "Cách xử lý: vào Kết nối Facebook, bấm Kết nối lại.")
+    elif code in (10, 200) or (isinstance(code, int) and 200 <= code < 300):
+        text = ("Facebook báo app chưa đủ quyền với Page. Cách xử lý: trong app Meta mở Trường hợp sử dụng → Quản lý mọi "
+                "thứ trên Trang → thêm quyền pages_manage_posts, pages_read_engagement, rồi bấm Kết nối lại.")
+    elif code == 368:
+        text = "Facebook tạm chặn đăng bài từ Page này (nghi spam). Chờ vài giờ rồi thử lại, hoặc đăng tay."
+    elif code in (4, 17, 32, 613):
+        text = "Facebook báo gọi quá nhiều lần. Chờ khoảng 1 giờ rồi thử lại."
+    elif code == 100 and "redirect_uri" in msg:
+        text = ("Link nhận ủy quyền chưa khớp. Cách xử lý: trong app Meta, mục Đăng nhập bằng Facebook → Cài đặt, thêm "
+                "đúng link ghi trên trang Kết nối Facebook vào ô URI chuyển hướng OAuth hợp lệ.")
+    else:
+        text = "Facebook từ chối yêu cầu."
+    return text + detail
+
+
+class Graph:
+    def __init__(self, http: httpx.Client | None = None):
+        self.base = f"https://graph.facebook.com/{get_settings().facebook_graph_version}"
+        self.http = http or httpx.Client(timeout=httpx.Timeout(60.0, connect=15.0))
+
+    def _do(self, method: str, path: str, **kw) -> dict:
+        if method != "GET" and get_settings().is_staging:
+            raise BusinessError("STAGING_LOCKED", "Bản thử không đăng lên Facebook (chỉ bản thật mới đăng).")
+        try:
+            r = self.http.request(method, f"{self.base}/{path.lstrip('/')}", **kw)
+        except httpx.TimeoutException:
+            raise BusinessError("FB_TIMEOUT", "Facebook không trả lời kịp. Thử lại sau ít phút.")
+        except httpx.HTTPError as e:
+            raise BusinessError("FB_NETWORK", f"Không kết nối được tới Facebook ({type(e).__name__}). Thử lại sau.")
+        try:
+            data = r.json()
+        except ValueError:
+            data = {}
+        if r.status_code >= 400 or (isinstance(data, dict) and "error" in data):
+            err = data.get("error", {}) if isinstance(data, dict) else {}
+            raise BusinessError("FB_ERROR", explain(r.status_code, err if isinstance(err, dict) else {}),
+                                status=400)
+        return data if isinstance(data, dict) else {}
+
+    def get(self, path: str, params: dict) -> dict:
+        return self._do("GET", path, params=params)
+
+    def post(self, path: str, data: dict, files: dict | None = None) -> dict:
+        return self._do("POST", path, data=data, files=files)
+
+
+def is_token_error(e: BusinessError) -> bool:
+    return e.code == "FB_ERROR" and "mã 190" in e.message
+
+
+# ---------- Kết nối ----------
+
+def redirect_uri() -> str:
+    return get_settings().public_url.rstrip("/") + "/ket-noi/facebook/callback"
+
+
+def _owner(user: User) -> None:
+    if not user.is_owner:
+        raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ mới làm được bước này.", status=403)
+
+
+def connection(session: Session, client_id: int) -> FacebookConnection | None:
+    return session.get(FacebookConnection, client_id)
+
+
+def ready(conn: FacebookConnection | None) -> bool:
+    return bool(conn and conn.page_id and conn.page_token_enc)
+
+
+def save_app(session: Session, user: User, client_id: int, app_id: str, app_secret: str) -> FacebookConnection:
+    client = get_client(session, user, client_id)
+    _owner(user)
+    app_id = (app_id or "").strip()
+    if not app_id.isdigit() or not 8 <= len(app_id) <= 25:
+        raise BusinessError("BAD_APP_ID", "App ID là dãy số (ví dụ 1724004382257742), lấy ở góc trên bảng điều khiển app Meta.")
+    secret = (app_secret or "").strip()
+    if secret and (len(secret) < 20 or not secret.isalnum()):
+        raise BusinessError("BAD_SECRET", "App Secret là dãy 32 ký tự chữ và số (Cài đặt ứng dụng → Thông tin cơ bản → Hiện).")
+    conn = connection(session, client.id)
+    if conn is None:
+        if not secret:
+            raise BusinessError("SECRET_REQUIRED", "Cần App Secret.")
+        conn = FacebookConnection(client_id=client.id, app_id=app_id, app_secret_enc=encrypt(secret))
+        session.add(conn)
+    else:
+        if conn.app_id != app_id:  # đổi app: mã cũ thuộc app cũ, bỏ hết
+            conn.user_token_enc = conn.page_token_enc = ""
+            conn.page_id = conn.page_name = ""
+        conn.app_id = app_id
+        if secret:
+            conn.app_secret_enc = encrypt(secret)
+    audit.log(session, user.id, "facebook.app", client.id, app_id=app_id)
+    session.commit()
+    return conn
+
+
+def login_url(session: Session, user: User, client_id: int) -> str:
+    client = get_client(session, user, client_id)
+    _owner(user)
+    conn = connection(session, client.id)
+    if conn is None or not conn.app_secret_enc:
+        raise BusinessError("NO_APP", "Nhập App ID và App Secret trước.")
+    conn.oauth_state = f"{client.id}.{secrets.token_urlsafe(24)}"
+    session.commit()
+    q = urlencode({"client_id": conn.app_id, "redirect_uri": redirect_uri(), "state": conn.oauth_state,
+                   "scope": ",".join(SCOPES), "response_type": "code"})
+    return f"https://www.facebook.com/{get_settings().facebook_graph_version}/dialog/oauth?{q}"
+
+
+def _pages(g: Graph, user_token: str) -> list[dict]:
+    data = g.get("me/accounts", {"fields": "id,name,access_token,tasks", "limit": 100, "access_token": user_token})
+    return [p for p in data.get("data", []) if p.get("id") and p.get("access_token")]
+
+
+def finish_login(session: Session, user: User, state: str, code: str, error: str = "",
+                 http: httpx.Client | None = None) -> FacebookConnection:
+    """Facebook trả về sau khi anh bấm Cho phép: đổi mã ngắn → mã dài hạn; chỉ có 1 Page thì chọn luôn."""
+    cid = (state or "").split(".", 1)[0]
+    if not cid.isdigit():
+        raise BusinessError("BAD_STATE", "Link trả về từ Facebook không hợp lệ. Vào Kết nối Facebook bấm Kết nối lại.")
+    client = get_client(session, user, int(cid))
+    _owner(user)
+    conn = connection(session, client.id)
+    if conn is None or not conn.oauth_state or not secrets.compare_digest(conn.oauth_state, state):
+        raise BusinessError("BAD_STATE", "Link trả về từ Facebook đã cũ hoặc không khớp. Bấm Kết nối lại.")
+    conn.oauth_state = ""
+    if error or not code:
+        session.commit()
+        raise BusinessError("FB_DENIED", "Facebook chưa cấp quyền (anh bấm Hủy hoặc bỏ tick quyền). Bấm Kết nối lại "
+                                         "và để nguyên các quyền app xin.")
+    g = Graph(http)
+    secret = decrypt(conn.app_secret_enc)
+    short = g.get("oauth/access_token", {"client_id": conn.app_id, "client_secret": secret,
+                                         "redirect_uri": redirect_uri(), "code": code}).get("access_token", "")
+    long = g.get("oauth/access_token", {"grant_type": "fb_exchange_token", "client_id": conn.app_id,
+                                        "client_secret": secret, "fb_exchange_token": short}).get("access_token", "")
+    if not long:
+        raise BusinessError("FB_NO_TOKEN", "Facebook không trả mã đăng nhập. Bấm Kết nối lại.")
+    conn.user_token_enc = encrypt(long)
+    conn.error = ""
+    pages = _pages(g, long)
+    audit.log(session, user.id, "facebook.login", client.id, pages=len(pages))
+    session.commit()
+    if len(pages) == 1:
+        return choose_page(session, user, client.id, pages[0]["id"], http=http)
+    return conn
+
+
+def list_pages(session: Session, user: User, client_id: int, http: httpx.Client | None = None) -> list[dict]:
+    client = get_client(session, user, client_id)
+    _owner(user)
+    conn = connection(session, client.id)
+    if conn is None or not conn.user_token_enc:
+        return []
+    return [{"id": p["id"], "name": p.get("name", ""), "can_post": "CREATE_CONTENT" in (p.get("tasks") or ["CREATE_CONTENT"])}
+            for p in _pages(Graph(http), decrypt(conn.user_token_enc))]
+
+
+def choose_page(session: Session, user: User, client_id: int, page_id: str,
+                http: httpx.Client | None = None) -> FacebookConnection:
+    client = get_client(session, user, client_id)
+    _owner(user)
+    conn = connection(session, client.id)
+    if conn is None or not conn.user_token_enc:
+        raise BusinessError("NOT_LOGGED_IN", "Bấm Kết nối Facebook trước.")
+    page = next((p for p in _pages(Graph(http), decrypt(conn.user_token_enc)) if p["id"] == str(page_id)), None)
+    if page is None:
+        raise BusinessError("NO_PAGE", "Không thấy Page này trong tài khoản Facebook vừa đăng nhập.")
+    if page.get("tasks") and "CREATE_CONTENT" not in page["tasks"]:
+        raise BusinessError("NO_PAGE_ROLE", "Tài khoản Facebook này không có quyền đăng bài trên Page. Cần vai trò "
+                                            "quản trị hoặc biên tập viên của Page.")
+    conn.page_id, conn.page_name = page["id"], str(page.get("name", ""))[:200]
+    conn.page_token_enc = encrypt(page["access_token"])
+    conn.connected_by, conn.connected_at, conn.error = user.full_name[:120], datetime.now(timezone.utc), ""
+    audit.log(session, user.id, "facebook.page", client.id, page_id=conn.page_id, page=conn.page_name)
+    session.commit()
+    return conn
+
+
+def disconnect(session: Session, user: User, client_id: int) -> None:
+    client = get_client(session, user, client_id)
+    _owner(user)
+    conn = connection(session, client.id)
+    if conn is not None:
+        conn.user_token_enc = conn.page_token_enc = ""
+        conn.page_id = conn.page_name = ""
+        conn.error = ""
+        audit.log(session, user.id, "facebook.disconnect", client.id)
+        session.commit()
+
+
+# ---------- Đăng bài ----------
+
+def message_of(item: ContentItem) -> str:
+    return markdown.to_text(item.body or "")
+
+
+def _event(item: ContentItem, actor: str, action: str, note: str = "") -> None:
+    item.events.append(ContentEvent(actor=actor[:120], action=action, note=(note or "")[:2000]))
+
+
+def publish(session: Session, user: User, item_id: int, http: httpx.Client | None = None) -> ContentItem:
+    """Bài Facebook đã duyệt lên Page: có ảnh thì tải ảnh (ẩn) rồi đăng một bài kèm các ảnh, không ảnh thì đăng chữ."""
+    from .content import get_item
+    from .images import path_of
+    from . import permissions
+    item = get_item(session, user, item_id)
+    permissions.require_approve(session, user, f"content:{item.id}")  # Chủ, hoặc Người duyệt với bài rủi ro thấp
+    if item.channel != "FACEBOOK":
+        raise BusinessError("NOT_FACEBOOK", "Chỉ bài kênh Facebook mới đăng lên Page.")
+    if item.status != "APPROVED":
+        raise BusinessError("BAD_STEP", "Bài phải ở bước Đã duyệt mới đăng lên Facebook.")
+    conn = connection(session, item.client_id)
+    if not ready(conn):
+        raise BusinessError("NO_FACEBOOK", "Khách chưa nối Facebook Page. Vào tab Facebook để kết nối, hoặc chép bài đăng tay.")
+    if not message_of(item):
+        raise BusinessError("EMPTY", "Bài chưa có nội dung.")
+    bundle = bundles.require_unchanged(session, item, user.full_name)
+    key = f"publish:bundle:{bundle.id}:FACEBOOK"
+    if bundles.start(session, item.client_id, key, "PUBLISH_FACEBOOK") is None:
+        raise BusinessError("ALREADY_DONE", "Bài này đã lên Facebook theo đúng bản đã duyệt rồi, không đăng lần hai.")
+    item = get_item(session, user, item_id)
+    conn = connection(session, item.client_id)
+    g = Graph(http)
+    token = decrypt(conn.page_token_enc)
+    try:
+        media = []
+        for img in list(item.images)[:MAX_PHOTOS]:
+            path = path_of(img.file)
+            with open(path, "rb") as f:
+                up = g.post(f"{conn.page_id}/photos", {"published": "false", "access_token": token},
+                            files={"source": (path.name, f.read(), "image/jpeg")})
+            media.append(up["id"])
+        data = {"message": message_of(item), "access_token": token}
+        for i, mid in enumerate(media):
+            data[f"attached_media[{i}]"] = f'{{"media_fbid":"{mid}"}}'
+        post_id = str(g.post(f"{conn.page_id}/feed", data).get("id", ""))
+        if not post_id:
+            raise BusinessError("FB_NO_ID", "Facebook không trả mã bài vừa đăng. Mở Page kiểm tra trước khi bấm lại.")
+    except BusinessError as e:
+        session.rollback()
+        item = get_item(session, user, item_id)
+        _event(item, user.full_name, PUBLISH_FAILED, e.message)
+        if is_token_error(e):
+            connection(session, item.client_id).error = e.message
+        bundles.fail(session, key, e.message)
+        session.commit()
+        raise
+    try:  # link bài: lấy không được thì dựng link theo mã (vẫn mở được)
+        link = str(g.get(post_id, {"fields": "permalink_url", "access_token": token}).get("permalink_url") or "")
+    except BusinessError:
+        link = ""
+    link = link or f"https://www.facebook.com/{post_id}"
+    item.status = "PUBLISHED"
+    _event(item, user.full_name, "Đăng lên Facebook", link)
+    publications.for_content(session, item, "DA_DANG", user.full_name, link, level=1, ext_id=post_id,
+                             bundle_hash=bundle.hash)
+    bundles.finish(session, key, {"post_id": post_id, "link": link[:500], "photos": len(media)})
+    audit.log(session, user.id, "content.push_facebook", item.client_id, content_id=item.id, post_id=post_id)
+    session.commit()
+    return item
+
+
+# ---------- Số liệu ----------
+
+def _metrics(g: Graph, post_id: str, token: str) -> dict:
+    data = g.get(post_id, {"access_token": token, "fields": "shares,reactions.summary(total_count).limit(0),"
+                                                            "comments.summary(total_count).limit(0)"})
+    out = {"reactions": int(((data.get("reactions") or {}).get("summary") or {}).get("total_count") or 0),
+           "comments": int(((data.get("comments") or {}).get("summary") or {}).get("total_count") or 0),
+           "shares": int((data.get("shares") or {}).get("count") or 0)}
+    # Số tiếp cận / bấm: Meta hay đổi tên chỉ số, đọc được cái nào ghi cái đó, lỗi thì bỏ qua.
+    for name, metric in (("reach", "post_impressions_unique"), ("clicks", "post_clicks")):
+        try:
+            rows = g.get(f"{post_id}/insights", {"metric": metric, "access_token": token}).get("data") or []
+            vals = (rows[0].get("values") or [{}]) if rows else [{}]
+            if isinstance(vals[-1].get("value"), (int, float)):
+                out[name] = int(vals[-1]["value"])
+        except BusinessError as e:
+            if is_token_error(e):
+                raise
+    return out
+
+
+def refresh_due(session: Session, http: httpx.Client | None = None, now: datetime | None = None) -> int:
+    """Đọc lại số tương tác các bài app đăng lên Facebook trong 30 ngày, mỗi bài tối đa ~1 lần/ngày.
+    Gọi từ lượt đồng bộ mỗi giờ của n8n. Trả về số bài đã đọc."""
+    now = now or datetime.now(timezone.utc)
+    rows = session.scalars(select(Publication).where(
+        Publication.channel == "FACEBOOK", Publication.level == 1, Publication.ext_id != "",
+        Publication.status == "DA_DANG", Publication.at >= now - timedelta(days=METRICS_DAYS),
+        (Publication.metrics_at.is_(None)) | (Publication.metrics_at < now - METRICS_EVERY))
+        .order_by(Publication.id).limit(50)).all()
+    g, done, broken = Graph(http), 0, set()
+    for p in rows:
+        if p.client_id in broken:
+            continue
+        conn = connection(session, p.client_id)
+        if not ready(conn):
+            continue
+        try:
+            p.metrics = _metrics(g, p.ext_id, decrypt(conn.page_token_enc))
+        except BusinessError as e:
+            if is_token_error(e):
+                conn.error = e.message
+                broken.add(p.client_id)
+            p.metrics_at = now  # bài bị xóa trên Facebook... không thử lại liên tục
+            continue
+        p.metrics_at = now
+        done += 1
+    session.commit()
+    return done
+
+
+def recent(session: Session, client_id: int, limit: int = 20) -> list[Publication]:
+    return list(session.scalars(select(Publication).where(Publication.client_id == client_id,
+                                                          Publication.channel == "FACEBOOK")
+                                .order_by(Publication.id.desc()).limit(limit)))

@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     erp_client_code: str = "KH001"   # khách nhận dữ liệu ERP (Thành Đức)
     erp_web_url: str = "https://quanlythanhduc.com"  # địa chỉ app quản lý mở trên trình duyệt (link Nhắc mực)
 
+    # Phiên bản Graph API của Facebook (mỗi bản sống khoảng 2 năm; Meta báo trước khi tắt).
+    facebook_graph_version: str = "v24.0"
+
     @property
     def is_staging(self) -> bool:
         return self.env.strip().lower() != "production"
