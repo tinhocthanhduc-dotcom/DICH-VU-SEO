@@ -1037,6 +1037,8 @@ class Campaign(Base):
     landing: Mapped[dict] = mapped_column(JSONB, default=dict)
     # Phiếu chấm cuối kỳ (campaign_review.py): {state TAM/CHOT, so, chu (chỉ Chủ), goi_y, ly_do, quyet_dinh, ...}
     review: Mapped[dict] = mapped_column(JSONB, default=dict)
+    # Nháp tự tạo từ Cơ hội bán (auto_campaigns.py): {opp_id, kind, content_id, sheet_id, made_at, notes, ran_*}
+    auto: Mapped[dict] = mapped_column(JSONB, default=dict)
     approved_by: Mapped[str] = mapped_column(String(120), default="")
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by: Mapped[str] = mapped_column(String(120), default="")

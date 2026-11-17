@@ -238,6 +238,8 @@ def plan(session: Session, base: str) -> dict:
     found = scan_all(session)  # tìm việc tối ưu từ Search Console, lỗi Google không làm hỏng việc lập lịch
     from . import sales_opps
     sales = sales_opps.scan_all(session)  # cơ hội bán hàng từ số app quản lý, chỉ đề xuất
+    from . import auto_campaigns
+    drafts = auto_campaigns.run_all(session, owner)  # tự làm nháp chiến dịch từ đề xuất vừa quét, anh bấm Chạy
     from . import analyst, campaign_review
     graded = campaign_review.run_all(session)  # đóng chiến dịch hết hạn + chấm chốt phiếu đủ ngày chờ
     recs = analyst.run_all(session)  # Trợ lý phân tích: đề xuất tuần (sau khi đã quét gợi ý Google mới)
@@ -267,6 +269,11 @@ def plan(session: Session, base: str) -> dict:
     for code, n in sales.items():
         if n:
             blocks.append(f"Cơ hội bán hàng {code}: {n} đề xuất tuần này: {base}/khach-hang/{codes[code]}/co-hoi-ban")
+    for r in drafts:
+        if r.made:
+            lines = [f"Nháp chiến dịch mới {r.client.code}: {len(r.made)} nháp, anh mở xem rồi bấm Chạy hoặc Bỏ"]
+            lines += [f"- {c.name}: {base}/chien-dich/{c.id}#nhap-tu-dong" for c in r.made]
+            blocks.append("\n".join(lines))
     codes = {c.code: c.id for c in session.scalars(select(Client).where(Client.code.in_(list(recs))))}
     for code, n in recs.items():
         if n:

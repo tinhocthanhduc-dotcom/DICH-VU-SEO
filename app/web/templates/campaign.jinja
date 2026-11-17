@@ -12,6 +12,25 @@
   {% if c.kpi %}· chỉ tiêu {% if c.kpi.khach_hoi %}{{ c.kpi.khach_hoi }} khách hỏi{% endif %}{% if c.kpi.don %}, {{ c.kpi.don }} đơn{% endif %}{% endif %}</p>
 <p>Sản phẩm: {% for p in chosen %}<a href="/san-pham/{{ p.id }}">{{ p.ext_code }}</a>{{ ', ' if not loop.last }}{% else %}<span class="muted">chưa chọn</span>{% endfor %}</p>
 
+{% if auto %}
+<div class="card" id="nhap-tu-dong">
+  <h2>Nháp tự tạo từ Cơ hội bán</h2>
+  <p class="muted">App tự làm sẵn các phần dưới. {% if c.status == 'NHAP' %}Anh xem nhanh rồi bấm <b>Chạy</b>: duyệt kế hoạch, duyệt landing và đưa lên web dạng trang nháp, duyệt bài Facebook nếu máy đã viết xong. Giá và bảo hành vẫn phải anh duyệt tay.{% endif %}</p>
+  <ul>
+    <li>Kế hoạch: {{ PLAN_STATUSES[plan.status] if plan else 'chưa có' }}{% if plan and plan.plan.cost_note %} · <span class="muted">{{ plan.plan.cost_note }}</span>{% endif %}</li>
+    <li>Landing: {{ LP_STATUSES.get(auto.landing, auto.landing) if auto.landing else 'chưa có' }}</li>
+    <li>Bài Facebook: {% if auto.item %}<a href="/bai/{{ auto.item.id }}">{{ auto.item.title }}</a> · {% endif %}{{ auto.post }}</li>
+    <li>Bộ ảnh sản phẩm: {% if auto.sheet %}<a href="/xuong-anh/bo/{{ auto.sheet.id }}">{{ auto.sheet.title }}</a>{% else %}<span class="muted">chưa có</span>{% endif %}</li>
+  </ul>
+  {% for n in auto.notes %}<p class="muted">{{ n }}</p>{% endfor %}
+  {% if user.is_owner and c.status == 'NHAP' %}
+  <div class="actions wrap">
+    <form method="post" action="/chien-dich/{{ c.id }}/chay"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Chạy</button></form>
+    <form method="post" action="/chien-dich/{{ c.id }}/bo-nhap"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">Bỏ nháp này</button></form>
+  </div>{% endif %}
+</div>
+{% endif %}
+
 {% if user.is_owner and c.status == 'DANG_CHAY' %}
 <div class="actions wrap">
   <form method="post" action="/chien-dich/{{ c.id }}/{{ 'tiep-tuc' if c.paused else 'tam-dung' }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">{{ 'Chạy tiếp' if c.paused else 'Tạm dừng' }}</button></form>

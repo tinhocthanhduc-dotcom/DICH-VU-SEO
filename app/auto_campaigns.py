@@ -1,0 +1,325 @@
+"""Tự tạo nháp chiến dịch từ Cơ hội bán (17/11/2026).
+
+Sáng Thứ 2, ngay sau lượt quét Cơ hội bán, app lấy đề xuất Biên tốt / Tồn chậm / Bán kèm (điểm cao trước) và tự làm
+NHÁP chiến dịch đủ phần: chiến dịch 4 tuần từ mẫu (hộp mực: "Đẩy một mã hộp mực", hàng khác: "Đẩy một mã sản phẩm"),
+mục tiêu tính từ nhịp bán, ngân sách gợi ý 0đ, landing nháp, bài Giới thiệu sản phẩm Facebook (máy viết) và bộ ảnh
+sản phẩm (máy vẽ). Anh chỉ bấm "Chạy" (duyệt kế hoạch + landing, đẩy landing lên web nháp, duyệt bài Facebook nếu bài
+đã viết xong và qua kiểm thông số) hoặc "Bỏ" (xóa nháp, ẩn đề xuất 4 tuần).
+
+Giới hạn: mỗi khách tối đa `per_week` nháp mỗi tuần (mặc định 2, chọn 0–3); chỉ mã đã ghép trang sản phẩm trên web.
+Giá / bảo hành không bao giờ được máy tự duyệt: bài có giá / bảo hành vẫn bị chặn như mọi bài (product_post.blockers).
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from . import audit, campaign_landing, campaign_templates, campaigns, sales_opps
+from .clients import get_client, plain
+from .errors import BusinessError
+from .models import (AppFlag, Campaign, Client, ContentItem, Product, ProductSheet, SalesOpportunity, User, WebItem)
+from .web_publish import today_vn
+
+KINDS = ("BIEN_TOT", "TON_CHAM", "BAN_KEM")  # Bán lại khách cũ làm bên app quản lý, không thành chiến dịch
+DEFAULT_PER_WEEK = 2
+MAX_PER_WEEK = 3
+BUDGET_NOTE = ("Ngân sách gợi ý: 0đ quảng cáo (AI viết bài, vẽ ảnh trong gói). "
+               "Muốn chạy quảng cáo Facebook thì ghi số tiền vào dòng này trước khi bấm Chạy.")
+INK_RE = re.compile(r"\b(muc|toner|drum|trong|ink|ruy bang|cartridge)\b")
+OPEN_POST = ("IDEA", "DRAFT", "TEAM_OK", "CHANGES")
+
+
+def _bad(msg: str) -> BusinessError:
+    return BusinessError("INVALID", msg, status=400)
+
+
+def _flag_name(client_id: int) -> str:
+    return f"auto_cd:{client_id}"
+
+
+def settings(session: Session, client_id: int) -> dict:
+    f = session.get(AppFlag, _flag_name(client_id))
+    v = dict(f.value) if f is not None else {}
+    n = v.get("per_week", DEFAULT_PER_WEEK)
+    return {"on": bool(v.get("on", True)), "per_week": max(0, min(MAX_PER_WEEK, int(n)))}
+
+
+def save_settings(session: Session, user: User, client_id: int, on: bool, per_week: str | int) -> dict:
+    if not user.is_owner:
+        raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ mới đổi được.", status=403)
+    get_client(session, user, client_id)
+    try:
+        n = int(per_week)
+    except (TypeError, ValueError):
+        raise _bad("Số nháp mỗi tuần là số từ 0 đến 3.")
+    if not 0 <= n <= MAX_PER_WEEK:
+        raise _bad("Số nháp mỗi tuần là số từ 0 đến 3.")
+    f = session.get(AppFlag, _flag_name(client_id))
+    if f is None:
+        f = AppFlag(name=_flag_name(client_id), value={})
+        session.add(f)
+    f.value = {"on": bool(on), "per_week": n}
+    audit.log(session, user.id, "auto_campaigns.settings", client_id, on=bool(on), per_week=n)
+    session.commit()
+    return settings(session, client_id)
+
+
+def is_ink(name: str) -> bool:
+    return bool(INK_RE.search(plain(name or "").lower()))
+
+
+def target(o: SalesOpportunity) -> tuple[int, str]:
+    """(chỉ tiêu đơn 4 tuần, câu giải thích) tính từ số của đề xuất."""
+    n = o.numbers or {}
+    days = max(int(n.get("ngay") or 90), 1)
+    if o.kind == "BIEN_TOT":
+        base = float(n.get("ban") or 0) * 28 / days
+        goal = max(2, round(base * 1.3))
+        return goal, (f"Mục tiêu: {goal} đơn trong 4 tuần, tăng khoảng 30% so với nhịp bán {days} ngày qua "
+                      f"(khoảng {base:.0f} mỗi 4 tuần).".replace(".0 ", " "))
+    if o.kind == "TON_CHAM":
+        stock = float(n.get("ton") or 0)
+        goal = max(2, round(stock * 0.2))
+        return goal, f"Mục tiêu: bán được {goal} trong số {stock:.0f} đang tồn (khoảng 20%) trong 4 tuần."
+    if o.kind == "BAN_KEM":
+        both = float(n.get("cung_don") or 0) * 28 / days
+        goal = max(2, round(both * 1.5))
+        return goal, f"Mục tiêu: {goal} đơn có cả hai mã trong 4 tuần (gấp rưỡi nhịp {days} ngày qua)."
+    return 2, ""
+
+
+@dataclass
+class Run:
+    client: Client
+    made: list[Campaign] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+
+def made_this_week(session: Session, client_id: int, now: datetime | None = None) -> int:
+    since = (now or datetime.now(timezone.utc)) - timedelta(days=6)
+    return session.scalar(select(func.count(Campaign.id)).where(
+        Campaign.client_id == client_id, Campaign.auto.has_key("opp_id"), Campaign.created_at >= since)) or 0
+
+
+def _products(session: Session, client_id: int, codes: list[str]) -> list[Product]:
+    rows = {p.ext_code.upper(): p for p in session.scalars(select(Product).where(
+        Product.client_id == client_id, func.upper(Product.ext_code).in_([c.upper() for c in codes])))}
+    return [rows[c.upper()] for c in codes if c.upper() in rows]
+
+
+def _post(session: Session, owner: User, client: Client, w: WebItem, day: date, http=None) -> tuple[int | None, str]:
+    from . import product_post
+    try:
+        return product_post.start(session, owner, client.id, w.wp_id, "FACEBOOK", day.isoformat(), http=http).id, ""
+    except BusinessError as e:
+        if e.status == 403:
+            raise
+        session.rollback()
+        old = session.scalar(select(ContentItem.id).where(
+            ContentItem.client_id == client.id, ContentItem.product_ref == f"product:{w.wp_id}",
+            ContentItem.channel == "FACEBOOK", ContentItem.status.in_(product_post.OPEN)).order_by(ContentItem.id.desc()))
+        if old:
+            return old, "Dùng bài Facebook giới thiệu sản phẩm đang có (chưa đăng)."
+        return None, f"Chưa tạo được bài Facebook: {e.message}"
+
+
+def _sheet(session: Session, owner: User, client: Client, w: WebItem, http=None) -> tuple[int | None, str]:
+    from . import product_sets
+    from .team import product_dict
+    try:
+        return product_sets.create_set(session, owner, client.id, product_dict(w), http).id, ""
+    except BusinessError as e:
+        if e.status == 403:
+            raise
+        session.rollback()
+        old = session.scalar(select(ProductSheet.id).where(ProductSheet.client_id == client.id,
+                                                           ProductSheet.product_ref == str(w.wp_id)))
+        return old, ("" if old else f"Chưa làm được bộ ảnh: {e.message}")
+
+
+def make_draft(session: Session, owner: User, client: Client, opp_id: int, http=None) -> Campaign:
+    o = session.get(SalesOpportunity, opp_id)
+    if o is None or o.client_id != client.id or o.status != "MOI" or o.kind not in KINDS:
+        raise _bad("Đề xuất không còn để tạo nháp.")
+    items = _products(session, client.id, list(o.codes or []))
+    if not items:
+        raise _bad("Không tìm thấy sản phẩm của đề xuất.")
+    main = items[0]
+    extra = items[1] if o.kind == "BAN_KEM" and len(items) > 1 else None
+    w = session.get(WebItem, main.web_item_id) if main.web_item_id else None
+    if w is None or w.client_id != client.id:
+        raise _bad(f"{main.ext_code} chưa ghép trang sản phẩm trên web.")
+    mau = "DAY_MA_HOP_MUC" if is_ink(main.name) else "DAY_MA_SAN_PHAM"
+    goal, goal_text = target(o)
+    start = campaign_templates.next_monday(today_vn())
+    ids = [str(p.id) for p in items[:2]]
+    reason, kind, found = o.reason, o.kind, o.found_at
+    c = campaign_templates.create_from(session, owner, client.id, {
+        "mau": mau, "start_date": start.isoformat(), "kpi_don": str(goal), "kpi_khach_hoi": str(goal * 2)},
+        lambda k: ids if k == "product_ids" else [])
+    cid = c.id
+    c.goal = sales_opps.GOALS[kind]
+    c.note = (f"Nháp tự tạo từ Cơ hội bán ({found:%d/%m/%Y}). {reason}")[:2000]
+    p = campaigns.latest_plan(session, c)
+    plan = dict(p.plan)
+    plan["kpi_note"] = (goal_text + " " + plan.get("kpi_note", "")).strip()[:1000]
+    plan["cost_note"] = BUDGET_NOTE
+    if extra is not None:
+        plan["message"] = (plan.get("message", "") + f" Gợi ý mua kèm: {extra.name}.")[:2000]
+    p.plan = plan
+    session.commit()
+    wid = w.id
+    notes = []
+    content_id, note = _post(session, owner, client, session.get(WebItem, wid), start, http)
+    if note:
+        notes.append(note)
+    sheet_id, note = (None, "Trang sản phẩm chưa có ảnh nên chưa làm bộ ảnh.")
+    w = session.get(WebItem, wid)
+    if w.featured_image:
+        sheet_id, note = _sheet(session, owner, client, w, http)
+    if note:
+        notes.append(note)
+    c = session.get(Campaign, cid)
+    c.auto = {"opp_id": opp_id, "kind": kind, "content_id": content_id, "sheet_id": sheet_id, "wp_id": w.wp_id,
+              "made_at": datetime.now(timezone.utc).isoformat(), "notes": notes}
+    o = session.get(SalesOpportunity, opp_id)
+    o.status, o.campaign_id = "DA_TAO_CD", cid
+    o.snooze_until = today_vn() + timedelta(days=sales_opps.DONE_DAYS)
+    o.decided_by, o.decided_at = "Máy (tự tạo nháp)", datetime.now(timezone.utc)
+    audit.log(session, None, "auto_campaigns.draft", client.id, campaign_id=cid, opp_id=opp_id)
+    session.commit()
+    return c
+
+
+def run_client(session: Session, owner: User, client: Client, http=None) -> Run:
+    run = Run(client=client)
+    s = settings(session, client.id)
+    if not s["on"]:
+        return run
+    room = s["per_week"] - made_this_week(session, client.id)
+    if room <= 0:
+        return run
+    opps = list(session.scalars(select(SalesOpportunity).where(
+        SalesOpportunity.client_id == client.id, SalesOpportunity.status == "MOI",
+        SalesOpportunity.kind.in_(KINDS))))
+    opps.sort(key=lambda o: (-o.score, sales_opps.ORDER.index(o.kind)))
+    cid = client.id
+    for oid in [o.id for o in opps]:
+        if room <= 0:
+            break
+        try:
+            c = make_draft(session, owner, session.get(Client, cid), oid, http)
+        except BusinessError as e:
+            if e.status == 403:
+                raise
+            session.rollback()
+            o = session.get(SalesOpportunity, oid)
+            run.notes.append(f"{o.title[:60]}: {e.message}")
+            continue
+        run.made.append(c)
+        room -= 1
+    return run
+
+
+def run_all(session: Session, owner: User, http=None) -> list[Run]:
+    """n8n sáng Thứ 2 (sau lượt quét Cơ hội bán): tự tạo nháp cho mọi khách đang phục vụ."""
+    out = []
+    for cid in list(session.scalars(select(Client.id).where(Client.status == "ACTIVE").order_by(Client.code))):
+        try:
+            out.append(run_client(session, owner, session.get(Client, cid), http))
+        except Exception:  # noqa: BLE001  một khách lỗi không làm hỏng lượt của khách khác
+            session.rollback()
+    return out
+
+
+# ---------- Trên trang chiến dịch ----------
+
+def is_auto(c: Campaign) -> bool:
+    return bool((c.auto or {}).get("opp_id"))
+
+
+def parts(session: Session, c: Campaign) -> dict:
+    """Tình trạng từng phần của nháp để hiện trên trang chiến dịch."""
+    a = c.auto or {}
+    item = session.get(ContentItem, a["content_id"]) if a.get("content_id") else None
+    sheet = session.get(ProductSheet, a["sheet_id"]) if a.get("sheet_id") else None
+    if item is None:
+        post = "Chưa có bài"
+    elif item.status in ("APPROVED", "ON_WEB_DRAFT", "PUBLISHED"):
+        post = "Đã duyệt"
+    elif item.ai_status in ("QUEUED", "RUNNING") or item.status == "IDEA":
+        post = "Máy đang viết"
+    else:
+        post = "Đã viết xong, chờ Chạy"
+    lp = campaign_landing.landing(c).get("status", "")
+    return {"item": item, "sheet": sheet, "post": post, "landing": lp, "notes": a.get("notes", [])}
+
+
+def run(session: Session, user: User, campaign_id: int, http=None) -> list[str]:
+    """Nút Chạy: duyệt kế hoạch, duyệt + đẩy landing (trang nháp trên web), duyệt bài Facebook nếu đã viết xong."""
+    from . import content
+    campaigns._owner(user)
+    c = campaigns.get_campaign(session, user, campaign_id)
+    if not is_auto(c):
+        raise _bad("Nút Chạy chỉ dành cho nháp tự tạo từ Cơ hội bán.")
+    if c.status != "NHAP":
+        raise _bad("Chiến dịch này đã chạy rồi.")
+    cid, content_id = c.id, (c.auto or {}).get("content_id")
+    campaigns.approve_plan(session, user, cid)
+    done = ["Đã duyệt kế hoạch, chiến dịch chuyển Đang chạy."]
+    try:
+        if campaign_landing.landing(session.get(Campaign, cid)).get("status") == "NHAP":
+            campaign_landing.approve(session, user, cid)
+        campaign_landing.push(session, user, cid, http)
+        done.append("Landing đã duyệt và lên web dạng trang nháp, anh xem rồi bấm Đăng trong wp-admin.")
+    except BusinessError as e:
+        if e.status == 403:
+            raise
+        session.rollback()
+        done.append(f"Landing chưa lên web: {e.message}")
+    item = session.get(ContentItem, content_id) if content_id else None
+    if item is None:
+        done.append("Không có bài Facebook đi kèm.")
+    elif item.status in ("DRAFT", "TEAM_OK") and item.ai_status is None:
+        try:
+            content.approve_and_publish(session, user, item.id, http=http)
+            done.append("Bài Facebook đã duyệt, Page đã nối thì app hẹn đăng.")
+        except BusinessError as e:
+            if e.status == 403:
+                raise
+            session.rollback()
+            done.append(f"Bài Facebook chờ anh duyệt tay: {e.message}")
+    elif item.status in ("APPROVED", "ON_WEB_DRAFT", "PUBLISHED"):
+        done.append("Bài Facebook đã duyệt từ trước.")
+    else:
+        done.append("Bài Facebook máy chưa viết xong, viết xong anh duyệt ở trang bài.")
+    c = session.get(Campaign, cid)
+    c.auto = {**(c.auto or {}), "ran_by": user.full_name, "ran_at": datetime.now(timezone.utc).isoformat()}
+    audit.log(session, user.id, "auto_campaigns.run", c.client_id, campaign_id=cid)
+    session.commit()
+    return done
+
+
+def drop(session: Session, user: User, campaign_id: int) -> int:
+    """Nút Bỏ: xóa nháp, ẩn đề xuất 4 tuần. Bài và bộ ảnh giữ lại (bỏ ngày đăng của bài) để dùng sau."""
+    campaigns._owner(user)
+    c = campaigns.get_campaign(session, user, campaign_id)
+    if not is_auto(c) or c.status != "NHAP":
+        raise _bad("Chỉ bỏ được nháp tự tạo chưa chạy.")
+    client_id, a = c.client_id, dict(c.auto or {})
+    item = session.get(ContentItem, a["content_id"]) if a.get("content_id") else None
+    if item is not None and item.status in OPEN_POST:
+        item.planned_date = None
+    o = session.get(SalesOpportunity, a.get("opp_id")) if a.get("opp_id") else None
+    if o is not None and o.client_id == client_id:
+        o.status, o.campaign_id = "BO_QUA", None
+        o.snooze_until = today_vn() + timedelta(days=sales_opps.SKIP_DAYS)
+        o.decided_by, o.decided_at = user.full_name, datetime.now(timezone.utc)
+    session.delete(c)
+    audit.log(session, user.id, "auto_campaigns.drop", client_id, campaign_id=campaign_id)
+    session.commit()
+    return client_id

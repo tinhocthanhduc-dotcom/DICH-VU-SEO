@@ -6,6 +6,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from .. import clients as client_svc
+from .. import auto_campaigns as auto_svc
 from .. import sales_opps as svc
 from ..db import get_session
 from ..errors import BusinessError
@@ -20,7 +21,8 @@ def _page(request, session, user, client_id, http_status=200, **extra):
     new, done = svc.listing(session, user, client.id)
     return render(request, "sales_opps.jinja", user, http_status=http_status, client=client, rows=new, done=done,
                   last=svc.last_scan(session, client.id), KINDS=SALES_OPP_KINDS, STATUSES=SALES_OPP_STATUSES,
-                  MARGIN_BANDS=MARGIN_BANDS, MAX_SHOWN=svc.MAX_SHOWN, GOALS=svc.GOALS, **extra)
+                  MARGIN_BANDS=MARGIN_BANDS, MAX_SHOWN=svc.MAX_SHOWN, GOALS=svc.GOALS, auto=auto_svc.settings(session, client.id),
+                  AUTO_MAX=auto_svc.MAX_PER_WEEK, **extra)
 
 
 @router.get("/khach-hang/{client_id}/co-hoi-ban", response_class=HTMLResponse)
@@ -38,6 +40,10 @@ async def opp_action(request: Request, client_id: int, action: str, user: User =
         if action == "quet":
             res = svc.scan_now(session, user, client_id)
             msg = f"Đã quét: {res.found} đề xuất." + (" " + " ".join(res.notes) if res.notes else "")
+        elif action == "tu-tao":
+            st = auto_svc.save_settings(session, user, client_id, form.get("bat") == "1", form.get("so", ""))
+            msg = (f"Đã bật tự tạo nháp: tối đa {st['per_week']} nháp mỗi tuần." if st["on"] and st["per_week"]
+                   else "Đã tắt tự tạo nháp chiến dịch.")
         elif action in ("bo-qua", "da-lam"):
             raw = form.get("ma", "")
             if not raw.isdigit():

@@ -1,0 +1,162 @@
+"""Tự tạo nháp chiến dịch từ Cơ hội bán: mẫu hợp, mục tiêu từ nhịp bán, giới hạn mỗi tuần, nút Chạy / Bỏ, Zalo báo."""
+from datetime import date, timedelta
+
+import pytest
+from sqlalchemy import text
+
+from app import auto_campaigns, campaigns, sales_opps
+from app.clients import ClientInput, create_client
+from app.config import get_settings
+from app.models import Campaign, ContentItem, ErpOrder, Product, SalesOpportunity, WebItem
+
+TODAY = date(2027, 3, 1)
+
+
+@pytest.fixture(autouse=True)
+def clean_state(engine, monkeypatch):
+    monkeypatch.setattr(sales_opps, "today_vn", lambda: TODAY)
+    monkeypatch.setattr(auto_campaigns, "today_vn", lambda: TODAY)
+    monkeypatch.setattr("app.campaign_templates.next_monday", lambda today=None: date(2027, 3, 8))
+    with engine.begin() as conn:
+        conn.execute(text("truncate sync_state"))
+
+
+@pytest.fixture
+def owner(make_user):
+    return make_user("tuan", "owner")
+
+
+@pytest.fixture
+def td(db, owner):
+    return create_client(db, owner, ClientInput(name="Thành Đức", status="ACTIVE", package="NOI_BO", weekly_posts="1"))
+
+
+def web(db, td, wp_id, title):
+    w = WebItem(client_id=td.id, kind="product", wp_id=wp_id, title=title, slug=f"sp-{wp_id}",
+                link=f"https://thanhduc.vn/san-pham/sp-{wp_id}/", specs=[["20 trang/phút", "Tốc độ in"]])
+    db.add(w)
+    db.flush()
+    return w
+
+
+def prod(db, td, code, name, stock, band=None, w=None, price=500000):
+    p = Product(client_id=td.id, source="ERP", ext_code=code, name=name, unit="cái", sale_price=price,
+                stock_available=stock, margin_band=band, web_item_id=w.id if w else None)
+    db.add(p)
+    db.flush()
+    return p
+
+
+def sold(db, td, n, code, qty, day=TODAY - timedelta(days=10)):
+    db.add(ErpOrder(client_id=td.id, ext_id=f"DB-{n}", kind="DON", status="XAC_NHAN", order_date=day,
+                    net_revenue=qty * 500000, lines=[{"ma": code, "sl": qty, "tien": qty * 500000}],
+                    source_system="ERP"))
+    db.flush()
+
+
+@pytest.fixture
+def data(db, td):
+    prod(db, td, "TD-GOOD", "Máy in HP Laser 108w", 20, band="CAO", w=web(db, td, 11, "Máy in HP Laser 108w"))
+    prod(db, td, "TD-INK", "Hộp mực HP 107A", 30, band="CAO", w=web(db, td, 12, "Hộp mực HP 107A"))
+    prod(db, td, "TD-SLOW", "Máy scan cũ", 24)  # tồn chậm, chưa ghép trang web
+    sold(db, td, 1, "TD-GOOD", 14)
+    sold(db, td, 2, "TD-INK", 7)
+    sold(db, td, 3, "TD-SLOW", 3)
+    sold(db, td, 4, "TD-GOOD", 1, day=TODAY - timedelta(days=120))
+    db.commit()
+    sales_opps.scan(db, td, today=TODAY)
+
+
+def _auto(db, td):
+    return list(db.query(Campaign).filter(Campaign.client_id == td.id, Campaign.auto.has_key("opp_id"))
+                .order_by(Campaign.id))
+
+
+def test_nhan_dien_hop_muc():
+    assert auto_campaigns.is_ink("Hộp mực HP 107A") and auto_campaigns.is_ink("Drum Brother DR-2385")
+    assert not auto_campaigns.is_ink("Máy in HP Laser 108w")
+
+
+def test_muc_tieu_ban_kem_va_ton_cham():
+    o = SalesOpportunity(kind="BAN_KEM", numbers={"cung_don": 6, "ngay": 180})
+    assert auto_campaigns.target(o)[0] == 2  # 6 đơn / 180 ngày ≈ 0,9 mỗi 4 tuần, gấp rưỡi, tối thiểu 2
+    o = SalesOpportunity(kind="TON_CHAM", numbers={"ton": 24, "ngay": 90})
+    assert auto_campaigns.target(o) == (5, "Mục tiêu: bán được 5 trong số 24 đang tồn (khoảng 20%) trong 4 tuần.")
+
+
+def test_tu_tao_nhap_du_phan(db, owner, td, data):
+    run = auto_campaigns.run_client(db, owner, td)
+    made = _auto(db, td)
+    assert len(run.made) == 2 and len(made) == 2  # mặc định tối đa 2 nháp / tuần
+    by_code = {campaigns.products_of(db, c)[0].ext_code: c for c in made}
+    may, muc = by_code["TD-GOOD"], by_code["TD-INK"]
+    assert may.status == "NHAP" and may.goal == "LOI_NHUAN" and may.start_date == date(2027, 3, 8)
+    assert "Tạo từ mẫu: Đẩy một mã sản phẩm" not in may.note and "Nháp tự tạo từ Cơ hội bán" in may.note
+    assert may.name.startswith("Đẩy ") and muc.name.startswith("Hộp mực")  # máy dùng mẫu mới, mực dùng mẫu hộp mực
+    # 14 cái / 90 ngày ≈ 4,4 mỗi 4 tuần, tăng 30% → 6 đơn
+    assert may.kpi == {"don": 6, "khach_hoi": 12}
+    plan = campaigns.latest_plan(db, may).plan
+    assert plan["cost_note"].startswith("Ngân sách gợi ý: 0đ") and plan["kpi_note"].startswith("Mục tiêu: 6 đơn")
+    assert may.landing["status"] == "NHAP"
+    item = db.get(ContentItem, may.auto["content_id"])
+    assert item.channel == "FACEBOOK" and item.product_ref == "product:11" and item.planned_date == date(2027, 3, 8)
+    o = db.get(SalesOpportunity, may.auto["opp_id"])
+    assert o.status == "DA_TAO_CD" and o.campaign_id == may.id
+    # Chạy lại trong tuần: đã đủ 2 nháp thì không làm thêm.
+    assert auto_campaigns.run_client(db, owner, td).made == []
+
+
+def test_ma_chua_ghep_web_va_cong_tac(db, owner, td, data):
+    auto_campaigns.save_settings(db, owner, td.id, True, 3)
+    run = auto_campaigns.run_client(db, owner, td)
+    assert len(run.made) == 2 and any("chưa ghép trang sản phẩm" in n for n in run.notes)
+    slow = db.query(SalesOpportunity).filter_by(client_id=td.id, key="TD-SLOW").one()
+    assert slow.status == "MOI"  # vẫn là đề xuất thường
+
+
+def test_tat_thi_khong_tao(db, owner, td, data):
+    auto_campaigns.save_settings(db, owner, td.id, False, 2)
+    assert auto_campaigns.run_client(db, owner, td).made == [] and _auto(db, td) == []
+    auto_campaigns.save_settings(db, owner, td.id, True, 1)
+    assert len(auto_campaigns.run_client(db, owner, td).made) == 1
+
+
+def test_nut_chay_va_bo(db, owner, td, data, browser):
+    auto_campaigns.run_client(db, owner, td)
+    may, muc = _auto(db, td)
+    browser.login("tuan")
+    page = f"/chien-dich/{may.id}"
+    html = browser.get(page).text
+    assert "Nháp tự tạo từ Cơ hội bán" in html and "Bỏ nháp này" in html
+    r = browser.submit(f"{page}/chay", {}, page=page)
+    assert r.status_code == 303
+    db.refresh(may)
+    assert may.status == "DANG_CHAY" and may.auto.get("ran_by")
+    html = browser.get(r.headers["location"]).text
+    assert "Đã duyệt kế hoạch" in html and "Bỏ nháp này" not in html
+    # Bỏ: xóa nháp, ẩn đề xuất 4 tuần, bài giữ lại nhưng bỏ ngày đăng.
+    cid, oid, iid = muc.id, muc.auto["opp_id"], muc.auto["content_id"]
+    page = f"/chien-dich/{cid}"
+    r = browser.submit(f"{page}/bo-nhap", {}, page=page)
+    assert r.status_code == 303 and r.headers["location"].startswith(f"/khach-hang/{td.id}/co-hoi-ban")
+    db.expire_all()
+    assert db.get(Campaign, cid) is None
+    o = db.get(SalesOpportunity, oid)
+    assert o.status == "BO_QUA" and o.snooze_until == TODAY + timedelta(days=28)
+    assert db.get(ContentItem, iid).planned_date is None
+
+
+def test_trang_co_hoi_ban_luu_cong_tac(db, owner, td, data, browser):
+    browser.login("tuan")
+    page = f"/khach-hang/{td.id}/co-hoi-ban"
+    assert "Tự tạo nháp chiến dịch" in browser.get(page).text
+    r = browser.submit(f"{page}/tu-tao", {"bat": "1", "so": "3"}, page=page)
+    assert r.status_code == 303 and auto_campaigns.settings(db, td.id) == {"on": True, "per_week": 3}
+    r = browser.submit(f"{page}/tu-tao", {"so": "2"}, page=page)
+    assert auto_campaigns.settings(db, td.id)["on"] is False
+
+
+def test_n8n_thu_hai_zalo_bao_nhap(db, owner, td, data, browser, monkeypatch):
+    monkeypatch.setattr(get_settings(), "n8n_key", "khoa-n8n")
+    out = browser.post("/n8n/lap-lich", headers={"Authorization": "Bearer khoa-n8n"}).json()
+    assert "Nháp chiến dịch mới" in out["tin"] and "#nhap-tu-dong" in out["tin"]
