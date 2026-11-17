@@ -720,7 +720,8 @@ def _publish(session: Session, owner: User, t: TeamTask, hours: int, version: in
     from .studio_auto import approve_publish
     kind, _, rid = t.ref.partition(":")
     if kind == "content":
-        content.approve_and_publish(session, owner, int(rid))
+        # máy tự duyệt: bài Facebook không tự lên Page (anh chưa bật mức tự đăng Facebook), chỉ chuyển Đã duyệt
+        content.approve_and_publish(session, owner, int(rid), post_social=False)
         item = session.get(ContentItem, int(rid))
         _event(item, ACTOR, "Tự đăng có hẹn giờ", f"Chờ duyệt {hours} giờ, Zalo đã báo trước, anh không hoãn.")
     elif kind == "media":

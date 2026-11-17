@@ -105,7 +105,7 @@ def test_tu_dang_co_bao_truoc_va_hoan(db, owner, td, monkeypatch):
     t_held.hold = True
     db.commit()
     done = []
-    monkeypatch.setattr("app.content.approve_and_publish", lambda s, u, i, http=None: done.append(i))
+    monkeypatch.setattr("app.content.approve_and_publish", lambda s, u, i, http=None, **kw: done.append(i))
 
     r = team.autopublish(db, owner, now)                     # lần 1: chỉ báo trước, chưa đăng
     assert r.published == [] and [t.id for t, _ in r.upcoming] == [t_fix.id]   # bài mới chưa đạt soát: không tự đăng

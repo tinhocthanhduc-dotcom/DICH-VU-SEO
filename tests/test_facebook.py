@@ -66,7 +66,7 @@ def connected(db, owner, noi_bo):  # noqa: F811
 def _approved(db, owner, client):  # noqa: F811
     item = content.create_item(db, owner, client.id, "Nạp mực tận nơi Bình Tân", "FACEBOOK", "")
     content.set_body(db, owner, item.id, pasted=POST)
-    return content.approve_and_publish(db, owner, item.id)
+    return content.approve_and_publish(db, owner, item.id, post_social=False)
 
 
 def test_luu_app_va_link_dang_nhap(db, owner, noi_bo):  # noqa: F811
@@ -130,7 +130,7 @@ def test_dang_kem_anh(db, owner, noi_bo, connected):  # noqa: F811
     Image.new("RGB", (40, 40), "red").save(path)
     db.add(ContentImage(content_id=item.id, template="T", size="VUONG", headline="Ảnh", file=rel))
     db.commit()
-    content.approve_and_publish(db, owner, item.id)
+    content.approve_and_publish(db, owner, item.id, post_social=False)
     log = []
     facebook.publish(db, owner, item.id, http=_fb(log))
     assert [x[1] for x in log][:2] == ["111/photos", "111/feed"]
@@ -143,7 +143,7 @@ def test_chua_duyet_hoac_sua_sau_duyet_thi_khong_dang(db, owner, noi_bo, connect
     with pytest.raises(BusinessError) as e:
         facebook.publish(db, owner, item.id, http=_fb([]))
     assert e.value.code == "BAD_STEP"
-    item = content.approve_and_publish(db, owner, item.id)
+    item = content.approve_and_publish(db, owner, item.id, post_social=False)
     item.title = "Đổi tiêu đề sau khi duyệt"
     db.commit()
     with pytest.raises(BusinessError) as e:
@@ -229,3 +229,64 @@ def test_page_trong_doanh_nghiep_va_khong_co_page(db, owner, noi_bo, browser):  
     finally:
         fbmod.Graph.__init__ = orig
     assert "không cho app thấy Page nào" in page
+
+
+def test_duyet_xong_tu_len_facebook(db, owner, noi_bo, connected, monkeypatch):  # noqa: F811
+    log = []
+    monkeypatch.setattr(facebook, "Graph", lambda http=None, _g=facebook.Graph: _g(_fb(log)))
+    # Không có ngày đăng: bấm Duyệt và đăng là lên Page luôn
+    item = content.create_item(db, owner, noi_bo.id, "Bài hôm nay", "FACEBOOK", "")
+    content.set_body(db, owner, item.id, pasted=POST)
+    assert "lên Facebook ngay" in content.publish_when(item, True)
+    item = content.approve_and_publish(db, owner, item.id)
+    assert item.status == "PUBLISHED" and [x for x in log if x[1] == "111/feed"]
+
+
+def test_ngay_sau_thi_hen_1930_roi_tu_chuyen_da_dang(db, owner, noi_bo, connected, monkeypatch):  # noqa: F811
+    from app.web_publish import today_vn
+    log = []
+    real = facebook.Graph
+    monkeypatch.setattr(facebook, "Graph", lambda http=None, _g=facebook.Graph: _g(_fb(log)))
+    day = today_vn() + timedelta(days=2)
+    item = content.create_item(db, owner, noi_bo.id, "Bài hẹn", "FACEBOOK", day.isoformat())
+    content.set_body(db, owner, item.id, pasted=POST)
+    assert "19:30" in content.publish_when(item, True)
+    item = content.approve_and_publish(db, owner, item.id)
+    assert item.status == "ON_WEB_DRAFT"
+    feed = [x for x in log if x[1] == "111/feed"][0][3]
+    want = int(datetime(day.year, day.month, day.day, 19, 30, tzinfo=facebook.VN).timestamp())
+    assert f"scheduled_publish_time={want}" in feed and "published=false" in feed
+    pub = db.query(Publication).filter_by(content_id=item.id).one()
+    assert pub.status == "LEN_LICH"
+    # Facebook đã đăng theo giờ hẹn: lượt mỗi giờ chuyển Đã đăng
+
+    def published(req: httpx.Request):
+        return httpx.Response(200, json={"is_published": True, "permalink_url": "https://www.facebook.com/p/1"})
+    monkeypatch.setattr(facebook, "Graph", lambda http=None: real(httpx.Client(transport=httpx.MockTransport(published))))
+    assert facebook.run_due(db)["da_len"] == 1
+    db.expire_all()
+    assert content.get_item(db, owner, item.id).status == "PUBLISHED"
+    assert db.query(Publication).filter_by(content_id=item.id).one().status == "DA_DANG"
+
+
+def test_luot_moi_gio_hen_bai_da_duyet_truoc_khi_noi_page(db, owner, noi_bo, monkeypatch):  # noqa: F811
+    from app.web_publish import today_vn
+    item = content.create_item(db, owner, noi_bo.id, "Duyệt trước", "FACEBOOK", (today_vn() + timedelta(days=1)).isoformat())
+    content.set_body(db, owner, item.id, pasted=POST)
+    item = content.approve_and_publish(db, owner, item.id)  # chưa nối Page: chỉ Đã duyệt
+    assert item.status == "APPROVED"
+    facebook.save_app(db, owner, noi_bo.id, APP_ID, SECRET)
+    state = parse_qs(urlparse(facebook.login_url(db, owner, noi_bo.id)).query)["state"][0]
+    facebook.finish_login(db, owner, state, "CODE", http=_fb([]))
+    log = []
+    monkeypatch.setattr(facebook, "Graph", lambda http=None, _g=facebook.Graph: _g(_fb(log)))
+    assert facebook.run_due(db)["hen"] == 1
+    db.expire_all()
+    assert content.get_item(db, owner, item.id).status == "ON_WEB_DRAFT"
+    assert facebook.run_due(db)["hen"] == 0  # không hẹn lần hai
+
+
+def test_may_tu_duyet_khong_tu_len_facebook(db, owner, noi_bo, connected):  # noqa: F811
+    item = content.create_item(db, owner, noi_bo.id, "Máy duyệt", "FACEBOOK", "")
+    content.set_body(db, owner, item.id, pasted=POST)
+    assert content.approve_and_publish(db, owner, item.id, post_social=False).status == "APPROVED"

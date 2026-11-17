@@ -262,6 +262,7 @@ def erp_sync(session: Session = Depends(get_session)):
     except Exception:  # noqa: BLE001
         session.rollback()
     try:  # đi nhờ lượt mỗi giờ: đọc số tương tác bài Facebook app đã đăng (mỗi bài ~1 lần/ngày), lỗi không chặn ERP
+        facebook.run_due(session)
         facebook.refresh_due(session)
     except Exception:  # noqa: BLE001
         session.rollback()

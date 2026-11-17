@@ -486,6 +486,9 @@ def approve_on_behalf(session: Session, user: User, item_id: int, note: str) -> 
     from_content(session, item)
     bundles.approve(session, item, f"{user.full_name} (ghi nhận khách duyệt)")
     session.commit()
+    if item.channel == "FACEBOOK":
+        from .facebook import after_approve
+        return after_approve(session, user, item)
     return item
 
 
@@ -811,6 +814,11 @@ def retarget(session: Session, user: User, item_id: int, url: str, http=None) ->
 
 def publish_when(item: ContentItem, has_web: bool) -> str:
     """Câu báo bấm duyệt thì bài lên web lúc nào, hiện cạnh nút."""
+    if item.channel == "FACEBOOK":
+        from .facebook import connection, describe, ready
+        session = object_session(item)
+        if session is not None and ready(connection(session, item.client_id)):
+            return f"bài {describe(item)} (Page đã nối, không phải bấm thêm)."
     if item.channel != "WEB" or not has_web:
         return "bài chuyển sang Đã duyệt, anh chép bài đăng tay."
     if item.purpose == "CAP_NHAT" and not item.update_ref:
@@ -822,7 +830,7 @@ def publish_when(item: ContentItem, has_web: bool) -> str:
     return "bài đăng lên web ngay."
 
 
-def approve_and_publish(session: Session, user: User, item_id: int, http=None) -> ContentItem:
+def approve_and_publish(session: Session, user: User, item_id: int, http=None, post_social: bool = True) -> ContentItem:
     """Khách nội bộ (Thành Đức): Chủ vừa là nhóm vừa là khách nên một lần bấm thay cho Nhóm duyệt + Khách duyệt,
     rồi bài web lên luôn (đăng ngay hoặc hẹn ngày). Vẫn là người duyệt bấm, không có đường máy tự đăng."""
     item = get_item(session, user, item_id)
@@ -847,6 +855,9 @@ def approve_and_publish(session: Session, user: User, item_id: int, http=None) -
     if item.channel == "WEB" and session.get(WebConnection, item.client_id) is not None \
             and not (item.purpose == "CAP_NHAT" and not item.update_ref):
         return push_to_web(session, user, item.id, http)
+    if item.channel == "FACEBOOK" and post_social:  # người duyệt bấm: Page đã nối thì đăng / hẹn giờ luôn
+        from .facebook import after_approve
+        return after_approve(session, user, item, http=http)
     return item
 
 

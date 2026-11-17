@@ -99,7 +99,7 @@ def test_trang_va_nut_tren_the(browser, db, owner, setup, monkeypatch):
     assert "ok=" in r.headers["location"]
     assert db.scalar(select(CampaignPlan).where(CampaignPlan.campaign_id == setup["camp"].id)).status == "DA_DUYET"
     done = []
-    monkeypatch.setattr("app.content.approve_and_publish", lambda s, u, i, http=None: done.append(i))
+    monkeypatch.setattr("app.content.approve_and_publish", lambda s, u, i, http=None, **kw: done.append(i))
     browser.submit(f"/dieu-hanh/bai/{setup['fix'].id}/duyet", {}, page="/dieu-hanh")
     assert done == [setup["fix"].id]  # khách nội bộ: duyệt & đăng
     browser.submit(f"/dieu-hanh/bai/{setup['other'].id}/duyet", {}, page="/dieu-hanh")
