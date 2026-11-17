@@ -908,6 +908,7 @@ class AutopublishPolicy(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     wait_edit_h: Mapped[int] = mapped_column(Integer, default=24)
     wait_new_h: Mapped[int] = mapped_column(Integer, default=48)
+    new_posts: Mapped[bool] = mapped_column(Boolean, default=False)  # tắt: bài web mới luôn chờ duyệt tay
     min_score: Mapped[int] = mapped_column(Integer, default=70)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

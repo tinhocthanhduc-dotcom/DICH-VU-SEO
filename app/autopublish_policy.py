@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session, object_session
 from . import audit
 from .models import AutopublishPolicy, Client, ContentItem, User
 
-DEFAULT = {"tu_dang": 0, "cho_sua": 24, "cho_moi": 48, "diem_moi": 70}
+DEFAULT = {"tu_dang": 0, "tu_dang_moi": 0, "cho_sua": 24, "cho_moi": 48, "diem_moi": 70}
 _PRICE = re.compile(r"\d[\d.,]*\s*(đ\b|đồng|vnđ|vnd|nghìn|ngàn|triệu)|(?<![\d.,])\d{2,}\s*k\b|\bgiá\s*(bán|chỉ|từ|:)",
                     re.I)
 _WARRANTY = re.compile(r"bảo\s*hành", re.I)
@@ -38,25 +38,27 @@ def values(client: Client) -> dict[str, int]:
     p = current(session, client.id) if session is not None else None
     if p is None:
         return {**DEFAULT, "version": 0}
-    return {"tu_dang": int(p.enabled and client.package == "NOI_BO"), "cho_sua": p.wait_edit_h,
+    return {"tu_dang": int(p.enabled and client.package == "NOI_BO"), "tu_dang_moi": int(p.new_posts),
+            "cho_sua": p.wait_edit_h,
             "cho_moi": p.wait_new_h, "diem_moi": p.min_score, "version": p.version}
 
 
 def save(session: Session, user: User | None, client: Client, enabled: bool, wait_edit_h: int, wait_new_h: int,
-         min_score: int) -> AutopublishPolicy:
+         min_score: int, new_posts: bool = True) -> AutopublishPolicy:
     """Thêm phiên bản mới nếu có gì đổi (không commit). Khách ngoài không bật được tự đăng."""
     enabled = bool(enabled) and client.package == "NOI_BO"
     cur = current(session, client.id)
-    if cur is not None and (cur.enabled, cur.wait_edit_h, cur.wait_new_h, cur.min_score) == \
-            (enabled, wait_edit_h, wait_new_h, min_score):
+    new_posts = bool(new_posts)
+    if cur is not None and (cur.enabled, cur.wait_edit_h, cur.wait_new_h, cur.min_score, cur.new_posts) == \
+            (enabled, wait_edit_h, wait_new_h, min_score, new_posts):
         return cur
     p = AutopublishPolicy(client_id=client.id, version=(cur.version if cur else 0) + 1, enabled=enabled,
                           wait_edit_h=wait_edit_h, wait_new_h=wait_new_h, min_score=min_score,
-                          created_by=user.id if user else None)
+                          new_posts=new_posts, created_by=user.id if user else None)
     session.add(p)
     session.flush()
     audit.log(session, user.id if user else None, "autopublish.policy", client.id, version=p.version, enabled=enabled,
-              wait_edit_h=wait_edit_h, wait_new_h=wait_new_h, min_score=min_score)
+              wait_edit_h=wait_edit_h, wait_new_h=wait_new_h, min_score=min_score, new_posts=new_posts)
     return p
 
 

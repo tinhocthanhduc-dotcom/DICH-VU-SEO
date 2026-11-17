@@ -44,7 +44,7 @@ SHARE_DAYS = 30               # chia sẻ bài web cập nhật trong 30 ngày
 PRODUCT_REPEAT_DAYS = 60      # một sản phẩm không quảng bá lại trong 60 ngày
 REVIEW_DAYS = 14
 # Tự đăng có hẹn giờ (anh Tuấn chốt 14/11/2026): tắt mặc định; giờ chờ và điểm SEO tối thiểu chỉnh ở trang Đội AI.
-AUTO = {"tu_dang": 0, "cho_sua": 24, "cho_moi": 48, "diem_moi": 70}
+AUTO = {"tu_dang": 0, "tu_dang_moi": 0, "cho_sua": 24, "cho_moi": 48, "diem_moi": 70}
 AUTO_LABELS = {"cho_sua": "Bài sửa, ảnh đại diện, link nội bộ: tự đăng sau (giờ)",
                "cho_moi": "Bài web mới: tự đăng sau (giờ), chỉ khi đạt soát chéo",
                "diem_moi": "Điểm SEO tối thiểu của bài mới"}
@@ -639,7 +639,8 @@ def save_settings(session: Session, user: User, client_id: int, form: dict) -> C
         if not raw.isdigit() or int(raw) > QUOTA_MAX[k]:
             raise BusinessError("BAD_QUOTA", f"{QUOTA_LABELS[k]}: nhập số từ 0 đến {QUOTA_MAX[k]}.")
         q[k] = int(raw)
-    a = {"tu_dang": 1 if str(form.get("tu_dang", "")) in ("1", "on") else 0}
+    a = {"tu_dang": 1 if str(form.get("tu_dang", "")) in ("1", "on") else 0,
+         "tu_dang_moi": 1 if str(form.get("tu_dang_moi", "")) in ("1", "on") else 0}
     for k, label in AUTO_LABELS.items():
         raw, (lo, hi) = str(form.get(k, AUTO[k])).strip(), AUTO_RANGE[k]
         if not raw.isdigit() or not lo <= int(raw) <= hi:
@@ -651,7 +652,8 @@ def save_settings(session: Session, user: User, client_id: int, form: dict) -> C
     c.team_quota = {**{k: v for k, v in (c.team_quota or {}).items() if k not in AUTO}, **q}
     c.weekly_posts = int(weekly)
     from . import autopublish_policy
-    autopublish_policy.save(session, user, c, bool(a["tu_dang"]), a["cho_sua"], a["cho_moi"], a["diem_moi"])
+    autopublish_policy.save(session, user, c, bool(a["tu_dang"]), a["cho_sua"], a["cho_moi"], a["diem_moi"],
+                            new_posts=bool(a["tu_dang_moi"]))
     audit.log(session, user.id, "team.settings", c.id, quota=q, weekly_posts=c.weekly_posts)
     session.commit()
     return c
@@ -699,6 +701,8 @@ def wait_hours(session: Session, t: TeamTask, client: Client) -> int | None:
         item = session.get(ContentItem, int(t.ref.split(":")[1]))
         if item is None or item.status not in ("DRAFT", "TEAM_OK") or item.ai_status:
             return None
+        if t.kind == "BAI_MOI" and not auto(client).get("tu_dang_moi", 1):
+            return None  # chính sách: bài mới luôn chờ anh duyệt tay
         if t.kind == "BAI_MOI" and not passed(item):
             return None  # bài mới chỉ tự đăng khi máy kia soát đạt và đủ điểm SEO
         if (item.qc or {}).get("status") == "KHONG_DAT":
@@ -825,7 +829,8 @@ def brief(session: Session, client: Client, week: date) -> list[str]:
             by[TEAM_ROLES[t.role]] = by.get(TEAM_ROLES[t.role], 0) + 1
         lines.append(f"Tuần {week:%d/%m}: giao {len(cur)} việc (" + ", ".join(f"{n} {k}" for k, n in by.items()) + ").")
     a = auto(client)
-    lines.append("Tự đăng: " + (f"bật (bài sửa/ảnh/link sau {a['cho_sua']} giờ, bài mới sau {a['cho_moi']} giờ khi đạt "
-                                f"soát chéo và từ {a['diem_moi']} điểm)." if a["tu_dang"] and client.package == "NOI_BO"
+    new = (f"bài mới sau {a['cho_moi']} giờ khi đạt soát chéo và từ {a['diem_moi']} điểm" if a.get("tu_dang_moi", 1)
+           else "bài mới vẫn chờ anh duyệt")
+    lines.append("Tự đăng: " + (f"bật (bài sửa/ảnh/link sau {a['cho_sua']} giờ, {new})." if a["tu_dang"] and client.package == "NOI_BO"
                                 else "tắt, mọi việc chờ anh duyệt."))
     return lines
