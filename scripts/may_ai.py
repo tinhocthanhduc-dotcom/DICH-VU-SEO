@@ -309,6 +309,11 @@ def viec_danh_gia(may: str = "codex") -> int:
     return _viec_co_anh("/ai/danh-gia/viec", may, "đánh giá")
 
 
+def viec_facebook(may: str = "codex") -> int:
+    """Bình luận Facebook: phân loại + soạn câu trả lời (app tự gửi câu thường, câu hỏi giá / khiếu nại báo anh)."""
+    return _viec_co_anh("/ai/facebook/viec", may, "bình luận Facebook")
+
+
 def viec_soat(may: str = "codex") -> int:
     """Đội AI: soát chéo bài web máy kia vừa viết (chỉ ra lỗi, không viết lại; app quyết định viết lại hay chờ duyệt)."""
     return _viec_co_anh("/ai/soat/viec", may, "soát")
@@ -346,6 +351,7 @@ def main(argv=None) -> int:
             viec_chu_anh(may)
             viec_alt(may)
             viec_danh_gia(may)
+            viec_facebook(may)
             viec_soat(may)
             viec_ke_hoach(may)
             viec_landing(may)

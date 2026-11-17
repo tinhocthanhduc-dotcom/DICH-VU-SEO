@@ -38,3 +38,13 @@ Mã Page bị Facebook từ chối (đổi mật khẩu, gỡ quyền) thì tab 
 
 Code: `app/facebook.py`, `app/web/facebook_views.py`, test `tests/test_facebook.py`, migration 0057.
 Phiên bản Graph API: `SEO_FACEBOOK_GRAPH_VERSION` (mặc định v24.0).
+
+## Tự trả lời bình luận (17/11/2026)
+
+- Lúc máy AI trên Z2 hỏi việc, app đọc bình luận mới trên các bài 14 ngày của Page (mỗi Page tối đa 5 phút/lần).
+- Máy AI phân loại: **thường** (hỏi dịch vụ, địa chỉ, khen) → app tự trả lời ngay, mời nhắn tin / gọi, không ghi giá;
+  **hỏi giá**, **khiếu nại / chê** → không trả lời, Zalo báo anh (tin không có tên khách); **spam** → bỏ qua.
+- Từ khóa giá / khiếu nại bị chặn ngay khi đọc, trước cả máy AI. Câu máy soạn có dáng số tiền thì không tự gửi.
+- Giới hạn 10 câu/giờ, 60 câu/ngày mỗi Page; quá thì để Chờ duyệt. Nút **Tắt tự trả lời** ở tab Facebook.
+- Cần thêm quyền Meta: `pages_read_user_content` (đọc bình luận), `pages_manage_engagement` (trả lời), rồi bấm Kết nối lại.
+- Code: `app/facebook_comments.py`, cổng máy `/ai/facebook/viec`, `scripts/may_ai.py: viec_facebook`, migration 0061.

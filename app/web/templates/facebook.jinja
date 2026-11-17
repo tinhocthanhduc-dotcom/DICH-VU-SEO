@@ -61,6 +61,36 @@
 <p class="muted">Chỉ tài khoản Chủ mới kết nối được Facebook.</p>
 {% endif %}
 
+{% if ready %}
+<section class="card" id="binh-luan">
+  <h2>Bình luận trên Page</h2>
+  <p class="muted">App đọc bình luận mới mỗi 5 phút. Câu hỏi thường: máy tự trả lời (tối đa {{ max_hour }} câu/giờ, {{ max_day }} câu/ngày), mời khách nhắn tin hoặc gọi, không ghi giá.
+    Hỏi giá, khiếu nại, chê: <b>không</b> trả lời, Zalo báo anh. Tự trả lời đang <b>{{ 'BẬT' if conn.auto_reply else 'TẮT' }}</b>.</p>
+  {% if user.is_owner %}<form method="post" action="/khach-hang/{{ client.id }}/facebook/tu-tra-loi" class="inline-block">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="{{ '0' if conn.auto_reply else '1' }}">
+    <button class="{{ 'secondary-btn' if conn.auto_reply else '' }}">{{ 'Tắt tự trả lời' if conn.auto_reply else 'Bật tự trả lời' }}</button></form>{% endif %}
+  {% if conn.comments_error %}<p class="error">Chưa đọc được bình luận: {{ conn.comments_error }}</p>{% endif %}
+  {% if comments %}
+  <table><thead><tr><th>Lúc</th><th>Bình luận</th><th>Loại</th><th>Trả lời</th><th>Trạng thái</th></tr></thead><tbody>
+  {% for c in comments %}<tr>
+    <td>{{ (c.commented_at or c.created_at) | vn_time }}</td>
+    <td>{% if c.author %}<b>{{ c.author }}</b>: {% endif %}{{ c.message }}</td>
+    <td>{{ COMMENT_KINDS.get(c.kind, '') }}{% if c.reason %}<br><span class="muted">{{ c.reason }}</span>{% endif %}</td>
+    <td>{% if c.status in ('CHO_ANH', 'CHO_DUYET', 'LOI') and user.can_review %}
+      <form method="post" action="/khach-hang/{{ client.id }}/facebook/binh-luan/{{ c.id }}/gui">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <textarea name="reply" rows="3" placeholder="Câu trả lời (không ghi giá trên bình luận công khai, mời khách nhắn tin)">{{ c.reply }}</textarea>
+        <button>Gửi trả lời</button></form>
+      <form method="post" action="/khach-hang/{{ client.id }}/facebook/binh-luan/{{ c.id }}/bo-qua" class="inline-block">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Bỏ qua</button></form>
+      {% else %}{{ c.reply }}{% endif %}</td>
+    <td>{{ FB_COMMENT_STATUSES[c.status] }}{% if c.replied_by %}<br><span class="muted">{{ c.replied_by }}</span>{% endif %}{% if c.ai_error %}<br><span class="error">{{ c.ai_error }}</span>{% endif %}</td>
+  </tr>{% endfor %}
+  </tbody></table>
+  {% else %}<p class="muted">Chưa có bình luận mới nào.</p>{% endif %}
+</section>
+{% endif %}
+
 {% if posts %}
 <section class="card">
   <h2>Bài trên Facebook gần đây</h2>

@@ -4,7 +4,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from .. import clients as client_svc
-from .. import facebook
+from .. import facebook, facebook_comments
+from ..models import FB_COMMENT_STATUSES
 from ..db import get_session
 from ..errors import BusinessError
 from ..models import User
@@ -26,7 +27,10 @@ def _page(request, session, user, client_id, http_status=200, **extra):
             extra.setdefault("error", e.message)
     return render(request, "facebook.jinja", user, http_status=http_status, client=client, conn=conn,
                   ready=facebook.ready(conn), pages=pages, redirect_uri=facebook.redirect_uri(),
-                  scopes=facebook.SCOPES, posts=facebook.recent(session, client.id), **extra)
+                  scopes=facebook.SCOPES, posts=facebook.recent(session, client.id),
+                  comments=facebook_comments.list_for(session, client.id), FB_COMMENT_STATUSES=FB_COMMENT_STATUSES,
+                  COMMENT_KINDS=facebook_comments.KINDS, max_hour=facebook_comments.MAX_PER_HOUR,
+                  max_day=facebook_comments.MAX_PER_DAY, **extra)
 
 
 @router.get("/khach-hang/{client_id}/facebook", response_class=HTMLResponse)
@@ -59,6 +63,25 @@ router.post("/khach-hang/{client_id}/facebook/chon-trang")(_guard(lambda s, u, c
     facebook.choose_page(s, u, c, f.get("page_id", "")) and "Đã nối Page.")))
 router.post("/khach-hang/{client_id}/facebook/ngat")(_guard(lambda s, u, c, f: (
     facebook.disconnect(s, u, c) or "Đã ngắt Facebook. App không đăng được nữa cho tới khi kết nối lại.")))
+
+
+router.post("/khach-hang/{client_id}/facebook/tu-tra-loi")(_guard(lambda s, u, c, f: (
+    facebook_comments.set_auto(s, u, c, f.get("on") == "1")
+    or ("Đã bật tự trả lời bình luận." if f.get("on") == "1" else "Đã tắt tự trả lời: máy vẫn soạn, anh bấm Gửi."))))
+
+
+@router.post("/khach-hang/{client_id}/facebook/binh-luan/{comment_id}/{action}")
+async def comment_act(request: Request, client_id: int, comment_id: int, action: str, user: User = Depends(web_user),
+                      session: Session = Depends(get_session)):
+    form = await form_data(request)
+    try:
+        facebook_comments.act(session, user, comment_id, action, form.get("reply", ""))
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _page(request, session, user, client_id, http_status=400, error=e.message)
+    return RedirectResponse(f"/khach-hang/{client_id}/facebook?ok=Đã xong.#binh-luan", status_code=303)
 
 
 @router.get("/ket-noi/facebook/callback")

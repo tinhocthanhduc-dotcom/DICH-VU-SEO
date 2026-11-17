@@ -1179,8 +1179,43 @@ class FacebookConnection(Base):
     connected_by: Mapped[str] = mapped_column(String(120), default="")
     connected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     error: Mapped[str] = mapped_column(Text, default="")             # lỗi gần nhất (mã hết hạn, bị gỡ quyền...)
+    auto_reply: Mapped[bool] = mapped_column(Boolean, default=True)  # tự trả lời bình luận thường (nút tắt ở tab)
+    comments_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    comments_error: Mapped[str] = mapped_column(Text, default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now())
+
+
+FB_COMMENT_STATUSES = {"CHO_MAY": "Chờ máy soạn", "DANG_SOAN": "Máy đang soạn", "DA_TRA_LOI": "Đã trả lời",
+                       "CHO_DUYET": "Chờ duyệt (quá giới hạn / đã tắt tự trả lời)", "CHO_ANH": "Cần anh xem",
+                       "BO_QUA": "Bỏ qua", "LOI": "Lỗi"}
+
+
+class FacebookComment(Base):
+    """Bình luận trên bài của Page. Máy AI phân loại + soạn trả lời; câu hỏi thường thì app tự trả lời (giới hạn mỗi giờ),
+    hỏi giá / khiếu nại / chê thì không trả lời, báo Zalo cho anh (app/facebook_comments.py)."""
+    __tablename__ = "facebook_comments"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), index=True)
+    comment_id: Mapped[str] = mapped_column(String(80), unique=True)
+    post_id: Mapped[str] = mapped_column(String(80), default="")
+    post_text: Mapped[str] = mapped_column(Text, default="")
+    author: Mapped[str] = mapped_column(String(120), default="")
+    message: Mapped[str] = mapped_column(Text, default="")
+    commented_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(12), default="CHO_MAY")
+    kind: Mapped[str] = mapped_column(String(12), default="")      # THUONG / HOI_GIA / KHIEU_NAI / BO_QUA
+    reason: Mapped[str] = mapped_column(String(300), default="")
+    reply: Mapped[str] = mapped_column(Text, default="")
+    reply_id: Mapped[str] = mapped_column(String(80), default="")
+    replied_by: Mapped[str] = mapped_column(String(120), default="")
+    replied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ai_tries: Mapped[int] = mapped_column(Integer, default=0)
+    ai_error: Mapped[str] = mapped_column(Text, default="")
+    ai_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    client: Mapped[Client] = relationship()
 
 
 ORDER_KINDS = {"BAO_GIA": "Báo giá", "DON": "Đơn hàng"}

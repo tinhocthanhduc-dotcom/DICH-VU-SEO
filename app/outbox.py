@@ -16,7 +16,8 @@ from sqlalchemy.orm import Session
 from .models import Client, OutboxEvent
 
 TOPICS = {"AI_LOI": "Máy AI cần người xem", "AI_CHO": "Việc AI đang nằm chờ (chính sách / ngân sách)",
-          "HE_THONG": "Cập nhật hệ thống (Z2 tự lên bản mới)"}
+          "HE_THONG": "Cập nhật hệ thống (Z2 tự lên bản mới)",
+          "FB_BINH_LUAN": "Bình luận Facebook cần anh trả lời (hỏi giá / khiếu nại)"}
 MAX_ATTEMPTS = 12  # n8n lấy 12 lần (~2 giờ) mà không báo đã gửi thì bỏ, tránh nhắn mãi một tin hỏng
 
 
@@ -35,6 +36,8 @@ def _line(e: OutboxEvent, code: str) -> str:
     if e.topic == "AI_LOI":
         return (f"- {code}Máy {p.get('may') or '?'} ({p.get('viec', '')}): {p.get('loai', '')}. "
                 f"{p.get('loi', '')[:160]}")
+    if e.topic == "FB_BINH_LUAN":
+        return f"- {code}Bình luận Facebook ({p.get('loai', '')}): \"{p.get('trich', '')[:140]}\" → trả lời ở tab Facebook"
     if e.topic in ("AI_CHO", "HE_THONG"):
         return f"- {code}{p.get('loi', '')[:200]}"
     return f"- {code}{TOPICS.get(e.topic, e.topic)}"
@@ -55,6 +58,7 @@ def take(session: Session, base: str = "", limit: int = 20) -> dict:
         return {"co_tin": False, "tin": "", "ma": []}
     lines = [_line(r, f"{codes[r.client_id]}: " if r.client_id in codes else "") for r in rows]
     head = ("Dịch vụ SEO: cập nhật hệ thống" if all(r.topic == "HE_THONG" for r in rows)
+            else "Dịch vụ SEO: có bình luận Facebook cần anh trả lời" if all(r.topic == "FB_BINH_LUAN" for r in rows)
             else "Dịch vụ SEO: máy AI cần anh xem")
     tail = [f"Mở app: {base}/"] if base else []
     return {"co_tin": True, "tin": "\n".join([head] + lines + tail)[:1900], "ma": [r.id for r in rows]}
