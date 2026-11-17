@@ -190,3 +190,26 @@ def test_trang_doi_ai_hoan(db, owner, td, browser):
     assert r.status_code == 303 and "Đã hoãn" in browser.get(r.headers["location"]).text
     db.expire_all()
     assert db.get(TeamTask, t.id).hold is True
+
+
+def test_bat_24h_nhung_bai_moi_van_duyet_tay(db, owner, td):
+    """Anh Tuấn 17/11: bỏ chạy thử, bật tự đăng 24h, bài mới vẫn chờ duyệt (bỏ tick "Bài web mới cũng tự đăng")."""
+    now = datetime(2026, 11, 20, 1, 0, tzinfo=timezone.utc)
+    team.save_settings(db, owner, td.id, {"weekly_posts": "3", "anh_dd": "1", "bo_anh": "0", "link": "5",
+                                          "tu_dang": "1", "cho_sua": "24", "cho_moi": "48", "diem_moi": "70"})
+    assert team.auto(td)["tu_dang"] == 1 and team.auto(td)["tu_dang_moi"] == 0
+    fix = content.create_item(db, owner, td.id, "Sửa bài cũ", update_ref="post:11")
+    new = content.create_item(db, owner, td.id, "Bài mới")
+    for i in (fix, new):
+        content.set_body(db, owner, i.id, pasted=AI)
+        i.ai_status = None
+    new.qc = {"status": "DAT", "score": 90}
+    db.commit()
+    t_fix = _ready(db, td, "BAI_SUA", f"content:{fix.id}", 30, now)
+    t_new = _ready(db, td, "BAI_MOI", f"content:{new.id}", 99, now)
+    assert team.wait_hours(db, t_fix, td) == 24 and team.wait_hours(db, t_new, td) is None
+    assert [t.id for t, _ in team.autopublish(db, owner, now).upcoming] == [t_fix.id]
+    team.save_settings(db, owner, td.id, {"weekly_posts": "3", "anh_dd": "1", "bo_anh": "0", "link": "5",
+                                          "tu_dang": "1", "tu_dang_moi": "1", "cho_sua": "24", "cho_moi": "48",
+                                          "diem_moi": "70"})
+    assert team.wait_hours(db, t_new, td) == 48 and team.auto(td)["version"] == 2
