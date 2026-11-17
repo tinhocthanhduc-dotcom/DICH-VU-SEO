@@ -50,6 +50,27 @@
 </div>
 
 <div class="card">
+  <h2>Trợ lý phân tích tuần này ({{ o.recs | length }})</h2>
+  {% if not o.recs %}<p class="muted">Không có đề xuất mới. Trợ lý chạy sáng Thứ 2.</p>{% endif %}
+  {% for r in o.recs %}
+  <div class="card queue-card">
+    <div><b>{{ r.title }}</b> <span class="muted">· {{ r.client.code }}</span></div>
+    <p class="muted">{{ r.reason }}</p>
+    <div class="actions">
+      <a href="/khach-hang/{{ r.client_id }}/tro-ly">Xem và làm</a>
+      {% if r.link and r.action == 'MO' %}<a href="{{ r.link }}">Mở trang liên quan</a>{% endif %}
+      <form method="post" action="/khach-hang/{{ r.client_id }}/tro-ly/da-lam" style="display:inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ma" value="{{ r.id }}">
+        <input type="hidden" name="ve" value="dieu-hanh"><button class="secondary">Đã làm</button></form>
+      <form method="post" action="/khach-hang/{{ r.client_id }}/tro-ly/bo-qua" style="display:inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ma" value="{{ r.id }}">
+        <input type="hidden" name="ve" value="dieu-hanh"><button class="secondary">Bỏ qua</button></form>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="card">
   <h2>Chiến dịch ({{ o.campaigns | length }})</h2>
   {% if not o.campaigns %}<p class="muted">Chưa có chiến dịch đang chạy. Tạo ở trang Chiến dịch của khách.</p>{% endif %}
   <div class="table-wrap"><table>

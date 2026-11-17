@@ -63,6 +63,7 @@ class Ops:
     queue: list[QueueCard] = field(default_factory=list)
     alerts: list[Alert] = field(default_factory=list)
     cost: dict = field(default_factory=dict)
+    recs: list = field(default_factory=list)       # đề xuất tuần còn mới của Trợ lý phân tích
 
 
 def _preview(text: str, n: int = 220) -> str:
@@ -203,4 +204,6 @@ def build(session: Session, user: User, now: datetime | None = None) -> Ops:
     out.queue = queue(session, clients, now)
     out.alerts = alerts(session, user, clients, now)
     out.cost = cost(session, user, clients, now)
+    from . import analyst
+    out.recs = analyst.open_for(session, clients)
     return out
