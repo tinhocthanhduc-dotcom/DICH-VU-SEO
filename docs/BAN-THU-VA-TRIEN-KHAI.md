@@ -43,3 +43,22 @@ scripts/len-z2.sh 1a2b3c4 that    # ổn thì lên bản thật
 - Quay về bản trước: chạy lại script với commit cũ (xem `~/len-z2.log`). Lưu ý: commit cũ hơn mà database đã nâng cấp cấu trúc thì có thể không chạy được; khi đó khôi phục theo docs/SAO-LUU-KHOI-PHUC.md.
 
 Mã commit lấy ở trang PR trên GitHub (dòng "merged commit") hoặc `git log --oneline -5 origin/main`.
+
+## Z2 tự lên bản mới (không cần SSH sau mỗi PR)
+
+Cài một lần trên Z2:
+
+```sh
+crontab -e
+# thêm dòng (đổi /home/tuan nếu thư mục khác):
+*/15 * * * * /home/tuan/DICH-VU-SEO/scripts/tu-len-z2.sh >> /home/tuan/tu-len-z2.log 2>&1
+```
+
+Mỗi 15 phút script xem main trên GitHub. Có commit mới (main chỉ nhận PR đã qua CI) thì: lên **bản thử** trước nếu có,
+sao lưu database (`~/sao-luu-dich-vu-seo/truoc-len-<commit>.dump`, giữ 5 bản), rồi lên **bản thật** và đọc `/health`.
+Xong hoặc lỗi đều báo Zalo cho Chủ (qua hộp thư ra, trong khoảng 10 phút).
+
+- Bản thử lỗi hoặc sao lưu lỗi: dừng, bản thật giữ nguyên. Commit đã lỗi không thử lại, chờ commit mới.
+- Tắt tạm (ví dụ đang sửa tay trên Z2): `touch ~/tu-len-z2.tat`. Bật lại: `rm ~/tu-len-z2.tat`.
+- Vẫn chạy tay được như cũ: `scripts/len-z2.sh <commit> that`.
+- Không muốn tự lên bản thật thì không cài dòng cron này; mọi thứ như trước.
