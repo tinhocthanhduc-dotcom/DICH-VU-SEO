@@ -72,9 +72,19 @@ Tab **Giới thiệu sản phẩm**: chọn sản phẩm đang có trên web →
 Zalo kèm ảnh mẫu Thông số từ cùng dữ liệu sản phẩm, dẫn link về trang sản phẩm cũ, không tạo bài web mới → duyệt
 (phải tick "Đã kiểm thông số") → lịch. Hướng dẫn: `docs/GIOI-THIEU-SAN-PHAM.md`.
 
+## Menu và thẻ khách
+
+Menu trên có 5 mục theo việc: **Điều hành · Nội dung · Bán hàng · Ảnh · Cài đặt**. Nội dung mở Lịch nội dung, Bán hàng
+mở Chiến dịch của khách; chỉ có 1 khách đang làm thì vào thẳng khách đó, nhiều khách thì chọn khách trước. Ảnh là Xưởng
+ảnh và Thư viện. Cài đặt gom Tự động, Đội AI, danh sách khách, tài khoản, hướng dẫn (Chủ thấy thêm chi phí AI, khóa AI,
+cài đặt Google). Trang khách chia nhóm: Tổng quan, Nội dung, Bán hàng, Uy tín, Số liệu, Cài đặt; hàng dưới là các thẻ
+trong nhóm đang mở (định nghĩa ở `app/web/nav.py`). Tổng quan khách đưa việc đang chờ và số tháng lên đầu, thông tin và
+hồ sơ thương hiệu gập lại. Tạo chiến dịch có một lối vào hỏi Từ đề xuất / Từ mẫu / Tự làm; trang chiến dịch có thanh
+bước Kế hoạch → Landing → Bài và ảnh → Chạy → Kết quả.
+
 ## Tự động
 
-Trang **Tự động** (`/tu-dong`, menu "Tự động") gom mọi việc máy tự làm ở một chỗ. Mỗi khách một thẻ, mỗi công tắc một
+Trang **Tự động** (`/tu-dong`, menu Cài đặt › Tự động) gom mọi việc máy tự làm ở một chỗ. Mỗi khách một thẻ, mỗi công tắc một
 dòng: máy làm gì khi bật, đang bật/tắt, giới hạn, lần chạy gần nhất, lỗi gần nhất. Gồm: tự đăng khi anh chưa duyệt
 kịp (chỉ khách nội bộ, cài số giờ chờ và điểm tối thiểu ngay tại đây), tự tạo nháp chiến dịch, tự trả lời bình luận
 Facebook, tự viết bài mới trong lịch, Đội AI giao việc hằng tuần. Đầu trang có công tắc chung tự đăng, trạng thái Zalo

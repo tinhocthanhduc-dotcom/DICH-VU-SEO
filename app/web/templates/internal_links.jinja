@@ -1,7 +1,7 @@
 {% extends "base.jinja" %}
 {% block title %}Liên kết nội bộ · {{ client.name }}{% endblock %}
 {% block content %}
-{% set tab = 'web' %}{% include "_client_tabs.jinja" %}
+{% set tab = 'links' %}{% include "_client_tabs.jinja" %}
 <div class="head">
   <h1>Liên kết nội bộ</h1>
   <a class="button secondary" href="/khach-hang/{{ client.id }}/tren-web">← Bài trên web</a>

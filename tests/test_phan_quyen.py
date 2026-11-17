@@ -158,18 +158,19 @@ def test_chi_chu_cai_zalo(db, owner, duyet, browser):  # noqa: F811
 
 def test_the_va_huong_dan_theo_vai(db, owner, noi_bo, duyet, nhan_vien, browser):  # noqa: F811
     browser.login("minh")
-    page = browser.get(f"/khach-hang/{noi_bo.id}").text
-    head, _, more = page.partition('<details class="more-tabs"')
-    assert "Khách hỏi</a>" in head and "Chiến dịch</a>" not in head and "Chiến dịch</a>" in more
+    page = browser.get(f"/khach-hang/{noi_bo.id}").text                             # thẻ gom nhóm (Đợt 3)
+    assert all(f">{g}</a>" in page for g in ("Tổng quan", "Nội dung", "Bán hàng", "Uy tín", "Số liệu", "Cài đặt"))
+    assert 'class="subtabs"' not in page                                            # Tổng quan không có thẻ con
+    page = browser.get(f"/khach-hang/{noi_bo.id}/khach-hoi").text
+    assert "Chiến dịch</a>" in page and "Đơn hàng</a>" in page and "Lịch nội dung</a>" not in page
     g = browser.get("/huong-dan").text
     assert "Hướng dẫn cho Nhân viên" in g and "Không ghi số điện thoại" in g
     assert "Hướng dẫn cho Nhân viên" in browser.get("/huong-dan?vai=owner").text   # không phải Chủ thì không đổi vai xem
     browser.login("lan")
     assert "Hướng dẫn cho Người duyệt" in browser.get("/huong-dan").text
     browser.login("tuan")
-    page = browser.get(f"/khach-hang/{noi_bo.id}").text
-    head, _, more = page.partition('<details class="more-tabs"')
-    assert "Chiến dịch</a>" in head and "Facebook</a>" in more                       # Chủ: 6 thẻ chính, còn lại ở "Thêm"
+    page = browser.get(f"/khach-hang/{noi_bo.id}/danh-gia").text
+    assert "Facebook</a>" in page and "Chiến dịch</a>" not in page                   # nhóm Uy tín
     assert "Hướng dẫn cho Người duyệt" in browser.get("/huong-dan?vai=approver").text
 
 

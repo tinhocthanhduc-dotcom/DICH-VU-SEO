@@ -1,0 +1,18 @@
+{% extends "base.jinja" %}
+{% block title %}Cài đặt{% endblock %}
+{% block content %}
+<div class="head"><h1>Cài đặt</h1></div>
+<p class="muted">Những thứ ít khi đổi: việc máy tự làm, Đội AI, khách hàng, tài khoản. Việc hằng ngày nằm ở Điều hành.</p>
+<div class="hub">
+  <a class="card hub-item" href="/tu-dong"><b>Tự động</b><span class="muted">Bật tắt mọi việc máy tự làm, nút Dừng tất cả.</span></a>
+  <a class="card hub-item" href="/doi-ai"><b>Đội AI</b><span class="muted">Hạn mức việc tuần, phiếu việc của từng vai.</span></a>
+  <a class="card hub-item" href="/khach-hang"><b>Khách hàng</b><span class="muted">Danh sách khách{% if user.is_owner %}, thêm khách mới{% endif %}.</span></a>
+  <a class="card hub-item" href="/tai-khoan"><b>Tài khoản</b><span class="muted">Mật khẩu, Zalo nhắc việc{% if user.is_owner %}, người dùng và vai{% endif %}.</span></a>
+  <a class="card hub-item" href="/huong-dan"><b>Hướng dẫn</b><span class="muted">Cách dùng app theo vai của mình.</span></a>
+  {% if user.is_owner %}
+  <a class="card hub-item" href="/chi-phi-ai"><b>Chi phí AI</b><span class="muted">Lượt AI đã dùng theo khách và theo tháng.</span></a>
+  <a class="card hub-item" href="/khoa-ai"><b>Khóa AI</b><span class="muted">Khóa API riêng cho máy viết, máy vẽ.</span></a>
+  <a class="card hub-item" href="/cai-dat/google"><b>Cài đặt Google</b><span class="muted">Search Console, Analytics cho báo cáo.</span></a>
+  {% endif %}
+</div>
+{% endblock %}

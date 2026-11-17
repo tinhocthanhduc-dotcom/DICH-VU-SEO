@@ -760,3 +760,36 @@ form.inline { display: inline-flex; margin: 0; }
 /* Ô tick / ô chọn nằm trong nhãn thường (không có class check): đứng cạnh chữ, không chiếm cả dòng */
 label:has(> input[type=checkbox]:first-child), label:has(> input[type=radio]:first-child) { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; }
 label > input[type=checkbox], label > input[type=radio] { width: auto; margin-top: 4px; flex: 0 0 auto; }
+
+/* ---------- Menu theo việc + thẻ khách theo nhóm (rà soát màn hình Đợt 3) ---------- */
+.tab-groups { margin-bottom: 0; }
+.subtabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 18px; }
+.subtabs > a { padding: 6px 12px; border-radius: 999px; color: var(--muted); background: var(--bg); border: 1px solid var(--line); font-size: .92rem; white-space: nowrap; }
+.subtabs > a:hover { text-decoration: none; color: var(--text); }
+.subtabs > a.on { color: #fff; background: var(--primary); border-color: var(--primary); font-weight: 600; }
+.tab-groups + :not(.subtabs) { margin-top: 18px; }
+@media (max-width: 720px) {
+  .tab-groups { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .tab-groups::-webkit-scrollbar { display: none; }
+  .subtabs { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
+}
+.hub { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.hub-item { display: grid; gap: 4px; color: var(--text); margin: 0; }
+.hub-item:hover { text-decoration: none; border-color: var(--primary); }
+.create-ways { display: grid; gap: 10px; padding: 16px 0 18px; }
+.create-ways .way { display: block; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; color: var(--text); background: var(--card); }
+a.way:hover { text-decoration: none; border-color: var(--primary); }
+.create-ways .way > b, details.way > summary b { display: block; margin-bottom: 2px; }
+details.way > summary { cursor: pointer; list-style: none; }
+details.way > summary::-webkit-details-marker { display: none; }
+details.way[open] > summary { border-bottom: 1px solid var(--line); padding-bottom: 10px; margin-bottom: 12px; }
+.steps { display: flex; margin: 10px 0 16px; padding: 0; list-style: none; counter-reset: st; overflow-x: auto; }
+.steps li { flex: 1 1 0; min-width: 104px; }
+.steps a { display: block; padding: 8px 10px 8px 34px; border-top: 3px solid var(--line); color: var(--muted); font-size: .9rem; position: relative; }
+.steps a:hover { text-decoration: none; color: var(--text); }
+.steps a::before { counter-increment: st; content: counter(st); position: absolute; left: 6px; top: 7px; width: 20px; height: 20px; border-radius: 50%; background: var(--bg); border: 1px solid var(--line); font-size: .78rem; display: grid; place-items: center; }
+.steps li.done a { border-top-color: var(--ok); color: var(--text); }
+.steps li.done a::before { content: "✓"; background: var(--ok); color: #fff; border-color: transparent; }
+.steps li.now a { border-top-color: var(--primary); color: var(--text); font-weight: 600; }
+.steps li.now a::before { background: var(--primary); color: #fff; border-color: transparent; }
+.steps .muted { display: block; font-weight: 400; font-size: .8rem; }

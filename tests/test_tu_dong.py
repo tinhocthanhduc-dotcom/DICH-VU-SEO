@@ -90,3 +90,49 @@ def test_doi_ai_luu_han_muc_khong_doi_tu_dang(db, owner, td):
     team.save_settings(db, owner, td.id, {"weekly_posts": "2", "anh_dd": "1", "bo_anh": "0", "link": "5"})
     c = db.get(Client, td.id)
     assert c.weekly_posts == 2 and team.auto(c)["tu_dang"] == 1 and team.auto(c)["version"] == 1
+
+
+# ---------- Đợt 3: menu theo việc, thẻ khách theo nhóm, chiến dịch 1 lối vào ----------
+
+def test_menu_5_muc_va_muc_dang_sang():
+    from app.web.nav import MENU, section
+    assert [m[2] for m in MENU] == ["Điều hành", "Nội dung", "Bán hàng", "Ảnh", "Cài đặt"]
+    assert section("/dieu-hanh") == "dieu-hanh"
+    assert section("/khach-hang/3/lich") == "noi-dung" and section("/bai/9") == "noi-dung"
+    assert section("/khach-hang/3/chien-dich") == "ban-hang" and section("/chien-dich/4") == "ban-hang"
+    assert section("/khach-hang/3/danh-gia") == "ban-hang"
+    assert section("/thu-vien") == "anh" and section("/tu-dong") == "cai-dat" and section("/khach-hang") == "cai-dat"
+    assert section("/khach-hang", "nhom=ban-hang") == "ban-hang" and section("/doi-ai", "khach=3") == "noi-dung"
+
+
+def test_the_khach_theo_nhom():
+    from app.web.nav import client_tabs
+    groups, subs = client_tabs(7, "diem")
+    assert [g["label"] for g in groups if g["on"]] == ["Nội dung"]
+    assert [t["label"] for t in subs if t["on"]] == ["Điểm SEO"]
+    assert any(t["url"] == "/doi-ai?khach=7" for t in subs)
+    groups, subs = client_tabs(7, "info")
+    assert groups[0]["on"] and subs == []
+
+
+def test_noi_dung_ban_hang_vao_thang_khach(db, owner, td, browser):
+    browser.login("tuan")
+    r = browser.get("/noi-dung", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == f"/khach-hang/{td.id}/lich"
+    assert browser.get("/ban-hang", follow_redirects=False).headers["location"] == f"/khach-hang/{td.id}/chien-dich"
+    create_client(db, owner, ClientInput(name="Khách thử", status="ACTIVE"))
+    assert browser.get("/ban-hang", follow_redirects=False).headers["location"] == "/khach-hang?nhom=ban-hang"
+    page = browser.get("/khach-hang?nhom=ban-hang").text
+    assert "Bán hàng · chọn khách" in page and f'href="/khach-hang/{td.id}/chien-dich"' in page
+    hub = browser.get("/cai-dat").text
+    assert 'href="/tu-dong"' in hub and 'href="/khoa-ai"' in hub
+
+
+def test_thanh_buoc_chien_dich():
+    from types import SimpleNamespace as N
+    from app.web.campaign_views import steps
+    st = steps(N(status="NHAP"), N(status="NHAP"), {}, [], None)
+    assert [s["label"] for s in st] == ["Kế hoạch", "Landing", "Bài và ảnh", "Chạy", "Kết quả"]
+    assert st[0].get("now") and not st[0]["done"]
+    st = steps(N(status="DANG_CHAY"), N(status="DA_DUYET"), {"status": "DA_DANG"}, [1, 2], None)
+    assert [s["done"] for s in st] == [True, True, True, True, False] and st[4].get("now")

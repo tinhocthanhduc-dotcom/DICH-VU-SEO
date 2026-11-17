@@ -8,8 +8,8 @@
 </div>
 
 {% set miss = ov.setup_missing %}
-<section class="card{{ ' warn-box' if miss }}" id="thiet-lap">
-  <h2>Thiết lập {% if miss %}<span class="error">· còn thiếu {{ miss | length }} mục bắt buộc</span>{% else %}<span class="ok">· đủ để chạy</span>{% endif %}</h2>
+{% if miss %}<section class="card warn-box" id="thiet-lap">{% else %}<details class="card fold" id="thiet-lap"><summary>{% endif %}
+  <h2 class="inline-h">Thiết lập {% if miss %}<span class="error">· còn thiếu {{ miss | length }} mục bắt buộc</span>{% else %}<span class="ok">· đủ để chạy</span>{% endif %}</h2>{% if not miss %}</summary>{% endif %}
   <ul class="plain ov-steps">
   {% for s in ov.setup %}
     <li class="{{ 'done' if s.done else ('need' if s.required else 'opt') }}">
@@ -20,7 +20,7 @@
     </li>
   {% endfor %}
   </ul>
-</section>
+{% if miss %}</section>{% else %}</details>{% endif %}
 
 <section class="card" id="dang-cho">
   <div class="head">
@@ -46,6 +46,17 @@
   {% else %}
   <p class="muted">Không có bài nào đang chờ.{% if not miss %} Thêm bài ở <a href="/khach-hang/{{ client.id }}/lich">Lịch nội dung</a> hoặc chọn thêm <a href="/khach-hang/{{ client.id }}/tu-khoa">từ khóa</a>.{% endif %}</p>
   {% endif %}
+</section>
+
+{% set m = ov.month %}
+<section class="card" id="thang-nay">
+  <h2>Tháng {{ m.first.strftime('%m/%Y') }}</h2>
+  <dl class="info">
+    <dt>Đã đăng hoặc đã hẹn</dt><dd>{{ m.published }}{% if m.target %} / {{ m.target }} bài mục tiêu{% endif %}</dd>
+    <dt>Bài web đã xếp lịch</dt><dd>{{ m.planned }}{% if m.missing %} · <span class="error">còn thiếu {{ m.missing }} bài so với {{ client.weekly_posts }} bài/tuần</span>{% elif m.target %} · <span class="ok">đủ theo mục tiêu</span>{% endif %}</dd>
+    {% if not m.target %}<dt>Mục tiêu</dt><dd class="muted">Chưa đặt số bài mỗi tuần nên chưa tính được còn thiếu bao nhiêu.</dd>{% endif %}
+    <dt>Báo cáo tháng trước</dt><dd>{% if m.report_due %}<a class="error" href="/khach-hang/{{ client.id }}/bao-cao">Chưa gửi khách, mở để gửi</a>{% elif client.gsc_site or client.ga4_property %}<span class="ok">Đã gửi hoặc chưa tới hạn</span>{% else %}<span class="muted">Chưa nối số liệu Google</span>{% endif %}</dd>
+  </dl>
 </section>
 
 <section class="card" id="toi-uu">
@@ -85,18 +96,9 @@
   {% endif %}
 </section>
 
-{% set m = ov.month %}
-<section class="card" id="thang-nay">
-  <h2>Tháng {{ m.first.strftime('%m/%Y') }}</h2>
-  <dl class="info">
-    <dt>Đã đăng hoặc đã hẹn</dt><dd>{{ m.published }}{% if m.target %} / {{ m.target }} bài mục tiêu{% endif %}</dd>
-    <dt>Bài web đã xếp lịch</dt><dd>{{ m.planned }}{% if m.missing %} · <span class="error">còn thiếu {{ m.missing }} bài so với {{ client.weekly_posts }} bài/tuần</span>{% elif m.target %} · <span class="ok">đủ theo mục tiêu</span>{% endif %}</dd>
-    {% if not m.target %}<dt>Mục tiêu</dt><dd class="muted">Chưa đặt số bài mỗi tuần nên chưa tính được còn thiếu bao nhiêu.</dd>{% endif %}
-    <dt>Báo cáo tháng trước</dt><dd>{% if m.report_due %}<a class="error" href="/khach-hang/{{ client.id }}/bao-cao">Chưa gửi khách, mở để gửi</a>{% elif client.gsc_site or client.ga4_property %}<span class="ok">Đã gửi hoặc chưa tới hạn</span>{% else %}<span class="muted">Chưa nối số liệu Google</span>{% endif %}</dd>
-  </dl>
-</section>
-
-<section class="card">
+<details class="card fold" id="ho-so">
+  <summary><b>Thông tin và hồ sơ thương hiệu</b> <span class="muted">· {{ client.industry or 'chưa ghi ngành' }}{% if brand and (brand.description or brand.services) %} · đã có hồ sơ{% else %} · <span class="error">chưa có hồ sơ thương hiệu</span>{% endif %}</span></summary>
+<section>
   <h2>Thông tin</h2>
   <dl class="info">
     <dt>Ngành</dt><dd>{{ client.industry or "—" }}</dd>
@@ -110,8 +112,7 @@
     {% if client.notes %}<dt>Ghi chú</dt><dd class="pre">{{ client.notes }}</dd>{% endif %}
   </dl>
 </section>
-
-<section class="card">
+<section>
   <div class="head">
     <h2>Hồ sơ thương hiệu</h2>
     <a class="button secondary" href="/khach-hang/{{ client.id }}/thuong-hieu">Sửa hồ sơ</a>
@@ -136,6 +137,11 @@
   <p class="muted">Chưa có hồ sơ thương hiệu. Điền hồ sơ trước khi viết bài để AI viết đúng giọng và đúng dịch vụ của khách.</p>
   {% endif %}
 </section>
+</details>
+
+
+
+
 
 {% if user.is_owner %}
 <section class="card">

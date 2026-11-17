@@ -37,6 +37,8 @@ def money(value: int | None) -> str:
 
 
 templates.env.filters["money"] = money
+from .nav import SECTION_TAB as _SECTION_TAB, MENU as _NAV_MENU, client_tabs as _client_tabs, section as _nav_section  # noqa: E402
+templates.env.globals.update(NAV_MENU=_NAV_MENU, nav_section=_nav_section, client_tabs=_client_tabs)
 _VN = ZoneInfo("Asia/Ho_Chi_Minh")
 templates.env.filters["vn_time"] = lambda dt: dt.astimezone(_VN).strftime("%d/%m %H:%M") if dt else ""
 templates.env.globals.update(WRITERS=WRITERS, STATUSES=CLIENT_STATUSES, PACKAGES=PACKAGES, ROLES=ROLES,
@@ -175,10 +177,12 @@ def home(user: User = Depends(web_user)):
 # ---------- Khách hàng ----------
 
 @router.get("/khach-hang", response_class=HTMLResponse)
-def client_list(request: Request, q: str = "", status: str = "", user: User = Depends(web_user),
+def client_list(request: Request, q: str = "", status: str = "", nhom: str = "", user: User = Depends(web_user),
                 session: Session = Depends(get_session)):
     rows = client_svc.list_clients(session, user, q, status)
-    return render(request, "clients.jinja", user, rows=Page(request, rows), q=q, status=status)
+    nhom = nhom if nhom in _SECTION_TAB else ""
+    return render(request, "clients.jinja", user, rows=Page(request, rows), q=q, status=status, nhom=nhom,
+                  NHOM_TAB=_SECTION_TAB)
 
 
 @router.get("/khach-hang/moi", response_class=HTMLResponse)

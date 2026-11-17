@@ -1,45 +1,10 @@
 <p class="crumb"><a href="/khach-hang">Khách hàng</a> › <a href="/khach-hang/{{ client.id }}">{{ client.code }} {{ client.name }}</a></p>
-{# Thẻ theo vai (rà soát 17/11): Nhân viên và Người duyệt thấy trước các thẻ mình dùng hằng ngày, phần còn lại nằm trong
-   "Thêm". Chỉ là cách bày, không phải phân quyền: quyền vẫn kiểm ở từng thao tác (app/permissions.py). #}
-{% set base = "/khach-hang/" ~ client.id %}
-{% set all_tabs = [
-  ("info", base ~ "", "Tổng quan"),
-  ("kw", base ~ "/tu-khoa", "Từ khóa"),
-  ("plan", base ~ "/ke-hoach", "Kế hoạch"),
-  ("cal", base ~ "/lich", "Lịch nội dung"),
-  ("products", base ~ "/san-pham", "Sản phẩm"),
-  ("campaigns", base ~ "/chien-dich", "Chiến dịch"),
-  ("leads", base ~ "/khach-hoi", "Khách hỏi"),
-  ("orders", base ~ "/don-hang", "Đơn hàng"),
-  ("sales_opps", base ~ "/co-hoi-ban", "Cơ hội bán"),
-  ("analyst", base ~ "/tro-ly", "Trợ lý phân tích"),
-  ("sp", base ~ "/gioi-thieu", "Giới thiệu sản phẩm"),
-  ("web", base ~ "/tren-web", "Bài trên web"),
-  ("diem", base ~ "/diem-seo", "Điểm SEO"),
-  ("report", base ~ "/bao-cao", "Báo cáo"),
-  ("review", base ~ "/danh-gia", "Đánh giá Google"),
-  ("team", "/doi-ai?khach=" ~ client.id, "Đội AI"),
-  ("studio", "/xuong-anh?khach=" ~ client.id, "Xưởng ảnh"),
-  ("library", "/thu-vien?khach=" ~ client.id, "Thư viện"),
-  ("conn", base ~ "/ket-noi", "Kết nối web"),
-  ("facebook", base ~ "/facebook", "Facebook")
-] %}
-{% set daily = {
-  "editor": ["info", "cal", "leads", "review", "studio", "library"],
-  "approver": ["info", "cal", "leads", "web", "diem", "review", "team", "studio", "library"]
-}.get(user.role if user else "owner", ["info", "cal", "kw", "campaigns", "leads", "report"]) %}
-{# Giao diện 17/11: Chủ cũng chỉ thấy 6 thẻ chính, còn lại trong "Thêm". Thẻ đang mở nằm trong "Thêm" thì hiện thêm ra
-   ngoài để biết mình đang ở đâu. #}
-<nav class="tabs">
-  {% for key, url, label in all_tabs if key in daily or key == tab %}
-  <a href="{{ url }}" class="{{ 'on' if tab == key }}">{{ label }}</a>
-  {% endfor %}
-  <details class="more-tabs">
-    <summary>Thêm</summary>
-    <div class="more-menu">
-    {% for key, url, label in all_tabs if key not in daily and key != tab %}
-    <a href="{{ url }}">{{ label }}</a>
-    {% endfor %}
-    </div>
-  </details>
+{# Thẻ theo nhóm (rà soát màn hình Đợt 3, 18/11/2026): hàng trên là nhóm, hàng dưới là thẻ trong nhóm đang mở. Chỉ là
+   cách bày, không phải phân quyền: quyền vẫn kiểm ở từng thao tác (app/permissions.py). Nhóm và thẻ ở app/web/nav.py. #}
+{% set groups, subs = client_tabs(client.id, tab) %}
+<nav class="tabs tab-groups" aria-label="Nhóm việc của khách">
+  {% for g in groups %}<a href="{{ g.url }}" class="{{ 'on' if g.on }}"{% if g.on %} aria-current="true"{% endif %}>{{ g.label }}</a>{% endfor %}
 </nav>
+{% if subs %}<nav class="subtabs" aria-label="Thẻ trong nhóm">
+  {% for t in subs %}<a href="{{ t.url }}" class="{{ 'on' if t.on }}"{% if t.on %} aria-current="page"{% endif %}>{{ t.label }}</a>{% endfor %}
+</nav>{% endif %}
