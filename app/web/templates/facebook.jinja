@@ -1,0 +1,76 @@
+{% extends "base.jinja" %}
+{% block title %}Facebook · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'facebook' %}{% include "_client_tabs.jinja" %}
+<h1>Kết nối Facebook Page</h1>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if conn and conn.error %}<p class="error">{{ conn.error }}</p>{% endif %}
+
+<section class="card">
+  {% if ready %}
+  <p class="ok">Đã nối Page <b>{{ conn.page_name }}</b>{% if conn.connected_by %} ({{ conn.connected_by }}, {{ conn.connected_at | vn_time }}){% endif %}.</p>
+  <p class="muted">Bài kênh Facebook đã duyệt sẽ có nút <b>Đăng lên Facebook</b>. App không tự đăng: người duyệt bấm mới đăng.</p>
+  {% else %}
+  <p>Chưa nối Page. Bài Facebook vẫn chép tay rồi bấm "Đánh dấu đã đăng" như cũ.</p>
+  {% endif %}
+</section>
+
+{% if user.is_owner %}
+<section class="card">
+  <h2>1. App Meta của khách</h2>
+  <form method="post" action="/khach-hang/{{ client.id }}/facebook/app" class="grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>App ID <input name="app_id" value="{{ conn.app_id if conn else '' }}" inputmode="numeric" placeholder="1724004382257742"></label>
+    <label>App Secret {% if conn and conn.app_secret_enc %}<span class="muted">(đã lưu, để trống nếu không đổi)</span>{% endif %}
+      <input type="password" name="app_secret" autocomplete="new-password" placeholder="32 ký tự"></label>
+    <button>Lưu</button>
+  </form>
+  <p class="muted">App Secret được mã hóa khi lưu, không hiện lại trên màn hình.</p>
+</section>
+
+{% if conn and conn.app_secret_enc %}
+<section class="card">
+  <h2>2. Đăng nhập Facebook và chọn Page</h2>
+  {% if pages %}
+  <form method="post" action="/khach-hang/{{ client.id }}/facebook/chon-trang" class="filters">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <select name="page_id">{% for p in pages %}<option value="{{ p.id }}" {% if not p.can_post %}disabled{% endif %}>{{ p.name }}{% if not p.can_post %} (không có quyền đăng){% endif %}</option>{% endfor %}</select>
+    <button>Dùng Page này</button>
+  </form>
+  {% endif %}
+  <form method="post" action="/khach-hang/{{ client.id }}/facebook/dang-nhap" class="inline-block">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><button>{{ 'Kết nối lại' if ready or conn.user_token_enc else 'Kết nối Facebook' }}</button></form>
+  {% if ready %}<form method="post" action="/khach-hang/{{ client.id }}/facebook/ngat" class="inline-block" onsubmit="return confirm('Ngắt Facebook? App sẽ không đăng được lên Page nữa.')">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Ngắt kết nối</button></form>{% endif %}
+  <p class="muted">Bấm nút sẽ mở Facebook. Đăng nhập bằng nick quản trị Page, bấm Tiếp tục, chọn Page, để nguyên các quyền rồi bấm Lưu.</p>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Cài đặt bên Meta (làm một lần)</h2>
+  <ol>
+    <li>Vào <a href="https://developers.facebook.com/apps/{{ conn.app_id if conn else '' }}" target="_blank" rel="noopener">app Meta</a> → <b>Trường hợp sử dụng</b> → <b>Quản lý mọi thứ trên Trang</b> → <b>Tùy chỉnh</b>. Ở mục Quyền, bấm <b>Thêm</b> cho: {% for s in scopes %}<code>{{ s }}</code>{{ ', ' if not loop.last }}{% endfor %}.</li>
+    <li>Menu trái <b>Đăng nhập bằng Facebook</b> → <b>Cài đặt</b>. Bật <b>Đăng nhập OAuth trên web</b>, dán vào ô <b>URI chuyển hướng OAuth hợp lệ</b>:<br>
+      <input readonly value="{{ redirect_uri }}" onclick="this.select()"> rồi bấm Lưu thay đổi.</li>
+    <li><b>Cài đặt ứng dụng</b> → <b>Thông tin cơ bản</b>: ô <b>Miền ứng dụng</b> điền <code>{{ redirect_uri.split('/')[2] }}</code>, bấm <b>Hiện</b> ở App Secret để chép vào ô bên trên.</li>
+    <li>Để app ở chế độ <b>Chưa đăng</b> (Development). Không cần gửi Meta xét duyệt: anh là quản trị cả app lẫn Page nên dùng được ngay.</li>
+  </ol>
+</section>
+{% else %}
+<p class="muted">Chỉ tài khoản Chủ mới kết nối được Facebook.</p>
+{% endif %}
+
+{% if posts %}
+<section class="card">
+  <h2>Bài trên Facebook gần đây</h2>
+  <table><thead><tr><th>Lúc</th><th>Bài</th><th>Cách đăng</th><th>Tương tác</th><th>Link</th></tr></thead><tbody>
+  {% for p in posts %}<tr><td>{{ p.at | vn_time }}</td><td>{% if p.content_id %}<a href="/bai/{{ p.content_id }}">#{{ p.content_id }}</a>{% endif %}</td>
+    <td>{{ 'App đăng' if p.level == 1 else 'Đăng tay' }}</td>
+    <td>{% if p.metrics %}{{ p.metrics.reactions or 0 }} cảm xúc · {{ p.metrics.comments or 0 }} bình luận · {{ p.metrics.shares or 0 }} chia sẻ{% if p.metrics.reach is defined %} · {{ p.metrics.reach }} người thấy{% endif %}{% if p.metrics.clicks is defined %} · {{ p.metrics.clicks }} lượt bấm{% endif %}{% elif p.level == 1 %}<span class="muted">chưa đọc số</span>{% endif %}</td>
+    <td>{% if p.url %}<a href="{{ p.url }}" target="_blank" rel="noopener">mở</a>{% endif %}</td></tr>{% endfor %}
+  </tbody></table>
+  <p class="muted">Số tương tác đọc lại mỗi ngày trong 30 ngày đầu (đi cùng lượt đồng bộ mỗi giờ của n8n).</p>
+</section>
+{% endif %}
+{% endblock %}

@@ -1138,6 +1138,31 @@ class Publication(Base):
     ext_id: Mapped[str] = mapped_column(String(60), default="")
     by: Mapped[str] = mapped_column(String(120), default="")
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Số liệu kênh đọc về (bài Facebook app đăng): {"reactions", "comments", "shares", "clicks", "reach"}
+    metrics: Mapped[dict] = mapped_column(JSONB, default=dict)
+    metrics_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class FacebookConnection(Base):
+    """Nối Facebook Page của khách qua app Meta của chính khách (chế độ Development, không cần Meta xét duyệt).
+
+    App Secret và mã Page (page access token) lưu mã hóa (app/facebook.py), không hiện lại trên màn hình.
+    Mã Page lấy từ mã người dùng dài hạn nên không hết hạn, trừ khi người cấp đổi mật khẩu / gỡ quyền app.
+    """
+    __tablename__ = "facebook_connections"
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), primary_key=True)
+    app_id: Mapped[str] = mapped_column(String(40))
+    app_secret_enc: Mapped[str] = mapped_column(Text, default="")
+    user_token_enc: Mapped[str] = mapped_column(Text, default="")   # mã người dùng dài hạn (chỉ để chọn Page)
+    page_id: Mapped[str] = mapped_column(String(40), default="")
+    page_name: Mapped[str] = mapped_column(String(200), default="")
+    page_token_enc: Mapped[str] = mapped_column(Text, default="")
+    oauth_state: Mapped[str] = mapped_column(String(64), default="")
+    connected_by: Mapped[str] = mapped_column(String(120), default="")
+    connected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    error: Mapped[str] = mapped_column(Text, default="")             # lỗi gần nhất (mã hết hạn, bị gỡ quyền...)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
 
 
 ORDER_KINDS = {"BAO_GIA": "Báo giá", "DON": "Đơn hàng"}
