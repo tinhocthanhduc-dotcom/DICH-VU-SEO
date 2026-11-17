@@ -31,3 +31,5 @@ Giờ: **Tài khoản → Zalo nhắc việc** nhập token bot một lần (lư
 - n8n vẫn hẹn giờ như cũ. Khi app đã nhắn được thì cổng trả `co_tin: false` nên workflow cũ không nhắn trùng,
   **không cần nhập lại workflow**. App nhắn lỗi (hoặc gỡ token) thì tự quay về để n8n nhắn như trước.
 - Bản thử không bao giờ nhắn. Code: `app/zalo.py`, migration 0056.
+
+Hướng dẫn việc mỗi ngày / mỗi tuần cho từng vai: trang **Hướng dẫn** trong app (`/huong-dan`). Thẻ trong trang khách bày theo vai, phần ít dùng nằm trong "Thêm".

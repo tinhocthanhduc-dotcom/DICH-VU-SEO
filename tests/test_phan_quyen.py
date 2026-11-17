@@ -151,3 +151,21 @@ def test_chi_chu_cai_zalo(db, owner, duyet, browser):  # noqa: F811
     assert "…wxyz" in page and "1234567890" not in page
     zalo.save_token(db, owner, "")
     assert zalo.last4(db) == ""
+
+
+# ---------- Màn hình và hướng dẫn theo vai (PR 3) ----------
+
+def test_the_va_huong_dan_theo_vai(db, owner, noi_bo, duyet, nhan_vien, browser):  # noqa: F811
+    browser.login("minh")
+    page = browser.get(f"/khach-hang/{noi_bo.id}").text
+    head, _, more = page.partition('<details class="more-tabs"')
+    assert "Khách hỏi</a>" in head and "Chiến dịch</a>" not in head and "Chiến dịch</a>" in more
+    g = browser.get("/huong-dan").text
+    assert "Hướng dẫn cho Nhân viên" in g and "Không ghi số điện thoại" in g
+    assert "Hướng dẫn cho Nhân viên" in browser.get("/huong-dan?vai=owner").text   # không phải Chủ thì không đổi vai xem
+    browser.login("lan")
+    assert "Hướng dẫn cho Người duyệt" in browser.get("/huong-dan").text
+    browser.login("tuan")
+    page = browser.get(f"/khach-hang/{noi_bo.id}").text
+    assert 'class="more-tabs"' not in page and "Chiến dịch</a>" in page            # Chủ thấy đủ như cũ
+    assert "Hướng dẫn cho Người duyệt" in browser.get("/huong-dan?vai=approver").text

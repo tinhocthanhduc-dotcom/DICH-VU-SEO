@@ -1,0 +1,78 @@
+{% extends "base.jinja" %}
+{% block title %}Hướng dẫn{% endblock %}
+{% block content %}
+<h1>Hướng dẫn cho {{ ROLES[role] }}</h1>
+{% if user.is_owner %}
+<p class="filters">Xem hướng dẫn của vai:
+  {% for k, v in ROLES.items() %}<a class="button {{ '' if k == role else 'secondary' }}" href="/huong-dan?vai={{ k }}">{{ v }}</a>{% endfor %}</p>
+{% endif %}
+
+{% if role == 'editor' %}
+<section class="card guide">
+  <h2>Mỗi ngày (khoảng 15 phút)</h2>
+  <ol>
+    <li>Mở <a href="/">Việc hôm nay</a>: xem bài nào máy viết lỗi, bài nào khách yêu cầu sửa.</li>
+    <li>Có khách hỏi qua điện thoại, Zalo, Facebook, tại quầy: vào khách hàng → thẻ <b>Khách hỏi</b> → ghi kênh, khách cần gì, mã chiến dịch khách đọc (nếu có). <b>Không ghi số điện thoại</b> vào đây.</li>
+    <li>Khách đã được báo giá hoặc đã mua: đổi trạng thái dòng khách hỏi đó.</li>
+    <li>Bài Facebook, Zalo, Google đã được duyệt: chép nội dung và ảnh đi đăng, rồi bấm <b>Đánh dấu đã đăng</b>.</li>
+  </ol>
+  <h2>Mỗi tuần</h2>
+  <ul>
+    <li>Đọc lại bài nháp trong <b>Lịch nội dung</b>, sửa chỗ sai thực tế (tên máy, khu vực, cách làm). Sửa xong để nguyên, Người duyệt sẽ duyệt.</li>
+    <li>Chụp ảnh thật (máy đang sửa, hộp mực, cửa hàng) và tải vào <a href="/thu-vien">Thư viện</a>.</li>
+    <li>Khách vừa sửa máy xong hài lòng: gửi link xin đánh giá ở thẻ <b>Đánh giá Google</b>.</li>
+  </ul>
+  <h2>Không tự làm, phải hỏi</h2>
+  <ul>
+    <li>Duyệt, đăng bài lên web: của Người duyệt hoặc Chủ.</li>
+    <li>Ghi giá, thời gian bảo hành, hứa số phút có mặt vào bài: không ghi. Giá hiện không công khai; thời gian thợ tới ghi "có mặt trong ngày".</li>
+  </ul>
+</section>
+{% elif role == 'approver' %}
+<section class="card guide">
+  <h2>Mỗi ngày (8:00 và 16:00 có tin Zalo nhắc)</h2>
+  <ol>
+    <li>Mở <a href="/dieu-hanh">Điều hành</a>. Thẻ nào có nút <b>Duyệt &amp; đăng</b> là việc của mình. Thẻ ghi "Chờ Chủ duyệt" thì để đó.</li>
+    <li>Trước khi bấm duyệt, đọc hết bài và kiểm 4 điều: đúng dịch vụ và khu vực; không có giá, không hứa số phút; không có số liệu bảo hành tự nghĩ ra; ảnh đúng với nội dung.</li>
+    <li>Bài chưa ổn: bấm Xem / sửa, sửa trực tiếp rồi duyệt; hoặc ghi chú để máy viết lại.</li>
+    <li>Thẻ báo "Sẽ tự đăng lúc…" mà thấy chưa ổn: bấm <b>Hoãn</b>.</li>
+    <li>Ảnh ở <a href="/xuong-anh">Xưởng ảnh</a> và link nội bộ (thẻ Bài trên web) cũng duyệt được như bài.</li>
+  </ol>
+  <h2>Mỗi tuần</h2>
+  <ul>
+    <li>Thứ 2: xem <a href="/doi-ai">Đội AI</a> đã giao việc gì cho tuần, phiếu nào trễ thì nhắc Nhân viên.</li>
+    <li>Xem thẻ <b>Điểm SEO</b>: bài nào dưới 70 điểm thì cho vào danh sách sửa.</li>
+    <li>Trả lời đánh giá Google mới ở thẻ <b>Đánh giá Google</b>.</li>
+  </ul>
+  <h2>Phải chờ Chủ</h2>
+  <ul>
+    <li>Bài hoặc ảnh có giá, bảo hành, thông số sản phẩm; bài giới thiệu sản phẩm; tin đăng sàn.</li>
+    <li>Kế hoạch và ngân sách chiến dịch, báo cáo gửi khách, mọi cài đặt.</li>
+    <li>Duyệt nhầm thì bấm <b>Hoàn tác</b> ngay trên trang bài, rồi báo Chủ.</li>
+  </ul>
+</section>
+{% else %}
+<section class="card guide">
+  <h2>Mỗi ngày (5–10 phút)</h2>
+  <ol>
+    <li>Mở <a href="/dieu-hanh">Điều hành</a>: chỉ còn việc cần Chủ (giá, bảo hành, thông số, kế hoạch chiến dịch) và cảnh báo. Việc thường Người duyệt đã lo.</li>
+    <li>Tin Zalo có dòng "N bài đã nhắn Người duyệt lo": không cần làm gì.</li>
+  </ol>
+  <h2>Mỗi tuần</h2>
+  <ul>
+    <li>Thứ 2: đọc đề xuất của Trợ lý phân tích, chọn Làm / Bỏ qua.</li>
+    <li>Mở vài bài Người duyệt đã duyệt trong tuần (lịch sử bài ghi tên người bấm) để soát chất lượng. Không ổn thì Hoàn tác và <a href="/tai-khoan">Thu quyền duyệt</a>.</li>
+  </ul>
+  <h2>Mỗi tháng</h2>
+  <ul>
+    <li>Báo cáo tháng, lãi đóng góp theo chiến dịch, chi phí AI.</li>
+    <li>Chọn 1–2 việc trọng tâm cho tháng sau.</li>
+  </ul>
+  <h2>Giao quyền</h2>
+  <ul>
+    <li><a href="/tai-khoan">Tài khoản</a>: tạo tài khoản, Cho quyền duyệt, điền mã chat Zalo từng người.</li>
+    <li>Trang khách hàng → Người phụ trách: giao khách. Chưa giao thì người đó không thấy khách.</li>
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

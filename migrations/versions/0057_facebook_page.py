@@ -1,14 +1,14 @@
 """Nối Facebook Page (Đợt A API kênh): bảng facebook_connections + số liệu lượt đăng (publications.metrics).
 
-Revision ID: 0056
-Revises: 0055
+Revision ID: 0057
+Revises: 0056
 """
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
-revision = "0056"
-down_revision = "0055"
+revision = "0057"
+down_revision = "0056"
 branch_labels = None
 depends_on = None
 
