@@ -45,7 +45,13 @@ def _detail(request, session, user, campaign_id, **extra):
                   lp=landing_svc.landing(c), lp_form=landing_svc.form_text(c), lp_problems=landing_svc.problems(session, c),
                   lp_edit=landing_svc.edit_url(c, _wp_url(session, c.client_id)), LP_STATUSES=landing_svc.STATUSES,
                   REVIEW_CHOICES=campaign_review.CHOICES, REVIEW_STATES=campaign_review.STATES,
-                  WAIT_DAYS=order_svc.WAIT_DAYS, **_profit_ctx(session, user, c), **CTX, **extra)
+                  WAIT_DAYS=order_svc.WAIT_DAYS, auto=_auto_ctx(session, c), **_profit_ctx(session, user, c), **CTX,
+                  **extra)
+
+
+def _auto_ctx(session, c):
+    from .. import auto_campaigns
+    return auto_campaigns.parts(session, c) if auto_campaigns.is_auto(c) else None
 
 
 def _profit_ctx(session, user, c) -> dict:
@@ -117,7 +123,15 @@ async def campaign_action(request: Request, campaign_id: int, action: str, user:
     svc.get_campaign(session, user, campaign_id)
     form, getlist = await _form(request)
     try:
-        if action == "sua":
+        if action == "chay":
+            from .. import auto_campaigns
+            msg = " ".join(auto_campaigns.run(session, user, campaign_id))
+        elif action == "bo-nhap":
+            from .. import auto_campaigns
+            cid = auto_campaigns.drop(session, user, campaign_id)
+            return RedirectResponse(f"/khach-hang/{cid}/co-hoi-ban?ok=" + quote(
+                "Đã bỏ nháp chiến dịch, đề xuất ẩn 4 tuần. Bài và bộ ảnh vẫn giữ để dùng sau."), status_code=303)
+        elif action == "sua":
             svc.update_info(session, user, campaign_id, form, getlist)
             msg = "Đã lưu chiến dịch."
         elif action == "ke-hoach":

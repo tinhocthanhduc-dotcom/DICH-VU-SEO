@@ -10,12 +10,23 @@
 <p class="muted">Sáng Thứ 2 app tự quét số của app quản lý (tồn, nhóm biên, đơn đã chốt) và đưa tối đa {{ MAX_SHOWN }} đề xuất.
   Tính theo luật, không dùng máy AI, không tốn tiền. Đây chỉ là <b>đề xuất</b>: anh bấm Tạo chiến dịch nháp (vẫn soạn và duyệt kế hoạch như thường), Bỏ qua (ẩn 4 tuần) hoặc Đã làm (ẩn 8 tuần).
   {% if user.is_owner %}Đề xuất <b>Biên tốt</b> chỉ tài khoản Chủ thấy. App không có số giá vốn, chỉ có nhóm biên do app quản lý tính.{% endif %}</p>
+{% if user.is_owner %}
+<div class="card"><h2>Tự tạo nháp chiến dịch</h2>
+  <p class="muted">Sáng Thứ 2, sau lượt quét, app tự làm nháp chiến dịch cho đề xuất Biên tốt, Tồn chậm, Bán kèm (điểm cao trước): chiến dịch 4 tuần từ mẫu, mục tiêu, landing, bài Facebook, bộ ảnh. Zalo báo anh, anh mở nháp bấm <b>Chạy</b> hoặc <b>Bỏ</b>. Chỉ làm cho mã đã ghép trang sản phẩm trên web.</p>
+  <form method="post" action="/khach-hang/{{ client.id }}/co-hoi-ban/tu-tao" class="actions wrap">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label><input type="checkbox" name="bat" value="1" {{ 'checked' if auto.on }}> Bật</label>
+    <label>Tối đa <select name="so">{% for n in range(AUTO_MAX + 1) %}<option value="{{ n }}" {{ 'selected' if n == auto.per_week }}>{{ n }}</option>{% endfor %}</select> nháp mỗi tuần</label>
+    <button class="secondary">Lưu</button>
+  </form></div>
+{% endif %}
 {% if last.at %}<p class="muted">Lần quét gần nhất: {{ last.at[:16].replace('T', ' ') }} (giờ máy chủ, UTC), {{ last.found }} đề xuất.
   {% for n in last.notes %}{{ n }} {% endfor %}</p>{% else %}<p class="muted">Chưa quét lần nào.</p>{% endif %}
 {% for o in rows %}
 <div class="card">
   <p><span class="tag {{ 'tag-active' if o.kind == 'BIEN_TOT' else 'tag-paused' }}">{{ KINDS[o.kind] }}</span> <b>{{ o.title }}</b></p>
   <p>{{ o.reason }}</p>
+  {% if o.kind in GOALS and o.numbers.co_trang_web is sameas false %}<p class="muted">Mã này chưa ghép trang sản phẩm trên web nên app chưa tự tạo nháp được.</p>{% endif %}
   {% if o.kind == 'BAN_LAI' and o.numbers.link %}<p><a href="{{ o.numbers.link }}" target="_blank" rel="noopener">Mở danh sách Nhắc mực (app quản lý)</a></p>{% endif %}
   {% if o.kind == 'TON_CHAM' and user.is_owner and o.numbers.bien %}
   <p class="muted">Nhóm biên {{ MARGIN_BANDS.get(o.numbers.bien, o.numbers.bien) }}.{% if o.numbers.bien == 'AM' %} Bán theo giá hiện tại đang lỗ: cân nhắc xả có kiểm soát, đừng giảm giá thêm.{% elif o.numbers.bien == 'CAO' %} Còn chỗ để giảm giá hoặc tặng kèm.{% endif %}</p>
