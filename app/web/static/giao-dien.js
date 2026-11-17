@@ -280,9 +280,45 @@
     });
   }
 
+  // m. Bảng trên điện thoại: mỗi dòng thành một thẻ, tên cột hiện trước giá trị.
+  function stackTables(root) {
+    root.querySelectorAll('table').forEach(function (t) {
+      if (t.classList.contains('stack') || t.classList.contains('web-list') || t.dataset.noStack !== undefined || t.closest('.ed, .pk, .diff, .score-detail')) return;
+      var heads = t.querySelectorAll('thead th');
+      if (!heads.length || heads.length > 9) return;
+      var names = Array.prototype.map.call(heads, function (th) { return th.textContent.trim(); });
+      t.querySelectorAll('tbody tr').forEach(function (tr) {
+        var i = 0;
+        Array.prototype.forEach.call(tr.children, function (td) {
+          if (names[i] && !td.hasAttribute('data-label')) td.setAttribute('data-label', names[i]);
+          i += +(td.getAttribute('colspan') || 1);
+        });
+      });
+      t.classList.add('stack');
+    });
+  }
+
   function enhance(root) {
+    stackTables(root);
     markRequired(root); moneyFields(root); dropFiles(root); passwordToggles(root); counters(root); guardForms(root); colorLists(root);
   }
-  document.addEventListener('DOMContentLoaded', function () { enhance(document); pinServerError(); });
+  // l. Phần gập lại: bấm link tới phần đó (hoặc mở trang có #phan) thì tự mở ra.
+  function openTarget(hash) {
+    if (!hash || hash.length < 2) return;
+    var el; try { el = document.querySelector(hash); } catch (e) { return; }
+    for (var d = el; d; d = d.parentElement) if (d.tagName === 'DETAILS' && !d.open) d.open = true;
+  }
+  window.addEventListener('hashchange', function () { openTarget(location.hash); });
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a[href^="#"]');
+    if (a) openTarget(a.getAttribute('href'));
+  });
+  // Trong phần gập có báo lỗi thì mở sẵn.
+  function openErrors() { document.querySelectorAll('details.fold').forEach(function (d) { if (d.querySelector('.error, .field-error')) d.open = true; }); }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    enhance(document); openTarget(location.hash); openErrors(); pinServerError();
+    try { var t = location.hash && document.querySelector(location.hash); if (t) t.scrollIntoView(); } catch (e) {}
+  });
   window.giaoDien.enhance = enhance;
 })();
