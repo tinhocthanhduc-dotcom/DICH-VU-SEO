@@ -632,7 +632,34 @@ def counts(session: Session, client_ids: list[int], today: date) -> dict[str, in
     return out
 
 
+def _auto_from_form(form: dict) -> dict:
+    a = {"tu_dang": 1 if str(form.get("tu_dang", "")) in ("1", "on") else 0,
+         "tu_dang_moi": 1 if str(form.get("tu_dang_moi", "")) in ("1", "on") else 0,
+         "tu_dang_mxh": 1 if str(form.get("tu_dang_mxh", "")) in ("1", "on") else 0}
+    for k, label in AUTO_LABELS.items():
+        raw, (lo, hi) = str(form.get(k, AUTO[k])).strip(), AUTO_RANGE[k]
+        if not raw.isdigit() or not lo <= int(raw) <= hi:
+            raise BusinessError("BAD_QUOTA", f"{label}: nhập số từ {lo} đến {hi}.")
+        a[k] = int(raw)
+    return a
+
+
+def save_auto(session: Session, user: User, client_id: int, form: dict) -> Client:
+    """Chính sách tự đăng của một khách (trang Tự động). Mỗi lần đổi là một phiên bản mới."""
+    if not user.is_owner:
+        raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ đổi cài đặt tự đăng.", status=403)
+    c = get_client(session, user, client_id)
+    a = _auto_from_form(form)
+    from . import autopublish_policy
+    autopublish_policy.save(session, user, c, bool(a["tu_dang"]), a["cho_sua"], a["cho_moi"], a["diem_moi"],
+                            new_posts=bool(a["tu_dang_moi"]), social=bool(a["tu_dang_mxh"]))
+    session.commit()
+    return c
+
+
 def save_settings(session: Session, user: User, client_id: int, form: dict) -> Client:
+    """Hạn mức tuần của Đội AI. Cài đặt tự đăng nằm ở trang Tự động (save_auto); form cũ còn gửi kèm
+    các ô tự đăng (có "cho_sua") thì vẫn lưu như trước."""
     if not user.is_owner:
         raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ đổi cài đặt Đội AI.", status=403)
     c = get_client(session, user, client_id)
@@ -643,22 +670,16 @@ def save_settings(session: Session, user: User, client_id: int, form: dict) -> C
         if not raw.isdigit() or int(raw) > QUOTA_MAX[k]:
             raise BusinessError("BAD_QUOTA", f"{QUOTA_LABELS[k]}: nhập số từ 0 đến {QUOTA_MAX[k]}.")
         q[k] = int(raw)
-    a = {"tu_dang": 1 if str(form.get("tu_dang", "")) in ("1", "on") else 0,
-         "tu_dang_moi": 1 if str(form.get("tu_dang_moi", "")) in ("1", "on") else 0,
-         "tu_dang_mxh": 1 if str(form.get("tu_dang_mxh", "")) in ("1", "on") else 0}
-    for k, label in AUTO_LABELS.items():
-        raw, (lo, hi) = str(form.get(k, AUTO[k])).strip(), AUTO_RANGE[k]
-        if not raw.isdigit() or not lo <= int(raw) <= hi:
-            raise BusinessError("BAD_QUOTA", f"{label}: nhập số từ {lo} đến {hi}.")
-        a[k] = int(raw)
+    a = _auto_from_form(form) if "cho_sua" in form else None
     weekly = str(form.get("weekly_posts", "")).strip()
     if not weekly.isdigit() or int(weekly) > 14:
         raise BusinessError("BAD_QUOTA", "Bài web mỗi tuần: nhập số từ 0 đến 14.")
     c.team_quota = {**{k: v for k, v in (c.team_quota or {}).items() if k not in AUTO}, **q}
     c.weekly_posts = int(weekly)
-    from . import autopublish_policy
-    autopublish_policy.save(session, user, c, bool(a["tu_dang"]), a["cho_sua"], a["cho_moi"], a["diem_moi"],
-                            new_posts=bool(a["tu_dang_moi"]), social=bool(a["tu_dang_mxh"]))
+    if a is not None:
+        from . import autopublish_policy
+        autopublish_policy.save(session, user, c, bool(a["tu_dang"]), a["cho_sua"], a["cho_moi"], a["diem_moi"],
+                                new_posts=bool(a["tu_dang_moi"]), social=bool(a["tu_dang_mxh"]))
     audit.log(session, user.id, "team.settings", c.id, quota=q, weekly_posts=c.weekly_posts)
     session.commit()
     return c

@@ -1,0 +1,100 @@
+{% extends "base.jinja" %}
+{% block title %}Tự động{% endblock %}
+{% macro state(s) -%}
+{% if s.on is none %}<span class="tag">Chưa dùng được</span>
+{% elif s.on %}<span class="tag tag-active">Đang bật</span>
+{% else %}<span class="tag tag-paused">Đang tắt</span>{% endif %}
+{%- endmacro %}
+{% macro flip(c, key, on) -%}
+{% if user.is_owner %}<form method="post" action="/tu-dong/{{ c.id }}/{{ key }}" class="inline">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="{{ '0' if on else '1' }}">
+  <button class="{{ 'secondary' if on else '' }}">{{ 'Tắt' if on else 'Bật' }}</button></form>{% endif %}
+{%- endmacro %}
+{% block content %}
+<div class="head"><h1>Tự động</h1></div>
+<p class="muted">Mọi việc máy tự làm ở một chỗ: đang bật hay tắt, giới hạn, lần chạy gần nhất. Bài, ảnh có giá, bảo hành
+  hoặc thông số sản phẩm và tin gửi khách luôn chờ anh duyệt tay, dù bật gì ở đây.</p>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+<div class="card {{ 'warn-box' if o.stopped }}" id="chung">
+  <h2>Công tắc chung</h2>
+  <div class="auto-row">
+    <div><b>Tự đăng (mọi khách)</b>
+      {% if o.stopped %}<span class="tag tag-ended">Đang DỪNG</span><p class="error">{{ o.stopped }}</p>
+      {% else %}<span class="tag tag-active">Đang chạy theo cài đặt từng khách</span>
+        {% if o.fails %}<p class="muted">Lỗi liên tiếp: {{ o.fails }} (2 lần là tự dừng).</p>{% endif %}{% endif %}</div>
+    {% if user.is_owner %}<form method="post" action="/dieu-hanh/tu-dang/{{ 'bat' if o.stopped else 'dung' }}" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="{{ '' if o.stopped else 'danger-btn' }}">{{ 'Bật lại tự đăng' if o.stopped else 'Dừng tự đăng' }}</button></form>{% endif %}
+  </div>
+  <div class="auto-row">
+    <div><b>Zalo nhắc việc</b>
+      {% if o.zalo_on and o.zalo_chat %}<span class="tag tag-active">Đang gửi</span>
+      {% else %}<span class="tag tag-paused">Chưa cài đủ</span>{% endif %}
+      <p class="muted">{% if not o.zalo_on %}Chưa có token bot Zalo.{% elif not o.zalo_chat %}Chưa điền mã chat Zalo của anh.{% else %}Tin báo trước tự đăng, bình luận hỏi giá, nháp chiến dịch mới gửi về Zalo.{% endif %}
+        {% if o.outbox_stuck %}<span class="error">{{ o.outbox_stuck }} tin chưa gửi được quá 90 phút.</span>{% endif %}</p></div>
+    <a class="button secondary" href="/tai-khoan">Cài ở Tài khoản</a>
+  </div>
+  {% if user.is_owner %}
+  <form method="post" action="/tu-dong/dung-het" class="auto-row stop-all">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div><b>Dừng tất cả</b>
+      <p class="muted">Dừng mọi việc máy tự đưa ra ngoài: tự đăng web và Facebook, tự trả lời bình luận. Máy vẫn viết,
+        vẽ, soạn nháp; anh duyệt tay. Đang bật: {{ o.outward_on }} công tắc.</p>
+      <label class="check"><input type="checkbox" name="chac" value="1"> Tôi chắc chắn</label></div>
+    <button class="danger-btn">Dừng tất cả</button>
+  </form>
+  {% endif %}
+</div>
+
+{% for ca in o.clients %}{% set c = ca.client %}
+<div class="card" id="khach-{{ c.id }}">
+  <h2>{{ c.code }} · {{ c.name }}</h2>
+  {% for s in ca.switches %}
+  <div class="auto-row" id="khach-{{ c.id }}-{{ s.key }}">
+    <div>
+      <b>{{ s.name }}</b> {{ state(s) }}
+      <p class="muted">{{ s.does }}</p>
+      {% if s.why_off %}<p class="muted">{{ s.why_off }}</p>{% endif %}
+      {% if s.detail and s.on is not none %}<p>{{ s.detail }}</p>{% endif %}
+      {% if s.last %}<p class="muted">{{ s.last }}</p>{% endif %}
+      {% if s.error %}<p class="error">{{ s.error }}</p>{% endif %}
+      {% if s.key == 'tu_dang' and s.on is not none and user.is_owner %}
+      <details class="auto-form">
+        <summary>Cài đặt tự đăng</summary>
+        <form method="post" action="/tu-dong/{{ c.id }}/tu-dang">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <label class="check"><input type="checkbox" name="tu_dang" value="1" {{ 'checked' if ca.auto.tu_dang }}> Cho Đội AI tự đăng khi anh chưa duyệt kịp</label>
+          <label class="check"><input type="checkbox" name="tu_dang_moi" value="1" {{ 'checked' if ca.auto.tu_dang_moi }}> Bài web mới cũng tự đăng (bỏ tick: bài mới luôn chờ anh bấm Duyệt &amp; đăng)</label>
+          <label class="check"><input type="checkbox" name="tu_dang_mxh" value="1" {{ 'checked' if ca.auto.tu_dang_mxh }}> Bài Facebook cũng tự lên Page lúc 19:30 (tối đa 1 bài/ngày)</label>
+          <div class="grid">
+          {% for k, label in AUTO_LABELS.items() %}
+            <label>{{ label }}<input name="{{ k }}" type="number" min="{{ AUTO_RANGE[k][0] }}" max="{{ AUTO_RANGE[k][1] }}" value="{{ ca.auto[k] }}" required></label>
+          {% endfor %}
+          </div>
+          <p class="muted">Chính sách {% if ca.auto.version %}phiên bản {{ ca.auto.version }}{% else %}mặc định (tắt){% endif %}. Mỗi lần lưu thay đổi là một phiên bản mới.</p>
+          <button>Lưu cài đặt tự đăng</button>
+        </form>
+      </details>
+      {% endif %}
+    </div>
+    <div class="auto-act">
+      {% if s.key == 'nhap_cd' and user.is_owner %}
+      <form method="post" action="/tu-dong/{{ c.id }}/nhap-cd" class="inline nhap-cd">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label class="check"><input type="checkbox" name="bat" value="1" {{ 'checked' if ca.nhap_cd.on }}> Bật</label>
+        <select name="so" aria-label="Số nháp mỗi tuần">{% for n in range(0, 4) %}<option value="{{ n }}" {{ 'selected' if n == ca.nhap_cd.per_week }}>{{ n }} nháp/tuần</option>{% endfor %}</select>
+        <button class="secondary">Lưu</button></form>
+      {% elif s.key == 'tra_loi_fb' %}
+        {% if s.on is none %}<a class="button secondary" href="/khach-hang/{{ c.id }}/facebook">Nối Facebook</a>{% else %}{{ flip(c, 'tra-loi-fb', s.on) }}{% endif %}
+      {% elif s.key == 'tu_viet' %}{{ flip(c, 'tu-viet', s.on) }}
+      {% elif s.key == 'doi_ai' %}{{ flip(c, 'doi-ai', s.on) }} <a class="button secondary" href="/doi-ai?khach={{ c.id }}">Hạn mức</a>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endfor %}
+{% if not o.clients %}<div class="card"><p class="muted">Chưa có khách nào.</p></div>{% endif %}
+{% endblock %}

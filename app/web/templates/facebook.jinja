@@ -69,6 +69,7 @@
   {% if user.is_owner %}<form method="post" action="/khach-hang/{{ client.id }}/facebook/tu-tra-loi" class="inline-block">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="{{ '0' if conn.auto_reply else '1' }}">
     <button class="{{ 'secondary-btn' if conn.auto_reply else '' }}">{{ 'Tắt tự trả lời' if conn.auto_reply else 'Bật tự trả lời' }}</button></form>{% endif %}
+  <a href="/tu-dong#khach-{{ client.id }}">Mọi việc máy tự làm: trang Tự động</a>
   {% if conn.comments_error %}<p class="error">Chưa đọc được bình luận: {{ conn.comments_error }}</p>{% endif %}
   {% if comments %}
   <table><thead><tr><th>Lúc</th><th>Bình luận</th><th>Loại</th><th>Trả lời</th><th>Trạng thái</th></tr></thead><tbody>

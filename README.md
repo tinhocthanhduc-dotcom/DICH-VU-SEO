@@ -72,6 +72,15 @@ Tab **Giới thiệu sản phẩm**: chọn sản phẩm đang có trên web →
 Zalo kèm ảnh mẫu Thông số từ cùng dữ liệu sản phẩm, dẫn link về trang sản phẩm cũ, không tạo bài web mới → duyệt
 (phải tick "Đã kiểm thông số") → lịch. Hướng dẫn: `docs/GIOI-THIEU-SAN-PHAM.md`.
 
+## Tự động
+
+Trang **Tự động** (`/tu-dong`, menu "Tự động") gom mọi việc máy tự làm ở một chỗ. Mỗi khách một thẻ, mỗi công tắc một
+dòng: máy làm gì khi bật, đang bật/tắt, giới hạn, lần chạy gần nhất, lỗi gần nhất. Gồm: tự đăng khi anh chưa duyệt
+kịp (chỉ khách nội bộ, cài số giờ chờ và điểm tối thiểu ngay tại đây), tự tạo nháp chiến dịch, tự trả lời bình luận
+Facebook, tự viết bài mới trong lịch, Đội AI giao việc hằng tuần. Đầu trang có công tắc chung tự đăng, trạng thái Zalo
+và nút **Dừng tất cả** (tick "Tôi chắc chắn"): tắt mọi việc máy tự đưa ra ngoài, máy vẫn viết/vẽ/soạn nháp. Chỉ tài
+khoản Chủ bật/tắt. Trang Đội AI giờ chỉ còn hạn mức việc tuần; Cơ hội bán, Facebook, Điều hành có link sang đây.
+
 ## Điều hành (trang chủ)
 
 Mở app là vào **Điều hành** (trang "Việc hôm nay" cũ đã gộp vào đây, link `/` tự chuyển sang). Thứ tự trên trang:
