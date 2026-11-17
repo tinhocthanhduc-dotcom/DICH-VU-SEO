@@ -32,7 +32,8 @@ from .models import AiRun, ContentItem, ImageAlt, ImageJob, MediaProject, Review
 log = logging.getLogger(__name__)
 
 KINDS = {"VIET_BAI": "Viết bài", "SOAT_CHEO": "Soát chéo", "ALT": "Alt ảnh", "VE_ANH": "Vẽ ảnh nền",
-         "CHU_ANH": "Soạn chữ ảnh", "TRA_LOI_DANH_GIA": "Trả lời đánh giá", "KE_HOACH_CD": "Soạn kế hoạch chiến dịch"}
+         "CHU_ANH": "Soạn chữ ảnh", "TRA_LOI_DANH_GIA": "Trả lời đánh giá", "KE_HOACH_CD": "Soạn kế hoạch chiến dịch",
+         "LANDING_CD": "Soạn landing page"}
 PROMPT_VERSION = "v1"  # lệnh đang viết trong code; đổi lệnh thì tăng để so sánh lượt trước/sau
 SCHEMA_VERSION = "v1"  # mẫu kết quả máy phải trả; đổi mẫu thì tăng
 LEASE_MINUTES = 10  # máy báo sống mỗi phút; quá 10 phút không báo coi như máy chết
@@ -77,7 +78,7 @@ def _client_of(session: Session, kind: str, ref_id: int) -> int | None:
         return session.scalar(select(MediaProject.client_id).where(MediaProject.id == ref_id))
     if kind == "TRA_LOI_DANH_GIA":
         return session.scalar(select(ReviewReply.client_id).where(ReviewReply.id == ref_id))
-    if kind == "KE_HOACH_CD":
+    if kind in ("KE_HOACH_CD", "LANDING_CD"):
         from .models import Campaign
         return session.scalar(select(Campaign.client_id).where(Campaign.id == ref_id))
     if kind == "VE_ANH":
