@@ -170,3 +170,16 @@ def test_the_va_huong_dan_theo_vai(db, owner, noi_bo, duyet, nhan_vien, browser)
     head, _, more = page.partition('<details class="more-tabs"')
     assert "Chiến dịch</a>" in head and "Facebook</a>" in more                       # Chủ: 6 thẻ chính, còn lại ở "Thêm"
     assert "Hướng dẫn cho Người duyệt" in browser.get("/huong-dan?vai=approver").text
+
+
+def test_app_tu_gui_hop_thu_khi_da_cai_zalo(db, owner):  # noqa: F811
+    from app import outbox, zalo
+    outbox.add(db, "HE_THONG", {"loi": "Z2 đã tự lên bản abc1234"}, dedupe_key="t1")
+    db.commit()
+    assert zalo.flush_outbox(db, "https://app", http=_zalo([])) == 0          # chưa cài: để n8n lo như cũ
+    zalo.save_token(db, owner, "1234567890:abcdefghijklmnopqrstuvwxyz")
+    zalo.set_chat_id(db, owner, owner.id, "chu111")
+    sent = []
+    assert zalo.flush_outbox(db, "https://app", http=_zalo(sent)) == 1
+    assert sent[0]["chat_id"] == "chu111" and "abc1234" in sent[0]["text"]
+    assert outbox.take(db, "https://app")["co_tin"] is False                  # đã ghi đã gửi

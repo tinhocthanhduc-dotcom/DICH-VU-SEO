@@ -168,11 +168,18 @@ def alerts(session: Session, user: User, clients: list[Client], now: datetime) -
     if failed:
         out.append(Alert("warn", f"{failed} lượt AI lỗi cần người xem trong 24 giờ qua (đăng nhập, hết lượt, lỗi code)."))
     if user.is_owner:
+        from . import zalo
+        app_zalo = zalo.enabled(session) and bool(zalo.owner_chat(session))
+        # App tự gửi đi nhờ lượt đồng bộ mỗi giờ nên cho chờ lâu hơn; còn n8n "hộp thư ra" hỏi 10 phút một lần.
+        wait = 90 if app_zalo else 30
         stuck = session.scalar(select(func.count()).select_from(OutboxEvent).where(
-            OutboxEvent.status == "CHO", OutboxEvent.created_at < now - timedelta(minutes=30))) or 0
-        if stuck:
-            out.append(Alert("warn", f"{stuck} tin Zalo trong hộp thư ra chưa gửi được quá 30 phút: kiểm tra workflow "
-                                     "n8n \"hộp thư ra\"."))
+            OutboxEvent.status == "CHO", OutboxEvent.created_at < now - timedelta(minutes=wait))) or 0
+        if stuck and app_zalo:
+            out.append(Alert("warn", f"{stuck} tin Zalo trong hộp thư ra chưa gửi được quá {wait} phút: bấm Nhắn thử ở "
+                                     "Tài khoản để kiểm tra token bot và mã chat.", "/tai-khoan"))
+        elif stuck:
+            out.append(Alert("warn", f"{stuck} tin Zalo trong hộp thư ra chưa gửi được: chưa cài Zalo nhắc việc. "
+                                     "Vào Tài khoản → Zalo nhắc việc nhập token bot và mã chat của anh.", "/tai-khoan"))
         from . import erp_sync
         from .config import get_settings
         if get_settings().erp_api_key and not get_settings().is_staging:

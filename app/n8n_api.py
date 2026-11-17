@@ -183,6 +183,7 @@ def notify(session: Session, base: str, now: datetime | None = None, http=None) 
     """Đã cài Zalo trong app: nhắn từng Người duyệt việc của họ, rồi nhắn Chủ phần còn lại; n8n khỏi nhắn.
     Chưa cài: trả tin cho n8n nhắn Chủ như cũ."""
     from . import zalo
+    zalo.flush_outbox(session, base, http)
     handed: dict[int, str] = {}
     if zalo.enabled(session):
         for m in approver_messages(session, base, now):
@@ -255,7 +256,11 @@ def plan_week(session: Session = Depends(get_session)):
 def erp_sync(session: Session = Depends(get_session)):
     """n8n gọi mỗi giờ: đọc sản phẩm, tồn, nhóm biên, đơn + báo giá từ app quản lý (chỉ đọc). Lỗi thì báo để nhắn Zalo."""
     from . import erp_sync as svc
-    from . import facebook
+    from . import facebook, zalo
+    try:  # đi nhờ lượt mỗi giờ: gửi hộp thư ra bằng Zalo của app (khỏi cần workflow n8n "hộp thư ra")
+        zalo.flush_outbox(session, get_settings().public_url.rstrip("/"))
+    except Exception:  # noqa: BLE001
+        session.rollback()
     try:  # đi nhờ lượt mỗi giờ: đọc số tương tác bài Facebook app đã đăng (mỗi bài ~1 lần/ngày), lỗi không chặn ERP
         facebook.refresh_due(session)
     except Exception:  # noqa: BLE001

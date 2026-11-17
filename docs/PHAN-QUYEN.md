@@ -27,7 +27,7 @@ Giờ: **Tài khoản → Zalo nhắc việc** nhập token bot một lần (lư
 
 - 8:00 và 16:00: Người duyệt nhận các bài mình tự duyệt được; Chủ nhận phần còn lại, cảnh báo, và một dòng
   "N bài đã nhắn Người duyệt lo".
-- Tin lập lịch Thứ 2, lỗi đồng bộ app quản lý, cảnh báo máy AI: app nhắn Chủ.
+- Tin lập lịch Thứ 2, lỗi đồng bộ app quản lý, cảnh báo máy AI, tin hệ thống (hộp thư ra): app nhắn Chủ. Hộp thư ra được gửi đi nhờ lượt đồng bộ mỗi giờ và lượt nhắc 8:00/16:00, nên **không cần nhập workflow n8n "hộp thư ra"**.
 - n8n vẫn hẹn giờ như cũ. Khi app đã nhắn được thì cổng trả `co_tin: false` nên workflow cũ không nhắn trùng,
   **không cần nhập lại workflow**. App nhắn lỗi (hoặc gỡ token) thì tự quay về để n8n nhắn như trước.
 - Bản thử không bao giờ nhắn. Code: `app/zalo.py`, migration 0056.

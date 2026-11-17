@@ -101,6 +101,18 @@ def owner_chat(session: Session) -> str:
     return u.zalo_chat_id if u else ""
 
 
+def flush_outbox(session: Session, base: str, http: httpx.Client | None = None) -> int:
+    """App tự gửi hộp thư ra cho Chủ (không cần workflow n8n "hộp thư ra"). Gọi đi nhờ các lượt n8n đang chạy sẵn
+    (đồng bộ mỗi giờ, nhắc việc 8:00/16:00). Chưa cài Zalo trong app thì không làm gì. Trả số tin đã gửi."""
+    from . import outbox
+    if not enabled(session) or not owner_chat(session):
+        return 0
+    res = outbox.take(session, base)
+    if res.get("co_tin") and send(session, owner_chat(session), res["tin"], http):
+        return outbox.ack(session, res["ma"])
+    return 0
+
+
 def deliver(session: Session, result: dict, http: httpx.Client | None = None) -> dict:
     """Kết quả một cổng n8n ({co_tin, tin, ...}): đã cài Zalo trong app thì app nhắn Chủ và báo n8n khỏi nhắn."""
     if result.get("co_tin") and send(session, owner_chat(session), result.get("tin", ""), http):
