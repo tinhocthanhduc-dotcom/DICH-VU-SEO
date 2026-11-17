@@ -255,6 +255,11 @@ def plan_week(session: Session = Depends(get_session)):
 def erp_sync(session: Session = Depends(get_session)):
     """n8n gọi mỗi giờ: đọc sản phẩm, tồn, nhóm biên, đơn + báo giá từ app quản lý (chỉ đọc). Lỗi thì báo để nhắn Zalo."""
     from . import erp_sync as svc
+    from . import facebook
+    try:  # đi nhờ lượt mỗi giờ: đọc số tương tác bài Facebook app đã đăng (mỗi bài ~1 lần/ngày), lỗi không chặn ERP
+        facebook.refresh_due(session)
+    except Exception:  # noqa: BLE001
+        session.rollback()
     if not get_settings().erp_api_key:
         return {"ok": False, "co_tin": False, "tin": "Chưa nối app quản lý."}
     try:
