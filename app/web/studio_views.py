@@ -231,7 +231,11 @@ async def web_create(request: Request, user: User = Depends(web_user), session: 
 
 def _project_page(request, session, user, project_id, http_status=200, **extra):
     p = studio.get_project(session, user, project_id)
+    from .. import permissions
+    ref = f"media:{p.id}"
     return render(request, "studio_project.jinja", user, http_status=http_status, p=p,
+                  can_ok=permissions.can_approve(session, user, ref),
+                  owner_why="" if user.is_owner else permissions.owner_reason(session, ref),
                   suggestions=studio.suggestions(p), checks=studio.checks(p), previews=studio.previews(p),
                   raw=studio.raw_choices(session, p.client_id), editable=p.status in studio.EDITABLE,
                   ready=studio.ready_to_send(p), busy=studio_auto.busy(p),

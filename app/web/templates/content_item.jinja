@@ -95,18 +95,18 @@
     {% endif %}
     {% if not (product and product.blockers) %}
     {% if item.client.package == 'NOI_BO' %}
-    <p>Đọc lại bài và ảnh, sửa nếu cần.{% if user.is_owner %} Ổn thì bấm Duyệt và đăng: {{ publish_when }}{% else %} Chủ sẽ duyệt.{% endif %}</p>
-    {% if user.is_owner and item.status == 'DRAFT' and not update_bad %}
+    <p>Đọc lại bài và ảnh, sửa nếu cần.{% if can_ok %} Ổn thì bấm Duyệt và đăng: {{ publish_when }}{% elif owner_why %} Bài này chờ Chủ duyệt ({{ owner_why }}).{% else %} Người duyệt hoặc Chủ sẽ duyệt.{% endif %}</p>
+    {% if can_ok and item.status == 'DRAFT' and not update_bad %}
     <form method="post" action="/bai/{{ item.id }}/duyet-dang"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Duyệt và đăng</button></form>
     {% endif %}
     {% else %}
-    <p>Đọc lại bài, sửa nếu cần.{% if user.is_owner %} Ổn thì bấm Nhóm duyệt.{% else %} Chủ sẽ duyệt.{% endif %}</p>
-    {% if user.is_owner and item.status == 'DRAFT' %}
+    <p>Đọc lại bài, sửa nếu cần.{% if can_ok %} Ổn thì bấm Nhóm duyệt.{% elif owner_why %} Bài này chờ Chủ duyệt ({{ owner_why }}).{% else %} Người duyệt hoặc Chủ sẽ duyệt.{% endif %}</p>
+    {% if can_ok and item.status == 'DRAFT' %}
     <form method="post" action="/bai/{{ item.id }}/nhom-duyet"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Nhóm duyệt</button></form>
     {% endif %}
     {% endif %}
     {% endif %}
-  {% elif item.status == 'TEAM_OK' and user.is_owner %}
+  {% elif item.status == 'TEAM_OK' and can_ok %}
     <div class="actions wrap">
       <form method="post" action="/bai/{{ item.id }}/gui-khach"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Tạo link gửi khách duyệt</button></form>
       <form method="post" action="/bai/{{ item.id }}/duyet-thay" class="filters">
@@ -118,7 +118,7 @@
   {% elif item.status == 'CLIENT_REVIEW' %}
     <p>Gửi link này cho khách (Zalo, email). Khách mở là đọc được bài và bấm Duyệt hoặc Yêu cầu sửa, không cần tài khoản.</p>
     <p><input readonly value="{{ review_url }}" onclick="this.select()"></p>
-    {% if user.is_owner %}
+    {% if can_ok %}
     <form method="post" action="/bai/{{ item.id }}/duyet-thay" class="filters">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input name="note" placeholder="Khách đã duyệt qua kênh khác? Ghi rõ ở đây">
@@ -134,7 +134,7 @@
       <form method="post" action="/bai/{{ item.id }}/len-web"><input type="hidden" name="csrf" value="{{ csrf }}"><button>{{ 'Đăng lại lên web' if item.wp_post_id else 'Đăng lên web' }}</button></form>
       <p class="muted">{{ publish_when | capitalize }}</p>
       {% else %}<p class="muted">Chưa có kết nối web. <a href="/khach-hang/{{ item.client_id }}/ket-noi">Nhập kết nối</a> hoặc chép bài đăng tay.</p>{% endif %}
-    {% elif item.channel == 'FACEBOOK' and fb_ready and item.status == 'APPROVED' and user.is_owner %}
+    {% elif item.channel == 'FACEBOOK' and fb_ready and item.status == 'APPROVED' and can_ok %}
       <form method="post" action="/bai/{{ item.id }}/len-facebook" onsubmit="return confirm('Đăng bài này lên Facebook Page ngay?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Đăng lên Facebook</button></form>
       <p class="muted">Đăng ngay lên Page, kèm {{ item.images | length }} ảnh của bài (tối đa 10). App lưu link bài và mỗi ngày đọc số tương tác.</p>
     {% else %}
@@ -149,11 +149,11 @@
     <p class="ok">Bài đã đăng.{% if item.wp_edit_link %} <a href="{{ item.wp_edit_link }}" target="_blank" rel="noopener">Mở trong wp-admin</a>{% endif %}</p>
     {% if item.update_ref and item.update_backup.content %}
       {% if item.update_backup.restored_at %}<p class="muted">Đã hoàn tác: bài trên web đã trả về bản cũ.</p>
-      {% elif user.is_owner %}<form method="post" action="/bai/{{ item.id }}/hoan-tac" onsubmit="return confirm('Trả bài trên web về đúng bản cũ trước khi thay?')">
+      {% elif can_ok %}<form method="post" action="/bai/{{ item.id }}/hoan-tac" onsubmit="return confirm('Trả bài trên web về đúng bản cũ trước khi thay?')">
         <input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">Hoàn tác: trả lại bài cũ trên web</button>
         <span class="muted">App đã lưu bản cũ lúc thay ({{ item.update_backup.at[:10] }}).</span></form>{% endif %}
     {% endif %}
-    {% if item.update_ref and user.is_owner %}<form method="post" action="/bai/{{ item.id }}/ve-nhap" class="inline-block"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Đưa về nháp để sửa rồi thay lại</button></form>{% endif %}
+    {% if item.update_ref and can_ok %}<form method="post" action="/bai/{{ item.id }}/ve-nhap" class="inline-block"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Đưa về nháp để sửa rồi thay lại</button></form>{% endif %}
   {% endif %}
   {% if item.status in ('TEAM_OK', 'CLIENT_REVIEW', 'APPROVED', 'ON_WEB_DRAFT') %}
   <form method="post" action="/bai/{{ item.id }}/ve-nhap" class="inline-block"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Đưa về nháp để sửa</button></form>

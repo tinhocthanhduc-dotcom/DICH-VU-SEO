@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, object_session
 
-from . import audit, bundles, internal_links, markdown, publications, web_index
+from . import audit, bundles, internal_links, markdown, permissions, publications, web_index
 from .clients import brand_brief, get_client
 from .errors import BusinessError
 from .models import CHANNELS, WRITERS, Client, ContentEvent, ContentItem, Keyword, User, WebConnection, WorkerHeartbeat
@@ -448,7 +448,7 @@ def _owner(user: User) -> None:
 
 def team_approve(session: Session, user: User, item_id: int) -> ContentItem:
     item = get_item(session, user, item_id)
-    _owner(user)
+    permissions.require_approve(session, user, f"content:{item.id}")
     _need(item, "DRAFT")
     from .product_post import require_ready
     require_ready(item)
@@ -461,7 +461,7 @@ def team_approve(session: Session, user: User, item_id: int) -> ContentItem:
 
 def send_to_client(session: Session, user: User, item_id: int) -> ContentItem:
     item = get_item(session, user, item_id)
-    _owner(user)
+    permissions.require_approve(session, user, f"content:{item.id}")
     _need(item, "TEAM_OK")
     item.status = "CLIENT_REVIEW"
     item.review_token = secrets.token_urlsafe(24)
@@ -474,7 +474,7 @@ def send_to_client(session: Session, user: User, item_id: int) -> ContentItem:
 def approve_on_behalf(session: Session, user: User, item_id: int, note: str) -> ContentItem:
     """Khách duyệt qua Zalo/điện thoại, hoặc khách nội bộ: Chủ ghi nhận thay, bắt buộc ghi rõ cách khách duyệt."""
     item = get_item(session, user, item_id)
-    _owner(user)
+    permissions.require_approve(session, user, f"content:{item.id}")
     _need(item, "TEAM_OK", "CLIENT_REVIEW")
     note = (note or "").strip()
     if not note and item.client.package != "NOI_BO":
@@ -711,7 +711,7 @@ def push_to_web(session: Session, user: User, item_id: int, http=None) -> Conten
 def undo_update(session: Session, user: User, item_id: int, http=None) -> ContentItem:
     """Trả lại bài cũ trên web đúng như trước khi bài cập nhật này thay vào (chỉ Chủ)."""
     item = get_item(session, user, item_id)
-    _owner(user)
+    permissions.require_approve(session, user, f"content:{item.id}")
     b = item.update_backup or {}
     if not item.update_ref or item.status != "PUBLISHED" or not b.get("content"):
         raise BusinessError("NO_BACKUP", "Bài này không có bản cũ để trả lại.")
@@ -826,7 +826,7 @@ def approve_and_publish(session: Session, user: User, item_id: int, http=None) -
     """Khách nội bộ (Thành Đức): Chủ vừa là nhóm vừa là khách nên một lần bấm thay cho Nhóm duyệt + Khách duyệt,
     rồi bài web lên luôn (đăng ngay hoặc hẹn ngày). Vẫn là người duyệt bấm, không có đường máy tự đăng."""
     item = get_item(session, user, item_id)
-    _owner(user)
+    permissions.require_approve(session, user, f"content:{item.id}")
     if item.client.package != "NOI_BO":
         raise BusinessError("NOT_INTERNAL", "Khách ngoài phải qua đủ hai lớp: Nhóm duyệt rồi khách duyệt.")
     _need(item, "DRAFT", "TEAM_OK")

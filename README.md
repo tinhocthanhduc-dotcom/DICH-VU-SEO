@@ -7,7 +7,7 @@ Bản đề xuất kiến trúc và lộ trình: https://claude.ai/artifact/1MsW
 
 ## Đã có (giai đoạn 0)
 
-- Đăng nhập, hai vai trò: **Chủ** (thấy mọi khách, quản lý tài khoản) và **Biên tập** (chỉ thấy khách được giao).
+- Đăng nhập, ba vai trò: **Chủ** (mọi việc), **Người duyệt** (duyệt việc rủi ro thấp của khách được giao) và **Nhân viên** (soạn, không duyệt). Xem `docs/PHAN-QUYEN.md`.
 - Danh sách khách hàng: mã KH tự cấp, gói dịch vụ, phí tháng, hợp đồng, tìm không dấu.
 - Hồ sơ thương hiệu từng khách: dịch vụ, khu vực, giọng văn, điểm mạnh, điều không được viết, màu, font, logo;
   tự ghép thành đoạn tóm tắt để dán cho AI khi viết bài.

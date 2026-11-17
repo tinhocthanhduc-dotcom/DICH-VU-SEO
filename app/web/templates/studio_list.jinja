@@ -66,13 +66,13 @@
   {% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
   <div class="actions wrap" style="margin-top:12px">
     <button formaction="/xuong-anh/ghep-loat" class="secondary-btn">Ghép thử các phiếu đã chọn</button>
-    {% if user.is_owner %}
+    {% if user.can_review %}
     <button name="action" value="approve_publish">Duyệt và đưa lên web (khách nội bộ)</button>
     <button name="action" value="team_ok" class="secondary-btn">Nhóm duyệt các phiếu đã chọn</button>
     {% if client_id %}<button name="action" value="send">Tạo một link gửi khách duyệt (phiếu Nhóm đã duyệt)</button>{% else %}<span class="muted">Lọc theo một khách để gửi link duyệt gộp.</span>{% endif %}
     {% endif %}
   </div>
-  {% if user.is_owner %}
+  {% if user.can_review %}
   <div class="actions wrap" style="margin-top:8px">
     <input name="note" maxlength="300" placeholder="Khách duyệt bằng cách nào, vd: Anh Nam duyệt qua Zalo 10/11 (hoặc dặn AI khi vẽ lại)" style="flex:1;min-width:260px">
     <button name="action" value="client_ok" class="secondary-btn">Ghi nhận khách đã duyệt</button>

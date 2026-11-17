@@ -6,7 +6,7 @@ trong 30 ngày đầu. Miễn phí, không cần Meta xét duyệt app.
 
 ## Luật
 
-- Chỉ bài **Đã duyệt** mới có nút. Người bấm là Chủ. App không tự đăng bài Facebook.
+- Chỉ bài **Đã duyệt** mới có nút. Người bấm là Chủ, hoặc Người duyệt với bài không có giá / bảo hành / thông số. App không tự đăng bài Facebook.
 - Đăng đúng **bộ xuất bản đã duyệt**: sửa bài sau khi duyệt thì phải duyệt lại.
 - Mỗi bộ đã duyệt chỉ lên Facebook **một lần** (bấm lại bị chặn). Lỗi thì cho bấm lại.
 - **Bản thử** (cổng 8021) không bao giờ đăng lên Facebook.

@@ -473,9 +473,10 @@ def busy(p: MediaProject) -> str:
 
 def approve_publish(session: Session, user: User, project_id: int, http=None) -> MediaProject:
     """Khách nội bộ: Nhóm duyệt + ghi nhận khách duyệt + đưa lên web (nếu phiếu thay/thêm ảnh trên web) một lần bấm."""
-    from .studio import _finish, _owner, get_project, ready_to_send, replace_on_web
+    from .studio import _finish, get_project, ready_to_send, replace_on_web
     p = get_project(session, user, project_id)
-    _owner(user)
+    from . import permissions
+    permissions.require_approve(session, user, f"media:{p.id}")
     if p.client.package != "NOI_BO":
         raise BusinessError("NOT_INTERNAL", "Duyệt một lần chỉ dành cho khách nội bộ. Khách ngoài: Nhóm duyệt rồi gửi link.")
     if p.status not in ("DRAFT", "TEAM_OK", "CHANGES"):

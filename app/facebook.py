@@ -270,8 +270,9 @@ def publish(session: Session, user: User, item_id: int, http: httpx.Client | Non
     """Bài Facebook đã duyệt lên Page: có ảnh thì tải ảnh (ẩn) rồi đăng một bài kèm các ảnh, không ảnh thì đăng chữ."""
     from .content import get_item
     from .images import path_of
+    from . import permissions
     item = get_item(session, user, item_id)
-    _owner(user)
+    permissions.require_approve(session, user, f"content:{item.id}")  # Chủ, hoặc Người duyệt với bài rủi ro thấp
     if item.channel != "FACEBOOK":
         raise BusinessError("NOT_FACEBOOK", "Chỉ bài kênh Facebook mới đăng lên Page.")
     if item.status != "APPROVED":

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .db import Base
 
 # Vai trò: chủ (thấy và sửa mọi thứ, quản lý tài khoản), biên tập (chỉ khách được giao).
-ROLES = {"owner": "Chủ", "editor": "Biên tập"}
+ROLES = {"owner": "Chủ", "approver": "Người duyệt", "editor": "Nhân viên"}  # app/permissions.py
 CLIENT_STATUSES = {"PROSPECT": "Đang tư vấn", "ACTIVE": "Đang phục vụ", "PAUSED": "Tạm dừng", "ENDED": "Đã kết thúc"}
 # Máy viết bài trên Z2: Codex (gói ChatGPT) hoặc Claude Code (gói Claude). Cả hai đều không tốn API.
 WRITERS = {"CODEX": "Codex trên Z2", "CLAUDE": "Claude trên Z2"}
@@ -37,6 +37,11 @@ class User(Base):
     @property
     def is_owner(self) -> bool:
         return self.role == "owner"
+
+    @property
+    def can_review(self) -> bool:
+        """Chủ hoặc Người duyệt (việc cụ thể còn xét thêm ở app/permissions.py)."""
+        return self.role in ("owner", "approver")
 
 
 class Client(Base):
