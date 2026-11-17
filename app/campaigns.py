@@ -284,6 +284,8 @@ def close(session: Session, user: User, campaign_id: int) -> Campaign:
         raise _bad("Chỉ kết thúc chiến dịch đang chạy.")
     c.status, c.paused = "KET_THUC", False
     audit.log(session, user.id, "campaign.close", c.client_id, campaign_id=c.id)
+    from . import campaign_review
+    campaign_review.on_close(session, c)
     session.commit()
     return c
 

@@ -64,6 +64,7 @@ class Ops:
     alerts: list[Alert] = field(default_factory=list)
     cost: dict = field(default_factory=dict)
     recs: list = field(default_factory=list)       # đề xuất tuần còn mới của Trợ lý phân tích
+    reviews: list = field(default_factory=list)    # chiến dịch đã kết thúc chờ Chủ chốt đánh giá
 
 
 def _preview(text: str, n: int = 220) -> str:
@@ -206,4 +207,6 @@ def build(session: Session, user: User, now: datetime | None = None) -> Ops:
     out.cost = cost(session, user, clients, now)
     from . import analyst
     out.recs = analyst.open_for(session, clients)
+    from . import campaign_review
+    out.reviews = campaign_review.pending_for(session, clients)
     return out
