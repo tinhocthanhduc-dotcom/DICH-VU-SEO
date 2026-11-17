@@ -679,3 +679,42 @@ input.lock, input[readonly] { background: var(--bg); color: var(--muted); }
 .pw-wrap .pw-eye { top: 50%; }
 label .pw-wrap .pw-eye { top: calc(50% + 2px); }
 .head > form.wrap { display: flex; gap: 8px; align-items: center; } .head > form.wrap input { margin: 0; min-width: 220px; }
+
+/* ---------- Đợt 3: trang bài viết ---------- */
+/* Hàng nút nhảy tới từng phần của bài */
+.jump { display: flex; gap: 6px; flex-wrap: wrap; margin: -4px 0 16px; position: sticky; top: 58px; z-index: 6; padding: 8px 0; background: var(--bg); }
+.jump a { padding: 5px 12px; border: 1px solid var(--line); border-radius: 99px; background: var(--card); color: var(--text); font-size: .86rem; font-weight: 500; white-space: nowrap; }
+.jump a:hover { border-color: var(--primary); color: var(--primary); text-decoration: none; }
+@media (max-width: 1060px) { .jump { top: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .jump::-webkit-scrollbar { display: none; } }
+[id] { scroll-margin-top: 120px; }
+/* Phần gập lại được: bấm tiêu đề để mở */
+details.fold { padding: 0; }
+details.fold > summary { list-style: none; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 16px 20px; margin: 0; cursor: pointer; color: var(--text); border-radius: var(--radius); }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary::after { content: ""; margin-left: auto; width: 9px; height: 9px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform .15s; }
+details.fold[open] > summary::after { transform: rotate(-135deg); }
+details.fold > summary:hover { background: var(--bg); }
+details.fold > summary h2 { margin: 0; }
+details.fold .fold-hint { color: var(--muted); font-size: .86rem; font-weight: 400; }
+details.fold[open] > summary { border-bottom: 1px solid var(--line); border-radius: var(--radius) var(--radius) 0 0; }
+details.fold > :not(summary) { margin-left: 20px; margin-right: 20px; }
+details.fold > :last-child:not(summary) { margin-bottom: 18px; }
+details.fold > summary + * { margin-top: 14px; }
+@media (max-width: 640px) { details.fold > summary { padding: 14px; } details.fold > :not(summary) { margin-left: 14px; margin-right: 14px; } }
+/* Bảng: dòng trống có hướng dẫn; điện thoại thì mỗi dòng thành thẻ */
+td[colspan] { color: var(--muted); text-align: center; padding: 22px 12px; }
+@media (max-width: 640px) {
+  table.stack, table.stack tbody, table.stack tr, table.stack td { display: block; width: 100%; }
+  table.stack thead { display: none; }
+  table.stack tr { border-bottom: 1px solid var(--line); padding: 8px 0; }
+  table.stack tr:last-child { border-bottom: 0; }
+  table.stack td { border: 0; padding: 3px 12px 3px calc(38% + 12px); position: relative; text-align: left; overflow-wrap: anywhere; }
+  table.stack td.num { text-align: left; }
+  table.stack td[data-label]::before { content: attr(data-label); position: absolute; left: 12px; top: 5px; width: 36%; color: var(--muted); font-size: .82rem; font-weight: 600; }
+  table.stack td[data-label=""] { padding-left: 12px; }
+  table.stack td[data-label=""]::before { display: none; }
+  table.stack td:empty { display: none; }
+  table.stack td[colspan] { display: block; text-align: center; }
+  table.stack td[colspan]::before { display: none; }
+  .table-wrap:has(> table.stack) { overflow-x: visible; }
+}

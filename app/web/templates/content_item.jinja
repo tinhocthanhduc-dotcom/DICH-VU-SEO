@@ -6,6 +6,15 @@
   <h1>{{ item.title }}</h1>
   <span class="tag st-{{ item.status | lower }}">{{ CONTENT_STATUSES[item.status] }}</span>
 </div>
+<nav class="jump" aria-label="Các phần của bài">
+  <a href="#buoc-tiep">Bước tiếp theo</a>
+  {% if item.body %}<a href="#xem-truoc">Xem trước</a>{% endif %}
+  {% if item.channel == 'WEB' and (item.body or inline.featured) %}<a href="#anh-trong-bai">Ảnh trong bài</a>{% endif %}
+  <a href="#anh">Ảnh đăng kèm</a>
+  {% if editable %}<a href="#may-viet">Máy viết</a>{% if item.body %}<a href="#sua-tay">Sửa tay</a>{% endif %}{% endif %}
+  <a href="#ke-hoach">Kế hoạch</a>
+  <a href="#lich-su">Lịch sử</a>
+</nav>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 {% if update_bad %}<section class="card warn-box" id="thanh-bai-moi"><h2>Không đăng được bài này lên chỗ bài cũ</h2>
   <p class="error">{{ update_bad }}</p>
@@ -71,7 +80,7 @@
 </section>
 {% endif %}
 
-<section class="card steps{{ ' warn-box' if blockers or (product and product.blockers and item.status in ('IDEA', 'DRAFT', 'CHANGES')) }}">
+<section id="buoc-tiep" class="card steps{{ ' warn-box' if blockers or (product and product.blockers and item.status in ('IDEA', 'DRAFT', 'CHANGES')) }}">
   <h2>Bước tiếp theo</h2>
   {% if bundle_note %}
   <div class="blockers"><b>Phải duyệt lại</b>
@@ -179,7 +188,7 @@
 {% endif %}
 
 {% if item.body %}
-<section class="card">
+<section class="card" id="xem-truoc">
   <h2>Xem trước</h2>
   {% if item.meta_description %}<p class="muted">Mô tả Google: {{ item.meta_description }}</p>{% endif %}
   {% if product and item.images %}
@@ -278,8 +287,8 @@
 </section>
 {% endif %}
 
-<section class="card" id="anh">
-  <h2>Ảnh đăng kèm</h2>
+<details class="card fold" id="anh" {% if image_error or item.images %}open{% endif %}>
+  <summary><h2>Ảnh đăng kèm</h2><span class="fold-hint">{% if item.images %}{{ item.images | length }} ảnh · {% endif %}tạo ảnh theo mẫu cho Facebook, Zalo, web</span></summary>
   {% if image_error %}<p class="error">{{ image_error }}</p>{% endif %}
   {% if item.images %}
   <div class="img-grid">
@@ -349,21 +358,21 @@
   {% else %}
   <p class="muted">Muốn sửa ảnh thì bấm "Đưa về nháp để sửa" ở trên.</p>
   {% endif %}
-</section>
+</details>
 
 {% if pubs %}
-<section class="card">
-  <h2>Lượt đăng</h2>
+<details class="card fold" id="luot-dang">
+  <summary><h2>Lượt đăng</h2><span class="fold-hint">{{ pubs | length }} lượt</span></summary>
   <table><thead><tr><th>Lúc</th><th>Kênh</th><th>Cách đăng</th><th>Trạng thái</th><th>Link</th></tr></thead><tbody>
   {% for p in pubs %}<tr><td>{{ p.at|vn_time }}</td><td>{{ p.channel }}</td><td>{{ 'App đăng' if p.level == 1 else 'Người đăng tay' }}{% if p.by %} · {{ p.by }}{% endif %}</td>
     <td>{{ PUBLICATION_STATUSES[p.status] }}{% if p.metrics %}<br><span class="muted">{{ p.metrics.reactions or 0 }} cảm xúc · {{ p.metrics.comments or 0 }} bình luận · {{ p.metrics.shares or 0 }} chia sẻ{% if p.metrics.reach is defined %} · {{ p.metrics.reach }} người thấy{% endif %}{% if p.metrics.clicks is defined %} · {{ p.metrics.clicks }} lượt bấm{% endif %}</span>{% endif %}</td><td>{% if p.url %}<a href="{{ p.url }}" target="_blank" rel="noopener">mở</a>{% endif %}</td></tr>{% endfor %}
   </tbody></table>
-</section>
+</details>
 {% endif %}
 
 {% if editable %}
-<section class="card">
-  <h2>Máy viết</h2>
+<details class="card fold" id="may-viet" {% if item.status == "IDEA" %}open{% endif %}>
+  <summary><h2>Máy viết</h2><span class="fold-hint">chọn máy và viết lại</span></summary>
   {% set wname = WRITERS[writer] %}
   {% set seen_min = ((now - worker_seen).total_seconds() // 60) | int if worker_seen else none %}
   {% if item.ai_status in ('QUEUED', 'RUNNING') %}
@@ -385,11 +394,11 @@
       <button>{{ 'Viết lại' if item.body else 'Viết bài' }}</button>
     </form>
   {% endif %}
-</section>
+</details>
 
 {% if item.body %}
-<section class="card">
-  <h2>Sửa tay</h2>
+<details class="card fold" id="sua-tay">
+  <summary><h2>Sửa tay</h2><span class="fold-hint">sửa tiêu đề, mô tả Google, nội dung</span></summary>
   <form method="post" action="/bai/{{ item.id }}/noi-dung">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>Tiêu đề <input name="title" value="{{ item.title }}"></label>
@@ -397,12 +406,12 @@
     <label>Nội dung (Markdown: ## tiêu đề phụ, - gạch đầu dòng, **in đậm**) <textarea name="body" rows="18">{{ item.body }}</textarea></label>
     <button>Lưu</button>
   </form>
-</section>
+</details>
 {% endif %}
 {% endif %}
 
-<section class="card">
-  <h2>Kế hoạch</h2>
+<details class="card fold" id="ke-hoach">
+  <summary><h2>Kế hoạch</h2><span class="fold-hint">kênh, từ khóa, ngày dự kiến, yêu cầu khi viết</span></summary>
   <form method="post" action="/bai/{{ item.id }}/ke-hoach" class="grid">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label class="wide">Chủ đề / tiêu đề <input name="title" value="{{ item.title }}" {{ '' if editable else 'readonly' }}></label>
@@ -416,14 +425,14 @@
     <label class="wide">Yêu cầu thêm khi viết <textarea name="request_note" rows="2" placeholder="Ví dụ: nhắc ưu đãi tháng 12, viết cho văn phòng">{{ item.request_note }}</textarea></label>
     <div class="wide actions"><button>Lưu kế hoạch</button></div>
   </form>
-</section>
+</details>
 
-<section class="card">
-  <h2>Lịch sử</h2>
+<details class="card fold" id="lich-su">
+  <summary><h2>Lịch sử</h2><span class="fold-hint">{{ item.events | length }} thao tác</span></summary>
   <ul class="plain history">
   {% for e in item.events %}
     <li><span class="muted">{{ e.at | vn_time }}</span> {{ e.actor }}: {{ e.action }}{% if e.note %}<div class="pre muted">{{ e.note }}</div>{% endif %}</li>
   {% endfor %}
   </ul>
-</section>
+</details>
 {% endblock %}
