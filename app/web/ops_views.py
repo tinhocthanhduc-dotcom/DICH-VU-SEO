@@ -54,3 +54,88 @@ async def act(kind: str, item_id: int, action: str, request: Request, user: User
         return RedirectResponse("/dieu-hanh?loi=" + quote(e.message), status_code=303)
     del form
     return RedirectResponse("/dieu-hanh?ok=" + quote(msg), status_code=303)
+
+
+# ---------- Tự đăng hoàn toàn, Đợt 1: công tắc Dừng + link Hoãn từ tin Zalo ----------
+
+@router.post("/dieu-hanh/tu-dang/{action}")
+async def switch(action: str, request: Request, user: User = Depends(web_user),
+                 session: Session = Depends(get_session)):
+    from .. import autopublish_switch as sw
+    await form_data(request)
+    if not user.is_owner:
+        raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ dừng / bật lại tự đăng.", status=403)
+    if action == "dung":
+        sw.stop(session, user, f"{user.full_name} bấm Dừng ở trang Điều hành.")
+        msg = "Đã DỪNG tự đăng: không báo trước, không đăng gì cho tới khi anh bấm Bật lại."
+    elif action == "bat":
+        sw.resume(session, user)
+        msg = "Đã bật lại tự đăng theo chính sách từng khách. Việc nào cũng được Zalo báo trước rồi mới đăng."
+    else:
+        raise BusinessError("NOT_FOUND", "Không có thao tác này.", status=404)
+    return RedirectResponse("/dieu-hanh?ok=" + quote(msg), status_code=303)
+
+
+def _link_page(request: Request, title: str, text: str, action: str = "", button: str = "", done: bool = False,
+               http_status: int = 200) -> HTMLResponse:
+    return render(request, "tu_dang_link.jinja", None, http_status=http_status, title=title, text=text,
+                  action=action, button=button, done=done)
+
+
+def _bad_link(request: Request) -> HTMLResponse:
+    return _link_page(request, "Link không đúng", "Link này không đúng hoặc đã bị sửa. Anh mở app để hoãn / dừng.",
+                      http_status=403)
+
+
+@router.get("/hoan/{task_id}", response_class=HTMLResponse)
+def hold_page(task_id: int, request: Request, k: str = "", session: Session = Depends(get_session)):
+    """Mở từ tin Zalo: hỏi lại một lần (để máy xem trước link của Zalo không tự bấm), không cần đăng nhập."""
+    from .. import autopublish_switch as sw
+    from ..models import TeamTask
+    if not sw.check("hoan", task_id, k):
+        return _bad_link(request)
+    t = session.get(TeamTask, task_id)
+    if t is None:
+        return _link_page(request, "Không thấy việc", "Việc này không còn nữa.")
+    if t.hold or t.status != "CHO_DUYET":
+        return _link_page(request, "Đã xong", f"\"{t.title}\" đã hoãn hoặc không còn chờ tự đăng.", done=True)
+    return _link_page(request, "Hoãn tự đăng", f"Hoãn \"{t.title}\"? Việc này sẽ không tự đăng, chờ anh duyệt tay "
+                      "trong app.", action=f"/hoan/{task_id}?k={k}", button="Hoãn, không tự đăng")
+
+
+@router.post("/hoan/{task_id}", response_class=HTMLResponse)
+def hold_do(task_id: int, request: Request, k: str = "", session: Session = Depends(get_session)):
+    from .. import audit, autopublish_switch as sw
+    from ..models import TeamTask
+    if not sw.check("hoan", task_id, k):
+        return _bad_link(request)
+    t = session.get(TeamTask, task_id)
+    if t is None:
+        return _link_page(request, "Không thấy việc", "Việc này không còn nữa.")
+    t.hold = True
+    audit.log(session, None, "team.hold", t.client_id, task_id=t.id, via="zalo_link")
+    session.commit()
+    return _link_page(request, "Đã hoãn", f"Đã hoãn \"{t.title}\": không tự đăng. Khi nào muốn đăng, anh duyệt tay "
+                      "trong app.", done=True)
+
+
+@router.get("/dung-tu-dang", response_class=HTMLResponse)
+def stop_page(request: Request, k: str = "", session: Session = Depends(get_session)):
+    from .. import autopublish_switch as sw
+    if not sw.check("dung", "", k):
+        return _bad_link(request)
+    if sw.stopped(session):
+        return _link_page(request, "Đang dừng", "Tự đăng đang dừng rồi. Bật lại ở trang Điều hành.", done=True)
+    return _link_page(request, "Dừng hết tự đăng", "Dừng toàn bộ tự đăng? App sẽ không báo trước, không đăng gì cho "
+                      "tới khi anh bấm Bật lại ở trang Điều hành.", action=f"/dung-tu-dang?k={k}",
+                      button="Dừng hết tự đăng")
+
+
+@router.post("/dung-tu-dang", response_class=HTMLResponse)
+def stop_do(request: Request, k: str = "", session: Session = Depends(get_session)):
+    from .. import autopublish_switch as sw
+    if not sw.check("dung", "", k):
+        return _bad_link(request)
+    if not sw.stopped(session):
+        sw.stop(session, None, "Anh bấm Dừng từ tin Zalo.")
+    return _link_page(request, "Đã dừng", "Đã DỪNG tự đăng. Bật lại ở trang Điều hành khi anh muốn.", done=True)

@@ -5,6 +5,23 @@
 {% if message %}<p class="ok">{{ message }}</p>{% endif %}
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 
+{% if user.is_owner and (o.auto_on or o.auto_stopped) %}
+<div class="card {{ 'warn-box' if o.auto_stopped else '' }}">
+  {% if o.auto_stopped %}
+  <h2>Tự đăng đang DỪNG</h2>
+  <p class="error">{{ o.auto_stopped }}</p>
+  <form method="post" action="/dieu-hanh/tu-dang/bat"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <button>Bật lại tự đăng</button></form>
+  {% else %}
+  <h2>Tự đăng đang chạy</h2>
+  <p class="muted">Mỗi việc được Zalo báo trước ít nhất 4 giờ (có link Hoãn), mỗi ngày tối đa 1 bài mới, 3 bài sửa.
+    Lỗi 2 lần liên tiếp thì tự dừng.</p>
+  <form method="post" action="/dieu-hanh/tu-dang/dung"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="danger-btn">Dừng tự đăng</button></form>
+  {% endif %}
+</div>
+{% endif %}
+
 {% if o.alerts %}
 <div class="card warn-box">
   <h2>Cảnh báo ({{ o.alerts | length }})</h2>

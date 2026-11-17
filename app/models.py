@@ -519,6 +519,15 @@ class MediaAsset(Base):
 
 # ---------- Báo cáo tháng ----------
 
+class AppFlag(Base):
+    """Cờ chung cả app (vd. công tắc Dừng tự đăng): tên + giá trị JSON. Không chứa bí mật."""
+    __tablename__ = "app_flags"
+    name: Mapped[str] = mapped_column(String(50), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSONB, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+
+
 class AppSecret(Base):
     """Bí mật dùng chung cả app (khóa tài khoản dịch vụ Google), lưu mã hóa bằng khóa trong deploy/.env."""
     __tablename__ = "app_secrets"
