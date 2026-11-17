@@ -29,7 +29,8 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def request(session: Session, user: User, campaign_id: int, may: str = "codex") -> Campaign:
+def request(session: Session, user: User, campaign_id: int, may: str = "codex", hint: str = "") -> Campaign:
+    """hint: gợi ý của Trợ lý phân tích (lý do bằng số) để máy soạn bản kế hoạch mới có tính tới; vẫn là NHÁP."""
     c = campaigns.get_campaign(session, user, campaign_id)
     if may not in ("codex", "claude"):
         raise BusinessError("INVALID", "Chọn máy Codex hoặc Claude.", status=400)
@@ -40,6 +41,8 @@ def request(session: Session, user: User, campaign_id: int, may: str = "codex") 
     if not campaigns.products_of(session, c):
         raise BusinessError("INVALID", "Chọn sản phẩm cho chiến dịch trước.", status=400)
     c.ai = {"status": "CHO", "by": may, "changed": _now().isoformat(), "asked_by": user.full_name[:120]}
+    if hint:
+        c.ai["goi_y"] = " ".join(hint.split())[:600]
     audit.log(session, user.id, "campaign.ai_request", c.client_id, campaign_id=c.id, may=may)
     session.commit()
     return c
@@ -58,6 +61,11 @@ def prompt(session: Session, c: Campaign) -> str:
         lines.append(f"Mã giới thiệu khách đọc khi gọi/nhắn: {c.ref_code} (nhắc trong bài mạng xã hội).")
     if c.kpi:
         lines.append("Chỉ tiêu: " + ", ".join(f"{k} {v}" for k, v in c.kpi.items()) + ".")
+    if (c.ai or {}).get("goi_y"):
+        lines.append("Đây là bản soạn lại. Trợ lý phân tích gợi ý (số thật tuần trước): " + c.ai["goi_y"])
+        old = campaigns.approved_plan(session, c)
+        if old is not None and campaigns.schedule_text(old):
+            lines.append("Lịch đang chạy (đã duyệt), giữ phần đang tốt:\n" + campaigns.schedule_text(old)[:1500])
     lines.append("Sản phẩm:")
     for p in campaigns.products_of(session, c):
         lines.append(f"- {p.name}" + (f" (model {p.model})" if p.model else ""))

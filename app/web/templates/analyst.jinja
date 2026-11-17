@@ -1,0 +1,54 @@
+{% extends "base.jinja" %}
+{% block title %}Trợ lý phân tích · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'analyst' %}{% include "_client_tabs.jinja" %}
+<div class="head"><h1>Trợ lý phân tích</h1>
+  {% if user.is_owner %}<form method="post" action="/khach-hang/{{ client.id }}/tro-ly/chay">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">Chạy ngay</button></form>{% endif %}</div>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<p class="muted">Sáng Thứ 2 trợ lý so tuần vừa qua với trung bình 4 tuần trước (khách hỏi, bài đã đăng, tiến độ chiến dịch,
+  hàng chờ duyệt, đánh giá Google, gợi ý Search Console) và đưa tối đa {{ MAX_SHOWN }} đề xuất. Tính theo luật, không tốn tiền.
+  Trợ lý <b>không tự đổi</b> kế hoạch: bấm <b>Nhờ soạn lại kế hoạch</b> thì Giám đốc AI soạn một bản <b>nháp</b> để anh duyệt;
+  đề xuất khác thì mở trang liên quan tự làm rồi bấm Đã làm. Bỏ qua / Đã làm ẩn 4 tuần.</p>
+{% if last.at %}<p class="muted">Lần chạy gần nhất: {{ last.at[:16].replace('T', ' ') }} (giờ máy chủ, UTC), {{ last.found }} đề xuất.
+  {% for n in last.notes %}{{ n }} {% endfor %}</p>{% else %}<p class="muted">Chưa chạy lần nào.</p>{% endif %}
+{% for r in rows %}
+<div class="card">
+  <p><span class="tag {{ 'tag-active' if r.kind in ('KENH_TOT',) else 'tag-paused' }}">{{ KINDS[r.kind] }}</span> <b>{{ r.title }}</b></p>
+  <p>{{ r.reason }}</p>
+  <div class="actions">
+    {% if r.action == 'KE_HOACH' and r.campaign %}
+    <form method="post" action="/khach-hang/{{ client.id }}/tro-ly/ke-hoach" style="display:inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ma" value="{{ r.id }}">
+      <select name="may"><option value="codex">Máy Codex</option><option value="claude">Máy Claude</option></select>
+      <button>Nhờ soạn lại kế hoạch {{ r.campaign.code }}</button></form>
+    <a href="/chien-dich/{{ r.campaign.id }}">Mở chiến dịch</a>
+    {% elif r.link %}<a class="button" href="{{ r.link }}">Mở để làm</a>{% endif %}
+    {% for act, label in [('da-lam', 'Đã làm'), ('bo-qua', 'Bỏ qua')] %}
+    <form method="post" action="/khach-hang/{{ client.id }}/tro-ly/{{ act }}" style="display:inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ma" value="{{ r.id }}">
+      <button class="secondary">{{ label }}</button></form>
+    {% endfor %}
+  </div>
+</div>
+{% else %}
+<div class="card"><p class="muted">Tuần này không có đề xuất nào.</p></div>
+{% endfor %}
+{% if table %}
+<div class="card table-wrap"><h2>Số tuần {{ last.so.tuan[8:10] }}/{{ last.so.tuan[5:7] }} theo kênh</h2><table>
+  <thead><tr><th>Kênh</th><th>Bài đã đăng</th><th>TB 4 tuần trước</th><th>Khách hỏi</th><th>TB 4 tuần trước</th></tr></thead>
+  <tbody>{% for t in table %}
+  <tr><td>{{ t.kenh }}</td><td>{{ t.bai }}</td><td>{{ t.bai_tb }}</td><td>{{ t.khach_hoi }}</td><td>{{ t.khach_hoi_tb }}</td></tr>
+  {% endfor %}</tbody></table></div>
+{% endif %}
+{% if done %}
+<div class="card table-wrap"><h2>Đã xử lý 8 tuần gần đây</h2><table>
+  <thead><tr><th>Đề xuất</th><th>Kết quả</th><th>Người · Ngày</th></tr></thead>
+  <tbody>{% for r in done %}
+  <tr><td>{{ KINDS[r.kind] }} · {{ r.title }}</td>
+    <td>{{ STATUSES[r.status] }}{% if r.campaign %} → <a href="/chien-dich/{{ r.campaign.id }}">{{ r.campaign.code }}</a>{% endif %}</td>
+    <td>{{ r.decided_by }} · {{ r.decided_at.strftime('%d/%m/%Y') }}</td></tr>
+  {% endfor %}</tbody></table></div>
+{% endif %}
+{% endblock %}

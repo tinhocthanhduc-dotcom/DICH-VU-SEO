@@ -1274,3 +1274,44 @@ class SyncState(Base):
     key: Mapped[str] = mapped_column(String(60), primary_key=True)
     value: Mapped[dict] = mapped_column(JSONB, default=dict)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+# ---------- Trợ lý phân tích (Analyst, B23): đề xuất tuần ----------
+REC_KINDS = {"KENH_IM": "Kênh không ra khách", "KENH_TOT": "Kênh đang lên", "KHACH_HOI_GIAM": "Khách hỏi giảm",
+             "CD_CHAM": "Chiến dịch chậm chỉ tiêu", "CHO_DUYET": "Việc chờ duyệt lâu",
+             "KHACH_HOI_TREO": "Khách hỏi chưa cập nhật", "DANH_GIA": "Đánh giá Google", "TOI_UU": "Gợi ý Google để lâu"}
+REC_STATUSES = {"MOI": "Mới", "BO_QUA": "Bỏ qua", "DA_LAM": "Đã làm", "DA_GIAO": "Đã nhờ soạn kế hoạch nháp",
+                "HET": "Không còn đúng"}
+
+
+class Recommendation(Base):
+    """Đề xuất tuần của Trợ lý phân tích (SAD 6, bảng recommendations). Chỉ là đề xuất: không tự đổi kế hoạch nào.
+    action: KE_HOACH (nhờ Giám đốc AI soạn bản kế hoạch NHÁP mới cho chiến dịch) hoặc MO (mở trang link để tự làm)."""
+    __tablename__ = "recommendations"
+    __table_args__ = (
+        UniqueConstraint("client_id", "kind", "key", name="recommendations_unique"),
+        ForeignKeyConstraint(["client_id", "campaign_id"], ["campaigns.client_id", "campaigns.id"],
+                             name="recommendations_campaign_cung_khach", ondelete="SET NULL (campaign_id)"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    campaign_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    kind: Mapped[str] = mapped_column(String(16))                 # REC_KINDS
+    key: Mapped[str] = mapped_column(String(60))
+    week: Mapped[date] = mapped_column(Date)                      # Thứ 2 của tuần được phân tích
+    title: Mapped[str] = mapped_column(String(300), default="")
+    reason: Mapped[str] = mapped_column(Text, default="")
+    numbers: Mapped[dict] = mapped_column(JSONB, default=dict)
+    action: Mapped[str] = mapped_column(String(10), default="MO")
+    link: Mapped[str] = mapped_column(String(300), default="")
+    score: Mapped[float] = mapped_column(Float, default=0)
+    status: Mapped[str] = mapped_column(String(10), default="MOI")  # REC_STATUSES
+    snooze_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    decided_by: Mapped[str] = mapped_column(String(120), default="")
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    found_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    client: Mapped[Client] = relationship()
+    campaign: Mapped["Campaign | None"] = relationship(
+        primaryjoin="and_(Recommendation.campaign_id == Campaign.id, Recommendation.client_id == Campaign.client_id)",
+        foreign_keys="[Recommendation.campaign_id]", viewonly=True)
