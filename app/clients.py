@@ -73,7 +73,7 @@ class ClientInput:
     def clean(self) -> dict:
         name = self.name.strip()
         if not name:
-            raise BusinessError("NAME_REQUIRED", "Cần nhập tên khách hàng.")
+            raise BusinessError("NAME_REQUIRED", "Cần nhập tên khách hàng.", field="name")
         if self.status not in CLIENT_STATUSES:
             raise BusinessError("BAD_STATUS", "Trạng thái không hợp lệ.")
         if self.ai_writer not in WRITERS:
@@ -85,14 +85,14 @@ class ClientInput:
             website = "https://" + website
         fee_raw = re.sub(r"[.,\s]", "", self.monthly_fee or "")
         if fee_raw and not fee_raw.isdigit():
-            raise BusinessError("BAD_FEE", "Phí hằng tháng chỉ gồm chữ số, ví dụ 5.000.000.")
+            raise BusinessError("BAD_FEE", "Phí hằng tháng chỉ gồm chữ số, ví dụ 5.000.000.", field="monthly_fee")
         weekly = str(self.weekly_posts or "0").strip()
         if not weekly.isdigit() or int(weekly) > MAX_WEEKLY_POSTS:
-            raise BusinessError("BAD_WEEKLY", f"Số bài mỗi tuần từ 0 đến {MAX_WEEKLY_POSTS}.")
+            raise BusinessError("BAD_WEEKLY", f"Số bài mỗi tuần từ 0 đến {MAX_WEEKLY_POSTS}.", field="weekly_posts")
         start = _date(self.contract_start, "ngày bắt đầu")
         end = _date(self.contract_end, "ngày kết thúc")
         if start and end and end < start:
-            raise BusinessError("BAD_DATES", "Ngày kết thúc hợp đồng phải sau ngày bắt đầu.")
+            raise BusinessError("BAD_DATES", "Ngày kết thúc hợp đồng phải sau ngày bắt đầu.", field="contract_end")
         return dict(name=name, industry=self.industry.strip(), website=website, contact_name=self.contact_name.strip(),
                     phone=self.phone.strip(), email=self.email.strip(), address=self.address.strip(),
                     status=self.status, package=self.package, monthly_fee=int(fee_raw) if fee_raw else None,
@@ -147,7 +147,7 @@ def save_brand(session: Session, user: User, client_id: int, form: dict[str, str
     colors = [c.upper() for c in _lines(form.get("colors", ""))]
     bad = [c for c in colors if not _HEX.match(c)]
     if bad:
-        raise BusinessError("BAD_COLOR", f"Mã màu phải dạng #RRGGBB, ví dụ #0055A4. Sai: {', '.join(bad)}")
+        raise BusinessError("BAD_COLOR", f"Mã màu phải dạng #RRGGBB, ví dụ #0055A4. Sai: {', '.join(bad)}", field="colors")
     for field in ("description", "services", "customers", "voice", "selling_points", "forbidden"):
         setattr(brand, field, (form.get(field) or "").strip())
     brand.areas = _lines(form.get("areas", ""))

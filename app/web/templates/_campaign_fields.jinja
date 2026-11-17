@@ -3,9 +3,10 @@
 <label>Mục tiêu <select name="goal">{% for k, v in CAMPAIGN_GOALS.items() %}<option value="{{ k }}" {% if (f.goal or 'DOANH_SO') == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
 <label>Bắt đầu <input type="date" name="start_date" value="{{ f.start_date or '' }}" required></label>
 <label>Kết thúc <input type="date" name="end_date" value="{{ f.end_date or '' }}" required></label>
-<label>Mã giới thiệu (khách đọc khi gọi/nhắn) <input name="ref_code" value="{{ f.ref_code or '' }}" placeholder="vd. TD136X" maxlength="12"></label>
-<label>Chỉ tiêu khách hỏi <input name="kpi_khach_hoi" value="{{ (f.kpi or {}).get('khach_hoi', '') if f.kpi is defined else (f.kpi_khach_hoi or '') }}" inputmode="numeric"></label>
-<label>Chỉ tiêu đơn <input name="kpi_don" value="{{ (f.kpi or {}).get('don', '') if f.kpi is defined else (f.kpi_don or '') }}" inputmode="numeric"></label>
+<label>Mã giới thiệu (khách đọc khi gọi/nhắn) <input name="ref_code" value="{{ f.ref_code or '' }}" placeholder="vd. TD136X" maxlength="12">
+  <span class="muted">Khách đọc mã này khi gọi hoặc nhắn, để biết khách đến từ chiến dịch nào.</span></label>
+<label>Chỉ tiêu khách hỏi <input type="number" min="0" name="kpi_khach_hoi" value="{{ (f.kpi or {}).get('khach_hoi', '') if f.kpi is defined else (f.kpi_khach_hoi or '') }}" inputmode="numeric"></label>
+<label>Chỉ tiêu đơn <input type="number" min="0" name="kpi_don" value="{{ (f.kpi or {}).get('don', '') if f.kpi is defined else (f.kpi_don or '') }}" inputmode="numeric"></label>
 <fieldset class="wide"><legend>Kênh</legend>
   {% for k, v in PLAN_CHANNELS.items() %}<label class="inline"><input type="checkbox" name="channels" value="{{ k }}" {% if k in (f.channels or []) %}checked{% endif %}> {{ v }}</label> {% endfor %}
 </fieldset>

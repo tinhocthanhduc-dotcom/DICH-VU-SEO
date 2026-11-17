@@ -54,4 +54,235 @@
   });
 
   window.giaoDien = { toast: toast };
+
+  /* ---------- Đợt 2: form nhập liệu thân thiện ---------- */
+  var FIELDS = 'input:not([type=hidden]):not([type=submit]):not([type=button]), select, textarea';
+  function labelOf(el) { return el.closest('label') || (el.id && document.querySelector('label[for="' + el.id + '"]')); }
+
+  // a. Ô bắt buộc: thêm dấu * đỏ sau tên ô.
+  function markRequired(root) {
+    root.querySelectorAll('label input[required], label select[required], label textarea[required]').forEach(function (el) {
+      var lb = labelOf(el);
+      if (!lb || lb.classList.contains('check') || lb.querySelector('.req-star')) return;
+      var t = lb.firstChild;
+      while (t && t.nodeType === 3 && !t.textContent.trim()) t = t.nextSibling;
+      if (!t || t.nodeType !== 3 || t.textContent.indexOf('*') >= 0) return;
+      var star = document.createElement('span');
+      star.className = 'req-star'; star.textContent = '*'; star.title = 'Bắt buộc';
+      t.textContent = t.textContent.replace(/\s+$/, '');
+      lb.insertBefore(star, t.nextSibling);
+      lb.insertBefore(document.createTextNode(' '), star.nextSibling);
+    });
+  }
+
+  // b. Báo lỗi ngay dưới ô (thay hộp báo lỗi tiếng Anh của trình duyệt).
+  function showFieldError(el, msg) {
+    var lb = labelOf(el) || el.parentNode;
+    lb.classList.add('has-error');
+    el.setAttribute('aria-invalid', 'true');
+    var box = lb.querySelector('.field-error');
+    if (!box) { box = document.createElement('span'); box.className = 'field-error'; lb.appendChild(box); }
+    box.textContent = msg;
+  }
+  function clearFieldError(el) {
+    var lb = labelOf(el) || el.parentNode;
+    if (!lb || !lb.classList.contains('has-error')) return;
+    lb.classList.remove('has-error');
+    el.removeAttribute('aria-invalid');
+    var box = lb.querySelector('.field-error'); if (box) box.remove();
+  }
+  function messageFor(el) {
+    var v = el.validity;
+    if (v.valueMissing) return el.type === 'file' ? 'Chưa chọn file.' : (el.tagName === 'SELECT' ? 'Chưa chọn mục này.' : 'Chưa điền ô này.');
+    if (v.typeMismatch && el.type === 'email') return 'Email chưa đúng dạng, ví dụ ten@congty.vn.';
+    if (v.typeMismatch && el.type === 'url') return 'Địa chỉ web phải bắt đầu bằng https://';
+    if (v.rangeUnderflow) return 'Nhỏ nhất là ' + el.min + '.';
+    if (v.rangeOverflow) return 'Lớn nhất là ' + el.max + '.';
+    if (v.tooShort) return 'Cần ít nhất ' + el.minLength + ' ký tự.';
+    if (v.tooLong) return 'Tối đa ' + el.maxLength + ' ký tự.';
+    if (v.badInput || v.stepMismatch) return 'Giá trị chưa đúng.';
+    if (v.patternMismatch) return el.title || 'Chưa đúng dạng.';
+    return el.validationMessage;
+  }
+  var firstInvalid = null;
+  document.addEventListener('invalid', function (e) {
+    var el = e.target;
+    e.preventDefault();
+    showFieldError(el, messageFor(el));
+    if (!firstInvalid) {
+      firstInvalid = el;
+      setTimeout(function () {
+        if (firstInvalid) { firstInvalid.scrollIntoView({ block: 'center', behavior: 'smooth' }); firstInvalid.focus({ preventScroll: true }); }
+        firstInvalid = null;
+      }, 0);
+    }
+  }, true);
+  document.addEventListener('input', function (e) { if (e.target.matches && e.target.matches(FIELDS)) clearFieldError(e.target); });
+  document.addEventListener('change', function (e) { if (e.target.matches && e.target.matches(FIELDS)) clearFieldError(e.target); });
+
+  // c. Lỗi app trả về (sau khi bấm Lưu) có ghi ô nào sai thì báo luôn tại ô đó.
+  function pinServerError() {
+    document.querySelectorAll('p.error[data-field]').forEach(function (p) {
+      var name = p.getAttribute('data-field'); if (!name) return;
+      var form = p.nextElementSibling && p.nextElementSibling.tagName === 'FORM' ? p.nextElementSibling : document;
+      var el = form.querySelector('[name="' + name + '"]:not([type=hidden])');
+      if (!el) return;
+      showFieldError(el, p.textContent.trim());
+      p.classList.add('error-pinned');
+      el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true });
+    });
+  }
+
+  // d. Ô tiền: tự thêm dấu chấm nghìn (1.500.000). App đọc được cả số có dấu chấm.
+  function fmtMoney(v) { var d = String(v).replace(/[^\d]/g, ''); return d ? d.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.') : ''; }
+  function moneyFields(root) {
+    root.querySelectorAll('input[data-money]').forEach(function (el) {
+      if (el.readOnly) return;
+      el.value = fmtMoney(el.value);
+      el.addEventListener('input', function () {
+        var pos = el.value.length - el.selectionStart;
+        el.value = fmtMoney(el.value);
+        var p = Math.max(0, el.value.length - pos); el.setSelectionRange(p, p);
+      });
+    });
+  }
+
+  // e. Ô tải file: kéo thả vào được, hiện tên file và ảnh xem trước.
+  function fmtSize(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+  function dropFiles(root) {
+    root.querySelectorAll('input[type=file]').forEach(function (el) {
+      if (el.dataset.plain !== undefined || el.closest('.pk-drop, .file-pick, .drop, [data-plain]') || el.hidden || el.style.display === 'none') return;
+      var zone = document.createElement('div');
+      zone.className = 'drop' + (el.classList.contains('file-inline') ? ' inline' : '');
+      var img = /image/.test(el.accept || '') || !el.accept;
+      zone.innerHTML = '<div class="drop-text"><b>Bấm để chọn file</b> hoặc kéo thả vào đây' +
+        (el.accept ? '<small>' + el.accept.replace(/image\//g, '').replace(/,/g, ', ').toUpperCase() + '</small>' : '') + '</div><div class="drop-files"></div>';
+      el.parentNode.insertBefore(zone, el);
+      zone.insertBefore(el, zone.firstChild);
+      var list = zone.querySelector('.drop-files');
+      function show() {
+        list.innerHTML = '';
+        zone.classList.toggle('has-file', el.files.length > 0);
+        Array.prototype.slice.call(el.files, 0, 12).forEach(function (f) {
+          var row = document.createElement('div'); row.className = 'drop-file';
+          if (img && /^image\//.test(f.type)) { var im = document.createElement('img'); im.alt = ''; im.src = URL.createObjectURL(f); row.appendChild(im); }
+          var t = document.createElement('span'); t.textContent = f.name + ' · ' + fmtSize(f.size); row.appendChild(t);
+          list.appendChild(row);
+        });
+        if (el.files.length > 12) { var more = document.createElement('div'); more.className = 'muted'; more.textContent = '… và ' + (el.files.length - 12) + ' file nữa'; list.appendChild(more); }
+      }
+      el.addEventListener('change', show);
+      ['dragenter', 'dragover'].forEach(function (n) { zone.addEventListener(n, function (e) { e.preventDefault(); zone.classList.add('over'); }); });
+      ['dragleave', 'drop'].forEach(function (n) { zone.addEventListener(n, function () { zone.classList.remove('over'); }); });
+      zone.addEventListener('drop', function (e) {
+        e.preventDefault();
+        if (!e.dataTransfer || !e.dataTransfer.files.length) return;
+        try { el.files = e.dataTransfer.files; } catch (err) { return; }
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    });
+  }
+
+  // f. Ô mật khẩu: nút Hiện/Ẩn.
+  function passwordToggles(root) {
+    root.querySelectorAll('input[type=password]').forEach(function (el) {
+      if (el.parentNode.classList.contains('pw-wrap')) return;
+      var w = document.createElement('span'); w.className = 'pw-wrap';
+      el.parentNode.insertBefore(w, el); w.appendChild(el);
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'pw-eye'; b.textContent = 'Hiện';
+      b.setAttribute('aria-label', 'Hiện mật khẩu');
+      b.addEventListener('click', function () { var on = el.type === 'password'; el.type = on ? 'text' : 'password'; b.textContent = on ? 'Ẩn' : 'Hiện'; });
+      w.appendChild(b);
+    });
+  }
+
+  // g. Đếm ký tự cho ô có giới hạn độ dài.
+  function counters(root) {
+    root.querySelectorAll('input[maxlength], textarea[maxlength]').forEach(function (el) {
+      var max = +el.getAttribute('maxlength');
+      if (max < 100 || el.dataset.noCount !== undefined || el.closest('table, .filters')) return;
+      var lb = labelOf(el); if (!lb || lb.querySelector('.count')) return;
+      var c = document.createElement('span'); c.className = 'count';
+      function upd() { c.textContent = el.value.length + '/' + max; c.classList.toggle('near', el.value.length > max * .9); }
+      el.addEventListener('input', upd); upd(); lb.appendChild(c);
+    });
+  }
+
+  // h. Form dài: nút Lưu luôn nằm ở cuối màn hình; rời trang khi chưa lưu thì hỏi lại.
+  function realFields(f) {
+    return Array.prototype.filter.call(f.querySelectorAll(FIELDS), function (el) { return el.type !== 'checkbox' && el.type !== 'radio' && el.type !== 'file' && !el.readOnly; });
+  }
+  var dirty = new Set();
+  function guardForms(root) {
+    root.querySelectorAll('form[method=post], form[method=POST]').forEach(function (f) {
+      if (f.dataset.noGuard !== undefined || f.closest('dialog')) return;
+      var n = realFields(f).length;
+      if (n >= 8) {
+        f.classList.add('form-long');
+        var acts = f.querySelectorAll(':scope > .actions');
+        if (acts.length) acts[acts.length - 1].classList.add('save-sticky');
+      }
+      if (n < 3) return;
+      f.addEventListener('input', function () { dirty.add(f); });
+      f.addEventListener('change', function () { dirty.add(f); });
+    });
+  }
+  window.addEventListener('beforeunload', function (e) {
+    if (!dirty.size) return;
+    e.preventDefault(); e.returnValue = '';
+  });
+
+  // i. Bấm gửi rồi thì khóa nút một lúc, tránh bấm hai lần thành lưu trùng.
+  document.addEventListener('submit', function (e) {
+    var f = e.target;
+    dirty.delete(f);
+    if (e.defaultPrevented || f.target === '_blank') return;
+    var b = e.submitter;
+    if (!b || b.tagName !== 'BUTTON' || b.classList.contains('link')) return;
+    setTimeout(function () {
+      if (e.defaultPrevented) return;
+      b.disabled = true; b.classList.add('is-busy');
+      setTimeout(function () { b.disabled = false; b.classList.remove('is-busy'); }, 8000);
+    }, 0);
+  });
+  window.addEventListener('pageshow', function (e) {
+    if (e.persisted) document.querySelectorAll('button.is-busy').forEach(function (b) { b.disabled = false; b.classList.remove('is-busy'); });
+  });
+
+  // k. Ô màu (mỗi dòng một mã #RRGGBB): hiện ô màu xem trước và nút chọn màu.
+  function colorLists(root) {
+    root.querySelectorAll('textarea[data-colors]').forEach(function (ta) {
+      var bar = document.createElement('div'); bar.className = 'color-bar';
+      ta.parentNode.insertBefore(bar, ta.nextSibling);
+      function codes() { return ta.value.split(/\n/).map(function (s) { return s.trim(); }).filter(Boolean); }
+      function draw() {
+        bar.innerHTML = '';
+        codes().forEach(function (c, i) {
+          var ok = /^#[0-9a-f]{6}$/i.test(c);
+          var chip = document.createElement('label'); chip.className = 'color-chip' + (ok ? '' : ' bad');
+          chip.title = ok ? 'Bấm để đổi màu' : 'Mã chưa đúng dạng #RRGGBB';
+          chip.innerHTML = '<span class="sw" style="background:' + (ok ? c : 'transparent') + '"></span><span>' + (i === 0 ? 'Màu chính' : i === 1 ? 'Màu nhấn' : 'Màu ' + (i + 1)) + '<br><code></code></span>';
+          chip.querySelector('code').textContent = c;
+          if (ok) {
+            var pick = document.createElement('input'); pick.type = 'color'; pick.value = c.toLowerCase();
+            pick.addEventListener('input', function () { var a = codes(); a[i] = pick.value.toUpperCase(); ta.value = a.join('\n'); ta.dispatchEvent(new Event('input', { bubbles: true })); draw(); });
+            chip.appendChild(pick);
+          }
+          bar.appendChild(chip);
+        });
+        var add = document.createElement('label'); add.className = 'color-chip add'; add.innerHTML = '<span class="sw">＋</span><span>Thêm màu</span>';
+        var np = document.createElement('input'); np.type = 'color'; np.value = '#e31b23';
+        np.addEventListener('change', function () { var a = codes(); a.push(np.value.toUpperCase()); ta.value = a.join('\n'); ta.dispatchEvent(new Event('input', { bubbles: true })); draw(); });
+        add.appendChild(np); bar.appendChild(add);
+      }
+      ta.addEventListener('change', draw); ta.addEventListener('blur', draw);
+      draw();
+    });
+  }
+
+  function enhance(root) {
+    markRequired(root); moneyFields(root); dropFiles(root); passwordToggles(root); counters(root); guardForms(root); colorLists(root);
+  }
+  document.addEventListener('DOMContentLoaded', function () { enhance(document); pinServerError(); });
+  window.giaoDien.enhance = enhance;
 })();

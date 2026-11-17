@@ -276,7 +276,7 @@ async def connection_save(request: Request, client_id: int, user: User = Depends
         if e.status != 400:
             raise
         return render(request, "connection.jinja", user, http_status=400, client=client,
-                      conn=session.get(WebConnection, client.id), error=e.message, form=form)
+                      conn=session.get(WebConnection, client.id), error=e.message, error_field=e.field, form=form)
     return _back(f"/khach-hang/{client_id}/ket-noi?ok=Đã lưu và đăng nhập web được với tài khoản {name}.")
 
 

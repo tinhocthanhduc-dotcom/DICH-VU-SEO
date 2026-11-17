@@ -16,13 +16,13 @@ def create_user(session: Session, actor: User | None, username: str, full_name: 
         raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ mới tạo được tài khoản.", status=403)
     username = username.strip().lower()
     if not re.fullmatch(r"[a-z0-9._-]{3,50}", username):
-        raise BusinessError("BAD_USERNAME", "Tên đăng nhập 3–50 ký tự, chỉ gồm chữ không dấu, số, dấu chấm, gạch.")
+        raise BusinessError("BAD_USERNAME", "Tên đăng nhập 3–50 ký tự, chỉ gồm chữ không dấu, số, dấu chấm, gạch.", field="username")
     if role not in ROLES:
         raise BusinessError("BAD_ROLE", "Vai trò không hợp lệ.")
     if not full_name.strip():
-        raise BusinessError("NAME_REQUIRED", "Cần nhập họ tên.")
+        raise BusinessError("NAME_REQUIRED", "Cần nhập họ tên.", field="full_name")
     if session.scalar(select(User).where(User.username == username)):
-        raise BusinessError("DUPLICATE_USERNAME", "Tên đăng nhập đã có người dùng.")
+        raise BusinessError("DUPLICATE_USERNAME", "Tên đăng nhập đã có người dùng.", field="username")
     user = User(username=username, full_name=full_name.strip(), password_hash=hash_password(password), role=role)
     session.add(user)
     session.flush()

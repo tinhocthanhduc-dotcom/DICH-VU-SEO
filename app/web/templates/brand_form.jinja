@@ -4,23 +4,43 @@
 <p class="crumb"><a href="/khach-hang">Khách hàng</a> › <a href="/khach-hang/{{ client.id }}">{{ client.code }}</a> › Hồ sơ thương hiệu</p>
 <h1>Hồ sơ thương hiệu: {{ client.name }}</h1>
 <p class="muted">Mọi công cụ viết bài, làm ảnh, làm video sẽ đọc hồ sơ này. Viết ngắn, rõ, đúng như khách muốn.</p>
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if error %}<p class="error" data-field="{{ error_field or '' }}">{{ error }}</p>{% endif %}
 <form method="post" class="card grid">
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  <label class="wide">Giới thiệu ngắn về doanh nghiệp <textarea name="description" rows="3">{{ form.description or '' }}</textarea></label>
-  <label class="wide">Dịch vụ, sản phẩm chính (mỗi dòng một mục) <textarea name="services" rows="4">{{ form.services or '' }}</textarea></label>
-  <label>Khu vực phục vụ (mỗi dòng một quận/huyện) <textarea name="areas" rows="4">{{ form.areas or '' }}</textarea></label>
-  <label>Khách hàng của họ là ai <textarea name="customers" rows="4">{{ form.customers or '' }}</textarea></label>
-  <label class="wide">Giọng văn, cách xưng hô <textarea name="voice" rows="2" placeholder="Ví dụ: thân thiện, xưng Thành Đức, gọi khách là anh/chị">{{ form.voice or '' }}</textarea></label>
-  <label class="wide">Điểm mạnh nên nhắc <textarea name="selling_points" rows="3">{{ form.selling_points or '' }}</textarea></label>
-  <label class="wide">Tuyệt đối không viết <textarea name="forbidden" rows="3" placeholder="Ví dụ: không nêu giá, không cam kết thời gian cụ thể, không nhắc tên đối thủ">{{ form.forbidden or '' }}</textarea></label>
-  <label>Màu thương hiệu (mỗi dòng một mã #RRGGBB) <textarea name="colors" rows="3">{{ form.colors or '' }}</textarea></label>
-  <div>
-    <label>Font chữ <input name="font" value="{{ form.font or '' }}" placeholder="Ví dụ: Be Vietnam Pro"></label>
-    <label>Đường dẫn logo <input name="logo_url" value="{{ form.logo_url or '' }}" placeholder="https://..."></label>
-  </div>
-  <label>Tên in to cạnh logo (ảnh thông số) <input name="short_name" maxlength="60" value="{{ form.short_name or '' }}" placeholder="Ví dụ: Thành Đức"></label>
-  <label>Khẩu hiệu ngắn dưới tên <input name="tagline" maxlength="80" value="{{ form.tagline or '' }}" placeholder="Ví dụ: Máy tính - Máy in - Mực in"></label>
+
+  <fieldset class="group">
+    <legend>Doanh nghiệp <small>máy viết đọc phần này để hiểu khách bán gì, cho ai</small></legend>
+    <label class="wide">Giới thiệu ngắn về doanh nghiệp <textarea name="description" rows="3" placeholder="2–3 câu: tên, ở đâu, bán gì, làm dịch vụ gì">{{ form.description or '' }}</textarea></label>
+    <label class="wide">Dịch vụ, sản phẩm chính <textarea name="services" rows="5" placeholder="Nạp mực máy in tại nơi&#10;Sửa chữa máy in">{{ form.services or '' }}</textarea>
+      <span class="muted">Mỗi dòng một mục.</span></label>
+    <label>Khu vực phục vụ <textarea name="areas" rows="4" placeholder="Bình Tân&#10;Tân Phú">{{ form.areas or '' }}</textarea>
+      <span class="muted">Mỗi dòng một quận/huyện. Dùng để gợi ý từ khóa theo khu vực.</span></label>
+    <label>Khách hàng của họ là ai <textarea name="customers" rows="4" placeholder="Ví dụ: văn phòng, trường học, hộ gia đình">{{ form.customers or '' }}</textarea></label>
+  </fieldset>
+
+  <fieldset class="group">
+    <legend>Cách viết</legend>
+    <label class="wide">Giọng văn, cách xưng hô <textarea name="voice" rows="2" placeholder="Ví dụ: thân thiện, xưng Thành Đức, gọi khách là anh/chị">{{ form.voice or '' }}</textarea></label>
+    <label class="wide">Điểm mạnh nên nhắc <textarea name="selling_points" rows="4" placeholder="Thợ có mặt trong ngày&#10;Máy in cũ có bảo hành">{{ form.selling_points or '' }}</textarea>
+      <span class="muted">Mỗi dòng một ý.</span></label>
+    <label class="wide">Tuyệt đối không viết <textarea name="forbidden" rows="3" placeholder="Ví dụ: không nêu giá, không cam kết thời gian cụ thể, không nhắc tên đối thủ">{{ form.forbidden or '' }}</textarea>
+      <span class="muted">Mỗi dòng một điều. App kiểm tra bài và chữ trên ảnh theo danh sách này.</span></label>
+  </fieldset>
+
+  <fieldset class="group">
+    <legend>Nhận diện trên ảnh</legend>
+    <label>Màu thương hiệu <textarea name="colors" rows="3" data-colors placeholder="#E31B23&#10;#102A4C">{{ form.colors or '' }}</textarea>
+      <span class="muted">Mỗi dòng một mã dạng #RRGGBB. Dòng 1 là màu chính, dòng 2 là màu nhấn. Bấm ô màu bên dưới để chọn bằng mắt.</span></label>
+    <div>
+      <label>Font chữ <input name="font" value="{{ form.font or '' }}" placeholder="Ví dụ: Be Vietnam Pro"></label>
+      <label>Đường dẫn logo <input name="logo_url" value="{{ form.logo_url or '' }}" placeholder="https://..." inputmode="url">
+        <span class="muted">Không bắt buộc. Logo đóng lên ảnh tải ở mục bên dưới.</span></label>
+    </div>
+    <label>Tên in to cạnh logo <input name="short_name" maxlength="60" value="{{ form.short_name or '' }}" placeholder="Ví dụ: Thành Đức">
+      <span class="muted">Dùng trên ảnh thông số sản phẩm.</span></label>
+    <label>Khẩu hiệu ngắn dưới tên <input name="tagline" maxlength="80" value="{{ form.tagline or '' }}" placeholder="Ví dụ: Máy tính - Máy in - Mực in"></label>
+  </fieldset>
+
   <div class="wide actions"><button>Lưu hồ sơ</button><a href="/khach-hang/{{ client.id }}">Hủy</a></div>
 </form>
 
