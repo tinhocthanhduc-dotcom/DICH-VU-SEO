@@ -156,6 +156,14 @@ class WordPress:
             return self._call("POST", f"wp/v2/posts/{int(post_id)}", json=payload)
         return self._call("POST", "wp/v2/posts", json=payload)
 
+    def page(self, page_id: int) -> dict:
+        """Một Trang WordPress (cả nháp), để biết trạng thái và link thật."""
+        return self._call("GET", f"wp/v2/pages/{int(page_id)}", params={"context": "edit"})
+
+    def save_page(self, page_id: int | None, payload: dict) -> dict:
+        """Tạo hoặc sửa Trang. Nơi gọi tự kiểm trang còn là nháp trước khi sửa."""
+        return self._call("POST", f"wp/v2/pages/{int(page_id)}" if page_id else "wp/v2/pages", json=payload)
+
     def category_by_link(self, url: str) -> dict | None:
         """Danh mục sản phẩm WooCommerce đúng link (vd https://thanhduc.vn/may-in-cu/), không có thì None."""
         from urllib.parse import urlparse

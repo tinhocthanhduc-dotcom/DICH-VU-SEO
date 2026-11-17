@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
+from .. import campaign_landing as landing_svc
 from .. import campaigns as svc
 from .. import clients as client_svc
 from .. import orders as order_svc
@@ -35,7 +36,16 @@ def _detail(request, session, user, campaign_id, **extra):
                   links=svc.links(session, c), full_url=svc.full_url, short_base=f"{base}/r/",
                   site=svc.web_host(session, c.client), report=order_svc.report(session, c),
                   DATA_STATES=order_svc.DATA_STATES,
-                  channel_only=order_svc.channel_only(session, c.client_id, c.start_date, c.end_date), **CTX, **extra)
+                  channel_only=order_svc.channel_only(session, c.client_id, c.start_date, c.end_date),
+                  lp=landing_svc.landing(c), lp_form=landing_svc.form_text(c), lp_problems=landing_svc.problems(session, c),
+                  lp_edit=landing_svc.edit_url(c, _wp_url(session, c.client_id)), LP_STATUSES=landing_svc.STATUSES,
+                  **CTX, **extra)
+
+
+def _wp_url(session, client_id) -> str:
+    from ..models import WebConnection
+    conn = session.get(WebConnection, client_id)
+    return conn.wp_url if conn else ""
 
 
 async def _form(request):
@@ -99,6 +109,21 @@ async def campaign_action(request: Request, campaign_id: int, action: str, user:
             svc.create_link(session, user, campaign_id, form.get("channel", ""), form.get("target_url", ""),
                             form.get("label", ""), form.get("content_code", ""))
             msg = "Đã tạo link. Chép link ngắn để đăng lên kênh đã chọn."
+        elif action == "landing":
+            landing_svc.save(session, user, campaign_id, form)
+            msg = "Đã lưu bản nháp landing. Chủ duyệt rồi đẩy lên web."
+        elif action == "landing-ai":
+            landing_svc.request_ai(session, user, campaign_id, form.get("may", "codex"))
+            msg = "Đã giao máy soạn landing. Máy trên Z2 làm xong sẽ thành bản nháp để Chủ duyệt."
+        elif action == "landing-duyet":
+            landing_svc.approve(session, user, campaign_id)
+            msg = "Đã duyệt landing. Bấm Đẩy lên web để tạo trang nháp trên web."
+        elif action == "landing-day":
+            landing_svc.push(session, user, campaign_id)
+            msg = "Đã đẩy lên web dạng NHÁP. Vào wp-admin xem trước rồi bấm Đăng, sau đó bấm Kiểm tra đã đăng."
+        elif action == "landing-kiem":
+            _, made = landing_svc.check_live(session, user, campaign_id)
+            msg = "Trang đã chạy trên web." + (f" Đã tạo {made} link theo dõi (Facebook, Zalo, Google Maps)." if made else "")
         else:
             raise BusinessError("NOT_FOUND", "Không có thao tác này.", status=404)
     except BusinessError as e:

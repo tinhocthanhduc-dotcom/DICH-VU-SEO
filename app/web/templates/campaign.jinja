@@ -49,6 +49,52 @@
     <ul>{% for p in plans[1:] %}<li>Phiên bản {{ p.version }} · {{ PLAN_STATUSES[p.status] }} · {{ p.made_by }} · {{ p.created_at | vn_time }}</li>{% endfor %}</ul></details>{% endif %}
 </div>
 
+<div class="card" id="landing">
+  <h2>Landing page {% if lp.status %}<span class="tag {{ 'tag-active' if lp.status in ('DA_DUYET', 'DA_DAY', 'DA_DANG') else 'tag-paused' }}">{{ LP_STATUSES[lp.status] }}</span>{% endif %}</h2>
+  <p class="muted">Trang riêng trên web cho chiến dịch: gắn mã {{ c.code }}, tự hiện sản phẩm (không giá), "Thợ có mặt trong ngày",
+    nút Gọi / Zalo / Yêu cầu báo giá / Đặt hàng. Không ghi giá, không hứa số phút/giờ, không "rẻ nhất".
+    App chỉ đẩy lên web dạng <b>nháp</b>; người xem trước rồi bấm Đăng trên web.</p>
+  {% if lp.made_by %}<p class="muted">Bản này do {{ lp.made_by }} soạn.</p>{% endif %}
+  {% set lai = lp.ai or {} %}
+  {% if lai.status in ('CHO', 'DANG') %}<p class="ok">Máy ({{ lai.by }}) {{ 'đang soạn' if lai.status == 'DANG' else 'sẽ soạn' }} landing. Xong sẽ thành bản nháp để Chủ duyệt.</p>
+  {% elif lai.status == 'LOI' %}<p class="error">Máy soạn landing lỗi: {{ lai.error }}</p>{% endif %}
+  {% for w in lp.warn or [] %}<p class="error">! {{ w }}</p>{% endfor %}
+  {% if lp.status == 'DA_DANG' %}
+    <p class="ok">Trang đang chạy: <a href="{{ lp.link }}" target="_blank" rel="noopener">{{ lp.link }}</a>. Muốn sửa thì sửa trong wp-admin.</p>
+  {% else %}
+  {% if c.status in ('NHAP', 'DANG_CHAY') and lai.status not in ('CHO', 'DANG') %}
+  <form method="post" action="/chien-dich/{{ c.id }}/landing-ai" class="actions">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <select name="may"><option value="codex">Codex</option><option value="claude">Claude</option></select>
+    <button class="secondary">Nhờ máy soạn landing</button>
+  </form>{% endif %}
+  <form method="post" action="/chien-dich/{{ c.id }}/landing">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Tiêu đề lớn <input name="tieu_de" maxlength="120" value="{{ lp_form.tieu_de }}" placeholder="Hộp mực HP 136X giao tận nơi trong ngày"></label>
+    <label>Câu giới thiệu <textarea name="mo_ta" rows="2">{{ lp_form.mo_ta }}</textarea></label>
+    <label>Lợi ích (mỗi dòng một ý, 2–6 ý) <textarea name="loi_ich" rows="4">{{ lp_form.loi_ich }}</textarea></label>
+    <label>Nội dung giữa trang (mỗi dòng một đoạn; dòng bắt đầu <code>## </code> là tiêu đề nhỏ) <textarea name="noi_dung" rows="6">{{ lp_form.noi_dung }}</textarea></label>
+    <label>Hỏi đáp (mỗi dòng: <code>Câu hỏi | Trả lời</code>) <textarea name="hoi_dap" rows="4">{{ lp_form.hoi_dap }}</textarea></label>
+    <div class="grid">
+      <label>Đường dẫn trang <input name="slug" value="{{ lp_form.slug }}" placeholder="hop-muc-136x"></label>
+      <label><input type="checkbox" name="index" value="1" {{ 'checked' if lp_form.index }}> Cho Google lập chỉ mục (mặc định tắt)</label>
+    </div>
+    <div class="actions"><button>Lưu bản nháp landing</button></div>
+  </form>
+  {% if lp.status == 'NHAP' and lp_problems %}<div class="blockers"><b>Vì sao chưa duyệt được</b><ul class="plain">{% for b in lp_problems %}<li>! {{ b }}</li>{% endfor %}</ul></div>{% endif %}
+  {% if user.is_owner %}<div class="actions wrap">
+    {% if lp.status == 'NHAP' and not lp_problems %}<form method="post" action="/chien-dich/{{ c.id }}/landing-duyet"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Duyệt landing</button></form>{% endif %}
+    {% if lp.status in ('DA_DUYET', 'DA_DAY') %}<form method="post" action="/chien-dich/{{ c.id }}/landing-day"><input type="hidden" name="csrf" value="{{ csrf }}"><button>{{ 'Đẩy lại lên web (nháp)' if lp.status == 'DA_DAY' else 'Đẩy lên web (nháp)' }}</button></form>{% endif %}
+  </div>{% endif %}
+  {% if lp.status == 'DA_DUYET' %}<p class="ok">Duyệt bởi {{ lp.approved_by }}. Sửa nội dung thì phải duyệt lại.</p>{% endif %}
+  {% if lp.status == 'DA_DAY' %}
+    <p class="ok">Đã đẩy lên web dạng nháp.{% if lp_edit %} <a href="{{ lp_edit }}" target="_blank" rel="noopener">Mở trong wp-admin để xem trước và bấm Đăng</a>.{% endif %}</p>
+    <form method="post" action="/chien-dich/{{ c.id }}/landing-kiem" class="actions"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">Kiểm tra đã đăng</button></form>
+    <p class="muted">Đăng xong bấm Kiểm tra: app lấy link thật và tạo sẵn link theo dõi Facebook, Zalo, Google Maps.</p>
+  {% endif %}
+  {% endif %}
+</div>
+
 <div class="card">
   <h2>Kết quả theo cửa sổ</h2>
   <div class="table-wrap"><table>

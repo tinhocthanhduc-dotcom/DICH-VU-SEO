@@ -110,3 +110,28 @@ def fail_plan(campaign_id: int, body: Failure, session: Session = Depends(get_se
     ai_runs.failed(session, "KE_HOACH_CD", campaign_id, lambda: campaign_ai.fail(session, campaign_id, body.ly_do),
                    body.ly_do, claim=claim)
     return {"ok": True}
+
+
+# ---------- Soạn landing page chiến dịch ----------
+
+@router.get("/landing/viec", dependencies=[Depends(worker_key)])
+def take_landings(may: str = "codex", session: Session = Depends(get_session)):
+    from . import campaign_landing
+    return ai_runs.taken(session, "LANDING_CD", campaign_landing.take(session, may), may)
+
+
+@router.post("/landing/viec/{campaign_id}/tra-loi", dependencies=[Depends(worker_key)])
+def submit_landing(campaign_id: int, body: Answer, session: Session = Depends(get_session),
+    claim: str = Depends(claim_of)):
+    from . import campaign_landing
+    return ai_runs.submitted(session, "LANDING_CD", campaign_id,
+                             lambda: campaign_landing.submit(session, campaign_id, body.tra_loi), body.tra_loi, claim=claim)
+
+
+@router.post("/landing/viec/{campaign_id}/loi", dependencies=[Depends(worker_key)])
+def fail_landing(campaign_id: int, body: Failure, session: Session = Depends(get_session),
+    claim: str = Depends(claim_of)):
+    from . import campaign_landing
+    ai_runs.failed(session, "LANDING_CD", campaign_id,
+                   lambda: campaign_landing.fail(session, campaign_id, body.ly_do), body.ly_do, claim=claim)
+    return {"ok": True}

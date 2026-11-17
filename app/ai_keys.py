@@ -24,12 +24,12 @@ from .models import AI_PROVIDERS, AI_TIERS, AiCredential, AiPrice, Client
 
 # Loại việc -> mức model (SAD 6.6). Vẽ ảnh nền chưa có bộ nối API ảnh nên không có ở đây.
 KIND_TIER = {"ALT": "RE", "CHU_ANH": "RE", "VIET_BAI": "VUA", "TRA_LOI_DANH_GIA": "VUA",
-             "SOAT_CHEO": "MANH", "KE_HOACH_CD": "MANH"}
+             "SOAT_CHEO": "MANH", "KE_HOACH_CD": "MANH", "LANDING_CD": "VUA"}
 # Trần token đầu ra mỗi lượt và token vào ước tính, dùng để giữ chỗ ngân sách trước khi gọi.
 MAX_OUT = {"ALT": 2000, "CHU_ANH": 6000, "VIET_BAI": 32000, "TRA_LOI_DANH_GIA": 4000, "SOAT_CHEO": 16000,
-           "KE_HOACH_CD": 32000}
+           "KE_HOACH_CD": 32000, "LANDING_CD": 16000}
 EST_IN = {"ALT": 3000, "CHU_ANH": 6000, "VIET_BAI": 12000, "TRA_LOI_DANH_GIA": 3000, "SOAT_CHEO": 15000,
-          "KE_HOACH_CD": 15000}
+          "KE_HOACH_CD": 15000, "LANDING_CD": 8000}
 _MODEL = re.compile(r"^[a-z0-9][a-z0-9._:-]{1,79}$")
 
 
