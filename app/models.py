@@ -1226,6 +1226,48 @@ class SalesOpportunity(Base):
         foreign_keys="[SalesOpportunity.campaign_id]", viewonly=True)
 
 
+class CampaignCost(Base):
+    """Một khoản chi marketing của chiến dịch do Chủ nhập (quảng cáo, in ấn, quà tặng...). Chi phí AI tự cộng riêng."""
+    __tablename__ = "campaign_costs"
+    __table_args__ = (ForeignKeyConstraint(["client_id", "campaign_id"], ["campaigns.client_id", "campaigns.id"],
+                                           name="campaign_costs_campaign", ondelete="CASCADE"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(Integer)
+    campaign_id: Mapped[int] = mapped_column(Integer)
+    label: Mapped[str] = mapped_column(String(200))
+    amount: Mapped[int] = mapped_column(BigInteger)
+    spent_on: Mapped[date] = mapped_column(Date)
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ProfitSnapshot(Base):
+    """Lãi đóng góp của một chiến dịch trong một cửa sổ (7/30 ngày), do app quản lý tính (POST /marketing/v1/contribution).
+
+    Chỉ giữ TỔNG theo chiến dịch: không giá vốn từng đơn, từng mã. Chỉ tài khoản Chủ xem. Mỗi (chiến dịch, cửa sổ) một dòng,
+    tính lại thì ghi đè."""
+    __tablename__ = "profit_snapshots"
+    __table_args__ = (ForeignKeyConstraint(["client_id", "campaign_id"], ["campaigns.client_id", "campaigns.id"],
+                                           name="profit_snapshots_campaign", ondelete="CASCADE"),
+                      UniqueConstraint("campaign_id", "window_days", name="profit_snapshots_window"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(Integer)
+    campaign_id: Mapped[int] = mapped_column(Integer)
+    window_days: Mapped[int] = mapped_column(Integer)
+    window_start: Mapped[date] = mapped_column(Date)
+    window_end: Mapped[date] = mapped_column(Date)
+    orders: Mapped[int] = mapped_column(Integer, default=0)
+    net_revenue: Mapped[int] = mapped_column(BigInteger, default=0)
+    contribution_before_marketing: Mapped[int] = mapped_column(BigInteger, default=0)
+    marketing_cost: Mapped[int] = mapped_column(BigInteger, default=0)
+    ai_cost: Mapped[int] = mapped_column(BigInteger, default=0)
+    contribution: Mapped[int] = mapped_column(BigInteger, default=0)
+    missing: Mapped[list[str]] = mapped_column(ARRAY(String(20)), default=list)
+    is_estimate: Mapped[bool] = mapped_column(Boolean, default=True)
+    calc_version: Mapped[str] = mapped_column(String(40), default="")
+    read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class SyncState(Base):
     """Mốc đồng bộ với hệ khác (vd. "erp:orders" → {"since": iso}). Không chứa khóa hay mật khẩu."""
     __tablename__ = "sync_state"
