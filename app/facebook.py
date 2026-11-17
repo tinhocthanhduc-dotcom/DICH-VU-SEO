@@ -28,7 +28,12 @@ from .config import get_settings
 from .errors import BusinessError
 from .models import ContentEvent, ContentItem, FacebookConnection, Publication, User
 
-SCOPES = ("pages_show_list", "pages_read_engagement", "pages_manage_posts", "read_insights")
+SCOPES = ("pages_show_list", "pages_read_engagement", "pages_manage_posts", "read_insights", "business_management")
+NO_PAGES = ("Facebook không cho app thấy Page nào. Thường do một trong ba lý do: (1) nick vừa đăng nhập không phải quản trị "
+            "Page Thành Đức: đăng nhập lại bằng nick quản trị, hoặc vào Page → Cài đặt → Quyền truy cập Trang thêm nick này "
+            "với toàn quyền; (2) lúc Facebook hỏi \"Chọn Trang\" anh chưa tick Page: bấm Kết nối lại, chọn \"Chỉnh sửa quyền "
+            "truy cập\" và tick Page; (3) Page nằm trong Meta Business Suite: bấm Kết nối lại và tick cả doanh nghiệp "
+            "(business_management) khi Facebook hỏi.")
 MAX_PHOTOS = 10
 METRICS_EVERY = timedelta(hours=20)   # mỗi bài đọc số tối đa ~1 lần/ngày
 METRICS_DAYS = 30                     # chỉ đọc số các bài đăng trong 30 ngày gần nhất
@@ -175,8 +180,26 @@ def login_url(session: Session, user: User, client_id: int) -> str:
 
 
 def _pages(g: Graph, user_token: str) -> list[dict]:
-    data = g.get("me/accounts", {"fields": "id,name,access_token,tasks", "limit": 100, "access_token": user_token})
-    return [p for p in data.get("data", []) if p.get("id") and p.get("access_token")]
+    """Page người đăng nhập quản lý. Page thuộc doanh nghiệp (Meta Business Suite) có khi không hiện ở me/accounts:
+    đọc thêm qua danh sách doanh nghiệp (cần quyền business_management; không có thì bỏ qua)."""
+    fields = "id,name,access_token,tasks"
+    data = g.get("me/accounts", {"fields": fields, "limit": 100, "access_token": user_token})
+    out = [p for p in data.get("data", []) if p.get("id") and p.get("access_token")]
+    seen = {p["id"] for p in out}
+    try:
+        biz = g.get("me/businesses", {"fields": "id,name", "limit": 50, "access_token": user_token}).get("data", [])
+        for b in biz:
+            for edge in ("owned_pages", "client_pages"):
+                rows = g.get(f"{b['id']}/{edge}", {"fields": fields, "limit": 100,
+                                                   "access_token": user_token}).get("data", [])
+                for p in rows:
+                    if p.get("id") and p.get("access_token") and p["id"] not in seen:
+                        out.append(p)
+                        seen.add(p["id"])
+    except BusinessError as e:
+        if is_token_error(e):
+            raise
+    return out
 
 
 def finish_login(session: Session, user: User, state: str, code: str, error: str = "",

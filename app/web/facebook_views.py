@@ -20,6 +20,8 @@ def _page(request, session, user, client_id, http_status=200, **extra):
     if user.is_owner and conn is not None and conn.user_token_enc and not conn.page_id:
         try:
             pages = facebook.list_pages(session, user, client.id)
+            if not pages:
+                extra["error"] = facebook.NO_PAGES
         except BusinessError as e:
             extra.setdefault("error", e.message)
     return render(request, "facebook.jinja", user, http_status=http_status, client=client, conn=conn,
@@ -71,5 +73,5 @@ def facebook_callback(request: Request, state: str = "", code: str = "", error: 
             raise
         session.rollback()
         return RedirectResponse(f"{back}?loi={e.message}", status_code=303)
-    msg = f"Đã nối Page {conn.page_name}." if conn.page_id else "Đã đăng nhập Facebook. Chọn Page bên dưới."
+    msg = f"Đã nối Page {conn.page_name}." if conn.page_id else "Đã đăng nhập Facebook."
     return RedirectResponse(f"{back}?ok={msg}", status_code=303)
