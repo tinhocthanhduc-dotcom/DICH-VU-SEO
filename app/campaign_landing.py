@@ -216,8 +216,9 @@ def approve(session: Session, user: User, campaign_id: int) -> Campaign:
     return c
 
 
-def push(session: Session, user: User, campaign_id: int, http=None) -> Campaign:
-    """Đẩy bản đã duyệt lên web thành Trang NHÁP (status=draft). Người xem trước rồi tự bấm Đăng trong wp-admin."""
+def push(session: Session, user: User, campaign_id: int, http=None, publish: bool = False) -> Campaign:
+    """Đẩy bản đã duyệt lên web. Mặc định là Trang NHÁP (người xem trước rồi bấm Đăng trong wp-admin);
+    publish=True thì đăng công khai luôn và tự tạo link theo dõi (anh chốt 17/11/2026: không cần qua nháp)."""
     from .content import wordpress_for
     campaigns._owner(user)
     c = campaigns.get_campaign(session, user, campaign_id)
@@ -230,7 +231,7 @@ def push(session: Session, user: User, campaign_id: int, http=None) -> Campaign:
         raise _bad("Nội dung hoặc sản phẩm chiến dịch đã đổi sau khi duyệt. Duyệt lại rồi đẩy.")
     wp = wordpress_for(session, c.client_id, http=http)
     meta = page_meta(session, c, d)
-    payload = {"title": d["tieu_de"], "slug": d["slug"], "content": page_html(d), "status": "draft",
+    payload = {"title": d["tieu_de"], "slug": d["slug"], "content": page_html(d), "status": "publish" if publish else "draft",
                "meta": {"_tdt_lp": json.dumps(meta, ensure_ascii=False)}}
     page_id = lp.get("wp_id")
     if page_id:
@@ -247,7 +248,12 @@ def push(session: Session, user: User, campaign_id: int, http=None) -> Campaign:
     warn = [] if got else ["Web chưa nhận dữ liệu trang chiến dịch: kiểm tra plugin thanhduc-tools đã lên bản 1.8.6.0."]
     _write(c, status="DA_DAY", wp_id=int(saved["id"]), link=str(saved.get("link") or ""), pushed_at=_now().isoformat(),
            pushed_by=user.full_name[:120], warn=warn)
-    audit.log(session, user.id, "campaign.landing_push", c.client_id, campaign_id=c.id, wp_id=int(saved["id"]))
+    audit.log(session, user.id, "campaign.landing_push", c.client_id, campaign_id=c.id, wp_id=int(saved["id"]),
+              publish=publish)
+    if publish and saved.get("status") == "publish":
+        _write(c, status="DA_DANG", live_at=landing(c).get("live_at") or _now().isoformat())
+        session.commit()
+        _auto_links(session, user, c, str(saved.get("link") or ""))
     session.commit()
     return c
 
@@ -270,15 +276,20 @@ def check_live(session: Session, user: User, campaign_id: int, http=None) -> tup
     link = str(page.get("link") or "")
     _write(c, status="DA_DANG", link=link, live_at=lp.get("live_at") or _now().isoformat())
     session.commit()
+    return c, _auto_links(session, user, c, link)
+
+
+def _auto_links(session: Session, user: User, c: Campaign, link: str) -> int:
+    """Trang đã đăng: tạo link theo dõi Facebook / Zalo / Google Maps (mỗi kênh một lần)."""
     made = 0
-    if c.status in ("NHAP", "DANG_CHAY"):
+    if link and c.status in ("NHAP", "DANG_CHAY"):
         have = set(session.scalars(select(TrackingLink.channel).where(TrackingLink.campaign_id == c.id,
                                                                        TrackingLink.target_url == link[:500])))
         for ch in AUTO_LINKS:
             if ch not in have:
                 campaigns.create_link(session, user, c.id, ch, link, "Landing page", "landing")
                 made += 1
-    return c, made
+    return made
 
 
 # ---------- Máy AI soạn (loại LANDING_CD) ----------

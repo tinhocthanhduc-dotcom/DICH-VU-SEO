@@ -160,3 +160,51 @@ def test_n8n_thu_hai_zalo_bao_nhap(db, owner, td, data, browser, monkeypatch):
     monkeypatch.setattr(get_settings(), "n8n_key", "khoa-n8n")
     out = browser.post("/n8n/lap-lich", headers={"Authorization": "Bearer khoa-n8n"}).json()
     assert "Nháp chiến dịch mới" in out["tin"] and "#nhap-tu-dong" in out["tin"]
+
+
+def test_tu_duyet_bo_anh_va_dua_len_web(db, make_user):
+    from app import product_sets, studio
+    from app.clients import ClientInput as CI
+    from app.clients import create_client as cc
+    from app import content
+    from tests.test_bo_anh import _woo
+    boss = make_user("chu", "owner")
+    c = cc(db, boss, CI(name="Thành Đức", status="ACTIVE", package="NOI_BO"))
+    content.save_connection(db, boss, c.id, "https://thanhduc.vn", "admin", "abcd efgh ijkl")
+    state = {"images": [11], "uploads": []}
+    http = _woo(state)
+    pr = studio.products(db, boss, c.id, "108w", http=http)[0]
+    sheet = product_sets.create_set(db, boss, c.id, pr, http=http)
+    assert auto_campaigns.confirm_web_specs(db, boss, sheet.id) > 0
+    assert product_sets.confirmed(db.get(type(sheet), sheet.id))
+    a = {"sheet_id": sheet.id}
+    note, wait = auto_campaigns._images_part(db, boss, a, http)
+    assert wait and note == ""  # ảnh 04 còn chờ Codex soạn chữ: chưa đưa lên web
+    assert state["uploads"] == []
+    p04 = product_sets.set_projects(db, db.get(type(sheet), sheet.id))["04"]  # Codex trên Z2 soạn chữ xong
+    product_sets.apply_choose(db, p04, {"phu_hop": ["Văn phòng nhỏ"]}, "Codex")
+    db.commit()
+    note, wait = auto_campaigns._images_part(db, boss, a, http)
+    assert not wait and "lên trang sản phẩm" in note, note
+    assert len(state["uploads"]) >= 3 and state["images"][-1] == 11
+    assert all(p.status == "DONE" for p in product_sets.set_projects(db, db.get(type(sheet), sheet.id)).values())
+
+
+def test_bai_cho_may_viet_thi_lam_noi_moi_gio(db, owner, td, data, browser):
+    auto_campaigns.run_client(db, owner, td)
+    may = _auto(db, td)[0]
+    item = db.get(ContentItem, may.auto["content_id"])
+    item.ai_status = "QUEUED"
+    db.commit()
+    notes = auto_campaigns.run(db, owner, may.id)
+    db.refresh(may)
+    assert may.status == "DANG_CHAY" and may.auto["pending"] and any("tự duyệt" in n for n in notes)
+    item = db.get(ContentItem, may.auto["content_id"])
+    item.ai_status, item.status, item.body = None, "DRAFT", "Máy in HP Laser 108w in 20 trang/phút."
+    db.commit()
+    assert auto_campaigns.follow_up(db, owner) == 1
+    db.refresh(may)
+    assert may.auto["pending"] is False and may.auto["post_done"]
+    db.refresh(item)
+    # Bài đã duyệt, hoặc bị chặn chờ duyệt tay (thông số chưa kiểm): không còn chờ máy nữa.
+    assert item.status == "APPROVED" or any("duyệt tay" in n for n in may.auto["notes"])

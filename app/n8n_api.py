@@ -308,6 +308,13 @@ def erp_sync(session: Session = Depends(get_session)):
         facebook.refresh_due(session)
     except Exception:  # noqa: BLE001
         session.rollback()
+    try:  # đi nhờ lượt mỗi giờ: nháp chiến dịch đã bấm Chạy, máy làm xong bài / bộ ảnh thì tự duyệt và đăng nốt
+        from . import auto_campaigns
+        owner = _owner(session)
+        if owner is not None:
+            auto_campaigns.follow_up(session, owner)
+    except Exception:  # noqa: BLE001
+        session.rollback()
     if not get_settings().erp_api_key:
         return {"ok": False, "co_tin": False, "tin": "Chưa nối app quản lý."}
     try:
