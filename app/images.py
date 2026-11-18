@@ -10,6 +10,12 @@ import warnings
 from pathlib import Path
 
 from PIL import Image, ImageOps
+
+try:  # ảnh HEIC của iPhone (Thư viện ảnh chụp thật)
+    from pillow_heif import register_heif_opener
+    register_heif_opener()
+except ImportError:  # pragma: no cover - máy chưa cài pillow-heif thì chỉ nhận JPG/PNG/WebP
+    pass
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -160,7 +166,7 @@ def _open_upload(data: bytes, label: str = "ảnh") -> Image.Image:
     except BusinessError:
         raise
     except Exception:
-        raise BusinessError("NOT_IMAGE", f"File {label} không phải ảnh JPG/PNG/WebP đọc được.")
+        raise BusinessError("NOT_IMAGE", f"File {label} không phải ảnh JPG/PNG/WebP/HEIC đọc được.")
     return img
 
 

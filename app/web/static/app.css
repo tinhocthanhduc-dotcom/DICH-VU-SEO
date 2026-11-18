@@ -793,3 +793,24 @@ details.way[open] > summary { border-bottom: 1px solid var(--line); padding-bott
 .steps li.now a { border-top-color: var(--primary); color: var(--text); font-weight: 600; }
 .steps li.now a::before { background: var(--primary); color: #fff; border-color: transparent; }
 .steps .muted { display: block; font-weight: 400; font-size: .8rem; }
+/* Tải ảnh, video chụp thật (Thư viện) */
+.fu label { display: block; margin: 10px 0; }
+.fu-pick { border: 2px dashed var(--line); border-radius: var(--radius); padding: 22px 16px; text-align: center; cursor: pointer; }
+.fu-pick:hover { border-color: var(--primary); }
+.fu-pick input[type=file] { display: block; margin: 0 auto 10px; max-width: 100%; }
+.fu-tags { border: 0; padding: 0; margin: 12px 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.fu-tags legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
+.fu-list { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 10px; }
+.fu-item { border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+.fu-item.ok { border-color: var(--ok); }
+.fu-item.bad { border-color: var(--primary); }
+.fu-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fu-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fu-icon { font-size: 1.6rem; width: 48px; text-align: center; }
+.fu-prev { width: 48px; height: 48px; object-fit: cover; border-radius: 6px; }
+.fu-desc { width: 100%; margin-top: 8px; }
+.fu-bar { position: sticky; bottom: 0; background: var(--card); padding: 10px 0; margin: 0; }
+.fu-bar button { min-width: 50%; }
+.lib-play { position: absolute; inset: 0; display: grid; place-items: center; font-size: 2.4rem; color: #fff; text-shadow: 0 2px 8px rgba(0,0,0,.6); pointer-events: none; }
+.lib-video-wait { display: grid; place-items: center; aspect-ratio: 4 / 3; background: var(--bg); color: var(--muted); padding: 10px; text-align: center; }
+.page-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
