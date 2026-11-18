@@ -10,7 +10,7 @@
   var go = document.getElementById('up-go'), count = document.getElementById('up-count'), sub = document.getElementById('up-sub');
   var total = form.querySelector('.up-total'), totalBar = total.querySelector('span'), done = document.getElementById('up-done');
   var chips = Array.prototype.slice.call(form.querySelectorAll('.up-chip'));
-  var items = [], busy = false, KEY = 'tai-nhanh-the', history = [];
+  var items = [], busy = false, KEY = 'tai-nhanh-the', batches = [];
 
   function $(el, sel) { return el.querySelector(sel); }
   function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
@@ -142,7 +142,7 @@
     if (!ok.length) return;
     var photos = ok.filter(function (it) { return it.kind !== 'VID'; }).length, videos = ok.length - photos;
     var now = new Date(), hh = ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2);
-    history.unshift({ at: hh, photos: photos, videos: videos, names: ok.map(function (it) { return it.file.name; }) });
+    batches.unshift({ at: hh, photos: photos, videos: videos });
     ok.forEach(function (it) { it.li.remove(); });
     items = items.filter(function (it) { return it.state !== 'done'; });
     if (!items.some(function (it) { return it.state === 'err'; })) {
@@ -156,18 +156,26 @@
     var where = LIB ? ' <a href="' + LIB + '">Xem trong Thư viện</a>' : ' Xem lại trong app ở Thư viện.';
     done.innerHTML = '<div class="up-done-head"><span class="up-done-tick">✓</span><div><b>Đã tải xong ' + parts.join(', ') + '</b>' +
       '<small>' + (videos ? 'Video đang được máy chủ nén, vài phút sau xem được.' : 'Chọn tiếp đợt mới ở trên.') + where + '</small></div></div>' +
-      '<details><summary>Các đợt đã tải lúc này (' + history.length + ')</summary><ul>' + history.map(function (h) {
-        return '<li><b>' + h.at + '</b> · ' + (h.photos ? h.photos + ' ảnh' : '') + (h.photos && h.videos ? ', ' : '') + (h.videos ? h.videos + ' video' : '') +
-          '<br><small>' + h.names.map(esc).join(', ') + '</small></li>';
+      '<details><summary>Các đợt đã tải lúc này (' + batches.length + ')</summary><ul>' + batches.map(function (h) {
+        return '<li><b>' + h.at + '</b> · ' + (h.photos ? h.photos + ' ảnh' : '') + (h.photos && h.videos ? ', ' : '') + (h.videos ? h.videos + ' video' : '') + '</li>';
       }).join('') + '</ul></details>';
     done.hidden = false;
   }
 
+  function oops(e) {
+    busy = false; refresh();
+    sub.textContent = 'Lỗi trang: ' + (e && e.message ? e.message : e) + '. Tải lại trang rồi thử lại.';
+  }
   go.addEventListener('click', function () {
     if (busy) return;
-    busy = true; remember(); done.hidden = true; refresh();
-    waiting().reduce(function (p, it) { return p.then(function () { return upload(it); }); }, Promise.resolve())
-      .then(function () { busy = false; finishBatch(); refresh(); });
+    try {
+      var todo = waiting();
+      if (!todo.length) return;
+      busy = true; remember(); done.hidden = true; refresh();
+      todo.reduce(function (p, it) { return p.then(function () { return upload(it); }); }, Promise.resolve())
+        .then(function () { busy = false; finishBatch(); refresh(); })
+        .catch(oops);
+    } catch (e) { oops(e); }
   });
   window.addEventListener('beforeunload', function (e) { if (busy) { e.preventDefault(); e.returnValue = ''; } });
   refresh();

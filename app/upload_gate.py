@@ -130,6 +130,13 @@ async def leave(request: Request):
     return resp
 
 
+@app.get("/font/{name}.ttf")
+def font(name: str):
+    """Font chữ của giao diện (giống app chính)."""
+    from .web.editor_views import font as app_font
+    return app_font(name)
+
+
 @app.get("/health")
 def health():
     return {"ok": True}
