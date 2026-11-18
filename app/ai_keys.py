@@ -26,14 +26,14 @@ from .models import AI_PROVIDERS, AI_TIERS, AiCredential, AiPrice, Client
 KIND_TIER = {"ALT": "RE", "CHU_ANH": "RE", "VIET_BAI": "VUA", "TRA_LOI_DANH_GIA": "VUA",
              "SOAT_CHEO": "MANH", "KE_HOACH_CD": "MANH", "LANDING_CD": "VUA",
              "NHAN_XET_TUAN": "VUA", "NHAN_XET_CD": "VUA", "TRA_LOI_FB": "RE",
-             "PHAN_LOAI_TRUNG": "VUA"}
+             "PHAN_LOAI_TRUNG": "VUA", "GAN_THE": "RE"}
 # Trần token đầu ra mỗi lượt và token vào ước tính, dùng để giữ chỗ ngân sách trước khi gọi.
 MAX_OUT = {"ALT": 2000, "CHU_ANH": 6000, "VIET_BAI": 32000, "TRA_LOI_DANH_GIA": 4000, "SOAT_CHEO": 16000,
            "KE_HOACH_CD": 32000, "LANDING_CD": 16000, "NHAN_XET_TUAN": 3000, "NHAN_XET_CD": 3000, "TRA_LOI_FB": 2000,
-           "PHAN_LOAI_TRUNG": 2000}
+           "PHAN_LOAI_TRUNG": 2000, "GAN_THE": 2000}
 EST_IN = {"ALT": 3000, "CHU_ANH": 6000, "VIET_BAI": 12000, "TRA_LOI_DANH_GIA": 3000, "SOAT_CHEO": 15000,
           "KE_HOACH_CD": 15000, "LANDING_CD": 8000, "NHAN_XET_TUAN": 4000, "NHAN_XET_CD": 3000,
-          "TRA_LOI_FB": 2000, "PHAN_LOAI_TRUNG": 7000}
+          "TRA_LOI_FB": 2000, "PHAN_LOAI_TRUNG": 7000, "GAN_THE": 3000}
 _MODEL = re.compile(r"^[a-z0-9][a-z0-9._:-]{1,79}$")
 
 

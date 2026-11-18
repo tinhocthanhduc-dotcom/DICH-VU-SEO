@@ -59,6 +59,10 @@
         {% if a.kind == 'VID' and a.nbytes %}<span>{{ (a.nbytes / 1048576) | round(1) }} MB</span>{% endif %}
         {% if retired %}<span class="pill off">{{ ASSET_STATUSES[a.status] }}</span>{% endif %}
         {% if a.parent_id %}<span class="pill" title="{{ a.edit_note }}">Sửa từ #{{ a.parent_id }}</span>{% endif %}
+        {% if a.ai_tag in ('CHO', 'DANG') %}<span class="pill" title="Máy AI trên Z2 sẽ xem ảnh rồi viết mô tả, gắn thẻ">AI chờ gắn thẻ</span>
+        {% elif a.ai_tag == 'XONG' %}<span class="pill ok" title="Máy AI đã viết mô tả, gắn thẻ">AI đã gắn thẻ</span>
+        {% elif a.ai_tag == 'LOI' %}<span class="pill warn" title="{{ a.ai_tag_error }}">AI không gắn được</span>{% endif %}
+        {% for t in a.tags if t.startswith('Không đăng:') %}<span class="pill warn" title="AI thấy ảnh này không nên đăng, app sẽ không tự chèn vào bài">{{ t }}</span>{% endfor %}
         {% if a.expires_on %}<span class="pill warn" title="Hết hạn">HH {{ a.expires_on.strftime('%d/%m/%y') }}</span>{% endif %}
       </div>
       <div class="lib-actions">

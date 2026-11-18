@@ -166,7 +166,7 @@ def _store(session: Session, user: User, client_id: int, kind: str, part: Path, 
         rel = save_photo(client_id, part.read_bytes(), f"ảnh \"{name}\"")
         a = MediaAsset(client_id=client_id, kind="GOC", file=rel, headline=title, description=desc or "Ảnh chụp thật",
                        tags=tag_list, status="READY", created_by=user.full_name,
-                       nbytes=path_of(rel).stat().st_size)
+                       nbytes=path_of(rel).stat().st_size, ai_tag="CHO")
     else:
         if not ffmpeg_ok():
             raise BusinessError("NO_FFMPEG", "Máy chủ chưa cài ffmpeg nên chưa nhận video. Cập nhật Z2 bản mới rồi thử lại.")
@@ -184,6 +184,32 @@ def _store(session: Session, user: User, client_id: int, kind: str, part: Path, 
     if a.kind == "VID":
         kick()
     return a
+
+
+# ---------- Gợi ý nên chụp gì ----------
+
+def shot_list(session: Session, client_id: int, limit: int = 8) -> list[dict]:
+    """Chỗ [ẢNH: ...] trong bài đang soạn mà Thư viện chưa có ảnh khớp: gợi ý lần tới nên chụp gì.
+
+    Mỗi dòng {"about": mô tả chỗ cần ảnh, "item_id", "title"}. Bài mới nhất trước, không lặp mô tả."""
+    from .content import EDITABLE
+    from .inline_images import _slots
+    from .models import ContentItem
+    rows = session.scalars(select(ContentItem).where(ContentItem.client_id == client_id, ContentItem.channel == "WEB",
+                                                     ContentItem.status.in_(sorted(EDITABLE)),
+                                                     ContentItem.body.contains("[ẢNH:"))
+                           .order_by(ContentItem.id.desc()).limit(40)).all()
+    out, seen = [], set()
+    for item in rows:
+        for _, about in _slots((item.body or "").split("\n")):
+            key = " ".join(about.lower().split())
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            out.append({"about": about[:200], "item_id": item.id, "title": item.title})
+            if len(out) >= limit:
+                return out
+    return out
 
 
 # ---------- Nén video trên Z2 ----------
@@ -257,6 +283,7 @@ def process(session: Session, asset_id: int) -> MediaAsset | None:
         a.duration = transcode(src, out, path_of(poster_of(a.file)))
         a.nbytes = out.stat().st_size
         a.status, a.proc, a.proc_note = "READY", "", ""
+        a.ai_tag = "CHO"  # máy AI xem 3 khung hình rồi viết mô tả, gắn thẻ
         src.unlink(missing_ok=True)
     except BusinessError as e:
         a.proc, a.proc_note = "LOI", e.message[:300]

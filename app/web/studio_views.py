@@ -447,7 +447,9 @@ def field_upload_page(request: Request, khach: str = "", user: User = Depends(we
     clients = client_svc.list_clients(session, user)
     client_id = _int(khach) or (clients[0].id if clients else None)
     products = field_media.product_names(session, client_id) if client_id else []
+    shots = field_media.shot_list(session, client_id) if client_id else []
     return render(request, "field_upload.jinja", user, clients=clients, client_id=client_id, products=products,
+                  shots=shots,
                   SCENES=field_media.SCENES, SERVICES=field_media.SERVICES, DISTRICTS=field_media.DISTRICTS,
                   CHUNK=field_media.CHUNK, PHOTO_MAX=MAX_UPLOAD, VIDEO_MAX=field_media.VIDEO_MAX,
                   video_ok=field_media.ffmpeg_ok())

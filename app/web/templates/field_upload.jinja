@@ -2,8 +2,14 @@
 {% block title %}Tải ảnh, video chụp thật{% endblock %}
 {% block content %}
 <h1>Tải ảnh, video chụp thật</h1>
-<p class="muted">Chụp, quay bằng điện thoại rồi tải lên đây làm tư liệu. Ảnh vào <a href="/thu-vien?khach={{ client_id }}&loai=GOC">Tư liệu gốc</a>, video vào <a href="/thu-vien?khach={{ client_id }}&loai=VID">Video chụp thật</a>. AI dựa vào thẻ và mô tả để chọn đúng ảnh khi viết bài, nên chọn thẻ càng đúng càng tốt. Tư liệu chỉ lưu trên máy chủ Z2.</p>
+<p class="muted">Chụp, quay bằng điện thoại rồi tải lên đây làm tư liệu. Ảnh vào <a href="/thu-vien?khach={{ client_id }}&loai=GOC">Tư liệu gốc</a>, video vào <a href="/thu-vien?khach={{ client_id }}&loai=VID">Video chụp thật</a>. Máy AI trên Z2 tự xem từng ảnh, video rồi viết thêm mô tả và thẻ; thẻ anh chọn càng đúng thì AI chọn ảnh vào bài càng chuẩn. Tư liệu chỉ lưu trên máy chủ Z2.</p>
 
+{% if shots %}
+<details class="card fu-shots" open><summary><b>Gợi ý nên chụp</b> ({{ shots | length }} chỗ trong bài đang soạn còn thiếu ảnh thật)</summary>
+  <ul>{% for s in shots %}<li>{{ s.about }} <a class="muted small" href="/bai/{{ s.item_id }}">· {{ s.title }}</a></li>{% endfor %}</ul>
+  <p class="muted small">Chụp xong tải lên đây, ghi mô tả gần giống dòng trên, app tự chèn ảnh vào đúng chỗ.</p>
+</details>
+{% endif %}
 <form id="fu" class="card fu" onsubmit="return false">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   {% if clients | length > 1 %}

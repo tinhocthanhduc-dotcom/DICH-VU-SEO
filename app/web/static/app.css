@@ -814,3 +814,6 @@ details.way[open] > summary { border-bottom: 1px solid var(--line); padding-bott
 .lib-play { position: absolute; inset: 0; display: grid; place-items: center; font-size: 2.4rem; color: #fff; text-shadow: 0 2px 8px rgba(0,0,0,.6); pointer-events: none; }
 .lib-video-wait { display: grid; place-items: center; aspect-ratio: 4 / 3; background: var(--bg); color: var(--muted); padding: 10px; text-align: center; }
 .page-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.fu-shots ul { margin: 8px 0; padding-left: 20px; }
+.fu-shots li { margin: 4px 0; }
+.pill.ok { background: #d1fadf; color: #05603a; }
