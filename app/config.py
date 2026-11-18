@@ -1,6 +1,7 @@
 """Cấu hình đọc từ biến môi trường (deploy/.env trên Z2, không đưa lên GitHub)."""
 from functools import lru_cache
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -10,7 +11,10 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://seo:seo@localhost:5432/seo"
     # Khóa ký phiên đăng nhập. Trên máy chủ thật bắt buộc là chuỗi ngẫu nhiên dài.
     secret_key: str = "change-me"
-    session_hours: int = 12
+    # Phiên đăng nhập tự gia hạn khi còn dùng (TUẤN 18/11/2026, giống app quản lý): bỏ không mở app quá web_idle_days
+    # thì phải đăng nhập lại; dù dùng liên tục cũng phải nhập lại mật khẩu sau web_max_days. Đổi mật khẩu, khóa tài khoản vẫn văng ngay.
+    web_idle_days: int = Field(default=7, ge=1, le=90)
+    web_max_days: int = Field(default=30, ge=1, le=365)
     # Chạy sau HTTPS (Cloudflare) thì bật để cookie chỉ gửi qua https.
     cookie_secure: bool = False
     app_name: str = "Dịch vụ SEO"

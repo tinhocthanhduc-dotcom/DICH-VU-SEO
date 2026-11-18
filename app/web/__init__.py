@@ -20,7 +20,7 @@ from ..db import get_session
 from ..errors import BusinessError
 from ..models import (OPPORTUNITY_KINDS, PUBLICATION_STATUSES, CHANNELS, CLIENT_STATUSES, CONTENT_STATUSES, MEDIA_STATUSES, PACKAGES, ROLES, WRITERS,
                       User)
-from ..security import csrf_ok, csrf_token, issue_token, user_from_token, verify_password
+from ..security import csrf_ok, csrf_token, issue_token, renewed_token, user_from_token, verify_password
 
 HERE = Path(__file__).parent
 COOKIE = "seo_session"
@@ -56,10 +56,19 @@ async def login_required_handler(request: Request, exc: LoginRequired):
 
 def web_user(request: Request, session: Session = Depends(get_session)) -> User:
     request.state.web = True
-    user = user_from_token(request.cookies.get(COOKIE), session)
+    token = request.cookies.get(COOKIE)
+    user = user_from_token(token, session)
     if user is None:
         raise LoginRequired()
+    # Còn dùng app thì phiên tự gia hạn (main.py gắn cookie mới vào trả lời).
+    request.state.renew_session = renewed_token(token)
     return user
+
+
+def set_session_cookie(response, token: str) -> None:
+    s = get_settings()
+    response.set_cookie(COOKIE, token, httponly=True, samesite="lax", secure=s.cookie_secure,
+                        max_age=s.web_idle_days * 86400)
 
 
 async def checked_form(request: Request):
@@ -155,8 +164,7 @@ async def login(request: Request, session: Session = Depends(get_session)):
         return render(request, "login.jinja", http_status=400, next=form.get("next", ""),
                       error="Sai tên đăng nhập hoặc mật khẩu.", username=username)
     resp = RedirectResponse(_safe_next(str(form.get("next", ""))), status_code=303)
-    resp.set_cookie(COOKIE, issue_token(user), httponly=True, samesite="lax", secure=get_settings().cookie_secure,
-                    max_age=get_settings().session_hours * 3600)
+    set_session_cookie(resp, issue_token(user))
     return resp
 
 
@@ -379,6 +387,5 @@ async def account_password(request: Request, user: User = Depends(web_user), ses
                       users=user_svc.all_users(session) if user.is_owner else [], form={}, pw_error=e.message)
     # Đổi mật khẩu làm mọi phiên cũ hết hạn, cấp lại phiên mới cho chính máy này.
     resp = RedirectResponse("/tai-khoan?da_doi=1", status_code=303)
-    resp.set_cookie(COOKIE, issue_token(user), httponly=True, samesite="lax", secure=get_settings().cookie_secure,
-                    max_age=get_settings().session_hours * 3600)
+    set_session_cookie(resp, issue_token(user))
     return resp
