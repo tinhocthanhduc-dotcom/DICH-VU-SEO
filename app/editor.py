@@ -41,6 +41,8 @@ def size_key(w: int, h: int) -> str:
 def context(session: Session, user: User, asset_id: int, project_id: int | None = None) -> dict:
     """Dữ liệu cho trang sửa: ảnh, phiếu đi kèm (nếu sửa từ phiếu), các bản trước/sau để xem lịch sử."""
     a = get_asset(session, user, asset_id)
+    if a.kind == "VID":
+        raise BusinessError("NOT_IMAGE", "Đây là video, trình sửa ảnh chỉ sửa ảnh.")
     p = None
     if project_id:
         p = get_project(session, user, project_id)

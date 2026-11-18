@@ -542,8 +542,10 @@ def list_projects(session: Session, user: User, client_id: int | None = None, st
 def library(session: Session, user: User, client_id: int, kind: str = "ANH", q: str = "",
             show_retired: bool = False) -> list[MediaAsset]:
     client = get_client(session, user, client_id)
-    stmt = select(MediaAsset).where(MediaAsset.client_id == client.id, MediaAsset.kind == kind,
-                                    MediaAsset.status.in_(["READY", "RETIRED"] if show_retired else ["READY"]))
+    statuses = MediaAsset.status.in_(["READY", "RETIRED"] if show_retired else ["READY"])
+    if kind == "VID":  # video đang nén hoặc nén lỗi cũng hiện để biết
+        statuses = statuses | ((MediaAsset.status == "DRAFT") & (MediaAsset.proc != ""))
+    stmt = select(MediaAsset).where(MediaAsset.client_id == client.id, MediaAsset.kind == kind, statuses)
     rows = session.scalars(stmt.order_by(MediaAsset.id.desc()).limit(500)).all()
     if q.strip():
         needle = plain(q.strip())
@@ -659,8 +661,9 @@ def _lib_assets(session: Session, user: User, client_id: int, ids: list[int]) ->
     ids = list(dict.fromkeys(i for i in ids if i))[:LIB_BULK_MAX]
     if not ids:
         raise BusinessError("NO_PICK", "Chưa chọn ảnh nào.")
+    # Video nén lỗi (còn ở bản thử) vẫn chọn được để xóa.
     return session.scalars(select(MediaAsset).where(MediaAsset.client_id == client.id, MediaAsset.id.in_(ids),
-                                                    MediaAsset.status != "DRAFT")
+                                                    (MediaAsset.status != "DRAFT") | (MediaAsset.proc == "LOI"))
                            .order_by(MediaAsset.id.desc())).all()
 
 
@@ -707,6 +710,8 @@ def library_bulk(session: Session, user: User, client_id: int, action: str, ids:
     done = 0
     if action in ("NGUNG", "DUNG_LAI"):
         for a in rows:
+            if a.proc:  # video nén lỗi: chỉ xóa được
+                continue
             a.status = "RETIRED" if action == "NGUNG" else "READY"
             done += 1
     else:
@@ -724,8 +729,12 @@ def library_bulk(session: Session, user: User, client_id: int, action: str, ids:
             session.flush()
             if not file_in_use(session, rel) and not session.scalar(
                     select(func.count()).select_from(ContentImage).where(ContentImage.file == rel)):
-                _remove(rel)
-                _remove(rel.rsplit(".", 1)[0] + "-nho.jpg")
+                if a.kind == "VID":
+                    from .field_media import remove_files
+                    remove_files(rel)
+                else:
+                    _remove(rel)
+                    _remove(rel.rsplit(".", 1)[0] + "-nho.jpg")
             done += 1
     audit.log(session, user.id, "media.library_bulk", client_id, thao_tac=action, ids=picked,
               done=done, notes=notes[:20])
@@ -761,12 +770,16 @@ def upload_raw(session: Session, user: User, client_id: int, files: list[bytes],
 
 
 def can_download(a: MediaAsset) -> bool:
+    if a.kind == "VID":
+        return a.status in ("READY", "RETIRED") and not a.proc
     if a.kind == "GOC" and a.parent_id:  # ảnh đã sửa tay (có thể thêm chữ): phải qua phiếu duyệt mới tải về đăng
         return False
     return a.kind == "GOC" or a.status in ("READY", "RETIRED")
 
 
 def download_name(a: MediaAsset) -> str:
+    if a.kind == "VID":
+        return f"{a.client.code}-video{a.id}.mp4"
     return f"{a.client.code}-thuvien{a.id}" + (f"-{a.size.lower()}" if a.size else "") + ".jpg"
 
 

@@ -1,7 +1,7 @@
 {% extends "base.jinja" %}
 {% block title %}Thư viện{% endblock %}
 {% block content %}
-<h1>Thư viện</h1>
+<div class="page-head"><h1>Thư viện</h1>{% if client_id %}<a class="button" href="/thu-vien/tai-nhanh?khach={{ client_id }}">📷 Tải ảnh, video chụp thật</a>{% endif %}</div>
 <form method="get" class="filters lib-filters">
   <select name="khach" aria-label="Khách">{% for c in clients %}<option value="{{ c.id }}" {% if c.id == client_id %}selected{% endif %}>{{ c.code }} {{ c.name }}</option>{% endfor %}</select>
   <select name="loai" aria-label="Loại ảnh">{% for k, v in ASSET_KINDS.items() %}<option value="{{ k }}" {% if k == loai %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
@@ -9,12 +9,12 @@
   <label class="check"><input type="checkbox" name="cu" value="1" {% if show_retired %}checked{% endif %}> Hiện cả ảnh ngừng dùng</label>
   <button>Lọc</button>
 </form>
-<p class="muted">{% if loai == 'ANH' %}Ảnh thành phẩm đã được khách duyệt: dùng lại ở bài nào cũng được, không phải duyệt riêng ảnh nữa. Ảnh hết hạn (ưu đãi theo mùa) hoặc không muốn dùng nữa thì bấm Ngừng dùng.{% else %}Tư liệu gốc: ảnh chụp thật chưa chỉnh (sản phẩm, thợ làm việc, cửa hàng). Chỉ dùng để làm ảnh trong Xưởng, không đăng thẳng.{% endif %}</p>
+<p class="muted">{% if loai == 'VID' %}Video chụp, quay thật bằng điện thoại. Máy chủ Z2 tự nén về MP4 1080p (xem được trên mọi điện thoại, đăng Facebook, Zalo được), chỉ lưu trên Z2.{% elif loai == 'ANH' %}Ảnh thành phẩm đã được khách duyệt: dùng lại ở bài nào cũng được, không phải duyệt riêng ảnh nữa. Ảnh hết hạn (ưu đãi theo mùa) hoặc không muốn dùng nữa thì bấm Ngừng dùng.{% else %}Tư liệu gốc: ảnh chụp thật chưa chỉnh (sản phẩm, thợ làm việc, cửa hàng). Chỉ dùng để làm ảnh trong Xưởng, không đăng thẳng.{% endif %}</p>
 
 {% if client_id and loai == 'GOC' %}
 <form method="post" action="/thu-vien/tai-len" enctype="multipart/form-data" class="card filters">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="client_id" value="{{ client_id }}">
-  <input type="file" name="photos" multiple accept="image/jpeg,image/png,image/webp" class="file-inline">
+  <input type="file" name="photos" multiple accept="image/jpeg,image/png,image/webp,image/heic,.heic" class="file-inline">
   <input name="title" maxlength="200" placeholder="Mô tả chung, ví dụ: Thợ sửa máy in tại văn phòng Bình Tân">
   <button>Tải lên (tối đa 20 ảnh)</button>
 </form>
@@ -44,23 +44,30 @@
   {% set retired = a.status == 'RETIRED' %}
   <figure id="a{{ a.id }}" class="lib-card{% if retired %} retired{% endif %}">
     <label class="lib-tick" title="Chọn ảnh này"><input type="checkbox" name="ids" value="{{ a.id }}" form="lib-bulk"></label>
+    {% if a.kind == 'VID' %}
+    {% if a.proc %}<div class="lib-video-wait">{% if a.proc == 'LOI' %}<span class="error">Nén lỗi: {{ a.proc_note }}</span>{% else %}🎬 Máy chủ đang nén video… tải lại trang sau vài phút{% endif %}</div>
+    {% else %}<a class="lib-thumb" href="/media/{{ a.id }}" target="_blank" rel="noopener" title="Xem video"><img src="/media/{{ a.id }}/nho" alt="{{ a.description }}" loading="lazy"><span class="lib-play">▶</span></a>{% endif %}
+    {% else %}
     <a class="lib-thumb" href="/media/{{ a.id }}" target="_blank" rel="noopener" title="Xem ảnh gốc"><img src="/media/{{ a.id }}" alt="{{ a.description }}" loading="lazy"></a>
+    {% endif %}
     <figcaption>
       <div class="lib-title" title="{{ a.headline or a.description }}">{{ a.headline or a.description or 'Ảnh #' ~ a.id }}</div>
       <div class="lib-meta">
         <span>#{{ a.id }}</span>
         {% if a.size %}<span title="{{ a.size | size_label }}">{{ a.size | size_short }}</span>{% endif %}
+        {% if a.duration %}<span>{{ a.duration // 60 }}:{{ '%02d' % (a.duration % 60) }}</span>{% endif %}
+        {% if a.kind == 'VID' and a.nbytes %}<span>{{ (a.nbytes / 1048576) | round(1) }} MB</span>{% endif %}
         {% if retired %}<span class="pill off">{{ ASSET_STATUSES[a.status] }}</span>{% endif %}
         {% if a.parent_id %}<span class="pill" title="{{ a.edit_note }}">Sửa từ #{{ a.parent_id }}</span>{% endif %}
         {% if a.expires_on %}<span class="pill warn" title="Hết hạn">HH {{ a.expires_on.strftime('%d/%m/%y') }}</span>{% endif %}
       </div>
       <div class="lib-actions">
         {% if asset_downloadable(a) %}<a class="button small" href="/media/{{ a.id }}/tai">Tải về</a>{% endif %}
-        <a class="button small secondary" href="/sua-anh/{{ a.id }}" title="Cắt, xoay, thêm chữ, tách nền… lưu thành bản mới">Sửa ảnh</a>
+        {% if a.kind != 'VID' %}<a class="button small secondary" href="/sua-anh/{{ a.id }}" title="Cắt, xoay, thêm chữ, tách nền… lưu thành bản mới">Sửa ảnh</a>{% endif %}
         {% if a.project_id %}<a class="small-link" href="/xuong-anh/{{ a.project_id }}" title="Mở phiếu làm ảnh này">Phiếu</a>{% endif %}
-        <form method="post" action="/thu-vien/{{ a.id }}/trang-thai"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="trang" value="{{ rows.page }}"><input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="active" value="{{ '1' if retired else '0' }}"><button class="link small-link">{{ 'Dùng lại' if retired else 'Ngừng dùng' }}</button></form>
+        {% if a.status != 'DRAFT' %}<form method="post" action="/thu-vien/{{ a.id }}/trang-thai"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="trang" value="{{ rows.page }}"><input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="active" value="{{ '1' if retired else '0' }}"><button class="link small-link">{{ 'Dùng lại' if retired else 'Ngừng dùng' }}</button></form>{% endif %}
       </div>
-      <details class="lib-edit"><summary>Mô tả, nhãn</summary>
+      {% if a.status != 'DRAFT' %}<details class="lib-edit"><summary>Mô tả, nhãn</summary>
         <form method="post" action="/thu-vien/{{ a.id }}/sua">
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="trang" value="{{ rows.page }}"><input type="hidden" name="q" value="{{ q }}">
           <label>Mô tả (chữ thay thế, để AI tìm ảnh) <textarea name="description" rows="2" maxlength="500">{{ a.description }}</textarea></label>
@@ -68,7 +75,7 @@
           <label>Hết hạn (không bắt buộc) <input type="date" name="expires_on" value="{{ a.expires_on or '' }}"></label>
           <button class="secondary-btn small">Lưu</button>
         </form>
-      </details>
+      </details>{% endif %}
     </figcaption>
   </figure>
 {% endfor %}</div>

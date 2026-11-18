@@ -2,11 +2,12 @@
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import clients as client_svc
+from .. import field_media
 from .. import image_jobs as job_svc
 from .. import studio
 from .. import studio_auto
@@ -15,6 +16,7 @@ from ..db import get_session
 from ..errors import BusinessError
 from ..image_specs import maker_of, specs_text
 from ..images import CUT_TEMPLATES, MAX_UPLOAD, NO_TEXT, size_name, size_short, thumb
+from ..images import path_of as image_path_of
 from ..models import (ASSET_KINDS, ASSET_STATUSES, MEDIA_PURPOSES, MEDIA_SOURCES, MEDIA_STATUSES,
                       WEB_SLOTS, ContentItem, MediaAsset, MediaReview, User, WebConnection)
 from . import Page, checked_form, form_data, render, templates, web_user
@@ -329,15 +331,35 @@ async def studio_job_cancel(request: Request, job_id: int, user: User = Depends(
 
 # ---------- File ảnh ----------
 
+def _video_response(a: MediaAsset, download: bool = False) -> FileResponse:
+    if a.proc:
+        raise BusinessError("NOT_READY", "Video đang nén trên máy chủ, đợi một lát rồi mở lại.", status=404)
+    path = image_path_of(a.file)
+    if not path.exists():
+        raise BusinessError("NOT_FOUND", "File video không còn trên máy chủ.", status=404)
+    headers = {"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"}
+    return FileResponse(path, media_type="video/mp4", headers=headers,
+                        filename=studio.download_name(a) if download else None)
+
+
 @router.get("/media/{asset_id}")
 def media_view(asset_id: int, user: User = Depends(web_user), session: Session = Depends(get_session)):
-    return _image_response(studio.get_asset(session, user, asset_id).file)
+    a = studio.get_asset(session, user, asset_id)
+    if a.kind == "VID":
+        return _video_response(a)
+    return _image_response(a.file)
 
 
 @router.get("/media/{asset_id}/nho")
 def media_thumb(asset_id: int, user: User = Depends(web_user), session: Session = Depends(get_session)):
-    """Ảnh thu nhỏ cho lưới chọn ảnh (nhẹ hơn ảnh gốc 2400px nhiều lần)."""
-    return _image_response(thumb(studio.get_asset(session, user, asset_id).file))
+    """Ảnh thu nhỏ cho lưới chọn ảnh (nhẹ hơn ảnh gốc 2400px nhiều lần). Video: ảnh bìa thu nhỏ."""
+    a = studio.get_asset(session, user, asset_id)
+    if a.kind == "VID":
+        cover = field_media.poster_of(a.file)
+        if a.proc or not image_path_of(cover).exists():
+            raise BusinessError("NOT_READY", "Video chưa có ảnh bìa.", status=404)
+        return _image_response(thumb(cover))
+    return _image_response(thumb(a.file))
 
 
 @router.get("/media/{asset_id}/tai")
@@ -345,6 +367,8 @@ def media_download(asset_id: int, user: User = Depends(web_user), session: Sessi
     a = studio.get_asset(session, user, asset_id)
     if not studio.can_download(a):
         raise BusinessError("NOT_APPROVED", "Ảnh chưa được khách duyệt, chưa tải về để đăng được.", status=403)
+    if a.kind == "VID":
+        return _video_response(a, download=True)
     return _image_response(a.file, studio.download_name(a))
 
 
@@ -367,6 +391,8 @@ def library(request: Request, khach: str = "", loai: str = "ANH", q: str = "", c
     client_id = _int(khach) or (clients[0].id if clients else None)
     loai = loai if loai in ASSET_KINDS else "ANH"
     rows = studio.library(session, user, client_id, loai, q, cu == "1") if client_id else []
+    if loai == "VID" and any(a.proc in ("CHO", "NEN") for a in rows):
+        field_media.kick()  # máy khởi động lại giữa lúc nén thì nén tiếp
     return render(request, "library.jinja", user, clients=clients, client_id=client_id, loai=loai, q=q,
                   show_retired=cu == "1", rows=Page(request, rows, LIBRARY_PER_PAGE), ok=ok[:1500], loi=loi[:1500],
                   LIB_BULK=studio.LIB_BULK)
@@ -412,6 +438,37 @@ async def library_upload(request: Request, user: User = Depends(web_user), sessi
                 files.append(data)
     studio.upload_raw(session, user, client_id, files, str(form.get("title", "")))
     return _back(f"/thu-vien?khach={client_id}&loai=GOC")
+
+
+@router.get("/thu-vien/tai-nhanh", response_class=HTMLResponse)
+def field_upload_page(request: Request, khach: str = "", user: User = Depends(web_user),
+                      session: Session = Depends(get_session)):
+    """Tải ảnh, video chụp thật từ điện thoại: chọn nhiều file, gắn thẻ nhanh, tải từng file có thanh tiến độ."""
+    clients = client_svc.list_clients(session, user)
+    client_id = _int(khach) or (clients[0].id if clients else None)
+    products = field_media.product_names(session, client_id) if client_id else []
+    return render(request, "field_upload.jinja", user, clients=clients, client_id=client_id, products=products,
+                  SCENES=field_media.SCENES, SERVICES=field_media.SERVICES, DISTRICTS=field_media.DISTRICTS,
+                  CHUNK=field_media.CHUNK, PHOTO_MAX=MAX_UPLOAD, VIDEO_MAX=field_media.VIDEO_MAX,
+                  video_ok=field_media.ffmpeg_ok())
+
+
+@router.post("/thu-vien/tai-nhanh/phan")
+async def field_upload_chunk(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    """Nhận một phần (tối đa 8 MB) của một file. Lỗi trả JSON {"loi"} để trang hiện cạnh đúng file."""
+    try:
+        form = await checked_form(request)
+        f = form.get("chunk")
+        data = await f.read(field_media.CHUNK + 1) if hasattr(f, "read") else b""
+        out = field_media.receive_chunk(
+            session, user, _int(form.get("client_id")) or 0, str(form.get("upload_id", "")),
+            _int(form.get("index")) if _int(form.get("index")) is not None else -1, _int(form.get("total")) or 0,
+            _int(form.get("size")) or 0, str(form.get("name", ""))[:200], str(form.get("mime", ""))[:100], data,
+            str(form.get("title", "")), str(form.get("description", "")), str(form.get("tags", "")))
+    except BusinessError as e:
+        session.rollback()
+        return JSONResponse({"loi": e.message}, status_code=e.status if e.status >= 400 else 400)
+    return JSONResponse(out)
 
 
 @router.post("/thu-vien/{asset_id}/sua")

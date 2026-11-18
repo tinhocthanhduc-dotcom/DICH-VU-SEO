@@ -386,7 +386,7 @@ MEDIA_STATUSES = {
     "CHANGES": "Khách yêu cầu sửa",
     "DONE": "Đã vào thư viện",
 }
-ASSET_KINDS = {"ANH": "Ảnh thành phẩm", "GOC": "Tư liệu gốc"}
+ASSET_KINDS = {"ANH": "Ảnh thành phẩm", "GOC": "Tư liệu gốc", "VID": "Video chụp thật"}
 ASSET_STATUSES = {"DRAFT": "Bản thử", "READY": "Sẵn dùng", "RETIRED": "Ngừng dùng"}
 
 
@@ -512,6 +512,12 @@ class MediaAsset(Base):
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("media_assets.id", ondelete="SET NULL"), nullable=True,
                                                   index=True)
     edit_note: Mapped[str] = mapped_column(String(300), default="")
+    # Video chụp thật (kind VID): Z2 nén bằng ffmpeg sau khi tải lên. proc: "" xong, CHO chờ nén, NEN đang nén, LOI lỗi.
+    duration: Mapped[int | None] = mapped_column(Integer, nullable=True)   # giây
+    nbytes: Mapped[int] = mapped_column(BigInteger, default=0)              # dung lượng file trên Z2
+    proc: Mapped[str] = mapped_column(String(10), default="")
+    proc_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    proc_note: Mapped[str] = mapped_column(String(300), default="")
     created_by: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
