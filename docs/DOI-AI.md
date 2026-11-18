@@ -98,7 +98,7 @@ link Hoãn. Giá / bảo hành / thông số và tin gửi khách hàng loạt v
 ## Tự đăng hoàn toàn: Đợt 2 (17/11/2026)
 
 - **Bài Facebook tự lên Page**: ô "Bài Facebook cũng tự lên Page" ở Đội AI → Cài đặt (cột `autopublish_policies.social`,
-  mặc định tắt). Phiếu `BAI_MXH` kênh FACEBOOK, Page đã nối, chờ theo "cho_moi"; đến hạn thì duyệt + hẹn 19:30 ngày đăng.
+  mặc định tắt). Phiếu `BAI_MXH` kênh FACEBOOK, Page đã nối, chờ theo "cho_moi"; đến hạn thì duyệt + hẹn giờ đăng (mặc định 19:30) ngày đăng.
   Trần 1 bài/ngày. Bài có giá / bảo hành / thông số vẫn chờ duyệt tay.
 - **Bài web mới** (`team.block_reason`): đạt soát chéo và từ 75 điểm (`autopublish_policy.MIN_SCORE`, dù chính sách ghi
   thấp hơn), có ảnh (ảnh đại diện chọn sẵn, ảnh đăng kèm hoặc ảnh trong bài), không có cảnh báo trùng, không trùng từ
@@ -122,3 +122,11 @@ sản phẩm còn trên web, có từ 3 thông số, thông số web không đ�
 cho ảnh có đúng trên web, mọi số + đơn vị trong tiêu đề / mô tả / bài / chữ trên ảnh có trong thông số web, không có
 model lạ. Lúc tự đăng app đánh dấu "Đã kiểm thông số (AI đối chiếu trang sản phẩm trên web)". Lệch thì Zalo báo một
 lần số nào lệch, bài chờ anh. Giá và bảo hành vẫn luôn duyệt tay. Tối đa 1 bài sản phẩm tự đăng mỗi ngày.
+
+## Lịch đăng Facebook (18/11/2026)
+
+Trang Đội AI → "Lịch đăng Facebook": anh tick các thứ trong tuần và chọn giờ đăng (05:00–23:30). Lưu trong
+`clients.team_quota` (`fb_days` 0 = Thứ 2 … 6 = Chủ nhật, `fb_time` "HH:MM"). Mỗi vòng suất mạng xã hội: 1 bài
+Facebook cho từng thứ đã chọn (chia sẻ bài web / giới thiệu sản phẩm xen kẽ), rồi 1 bài Google Thứ 7; tổng vẫn theo
+hạn mức "Bài mạng xã hội". Mặc định Thứ 3, Thứ 5, 19:30. Migration 0067 cài sẵn cho khách nội bộ mỗi ngày 1 bài
+19:30 và nâng hạn mức mạng xã hội lên ít nhất 8 (7 Facebook + 1 Google). Lịch mới áp từ tuần giao việc kế tiếp.

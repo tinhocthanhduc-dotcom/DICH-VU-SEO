@@ -7,7 +7,7 @@ trong 30 ngày đầu. Miễn phí, không cần Meta xét duyệt app.
 ## Tự đăng sau khi duyệt (anh chọn 17/11/2026)
 
 - Page đã nối: bấm **Duyệt** (hoặc Duyệt và đăng, Ghi nhận khách duyệt) là xong, không phải bấm thêm.
-  Ngày đăng còn tới thì **hẹn Facebook tự đăng lúc 19:30** ngày đó; không có ngày hoặc đã qua 19:30 thì đăng ngay.
+  Ngày đăng còn tới thì **hẹn Facebook tự đăng lúc giờ đăng** ngày đó (mặc định 19:30, đổi ở trang Đội AI → Lịch đăng Facebook); không có ngày hoặc đã qua giờ đăng thì đăng ngay.
 - Lượt mỗi giờ (`/n8n/dong-bo-erp`): hẹn bài đã duyệt mà chưa lên (duyệt lúc chưa nối Page, ngày đăng xa hơn 25 ngày,
   khách duyệt qua link), và chuyển bài đã hẹn sang **Đã đăng** khi Facebook đăng xong.
 - Máy tự duyệt (Đội AI tự đăng 24h) **không** đưa bài Facebook lên Page: bài chỉ sang Đã duyệt.

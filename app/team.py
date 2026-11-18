@@ -38,9 +38,11 @@ QUOTA_LABELS = {"anh_dd": "Ảnh đại diện cho bài trên web", "bo_anh": "B
                 "mxh": "Bài mạng xã hội (Facebook/Zalo, Google Business)",
                 "trung": "Cặp bài trùng chủ đề cho AI xử lý"}
 QUOTA_MAX = {"anh_dd": 10, "bo_anh": 10, "link": 30, "mxh": 14, "trung": 10}
-# Vai Mạng xã hội (đợt 3): thứ tự suất trong tuần, hết nguồn này thì lấy nguồn kia. Không bao giờ tự đăng.
-MXH_SLOTS = (("share", "FACEBOOK"), ("product", "FACEBOOK"), ("share", "GOOGLE"))
-MXH_DAYS = (1, 3, 5)          # Thứ 3, Thứ 5, Thứ 7 của tuần kế hoạch
+# Vai Mạng xã hội (đợt 3): mỗi vòng = 1 bài Facebook cho từng thứ anh chọn (chia sẻ bài web / giới thiệu sản phẩm xen
+# kẽ) rồi 1 bài Google Thứ 7; hết nguồn này thì lấy nguồn kia. Thứ đăng Facebook anh chọn ở trang Đội AI (18/11/2026).
+FB_DAYS = (1, 3)              # mặc định Thứ 3, Thứ 5 (0 = Thứ 2 ... 6 = Chủ nhật)
+GOOGLE_DAY = 5                # bài Google Business: Thứ 7
+WEEKDAYS = ("Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật")
 SHARE_DAYS = 30               # chia sẻ bài web cập nhật trong 30 ngày
 PRODUCT_REPEAT_DAYS = 60      # một sản phẩm không quảng bá lại trong 60 ngày
 REVIEW_DAYS = 14
@@ -70,6 +72,38 @@ def quota(client: Client) -> dict[str, int]:
         if k in q and isinstance(v, int):
             q[k] = v
     return q
+
+
+def fb_days(client: Client) -> tuple[int, ...]:
+    """Các thứ đăng bài Facebook anh chọn (0 = Thứ 2). Chưa chọn lần nào thì Thứ 3, Thứ 5."""
+    raw = (client.team_quota or {}).get("fb_days")
+    if not isinstance(raw, list):
+        return FB_DAYS
+    return tuple(sorted({d for d in raw if isinstance(d, int) and 0 <= d <= 6}))
+
+
+def mxh_plan(client: Client, n: int) -> list[tuple[str, str, int]]:
+    """n suất mạng xã hội đầu của tuần: (nguồn, kênh, thứ). Mỗi vòng: Facebook từng thứ đã chọn, rồi 1 bài Google."""
+    days, out, k = fb_days(client), [], 0
+    while len(out) < n:
+        for d in days:
+            out.append(("share" if k % 2 == 0 else "product", "FACEBOOK", d))
+            k += 1
+        out.append(("share", "GOOGLE", GOOGLE_DAY))
+    return out[:n]
+
+
+def fb_per_week(client: Client) -> int:
+    return sum(1 for _, ch, _ in mxh_plan(client, quota(client)["mxh"]) if ch == "FACEBOOK")
+
+
+def _fb_from_form(form: dict) -> dict:
+    from .facebook import parse_time
+    days = [d for d in range(7) if str(form.get(f"fb_d{d}", "")) in ("1", "on")]
+    hm = parse_time(str(form.get("fb_time", "")))
+    if hm is None:
+        raise BusinessError("BAD_QUOTA", "Giờ đăng Facebook: nhập giờ dạng 19:30 (từ 05:00 đến 23:30).")
+    return {"fb_days": days, "fb_time": f"{hm[0]:02d}:{hm[1]:02d}"}
 
 
 def auto(client: Client) -> dict[str, int]:
@@ -413,9 +447,10 @@ def _social(session: Session, user: User, run: Run, n: int) -> None:
     shares = _share_sources(session, c, run.week)
     products = _product_sources(session, c, run.week)
     used = _count(session, c, run.week, "BAI_MXH")
+    plan = mxh_plan(c, used + n)
     for i in range(used, used + n):
-        source, channel = MXH_SLOTS[i % len(MXH_SLOTS)]
-        day = run.week + timedelta(days=MXH_DAYS[i % len(MXH_DAYS)])
+        source, channel, weekday = plan[i]
+        day = run.week + timedelta(days=weekday)
         order = [source, "product" if source == "share" else "share"]
         t = None
         for src in order:
@@ -691,16 +726,17 @@ def save_settings(session: Session, user: User, client_id: int, form: dict) -> C
             raise BusinessError("BAD_QUOTA", f"{QUOTA_LABELS[k]}: nhập số từ 0 đến {QUOTA_MAX[k]}.")
         q[k] = int(raw)
     a = _auto_from_form(form) if "cho_sua" in form else None
+    fb = _fb_from_form(form) if "fb_time" in form else {}
     weekly = str(form.get("weekly_posts", "")).strip()
     if not weekly.isdigit() or int(weekly) > 14:
         raise BusinessError("BAD_QUOTA", "Bài web mỗi tuần: nhập số từ 0 đến 14.")
-    c.team_quota = {**{k: v for k, v in (c.team_quota or {}).items() if k not in AUTO}, **q}
+    c.team_quota = {**{k: v for k, v in (c.team_quota or {}).items() if k not in AUTO}, **q, **fb}
     c.weekly_posts = int(weekly)
     if a is not None:
         from . import autopublish_policy
         autopublish_policy.save(session, user, c, bool(a["tu_dang"]), a["cho_sua"], a["cho_moi"], a["diem_moi"],
                                 new_posts=bool(a["tu_dang_moi"]), social=bool(a["tu_dang_mxh"]))
-    audit.log(session, user.id, "team.settings", c.id, quota=q, weekly_posts=c.weekly_posts)
+    audit.log(session, user.id, "team.settings", c.id, quota=q, weekly_posts=c.weekly_posts, **fb)
     session.commit()
     return c
 
@@ -804,7 +840,7 @@ def _publish(session: Session, owner: User, t: TeamTask, hours: int, version: in
             _event(item, ACTOR, "Đã kiểm thông số (AI đối chiếu trang sản phẩm trên web)",
                    "Mọi con số và đơn vị trong bài, ảnh khớp thông số trên web.")
             session.flush()
-        # Bài Facebook chỉ lên Page khi phiếu là BAI_MXH (đã qua ô "Bài Facebook cũng tự lên Page"), giờ đăng 19:30.
+        # Bài Facebook chỉ lên Page khi phiếu là BAI_MXH (đã qua ô "Bài Facebook cũng tự lên Page"), giờ đăng anh chọn ở trang Đội AI.
         content.approve_and_publish(session, owner, int(rid), post_social=t.kind == "BAI_MXH")
         item = session.get(ContentItem, int(rid))
         _event(item, ACTOR, "Tự đăng có hẹn giờ", f"Chờ duyệt {hours} giờ, Zalo đã báo trước, anh không hoãn.")

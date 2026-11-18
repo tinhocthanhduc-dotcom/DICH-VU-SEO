@@ -36,6 +36,7 @@ class ClientAuto:
     switches: list[Switch] = field(default_factory=list)
     auto: dict = field(default_factory=dict)        # chính sách tự đăng đang áp (để điền form)
     nhap_cd: dict = field(default_factory=dict)     # {on, per_week}
+    fb_time: str = "19:30"                          # giờ đăng bài Facebook (chọn ở trang Đội AI)
 
 
 @dataclass
@@ -64,7 +65,8 @@ def _last_audit(session: Session, client_id: int, action: str) -> AuditLog | Non
 
 def for_client(session: Session, c: Client) -> ClientAuto:
     from . import auto_campaigns, facebook, team
-    out = ClientAuto(c, auto=team.auto(c), nhap_cd=auto_campaigns.settings(session, c.id))
+    out = ClientAuto(c, auto=team.auto(c), nhap_cd=auto_campaigns.settings(session, c.id),
+                     fb_time=facebook.post_time_text(c))
     a = out.auto
     internal = c.package == "NOI_BO"
 
@@ -73,7 +75,7 @@ def for_client(session: Session, c: Client) -> ClientAuto:
     parts = [f"bài sửa, ảnh, link nội bộ sau {a['cho_sua']} giờ"]
     parts.append(f"bài web mới sau {a['cho_moi']} giờ khi từ {a['diem_moi']} điểm" if a.get("tu_dang_moi")
                  else "bài web mới luôn chờ anh duyệt")
-    parts.append("bài Facebook lên Page 19:30" if a.get("tu_dang_mxh") else "bài Facebook chờ anh duyệt")
+    parts.append(f"bài Facebook lên Page {facebook.post_time_text(c)}" if a.get("tu_dang_mxh") else "bài Facebook chờ anh duyệt")
     out.switches.append(Switch(
         "tu_dang", "Tự đăng khi anh chưa duyệt kịp",
         "Việc Đội AI làm xong mà anh chưa duyệt thì tự đăng sau số giờ chờ. Zalo báo trước từng việc kèm link Hoãn.",

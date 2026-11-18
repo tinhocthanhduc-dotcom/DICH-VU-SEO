@@ -40,7 +40,7 @@ METRICS_EVERY = timedelta(hours=20)   # mỗi bài đọc số tối đa ~1 lầ
 METRICS_DAYS = 30                     # chỉ đọc số các bài đăng trong 30 ngày gần nhất
 PUBLISH_FAILED = "Đăng lên Facebook không được"
 VN = timezone(timedelta(hours=7))
-POST_TIME = (19, 30)          # giờ đăng bài Facebook (giờ Việt Nam): buổi tối nhiều người xem
+POST_TIME = (19, 30)          # giờ đăng mặc định (giờ Việt Nam): buổi tối nhiều người xem; anh đổi ở trang Đội AI
 SCHEDULE_MIN = timedelta(minutes=15)   # Facebook chỉ nhận hẹn giờ cách lúc này ít nhất 10 phút
 SCHEDULE_MAX_DAYS = 25                 # và không quá xa: xa hơn thì để app hẹn sau
 
@@ -366,12 +366,31 @@ def publish(session: Session, user: User, item_id: int, http: httpx.Client | Non
 
 # ---------- Tự đăng bài đã duyệt (anh chọn 17/11: duyệt xong không phải bấm thêm) ----------
 
+def parse_time(raw: str) -> tuple[int, int] | None:
+    """"19:30" → (19, 30). Chỉ nhận 05:00–23:30 (đêm khuya đăng ít người xem, dễ bấm nhầm)."""
+    h, sep, m = raw.strip().partition(":")
+    if not sep or not h.isdigit() or not m.isdigit() or len(m) != 2:
+        return None
+    hm = (int(h), int(m))
+    return hm if (5, 0) <= hm <= (23, 30) and hm[1] < 60 else None
+
+
+def post_time(client) -> tuple[int, int]:
+    """Giờ đăng bài Facebook của khách (anh chọn ở trang Đội AI), mặc định 19:30."""
+    return parse_time(str((getattr(client, "team_quota", None) or {}).get("fb_time", ""))) or POST_TIME
+
+
+def post_time_text(client) -> str:
+    return "%02d:%02d" % post_time(client)
+
+
 def when(item: ContentItem, now: datetime | None = None) -> datetime | None:
-    """Lúc đăng của bài đã duyệt: None = đăng ngay (ngày đăng đã tới và đã qua 19:30, hoặc không có ngày)."""
+    """Lúc đăng của bài đã duyệt: None = đăng ngay (ngày đăng đã tới và đã qua giờ đăng, hoặc không có ngày)."""
     now = now or datetime.now(timezone.utc)
     if item.planned_date is None:
         return None
-    at = datetime(item.planned_date.year, item.planned_date.month, item.planned_date.day, *POST_TIME, tzinfo=VN)
+    at = datetime(item.planned_date.year, item.planned_date.month, item.planned_date.day, *post_time(item.client),
+                  tzinfo=VN)
     return at if at - now >= SCHEDULE_MIN else None
 
 
@@ -382,7 +401,7 @@ def describe(item: ContentItem) -> str:
 
 def after_approve(session: Session, user: User, item: ContentItem, http: httpx.Client | None = None,
                   now: datetime | None = None) -> ContentItem:
-    """Gọi ngay sau khi người duyệt bấm duyệt bài Facebook: Page đã nối thì đăng ngay hoặc hẹn giờ 19:30 ngày đăng.
+    """Gọi ngay sau khi người duyệt bấm duyệt bài Facebook: Page đã nối thì đăng ngay hoặc hẹn giờ đăng (mặc định 19:30) ngày đăng.
     Ngày đăng quá xa (Facebook không nhận hẹn) thì để Đã duyệt, lượt mỗi giờ hẹn sau."""
     if item.channel != "FACEBOOK" or item.status != "APPROVED" or not ready(connection(session, item.client_id)):
         return item
