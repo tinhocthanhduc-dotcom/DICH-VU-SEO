@@ -662,6 +662,58 @@ class LinkSuggestion(Base):
     batch: Mapped[LinkBatch | None] = relationship(back_populates="links")
 
 
+# ---------- Bài trùng chủ đề / ăn thịt từ khóa (anh Tuấn chốt 18/11/2026) ----------
+
+DUP_ACTIONS = {"GOP": "Gộp bài yếu vào bài mạnh", "TACH": "Tách hướng chủ đề", "BO_QUA": "Không phải trùng"}
+DUP_STATUSES = {"CHO_AI": "Chờ AI xem", "DANG_AI": "AI đang xem", "LOI": "Lỗi, cần xem", "DANG_SUA": "Đang viết lại",
+                "CHO_301": "Chờ anh duyệt chuyển hướng", "XONG": "Xong", "BO_QUA": "Bỏ qua (không trùng)",
+                "DA_GO": "Đã hoàn tác chuyển hướng"}
+
+
+class DupFix(Base):
+    """Một cặp bài trùng chủ đề trên web: AI chọn Gộp / Tách hướng / Bỏ qua. Gộp: viết lại bài mạnh (tự đăng như bài
+    sửa), rồi anh bấm duyệt chuyển hướng 301 bài yếu → bài mạnh (bài yếu về nháp, không xóa, có Hoàn tác)."""
+    __tablename__ = "dup_fixes"
+    __table_args__ = (UniqueConstraint("client_id", "pair_key", name="dup_fixes_pair"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), index=True)
+    pair_key: Mapped[str] = mapped_column(String(60))            # "post:5|post:9" (sắp xếp)
+    a_ref: Mapped[str] = mapped_column(String(30))
+    b_ref: Mapped[str] = mapped_column(String(30))
+    a_title: Mapped[str] = mapped_column(String(500), default="")
+    b_title: Mapped[str] = mapped_column(String(500), default="")
+    a_link: Mapped[str] = mapped_column(String(1000), default="")
+    b_link: Mapped[str] = mapped_column(String(1000), default="")
+    similarity: Mapped[float] = mapped_column(Float, default=0)
+    query: Mapped[str] = mapped_column(String(300), default="")  # từ khóa Google cho hiện cả 2 bài (nếu có)
+    strong_ref: Mapped[str] = mapped_column(String(30), default="")  # bài giữ lại (theo số liệu)
+    action: Mapped[str] = mapped_column(String(10), default="")      # DUP_ACTIONS
+    reason: Mapped[str] = mapped_column(Text, default="")
+    new_angle: Mapped[str] = mapped_column(Text, default="")         # Tách hướng: hướng mới cho bài yếu
+    decided_by: Mapped[str] = mapped_column(String(100), default="")
+    status: Mapped[str] = mapped_column(String(10), default="CHO_AI")  # DUP_STATUSES
+    ai_by: Mapped[str] = mapped_column(String(10), default="")
+    ai_error: Mapped[str] = mapped_column(Text, default="")
+    ai_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # bài viết lại; không đặt khóa ngoại để xóa bài trong app không vướng (advance() tự báo lỗi khi bài mất)
+    content_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    redirect: Mapped[dict] = mapped_column(JSONB, default=dict)      # {tu, den, luc, boi, go_luc, go_boi}
+    week_start: Mapped[date | None] = mapped_column(Date, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+
+    client: Mapped[Client] = relationship()
+
+    @property
+    def weak_ref(self) -> str:
+        return self.b_ref if self.strong_ref == self.a_ref else self.a_ref
+
+    def side(self, ref: str) -> tuple[str, str]:
+        """(tiêu đề, link) của một bài trong cặp."""
+        return (self.a_title, self.a_link) if ref == self.a_ref else (self.b_title, self.b_link)
+
+
 # ---------- Đội AI ----------
 
 # Vai trong đội: Đợt 1 có Nghiên cứu, SEO, Thiết kế; Mạng xã hội và Video làm ở đợt sau.
@@ -676,6 +728,8 @@ TEAM_KINDS = {
     "BAI_MXH": ("MXH", "Bài mạng xã hội"),
     "DANH_GIA": ("MXH", "Trả lời đánh giá Google"),
     "VIEC_CD": ("GIAM_DOC", "Việc theo kế hoạch chiến dịch"),
+    "BAI_TRUNG": ("SEO", "Xử lý bài trùng chủ đề"),
+    "CHUYEN_301": ("SEO", "Duyệt chuyển hướng 301 (gộp bài)"),
 }
 TEAM_STATUSES = {"GIAO": "Đang làm", "CHO_DUYET": "Chờ anh duyệt", "XONG": "Xong", "LOI": "Lỗi, cần xem", "BO": "Đã bỏ"}
 

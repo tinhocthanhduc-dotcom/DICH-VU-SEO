@@ -304,6 +304,11 @@ def viec_alt(may: str = "codex") -> int:
     return _viec_co_anh("/ai/alt/viec", may, "alt")
 
 
+def viec_bai_trung(may: str = "codex") -> int:
+    """Đội AI: đọc 2 bài trùng chủ đề trên web, chọn Gộp / Tách hướng / Bỏ qua (app tự tạo bài viết lại)."""
+    return _viec_co_anh("/ai/bai-trung/viec", may, "bài trùng")
+
+
 def viec_danh_gia(may: str = "codex") -> int:
     """Soạn câu trả lời đánh giá Google (bản nháp, người duyệt rồi tự chép lên Google)."""
     return _viec_co_anh("/ai/danh-gia/viec", may, "đánh giá")
@@ -353,6 +358,7 @@ def main(argv=None) -> int:
             viec_danh_gia(may)
             viec_facebook(may)
             viec_soat(may)
+            viec_bai_trung(may)
             viec_ke_hoach(may)
             viec_landing(may)
             viec_nhan_xet(may)
