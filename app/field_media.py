@@ -186,6 +186,31 @@ def _store(session: Session, user: User, client_id: int, kind: str, part: Path, 
     return a
 
 
+# ---------- Dung lượng trên Z2 ----------
+
+LOW_FREE = 0.10   # ổ còn dưới 10% thì cảnh báo
+
+
+def disk(session: Session, client_id: int) -> dict:
+    """Ổ chứa ảnh trên Z2: tổng, còn trống, video + ảnh tải nhanh của khách chiếm bao nhiêu (byte)."""
+    from sqlalchemy import func
+    try:
+        u = shutil.disk_usage(media_root())
+        total, free = u.total, u.free
+    except OSError:
+        total = free = 0
+    used = session.execute(select(MediaAsset.kind, func.coalesce(func.sum(MediaAsset.nbytes), 0))
+                           .where(MediaAsset.client_id == client_id, MediaAsset.kind.in_(["GOC", "VID"]))
+                           .group_by(MediaAsset.kind)).all()
+    by = {k: int(v) for k, v in used}
+    return {"total": total, "free": free, "video": by.get("VID", 0), "photo": by.get("GOC", 0),
+            "low": bool(total) and free < total * LOW_FREE}
+
+
+def gb(n: int) -> str:
+    return f"{n / 1024 ** 3:.1f} GB" if n >= 1024 ** 3 else f"{n / 1024 ** 2:.0f} MB"
+
+
 # ---------- Gợi ý nên chụp gì ----------
 
 def shot_list(session: Session, client_id: int, limit: int = 8) -> list[dict]:

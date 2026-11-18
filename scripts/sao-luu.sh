@@ -13,8 +13,10 @@ docker compose -f deploy/docker-compose.yml --env-file deploy/.env exec -T db pg
   > "$DIR/seo-$STAMP.dump.tmp"
 mv "$DIR/seo-$STAMP.dump.tmp" "$DIR/seo-$STAMP.dump"
 ls -1t "$DIR"/seo-*.dump | tail -n +31 | xargs -r rm --
-# Ảnh (ảnh chụp tải lên, logo, ảnh đã ghép).
-docker compose -f deploy/docker-compose.yml --env-file deploy/.env exec -T web tar -czf - -C /data media \
+# Ảnh (logo, ảnh đã ghép, ảnh đã sửa). Tư liệu gốc chụp thật (kh*/goc) và video (kh*/video) CHỈ lưu trên Z2,
+# không sao lưu (anh Tuấn chốt 18/11/2026: Drive để việc quan trọng hơn, video làm đầy Drive rất nhanh).
+docker compose -f deploy/docker-compose.yml --env-file deploy/.env exec -T web tar -czf - -C /data \
+  --exclude='media/kh*/goc' --exclude='media/kh*/video' --exclude='media/_tam' media \
   > "$DIR/anh-$STAMP.tar.gz.tmp"
 mv "$DIR/anh-$STAMP.tar.gz.tmp" "$DIR/anh-$STAMP.tar.gz"
 ls -1t "$DIR"/anh-*.tar.gz | tail -n +8 | xargs -r rm --

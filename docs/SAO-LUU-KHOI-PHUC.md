@@ -7,7 +7,8 @@
 | Thứ | Ở đâu | Ghi chú |
 |---|---|---|
 | Database (`seo-....dump`) | Z2 `~/sao-luu-dich-vu-seo` + Google Drive | Mỗi đêm 2h |
-| Ảnh (`anh-....tar.gz`) | Z2 + Google Drive | Mỗi đêm 2h |
+| Ảnh (`anh-....tar.gz`): logo, ảnh đã ghép, ảnh đã sửa | Z2 + Google Drive | Mỗi đêm 2h |
+| Tư liệu gốc chụp thật (`kh*/goc`) và video (`kh*/video`) | **Chỉ Z2**, không sao lưu (anh chốt 18/11/2026) | — |
 | **Khóa giải mã** `SECRET_KEY` (trong `deploy/.env`) | **Anh cất riêng, không để trên Drive sao lưu** | Mật khẩu web khách và khóa Google trong database được mã hóa bằng khóa này. Mất khóa thì phải nhập lại mọi kết nối |
 
 Cất `SECRET_KEY` ở một chỗ khác Drive sao lưu: trình quản lý mật khẩu (Google Password Manager, Bitwarden) hoặc giấy cất kỹ. Anh tự mở `deploy/.env` trên Z2 để chép, không gửi khóa qua chat hay Zalo. `TUNNEL_TOKEN` và `DB_PASSWORD` lấy lại được (tạo mới) nên không bắt buộc cất.

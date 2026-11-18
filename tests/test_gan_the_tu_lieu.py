@@ -154,3 +154,16 @@ def test_script_z2_viec_gan_the(monkeypatch, tmp_path):
     monkeypatch.setattr(w, "HOME", tmp_path)
     assert w.viec_gan_the("claude") == 1
     assert ("POST", "/ai/tu-lieu/viec/5/tra-loi") in [(m, p) for m, p in calls]
+
+
+def test_dung_luong_z2_va_sao_luu_bo_tu_lieu(browser, db, owner, khach):  # noqa: F811
+    from pathlib import Path
+    browser.login("tuan")
+    _upload(browser, khach.id)
+    page = browser.get(f"/thu-vien?khach={khach.id}&loai=GOC").text
+    assert "Ổ Z2 còn trống" in page and "không sao lưu lên Drive" in page
+    d = field_media.disk(db, khach.id)
+    assert d["photo"] > 0 and d["video"] == 0 and d["total"] >= d["free"] > 0
+    assert "Ổ Z2" not in browser.get(f"/thu-vien?khach={khach.id}&loai=ANH").text
+    script = (Path(__file__).parent.parent / "scripts" / "sao-luu.sh").read_text()
+    assert "--exclude='media/kh*/goc'" in script and "--exclude='media/kh*/video'" in script

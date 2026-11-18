@@ -20,6 +20,9 @@
 </form>
 {% endif %}
 
+{% if space and space.total %}
+<p class="{{ 'error' if space.low else 'muted' }} small">Ổ Z2 còn trống {{ gb(space.free) }} / {{ gb(space.total) }}{% if space.low %}: sắp đầy, xóa bớt video cũ không dùng{% endif %}. Video chụp thật đang chiếm {{ gb(space.video) }}, ảnh tải nhanh {{ gb(space.photo) }}. Tư liệu gốc và video chỉ lưu trên Z2, không sao lưu lên Drive.</p>
+{% endif %}
 {% if ok %}<p class="ok">{{ ok }}</p>{% endif %}
 {% if loi %}<p class="error">{{ loi }}</p>{% endif %}
 {% if rows %}

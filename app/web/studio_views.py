@@ -393,7 +393,9 @@ def library(request: Request, khach: str = "", loai: str = "ANH", q: str = "", c
     rows = studio.library(session, user, client_id, loai, q, cu == "1") if client_id else []
     if loai == "VID" and any(a.proc in ("CHO", "NEN") for a in rows):
         field_media.kick()  # máy khởi động lại giữa lúc nén thì nén tiếp
+    space = field_media.disk(session, client_id) if client_id and loai in ("GOC", "VID") else None
     return render(request, "library.jinja", user, clients=clients, client_id=client_id, loai=loai, q=q,
+                  space=space, gb=field_media.gb,
                   show_retired=cu == "1", rows=Page(request, rows, LIBRARY_PER_PAGE), ok=ok[:1500], loi=loi[:1500],
                   LIB_BULK=studio.LIB_BULK)
 
