@@ -30,7 +30,7 @@
   <section class="up-card">
     <div class="up-step"><span>2</span> Chọn ảnh, video</div>
     <label class="up-pick">
-      <input type="file" id="up-files" multiple accept="image/*,video/*,.heic,.heif,.mov">
+      <input type="file" id="up-files" data-plain multiple accept="image/*,video/*,.heic,.heif,.mov">
       <span class="up-pick-icon" aria-hidden="true">＋</span>
       <span><b>Chụp hoặc chọn ảnh, video</b><small>Chọn nhiều cùng lúc. Ảnh tối đa {{ PHOTO_MAX // 1048576 }} MB, video tối đa {{ VIDEO_MAX // 1048576 }} MB, 15 phút.</small>
       {% if not video_ok %}<small class="error">Máy chủ chưa cài ffmpeg nên chưa nhận video.</small>{% endif %}</span>
