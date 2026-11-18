@@ -794,7 +794,7 @@ details.way[open] > summary { border-bottom: 1px solid var(--line); padding-bott
 .steps li.now a::before { background: var(--primary); color: #fff; border-color: transparent; }
 .steps .muted { display: block; font-weight: 400; font-size: .8rem; }
 /* Tải ảnh, video chụp thật: trang app + cổng tải lên cửa hàng (_upload_kit.jinja, tai-len.js) */
-.up { max-width: 720px; margin: 0 auto; padding-bottom: 96px; min-width: 0; }
+.up { max-width: 720px; margin: 0 auto; padding-bottom: 24px; min-width: 0; }
 .up, .up-head { overflow-wrap: anywhere; }
 .up-card { min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin-bottom: 14px; box-shadow: var(--shadow); }
 .up-step { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.02rem; margin-bottom: 10px; color: var(--text); }
@@ -850,14 +850,13 @@ details.way[open] > summary { border-bottom: 1px solid var(--line); padding-bott
 .up-done summary { cursor: pointer; color: var(--muted); }
 .up-done ul { margin: 6px 0 0; padding-left: 18px; }
 .up-done li { margin: 4px 0; }
-.up-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: var(--card); border-top: 1px solid var(--line); box-shadow: 0 -4px 16px rgba(16, 42, 76, .08); padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
-.up-bar-in { max-width: 720px; margin: 0 auto; display: flex; align-items: center; gap: 12px; }
-.up-sum { flex: 1; min-width: 0; font-size: .88rem; }
+.up-bar { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.up-sum { min-width: 0; font-size: .9rem; }
 .up-sum b { display: block; }
 .up-sum > span { color: var(--muted); font-size: .8rem; }
 .up-total { height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; margin-top: 4px; }
 .up-total > span { display: block; height: 100%; width: 0; background: var(--primary); transition: width .2s; }
-#up-go { flex: none; min-width: 140px; touch-action: manipulation; padding: 12px 18px; border-radius: 12px; font-size: 1rem; }
+#up-go { display: flex; width: 100%; min-height: 56px; margin-top: 12px; touch-action: manipulation; padding: 14px 18px; border-radius: 14px; font-size: 1.1rem; }
 #up-go:disabled { background: var(--line); color: var(--muted); cursor: default; }
 .up-head { max-width: 720px; margin: 0 auto 14px; }
 .up-head h1 { margin: .2em 0 .2em; }

@@ -7,7 +7,7 @@
   var CHUNK = +form.dataset.chunk, PHOTO_MAX = +form.dataset.photoMax, VIDEO_MAX = +form.dataset.videoMax;
   var ENDPOINT = form.dataset.endpoint, LIB = form.dataset.lib || '';
   var input = document.getElementById('up-files'), list = document.getElementById('up-list');
-  var go = document.getElementById('up-go'), count = document.getElementById('up-count'), sub = document.getElementById('up-sub');
+  var bar = document.getElementById('up-bar'), go = document.getElementById('up-go'), count = document.getElementById('up-count'), sub = document.getElementById('up-sub');
   var total = form.querySelector('.up-total'), totalBar = total.querySelector('span'), done = document.getElementById('up-done');
   var chips = Array.prototype.slice.call(form.querySelectorAll('.up-chip'));
   var items = [], busy = false, KEY = 'tai-nhanh-the', batches = [];
@@ -49,6 +49,7 @@
     var wait = waiting(), ok = items.filter(function (it) { return it.state === 'done'; }).length;
     var errs = items.filter(function (it) { return it.state === 'err'; }).length;
     var bytes = wait.reduce(function (s, it) { return s + it.file.size; }, 0);
+    bar.hidden = !busy && !wait.length;
     go.disabled = busy || !wait.length;
     if (busy) {
       var all = items.filter(function (it) { return it.state !== 'skip'; });
@@ -60,7 +61,7 @@
       return;
     }
     total.hidden = true;
-    go.textContent = errs ? 'Thử lại ' + wait.length + ' file' : 'Tải lên' + (wait.length ? ' ' + wait.length + ' file' : '');
+    go.textContent = errs ? '↻ Thử lại ' + wait.length + ' file' : '⬆ Tải lên' + (wait.length ? ' ' + wait.length + ' file' : '');
     count.textContent = wait.length ? wait.length + ' file chờ tải' : 'Chưa chọn file nào';
     sub.textContent = wait.length ? mb(bytes) + (errs ? ' · ' + errs + ' file lỗi' : '') : '';
   }
@@ -95,6 +96,7 @@
       items.push(it); list.appendChild(li);
     });
     input.value = ''; refresh();
+    if (!bar.hidden && bar.scrollIntoView) bar.scrollIntoView({ behavior: 'smooth', block: 'end' });
   });
 
   /* ---- Gửi từng phần ---- */

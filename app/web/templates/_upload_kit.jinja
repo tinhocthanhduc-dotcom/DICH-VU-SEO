@@ -37,15 +37,13 @@
     </label>
     <div id="up-done" class="up-done" hidden></div>
     <ul id="up-list" class="up-list"></ul>
-  </section>
-
-  <div class="up-bar">
-    <div class="up-bar-in">
+    <div class="up-bar" id="up-bar" hidden>
       <div class="up-sum"><b id="up-count">Chưa chọn file nào</b><span id="up-sub"></span>
         <div class="up-total" hidden><span></span></div></div>
-      <button type="button" id="up-go" disabled>Tải lên</button>
+      <button type="button" id="up-go" disabled>⬆ Tải lên</button>
     </div>
-  </div>
+  </section>
+
 </form>
 <script src="/static/tai-len.js?v={{ css_version }}" defer></script>
 {% endmacro %}
