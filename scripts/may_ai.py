@@ -309,6 +309,11 @@ def viec_bai_trung(may: str = "codex") -> int:
     return _viec_co_anh("/ai/bai-trung/viec", may, "bài trùng")
 
 
+def viec_gan_the(may: str = "codex") -> int:
+    """Thư viện ảnh/video chụp thật: nhìn ảnh (video thì 3 khung hình), viết mô tả + gắn thẻ để AI tìm đúng ảnh."""
+    return _viec_co_anh("/ai/tu-lieu/viec", may, "gắn thẻ")
+
+
 def viec_danh_gia(may: str = "codex") -> int:
     """Soạn câu trả lời đánh giá Google (bản nháp, người duyệt rồi tự chép lên Google)."""
     return _viec_co_anh("/ai/danh-gia/viec", may, "đánh giá")
@@ -355,6 +360,7 @@ def main(argv=None) -> int:
             mot_luot(may)
             viec_chu_anh(may)
             viec_alt(may)
+            viec_gan_the(may)
             viec_danh_gia(may)
             viec_facebook(may)
             viec_soat(may)

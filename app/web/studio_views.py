@@ -393,7 +393,9 @@ def library(request: Request, khach: str = "", loai: str = "ANH", q: str = "", c
     rows = studio.library(session, user, client_id, loai, q, cu == "1") if client_id else []
     if loai == "VID" and any(a.proc in ("CHO", "NEN") for a in rows):
         field_media.kick()  # máy khởi động lại giữa lúc nén thì nén tiếp
+    space = field_media.disk(session, client_id) if client_id and loai in ("GOC", "VID") else None
     return render(request, "library.jinja", user, clients=clients, client_id=client_id, loai=loai, q=q,
+                  space=space, gb=field_media.gb,
                   show_retired=cu == "1", rows=Page(request, rows, LIBRARY_PER_PAGE), ok=ok[:1500], loi=loi[:1500],
                   LIB_BULK=studio.LIB_BULK)
 
@@ -447,7 +449,9 @@ def field_upload_page(request: Request, khach: str = "", user: User = Depends(we
     clients = client_svc.list_clients(session, user)
     client_id = _int(khach) or (clients[0].id if clients else None)
     products = field_media.product_names(session, client_id) if client_id else []
+    shots = field_media.shot_list(session, client_id) if client_id else []
     return render(request, "field_upload.jinja", user, clients=clients, client_id=client_id, products=products,
+                  shots=shots,
                   SCENES=field_media.SCENES, SERVICES=field_media.SERVICES, DISTRICTS=field_media.DISTRICTS,
                   CHUNK=field_media.CHUNK, PHOTO_MAX=MAX_UPLOAD, VIDEO_MAX=field_media.VIDEO_MAX,
                   video_ok=field_media.ffmpeg_ok())

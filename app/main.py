@@ -66,6 +66,8 @@ from . import alt_api  # noqa: E402
 app.include_router(alt_api.router)
 from . import dup_api  # noqa: E402
 app.include_router(dup_api.router)
+from . import tag_api  # noqa: E402
+app.include_router(tag_api.router)
 from . import review_api  # noqa: E402
 app.include_router(review_api.router)
 app.include_router(review_api.fb_router)

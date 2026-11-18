@@ -518,6 +518,11 @@ class MediaAsset(Base):
     proc: Mapped[str] = mapped_column(String(10), default="")
     proc_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     proc_note: Mapped[str] = mapped_column(String(300), default="")
+    # Máy AI trên Z2 tự viết mô tả + gắn thẻ (app/media_tagging.py): "" / CHO / DANG / XONG / LOI
+    ai_tag: Mapped[str] = mapped_column(String(10), default="")
+    ai_tag_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ai_tag_tries: Mapped[int] = mapped_column(Integer, default=0)
+    ai_tag_error: Mapped[str] = mapped_column(String(300), default="")
     created_by: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

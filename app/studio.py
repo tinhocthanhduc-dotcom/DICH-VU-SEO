@@ -553,12 +553,12 @@ def library(session: Session, user: User, client_id: int, kind: str = "ANH", q: 
     return rows
 
 
-def raw_choices(session: Session, client_id: int) -> list[MediaAsset]:
+def raw_choices(session: Session, client_id: int, limit: int = 60) -> list[MediaAsset]:
     """Ảnh chọn được làm ảnh gốc: tư liệu gốc và thành phẩm đã duyệt trong Thư viện của khách."""
     return session.scalars(select(MediaAsset).where(MediaAsset.client_id == client_id,
                                                     MediaAsset.kind.in_(["GOC", "ANH"]),
                                                     MediaAsset.status == "READY")
-                           .order_by(MediaAsset.id.desc()).limit(60)).all()
+                           .order_by(MediaAsset.id.desc()).limit(limit)).all()
 
 
 PICK_LIMIT = 600

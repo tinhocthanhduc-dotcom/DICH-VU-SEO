@@ -187,17 +187,27 @@ def _asset_words(a: MediaAsset) -> set[str]:
     return _key_words(" ".join([a.description or "", a.headline or "", *tags]))
 
 
+def is_real_photo(a: MediaAsset) -> bool:
+    """Ảnh chụp thật (tư liệu gốc chưa sửa), không phải ảnh ghép / AI vẽ."""
+    return a.kind == "GOC" and not a.parent_id and not a.project_id
+
+
 def match_slot(about: str, assets: list[MediaAsset]) -> MediaAsset | None:
     """Ảnh Thư viện khớp nhất với một chỗ [ẢNH: mô tả]: phải chung ít nhất 2 chữ và khoảng 40% chữ của mô tả,
-    không thì để trống cho người chọn (thà thiếu ảnh còn hơn ảnh sai nội dung)."""
+    không thì để trống cho người chọn (thà thiếu ảnh còn hơn ảnh sai nội dung). Khớp ngang nhau thì ưu tiên ảnh
+    chụp thật (anh Tuấn 18/11/2026: Đội AI ưu tiên ảnh thật). Ảnh AI gắn thẻ "Không đăng" thì không chọn."""
+    from .media_tagging import postable
     want = _key_words(about)
     if len(want) < 2:
         return None
     need = max(2, round(len(want) * 0.4))
-    best, best_score = None, 0
+    best, best_score = None, 0.0
     for a in assets:
-        score = len(want & _asset_words(a))
-        if score >= need and score > best_score:
+        if not postable(a):
+            continue
+        hit = len(want & _asset_words(a))
+        score = hit + (0.5 if is_real_photo(a) else 0)
+        if hit >= need and score > best_score:
             best, best_score = a, score
     return best
 
@@ -213,7 +223,7 @@ def auto_fill(session: Session, item: ContentItem) -> int:
         return 0
     from .studio import raw_choices
     used = {aid for aid, _ in markdown.image_refs(item.body)}
-    pool = [a for a in raw_choices(session, item.client_id) if a.id not in used]
+    pool = [a for a in raw_choices(session, item.client_id, limit=400) if a.id not in used]
     n = 0
     for i, about in slots:
         a = match_slot(about, pool)

@@ -85,7 +85,8 @@ def candidates(session: Session, p: MediaProject, limit: int = 12) -> list[tuple
                                                     MediaAsset.status == "READY")
                            .order_by(MediaAsset.id.desc()).limit(300)).all()
     scored = [(len(want & _words(" ".join([a.headline, a.description, *(a.tags or [])]))), a) for a in rows]
-    scored = [x for x in scored if x[0] > 0 and x[1].file != p.photo1]
+    from .media_tagging import postable
+    scored = [x for x in scored if x[0] > 0 and x[1].file != p.photo1 and postable(x[1])]
     scored.sort(key=lambda x: (-x[0], -x[1].id))
     return scored[:limit]
 
