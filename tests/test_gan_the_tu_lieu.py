@@ -18,6 +18,15 @@ ANSWER = json.dumps({"mo_ta": "Thợ đang thay trục từ máy in HP LaserJet 
                     ensure_ascii=False)
 
 
+@pytest.fixture(autouse=True)
+def noi_bo(request):
+    """Thành Đức là khách nội bộ: được dùng máy gói đăng nhập trên Z2."""
+    if "khach" in request.fixturenames:
+        c, db = request.getfixturevalue("khach"), request.getfixturevalue("db")
+        c.package = "NOI_BO"
+        db.commit()
+
+
 def _jpeg() -> bytes:
     buf = io.BytesIO()
     Image.new("RGB", (900, 700), (30, 140, 60)).save(buf, "JPEG")
@@ -61,7 +70,7 @@ def test_may_gan_the_anh_moi_tai_len(browser, db, owner, khach):  # noqa: F811
 
 def test_giu_mo_ta_nguoi_chup_va_the_khong_dang(db, owner, khach):  # noqa: F811
     a = _asset(db, khach, "Hộp mực 85A mới về kho")
-    a.ai_tag = "CHO"
+    a.ai_tag, a.headline = "CHO", "Nhập hàng"  # mô tả riêng từng file khác mô tả chung
     db.commit()
     jobs = media_tagging.take(db, "codex")
     assert [j["id"] for j in jobs] == [a.id]
