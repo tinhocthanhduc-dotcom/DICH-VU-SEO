@@ -41,6 +41,12 @@ class Settings(BaseSettings):
     erp_client_code: str = "KH001"   # khách nhận dữ liệu ERP (Thành Đức)
     erp_web_url: str = "https://quanlythanhduc.com"  # địa chỉ app quản lý mở trên trình duyệt (link Nhắc mực)
 
+    # Cổng tải lên trong mạng cửa hàng (app/lan_upload.py, cổng 8025 trên Z2). lan_upload_url là địa chỉ điện thoại mở
+    # khi đang dùng Wi-Fi cửa hàng (ví dụ http://192.168.1.10:8025), chỉ để hiện ở trang Cài đặt.
+    # lan_upload_nets: dải mạng được phép, cách nhau dấu phẩy; trống thì 10/8, 172.16/12, 192.168/16.
+    lan_upload_url: str = ""
+    lan_upload_nets: str = ""
+
     # Phiên bản Graph API của Facebook (mỗi bản sống khoảng 2 năm; Meta báo trước khi tắt).
     facebook_graph_version: str = "v24.0"
 

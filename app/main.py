@@ -57,6 +57,9 @@ app.include_router(facebook_views.router)
 from .web import ops_views  # noqa: E402
 
 app.include_router(ops_views.router)
+from .web import lan_upload_views  # noqa: E402
+
+app.include_router(lan_upload_views.router)
 from . import image_ai_api  # noqa: E402
 app.include_router(image_ai_api.router)
 from . import alt_api  # noqa: E402

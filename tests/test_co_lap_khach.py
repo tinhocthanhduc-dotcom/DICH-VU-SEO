@@ -8,6 +8,7 @@ import sqlalchemy as sa
 
 from app import models
 from app.clients import ClientInput, assign_member, create_client
+from app.lan_upload import LanUploadCode
 from app.main import app
 
 # Đường không thuộc phạm vi test này: cổng máy AI (/ai, khóa máy riêng), link khách duyệt/xem báo cáo (mã bí mật
@@ -66,6 +67,8 @@ def _objects(db, client, wp):
                              status="NHAP").id,
         "lead_id": _make(db, models.Lead, client_id=client.id, code=f"L-2612-{client.id:04d}", channel="ZALO").id,
         "comment_id": _make(db, models.FacebookComment, client_id=client.id, comment_id=f"c{client.id}").id,
+        "code_id": _make(db, LanUploadCode, client_id=client.id, user_id=db.scalar(sa.select(models.User.id).limit(1)),
+                         code_hash=f"{client.id:064d}").id,
         "wp_id": wp, "slot": "01", "kind": "post", "maker": "hp", "action": "x", "key": "tu-viet",
     }
     db.commit()
