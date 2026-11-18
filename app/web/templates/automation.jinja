@@ -67,7 +67,7 @@
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <label class="check"><input type="checkbox" name="tu_dang" value="1" {{ 'checked' if ca.auto.tu_dang }}> Cho Đội AI tự đăng khi anh chưa duyệt kịp</label>
           <label class="check"><input type="checkbox" name="tu_dang_moi" value="1" {{ 'checked' if ca.auto.tu_dang_moi }}> Bài web mới cũng tự đăng (bỏ tick: bài mới luôn chờ anh bấm Duyệt &amp; đăng)</label>
-          <label class="check"><input type="checkbox" name="tu_dang_mxh" value="1" {{ 'checked' if ca.auto.tu_dang_mxh }}> Bài Facebook cũng tự lên Page lúc 19:30 (tối đa 1 bài/ngày)</label>
+          <label class="check"><input type="checkbox" name="tu_dang_mxh" value="1" {{ 'checked' if ca.auto.tu_dang_mxh }}> Bài Facebook cũng tự lên Page lúc {{ ca.fb_time }} (tối đa 1 bài/ngày; đổi thứ/giờ ở trang Đội AI)</label>
           <div class="grid">
           {% for k, label in AUTO_LABELS.items() %}
             <label>{{ label }}<input name="{{ k }}" type="number" min="{{ AUTO_RANGE[k][0] }}" max="{{ AUTO_RANGE[k][1] }}" value="{{ ca.auto[k] }}" required></label>

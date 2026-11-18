@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from .. import clients as client_svc
-from .. import team
+from .. import facebook, team
 from ..db import get_session
 from ..errors import BusinessError
 from ..models import TEAM_KINDS, TEAM_ROLES, TEAM_STATUSES, User
@@ -38,6 +38,8 @@ def _page(request, session, user, khach: int | None, tuan: str = "", http_status
         ctx.update(auto=team.auto(client), AUTO_LABELS=team.AUTO_LABELS, brief=team.brief(session, client, week),
                    due=lambda t: team.due_at(session, t, client) if team.auto(client)["tu_dang"]
                    and client.package == "NOI_BO" else None, AUTO_KINDS=team.AUTO_KINDS,
+                   fb_days=team.fb_days(client), fb_time=facebook.post_time_text(client),
+                   fb_week=team.fb_per_week(client), WEEKDAYS=team.WEEKDAYS, QUOTA_MAX=team.QUOTA_MAX,
                    week=week, weeks=weeks, quota=team.quota(client), next_week=team.plan_week_of(today_vn()),
                    by_role={r: [t for t in tasks if t.role == r] for r in TEAM_ROLES},
                    count={s: sum(1 for t in tasks if t.status == s) for s in TEAM_STATUSES})

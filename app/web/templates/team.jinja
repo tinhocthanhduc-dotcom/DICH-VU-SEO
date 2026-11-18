@@ -47,11 +47,19 @@
         <input name="weekly_posts" type="number" min="0" max="14" value="{{ client.weekly_posts }}" {% if not user.is_owner %}disabled{% endif %}></label>
       {% for k, label in QUOTA_LABELS.items() %}
       <label>{{ label }}
-        <input name="{{ k }}" type="number" min="0" max="10" value="{{ quota[k] }}" {% if not user.is_owner %}disabled{% endif %}></label>
+        <input name="{{ k }}" type="number" min="0" max="{{ QUOTA_MAX[k] }}" value="{{ quota[k] }}" {% if not user.is_owner %}disabled{% endif %}></label>
       {% endfor %}
+      <div class="wide"><h3>Lịch đăng Facebook</h3>
+        <p class="check-row">{% for d in range(7) %}<label class="check"><input type="checkbox" name="fb_d{{ d }}" value="1" {{ 'checked' if d in fb_days }} {% if not user.is_owner %}disabled{% endif %}> {{ WEEKDAYS[d] }}</label>
+        {% endfor %}</p>
+        <label>Giờ đăng
+          <input name="fb_time" type="time" min="05:00" max="23:30" step="300" value="{{ fb_time }}" {% if not user.is_owner %}disabled{% endif %}></label>
+        <p class="muted">Mỗi thứ đã chọn 1 bài Facebook, cộng 1 bài Google Thứ 7. Với hạn mức mạng xã hội {{ quota.mxh }} bài/tuần:
+          {{ fb_week }} bài Facebook/tuần.{% if fb_week < fb_days|length %} <strong>Muốn đủ {{ fb_days|length }} ngày thì nâng "Bài mạng xã hội" lên {{ fb_days|length + 1 }}.</strong>{% endif %}
+          Lịch mới áp từ tuần Trưởng nhóm giao việc kế tiếp.</p></div>
       <div class="wide auto-status"><h3>Tự đăng</h3>
         <p>{% if client.package != 'NOI_BO' %}<span class="tag">Chỉ khách nội bộ</span>
-          {% elif auto.tu_dang %}<span class="tag tag-active">Đang bật</span> bài sửa sau {{ auto.cho_sua }} giờ{% if auto.tu_dang_moi %}, bài mới sau {{ auto.cho_moi }} giờ{% endif %}{% if auto.tu_dang_mxh %}, Facebook 19:30{% endif %}
+          {% elif auto.tu_dang %}<span class="tag tag-active">Đang bật</span> bài sửa sau {{ auto.cho_sua }} giờ{% if auto.tu_dang_moi %}, bài mới sau {{ auto.cho_moi }} giờ{% endif %}{% if auto.tu_dang_mxh %}, Facebook {{ fb_time }}{% endif %}
           {% else %}<span class="tag tag-paused">Đang tắt</span> mọi việc chờ anh duyệt{% endif %}
           · <a href="/tu-dong#khach-{{ client.id }}-tu_dang">Cài ở trang Tự động</a></p></div>
       {% if user.is_owner %}<div class="wide"><button>Lưu hạn mức</button></div>{% endif %}
