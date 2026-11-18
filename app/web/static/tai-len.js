@@ -1,0 +1,174 @@
+/* Tải ảnh, video chụp thật: dùng chung cho trang app và cổng tải lên cửa hàng (_upload_kit.jinja).
+   Mỗi file gửi thành nhiều phần (data-chunk), lỗi mạng thì gửi lại đúng phần hỏng. Xong cả đợt thì danh sách
+   tự gọn lại thành một dòng "Đã tải xong", sẵn sàng chọn đợt mới (thẻ đã chọn được giữ). */
+(function () {
+  var form = document.getElementById('up');
+  if (!form) return;
+  var CHUNK = +form.dataset.chunk, PHOTO_MAX = +form.dataset.photoMax, VIDEO_MAX = +form.dataset.videoMax;
+  var ENDPOINT = form.dataset.endpoint, LIB = form.dataset.lib || '';
+  var input = document.getElementById('up-files'), list = document.getElementById('up-list');
+  var go = document.getElementById('up-go'), count = document.getElementById('up-count'), sub = document.getElementById('up-sub');
+  var total = form.querySelector('.up-total'), totalBar = total.querySelector('span'), done = document.getElementById('up-done');
+  var chips = Array.prototype.slice.call(form.querySelectorAll('.up-chip'));
+  var items = [], busy = false, KEY = 'tai-nhanh-the', history = [];
+
+  function $(el, sel) { return el.querySelector(sel); }
+  function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+  function mb(n) { return n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB'; }
+  function hex32() {
+    var a = new Uint8Array(16), c = window.crypto || window.msCrypto;
+    if (c && c.getRandomValues) c.getRandomValues(a); else for (var i = 0; i < 16; i++) a[i] = Math.floor(Math.random() * 256);
+    return Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+  }
+  function isVideo(f) { return /^video\//.test(f.type) || /\.(mp4|mov|m4v|3gp|webm|mkv)$/i.test(f.name); }
+
+  /* ---- Thẻ ---- */
+  function setChip(c, on) { c.classList.toggle('on', on); c.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+  function showPicked() {
+    Array.prototype.forEach.call(form.querySelectorAll('.up-group'), function (g) {
+      var on = Array.prototype.slice.call(g.querySelectorAll('.up-chip.on')).map(function (c) { return c.dataset.tag; });
+      var p = $(g, '.up-picked');
+      p.textContent = on.length ? on.join(', ') : p.dataset.empty;
+      p.classList.toggle('has', on.length > 0);
+    });
+  }
+  function tags() {
+    var out = chips.filter(function (c) { return c.classList.contains('on'); }).map(function (c) { return c.dataset.tag; });
+    var p = form.product.value.trim(); if (p) out.push(p);
+    return out;
+  }
+  function remember() { try { localStorage.setItem(KEY, JSON.stringify(tags())); } catch (e) {} }
+  try { (JSON.parse(localStorage.getItem(KEY) || '[]') || []).forEach(function (t) {
+    chips.forEach(function (c) { if (c.dataset.tag === t) setChip(c, true); }); }); } catch (e) {}
+  chips.forEach(function (c) { c.addEventListener('click', function () { setChip(c, !c.classList.contains('on')); showPicked(); remember(); }); });
+  showPicked();
+
+  /* ---- Danh sách file ---- */
+  function waiting() { return items.filter(function (it) { return it.state === 'wait' || it.state === 'err'; }); }
+  function refresh() {
+    var wait = waiting(), ok = items.filter(function (it) { return it.state === 'done'; }).length;
+    var errs = items.filter(function (it) { return it.state === 'err'; }).length;
+    var bytes = wait.reduce(function (s, it) { return s + it.file.size; }, 0);
+    go.disabled = busy || !wait.length;
+    if (busy) {
+      var all = items.filter(function (it) { return it.state !== 'skip'; });
+      var sent = all.reduce(function (s, it) { return s + (it.sent || 0); }, 0), size = all.reduce(function (s, it) { return s + it.file.size; }, 0);
+      go.textContent = 'Đang tải…';
+      count.textContent = 'Đang tải ' + Math.min(ok + 1, all.length) + '/' + all.length + ' file';
+      sub.textContent = mb(sent) + ' / ' + mb(size);
+      total.hidden = false; totalBar.style.width = (size ? Math.round(100 * sent / size) : 0) + '%';
+      return;
+    }
+    total.hidden = true;
+    go.textContent = errs ? 'Thử lại ' + wait.length + ' file' : 'Tải lên' + (wait.length ? ' ' + wait.length + ' file' : '');
+    count.textContent = wait.length ? wait.length + ' file chờ tải' : 'Chưa chọn file nào';
+    sub.textContent = wait.length ? mb(bytes) + (errs ? ' · ' + errs + ' file lỗi' : '') : '';
+  }
+  function setProgress(it, frac) { $(it.li, '.up-prog > span').style.width = Math.round(100 * frac) + '%'; }
+  function setMsg(it, text, cls) { var m = $(it.li, '.up-msg'); m.textContent = text; m.className = 'up-msg' + (cls ? ' ' + cls : ''); }
+
+  input.addEventListener('change', function () {
+    Array.prototype.forEach.call(input.files, function (f) {
+      var video = isVideo(f), li = document.createElement('li');
+      var it = { file: f, video: video, id: hex32(), state: 'wait', li: li, sent: 0 };
+      li.className = 'up-item';
+      li.innerHTML = '<div class="up-thumb">' + (video ? '<span>▶</span>' : '<span>🖼</span>') + '</div>' +
+        '<div class="up-info"><div class="up-name">' + esc(f.name) + '</div>' +
+        '<div class="up-meta">' + (video ? 'Video' : 'Ảnh') + ' · ' + mb(f.size) + ' <button type="button" class="up-note-btn">✎ Ghi chú</button></div>' +
+        '<input class="up-note" maxlength="500" placeholder="Mô tả riêng file này" hidden>' +
+        '<div class="up-prog"><span></span></div><div class="up-msg"></div></div>' +
+        '<button type="button" class="up-x" aria-label="Bỏ file này">✕</button>';
+      if (!video && /^image\/(jpeg|png|webp|gif)$/.test(f.type) && window.URL) {
+        var img = document.createElement('img'); img.alt = ''; img.src = URL.createObjectURL(f);
+        img.onload = function () { URL.revokeObjectURL(img.src); };
+        $(li, '.up-thumb').innerHTML = ''; $(li, '.up-thumb').appendChild(img);
+      }
+      var max = video ? VIDEO_MAX : PHOTO_MAX;
+      if (f.size > max) { it.state = 'skip'; li.classList.add('bad'); setMsg(it, 'Quá lớn (tối đa ' + mb(max) + '), bỏ qua.', 'error'); }
+      $(li, '.up-note-btn').addEventListener('click', function () {
+        var n = $(li, '.up-note'); n.hidden = !n.hidden; if (!n.hidden) n.focus();
+      });
+      $(li, '.up-x').addEventListener('click', function () {
+        if (it.state === 'up') return;
+        items.splice(items.indexOf(it), 1); li.remove(); refresh();
+      });
+      items.push(it); list.appendChild(li);
+    });
+    input.value = ''; refresh();
+  });
+
+  /* ---- Gửi từng phần ---- */
+  function send(it, index, parts, tries) {
+    var f = it.file, fd = new FormData();
+    fd.append('csrf', form.csrf.value);
+    if (form.client_id) fd.append('client_id', form.client_id.value);
+    fd.append('upload_id', it.id); fd.append('index', index); fd.append('total', parts); fd.append('size', f.size);
+    fd.append('name', f.name); fd.append('mime', f.type || '');
+    fd.append('title', form.title.value); fd.append('description', $(it.li, '.up-note').value);
+    fd.append('tags', tags().join(', '));
+    fd.append('chunk', f.slice(index * CHUNK, Math.min(f.size, (index + 1) * CHUNK)), 'phan');
+    return fetch(ENDPOINT, { method: 'POST', body: fd, credentials: 'same-origin' })
+      .then(function (r) { return r.json().catch(function () { return { loi: 'Máy chủ trả lỗi ' + r.status }; }).then(function (j) { j._http = r.status; return j; }); })
+      .catch(function () { return { loi: 'Mất kết nối mạng', _net: true }; })
+      .then(function (j) {
+        if (j.loi && (j._net || j._http >= 500) && tries < 4) {
+          setMsg(it, 'Mạng chập chờn, thử lại phần ' + (index + 1) + '…');
+          return new Promise(function (ok) { setTimeout(ok, 2000 * (tries + 1)); }).then(function () { return send(it, index, parts, tries + 1); });
+        }
+        return j;
+      });
+  }
+  function upload(it) {
+    var parts = Math.max(1, Math.ceil(it.file.size / CHUNK));
+    it.state = 'up'; it.sent = 0; it.li.classList.remove('bad'); it.li.classList.add('busy'); setMsg(it, 'Đang tải…');
+    function step(i) {
+      return send(it, i, parts, 0).then(function (j) {
+        if (j.loi) throw new Error(j.loi);
+        it.sent = Math.min(it.file.size, (i + 1) * CHUNK); setProgress(it, it.sent / it.file.size); refresh();
+        if (!j.done) return step(j.next);
+        it.state = 'done'; it.kind = j.kind; it.li.classList.remove('busy'); it.li.classList.add('ok');
+        setMsg(it, j.kind === 'VID' ? 'Xong, máy chủ đang nén video' : 'Xong', 'ok');
+      });
+    }
+    return step(0).catch(function (e) {
+      it.state = 'err'; it.sent = 0; it.id = hex32(); it.li.classList.remove('busy'); it.li.classList.add('bad');
+      setProgress(it, 0); setMsg(it, 'Lỗi: ' + e.message, 'error');
+    });
+  }
+
+  /* ---- Xong một đợt: gọn lại, sẵn sàng đợt mới ---- */
+  function finishBatch() {
+    var ok = items.filter(function (it) { return it.state === 'done'; });
+    if (!ok.length) return;
+    var photos = ok.filter(function (it) { return it.kind !== 'VID'; }).length, videos = ok.length - photos;
+    var now = new Date(), hh = ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2);
+    history.unshift({ at: hh, photos: photos, videos: videos, names: ok.map(function (it) { return it.file.name; }) });
+    ok.forEach(function (it) { it.li.remove(); });
+    items = items.filter(function (it) { return it.state !== 'done'; });
+    if (!items.some(function (it) { return it.state === 'err'; })) {
+      form.title.value = '';
+      items.filter(function (it) { return it.state === 'skip'; }).forEach(function (it) { it.li.remove(); });
+      items = items.filter(function (it) { return it.state !== 'skip'; });
+    }
+    var parts = [];
+    if (photos) parts.push(photos + ' ảnh');
+    if (videos) parts.push(videos + ' video');
+    var where = LIB ? ' <a href="' + LIB + '">Xem trong Thư viện</a>' : ' Xem lại trong app ở Thư viện.';
+    done.innerHTML = '<div class="up-done-head"><span class="up-done-tick">✓</span><div><b>Đã tải xong ' + parts.join(', ') + '</b>' +
+      '<small>' + (videos ? 'Video đang được máy chủ nén, vài phút sau xem được.' : 'Chọn tiếp đợt mới ở trên.') + where + '</small></div></div>' +
+      '<details><summary>Các đợt đã tải lúc này (' + history.length + ')</summary><ul>' + history.map(function (h) {
+        return '<li><b>' + h.at + '</b> · ' + (h.photos ? h.photos + ' ảnh' : '') + (h.photos && h.videos ? ', ' : '') + (h.videos ? h.videos + ' video' : '') +
+          '<br><small>' + h.names.map(esc).join(', ') + '</small></li>';
+      }).join('') + '</ul></details>';
+    done.hidden = false;
+  }
+
+  go.addEventListener('click', function () {
+    if (busy) return;
+    busy = true; remember(); done.hidden = true; refresh();
+    waiting().reduce(function (p, it) { return p.then(function () { return upload(it); }); }, Promise.resolve())
+      .then(function () { busy = false; finishBatch(); refresh(); });
+  });
+  window.addEventListener('beforeunload', function (e) { if (busy) { e.preventDefault(); e.returnValue = ''; } });
+  refresh();
+})();

@@ -39,7 +39,7 @@ def _send(browser, client_id, data: bytes, name: str, mime: str, chunk: int, csr
 def test_trang_tai_nhanh_co_the_va_nut(browser, db, owner, khach):  # noqa: F811
     browser.login("tuan")
     text = browser.get(f"{PAGE}?khach={khach.id}").text
-    assert 'id="fu-files"' in text and 'accept="image/*,video/*' in text
+    assert 'id="up-files"' in text and 'data-endpoint="/thu-vien/tai-nhanh/phan"' in text and 'accept="image/*,video/*' in text
     assert "Bình Tân" in text and "Thợ đang làm" in text and "Nạp mực" in text
     lib = browser.get(f"/thu-vien?khach={khach.id}&loai=GOC").text
     assert f"/thu-vien/tai-nhanh?khach={khach.id}" in lib

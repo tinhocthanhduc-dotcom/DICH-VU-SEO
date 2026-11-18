@@ -24,6 +24,9 @@ from .images import MAX_UPLOAD
 
 HERE = Path(__file__).parent / "web"
 templates = Jinja2Templates(directory=HERE / "templates")
+# Cùng mã phiên bản CSS với app chính: cập nhật Z2 là điện thoại tải CSS/JS mới.
+from .web import templates as _app_templates  # noqa: E402
+templates.env.globals["css_version"] = _app_templates.env.globals["css_version"]
 
 app = FastAPI(title="Tải lên cửa hàng", docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
@@ -66,6 +69,7 @@ def home(request: Request, session: Session = Depends(get_session)):
     return templates.TemplateResponse(request, "lan_gate.jinja", {
         "step": "upload", "code": row, "user": user, "client": client, "csrf": lan.csrf_of(token),
         "products": field_media.product_names(session, client.id),
+        "shots": field_media.shot_list(session, client.id),
         "SCENES": field_media.SCENES, "SERVICES": field_media.SERVICES, "DISTRICTS": field_media.DISTRICTS,
         "CHUNK": field_media.CHUNK, "PHOTO_MAX": MAX_UPLOAD, "VIDEO_MAX": field_media.VIDEO_MAX,
         "video_ok": field_media.ffmpeg_ok()})

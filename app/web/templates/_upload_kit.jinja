@@ -1,0 +1,51 @@
+{# Khung tải ảnh, video dùng chung: trang "Tải ảnh, video chụp thật" của app và cổng tải lên cửa hàng (cổng 8025).
+   Biến cần: csrf, SCENES, SERVICES, DISTRICTS, products, CHUNK, PHOTO_MAX, VIDEO_MAX, video_ok.
+   endpoint: nơi nhận từng phần; lib_url: link Thư viện để xem lại ('' = không có link, như ở cổng 8025);
+   clients/client_id: chỉ trang app (chọn khách). JS ở /static/tai-len.js. #}
+{% macro upload_kit(endpoint, lib_url='', clients=None, client_id=None) %}
+<form id="up" class="up" onsubmit="return false" data-endpoint="{{ endpoint }}" data-lib="{{ lib_url }}"
+      data-chunk="{{ CHUNK }}" data-photo-max="{{ PHOTO_MAX }}" data-video-max="{{ VIDEO_MAX }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+
+  <section class="up-card">
+    <div class="up-step"><span>1</span> Gắn thẻ cho đợt này</div>
+    {% if clients and clients | length > 1 %}
+    <label class="up-field">Khách <select name="client_id">{% for c in clients %}<option value="{{ c.id }}" {% if c.id == client_id %}selected{% endif %}>{{ c.code }} {{ c.name }}</option>{% endfor %}</select></label>
+    {% elif client_id %}<input type="hidden" name="client_id" value="{{ client_id }}">{% endif %}
+    {% for key, label, tags in [('scene', 'Cảnh gì', SCENES), ('service', 'Dịch vụ', SERVICES), ('area', 'Khu vực', DISTRICTS)] %}
+    <details class="up-group" data-group="{{ key }}">
+      <summary><span class="up-group-name">{{ label }}</span><span class="up-picked" data-empty="Chưa chọn">Chưa chọn</span></summary>
+      <div class="up-chips">{% for t in tags %}<button type="button" class="up-chip" data-tag="{{ t }}" aria-pressed="false">{{ t }}</button>{% endfor %}</div>
+    </details>
+    {% endfor %}
+    <label class="up-field">Sản phẩm, model máy <small>(không bắt buộc)</small>
+      <input name="product" list="up-products" maxlength="200" placeholder="VD: HP LaserJet 107a, hộp mực 85A">
+      <datalist id="up-products">{% for p in products %}<option value="{{ p }}">{% endfor %}</datalist>
+    </label>
+    <label class="up-field">Mô tả chung <small>(không bắt buộc)</small>
+      <input name="title" maxlength="200" placeholder="VD: Thay trục từ HP 107a tại văn phòng khách Bình Tân">
+    </label>
+  </section>
+
+  <section class="up-card">
+    <div class="up-step"><span>2</span> Chọn ảnh, video</div>
+    <label class="up-pick">
+      <input type="file" id="up-files" multiple accept="image/*,video/*,.heic,.heif,.mov">
+      <span class="up-pick-icon" aria-hidden="true">＋</span>
+      <span><b>Chụp hoặc chọn ảnh, video</b><small>Chọn nhiều cùng lúc. Ảnh tối đa {{ PHOTO_MAX // 1048576 }} MB, video tối đa {{ VIDEO_MAX // 1048576 }} MB, 15 phút.</small>
+      {% if not video_ok %}<small class="error">Máy chủ chưa cài ffmpeg nên chưa nhận video.</small>{% endif %}</span>
+    </label>
+    <div id="up-done" class="up-done" hidden></div>
+    <ul id="up-list" class="up-list"></ul>
+  </section>
+
+  <div class="up-bar">
+    <div class="up-bar-in">
+      <div class="up-sum"><b id="up-count">Chưa chọn file nào</b><span id="up-sub"></span>
+        <div class="up-total" hidden><span></span></div></div>
+      <button type="button" id="up-go" disabled>Tải lên</button>
+    </div>
+  </div>
+</form>
+<script src="/static/tai-len.js?v={{ css_version }}" defer></script>
+{% endmacro %}
