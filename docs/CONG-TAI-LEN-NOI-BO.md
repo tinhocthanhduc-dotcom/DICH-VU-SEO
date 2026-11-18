@@ -1,0 +1,47 @@
+# Cổng tải lên trong cửa hàng (Wi-Fi nội bộ, cổng 8025)
+
+Điện thoại đang bắt Wi-Fi cửa hàng tải ảnh, video thẳng vào Z2, không đi vòng Cloudflare: nhanh hơn nhiều với video
+lớn, không tốn 4G. Ở ngoài cửa hàng vẫn dùng app như bình thường (marketing.quanlythanhduc.com › Thư viện › Tải ảnh,
+video chụp thật).
+
+## Cách hoạt động
+
+- Dịch vụ `tai-len` trong `deploy/docker-compose.yml` chạy `app/upload_gate.py` (app riêng), mở cổng **8025** trên Z2.
+- Chỉ có trang tải ảnh/video. Mọi trang khác của app không tồn tại ở cổng này.
+- Chỉ nhận máy có địa chỉ mạng nội bộ (192.168.x.x, 10.x.x.x, 172.16–31.x.x). Yêu cầu đi qua Cloudflare hay proxy bị từ chối.
+- Vì là `http` (không có HTTPS), điện thoại đăng nhập bằng **mã tải lên 8 số**, không bao giờ dùng mật khẩu app.
+  Ai nghe lén Wi-Fi lấy được mã thì cũng chỉ tải được ảnh vào Thư viện khi đang ở trong mạng cửa hàng.
+- Nhập sai mã 8 lần trong 15 phút thì máy đó bị khóa 15 phút (cả cổng: 40 lần).
+- Điện thoại nhớ mã 30 ngày. Thu hồi mã thì điện thoại đó bị đẩy ra ngay.
+- Tải từng phần 8 MB, giống hệt trang "Tải ảnh, video chụp thật" của app (ảnh vào Tư liệu gốc, video vào Video chụp thật,
+  Z2 nén video bằng ffmpeg).
+
+## Cài lần đầu trên Z2
+
+1. Xem IP của Z2 trong mạng cửa hàng: `hostname -I` (lấy số dạng `192.168.x.x`).
+   Nên đặt IP cố định cho Z2 trong modem (DHCP reservation) để địa chỉ không đổi.
+2. Thêm vào `deploy/.env` (thay bằng IP thật):
+
+   ```
+   LAN_UPLOAD_URL=http://192.168.1.10:8025
+   LAN_UPLOAD_BIND=192.168.1.10
+   ```
+
+   `LAN_UPLOAD_BIND` để cổng 8025 chỉ mở trên card mạng cửa hàng. Bỏ trống thì mở trên mọi card mạng (app vẫn tự chặn máy ngoài).
+3. Cập nhật Z2 như mọi lần: `cd ~/DICH-VU-SEO && git fetch && scripts/len-z2.sh <commit> that`.
+4. Kiểm tra trên Z2: `curl -s http://192.168.1.10:8025/health` phải ra `{"ok":true}`.
+
+### Tường lửa
+
+- Docker tự mở cổng đã khai báo, thường **không cần** thêm luật `ufw`.
+- **Không** mở/chuyển tiếp (port forward) cổng 8025 trên modem ra Internet.
+- Nếu điện thoại không vào được dù cùng Wi-Fi: kiểm tra modem có bật "AP isolation / cách ly máy khách" cho mạng Wi-Fi
+  khách không (phải tắt cho mạng Wi-Fi nhân viên dùng), và Z2 với Wi-Fi có cùng dải `192.168.x.x` không.
+
+## Dùng hằng ngày
+
+1. Chủ vào app › menu tài khoản › **Cổng tải lên cửa hàng** › Tạo mã: đặt tên (vd "Điện thoại thợ Hùng"), chọn người
+   đứng tên và khách (Thành Đức). Mã 8 số chỉ hiện một lần.
+2. Trên điện thoại (đang bắt Wi-Fi cửa hàng) mở `http://<IP Z2>:8025`, nhập mã, rồi lưu trang ra màn hình chính cho tiện.
+3. Chọn ảnh/video, bấm thẻ, ghi mô tả, bấm Tải lên.
+4. Mất điện thoại, nghỉ việc: Thu hồi mã đó.

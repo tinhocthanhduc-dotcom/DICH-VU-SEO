@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#102A4C">
+<meta name="robots" content="noindex, nofollow">
+<title>Tải ảnh, video · mạng cửa hàng</title>
+<link rel="icon" href="/static/logo.png">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="top">
+  <span class="brand"><img src="/static/logo.png" alt="" width="28" height="32"><span>Tải ảnh, video · Wi-Fi cửa hàng</span></span>
+</header>
+<main>
+{% if step == 'code' %}
+<h1>Nhập mã tải lên</h1>
+<p class="muted">Trang này chỉ mở được khi điện thoại dùng Wi-Fi trong cửa hàng. Nhập mã 8 số anh Chủ đưa (không phải mật khẩu app). Nhập một lần, điện thoại nhớ 30 ngày.</p>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<form method="post" action="/vao" class="card">
+  <label>Mã tải lên <input name="code" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="1234 5678" required autofocus></label>
+  <button>Vào trang tải lên</button>
+</form>
+<p class="muted small">Ở ngoài cửa hàng thì dùng app như bình thường: marketing.quanlythanhduc.com › Thư viện › Tải ảnh, video chụp thật.</p>
+{% else %}
+<h1>Tải ảnh, video chụp thật</h1>
+<p class="muted">Đang tải vào Thư viện của <b>{{ client.code }} {{ client.name }}</b>, ghi tên <b>{{ user.full_name }}</b> (mã "{{ code.label }}"). Ảnh vào Tư liệu gốc, video vào Video chụp thật, xem lại trong app. Chọn thẻ càng đúng thì AI càng chọn đúng ảnh khi viết bài.</p>
+
+<form id="fu" class="card fu" onsubmit="return false">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label class="fu-pick">
+    <input type="file" id="fu-files" multiple accept="image/*,video/*,.heic,.heif,.mov">
+    <span><b>Bấm để chọn ảnh, video</b><br><small class="muted">Chọn nhiều cùng lúc, hoặc chụp/quay mới. Ảnh tối đa {{ PHOTO_MAX // 1048576 }} MB, video tối đa {{ VIDEO_MAX // 1048576 }} MB, 15 phút.{% if not video_ok %} <b class="error">Máy chủ chưa cài ffmpeg nên chưa nhận video.</b>{% endif %}</small></span>
+  </label>
+
+  <fieldset class="fu-tags"><legend>Cảnh gì</legend>{% for t in SCENES %}<button type="button" class="chip" data-tag="{{ t }}">{{ t }}</button>{% endfor %}</fieldset>
+  <fieldset class="fu-tags"><legend>Dịch vụ</legend>{% for t in SERVICES %}<button type="button" class="chip" data-tag="{{ t }}">{{ t }}</button>{% endfor %}</fieldset>
+  <fieldset class="fu-tags"><legend>Khu vực</legend>{% for t in DISTRICTS %}<button type="button" class="chip" data-tag="{{ t }}">{{ t }}</button>{% endfor %}</fieldset>
+  <label>Sản phẩm, model máy (không bắt buộc)
+    <input name="product" list="fu-products" maxlength="200" placeholder="Ví dụ: HP LaserJet 107a, hộp mực 85A">
+    <datalist id="fu-products">{% for p in products %}<option value="{{ p }}">{% endfor %}</datalist>
+  </label>
+  <label>Mô tả chung cho lần tải này
+    <input name="title" maxlength="200" placeholder="Ví dụ: Thợ thay trục từ máy HP 107a tại văn phòng khách Bình Tân">
+  </label>
+  <p class="muted small">Mỗi file bên dưới có ô mô tả riêng nếu cần ghi khác. Thẻ đã chọn được nhớ cho lần sau.</p>
+
+  <ul id="fu-list" class="fu-list"></ul>
+  <p class="fu-bar"><button type="button" id="fu-go" disabled>Tải lên</button> <span id="fu-sum" class="muted"></span></p>
+</form>
+<form method="post" action="/thoat"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link small-link">Thoát mã trên điện thoại này</button></form>
+
+<script>
+(function () {
+  var CHUNK = {{ CHUNK }}, PHOTO_MAX = {{ PHOTO_MAX }}, VIDEO_MAX = {{ VIDEO_MAX }};
+  var form = document.getElementById('fu'), input = document.getElementById('fu-files');
+  var list = document.getElementById('fu-list'), go = document.getElementById('fu-go'), sum = document.getElementById('fu-sum');
+  var chips = Array.prototype.slice.call(form.querySelectorAll('.chip[data-tag]'));
+  var items = [], busy = false, KEY = 'tai-nhanh-the';
+  try { (JSON.parse(localStorage.getItem(KEY) || '[]') || []).forEach(function (t) {
+    chips.forEach(function (c) { if (c.dataset.tag === t) c.classList.add('on'); }); }); } catch (e) {}
+  chips.forEach(function (c) { c.addEventListener('click', function () { c.classList.toggle('on'); remember(); }); });
+  function remember() { try { localStorage.setItem(KEY, JSON.stringify(tags())); } catch (e) {} }
+  function tags() {
+    var out = chips.filter(function (c) { return c.classList.contains('on'); }).map(function (c) { return c.dataset.tag; });
+    var p = form.product.value.trim(); if (p) out.push(p);
+    return out;
+  }
+  function isVideo(f) { return /^video\//.test(f.type) || /\.(mp4|mov|m4v|3gp|webm|mkv)$/i.test(f.name); }
+  function mb(n) { return (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB'; }
+  function hex32() {
+    var a = new Uint8Array(16), c = window.crypto || window.msCrypto;
+    if (c && c.getRandomValues) c.getRandomValues(a); else for (var i = 0; i < 16; i++) a[i] = Math.floor(Math.random() * 256);
+    return Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+  }
+  function refresh() {
+    var wait = items.filter(function (it) { return it.state === 'wait' || it.state === 'err'; }).length;
+    var done = items.filter(function (it) { return it.state === 'done'; }).length;
+    go.disabled = busy || !wait;
+    go.textContent = busy ? 'Đang tải…' : (items.some(function (it) { return it.state === 'err'; }) ? 'Tải lại file lỗi' : 'Tải lên ' + (wait || '') + ' file');
+    sum.textContent = items.length ? done + '/' + items.length + ' file đã xong' : '';
+  }
+  input.addEventListener('change', function () {
+    Array.prototype.forEach.call(input.files, function (f) {
+      var video = isVideo(f), li = document.createElement('li');
+      var it = { file: f, video: video, id: hex32(), state: 'wait', li: li };
+      li.className = 'fu-item';
+      li.innerHTML = '<div class="fu-row"><span class="fu-icon">' + (video ? '🎬' : '🖼️') + '</span><span class="fu-name"></span><span class="muted">' + mb(f.size) + '</span><button type="button" class="link fu-x" title="Bỏ file này">✕</button></div>' +
+        '<input class="fu-desc" maxlength="500" placeholder="Mô tả riêng file này (không bắt buộc)"><div class="progress"><span style="width:0%"></span></div><div class="fu-msg muted small"></div>';
+      li.querySelector('.fu-name').textContent = f.name;
+      if (!video && /^image\/(jpeg|png|webp)$/.test(f.type) && window.URL) {
+        var img = document.createElement('img'); img.className = 'fu-prev'; img.alt = '';
+        img.src = URL.createObjectURL(f); li.querySelector('.fu-icon').replaceWith(img);
+      }
+      var max = video ? VIDEO_MAX : PHOTO_MAX;
+      if (f.size > max) { it.state = 'skip'; li.classList.add('bad'); li.querySelector('.fu-msg').textContent = 'Quá lớn (tối đa ' + mb(max) + '), bỏ qua.'; }
+      li.querySelector('.fu-x').addEventListener('click', function () {
+        if (it.state === 'up') return;
+        items.splice(items.indexOf(it), 1); li.remove(); refresh();
+      });
+      items.push(it); list.appendChild(li);
+    });
+    input.value = ''; refresh();
+  });
+  function send(it, index, total, tries) {
+    var f = it.file, fd = new FormData();
+    fd.append('csrf', form.csrf.value);
+    fd.append('upload_id', it.id); fd.append('index', index); fd.append('total', total); fd.append('size', f.size);
+    fd.append('name', f.name); fd.append('mime', f.type || '');
+    fd.append('title', form.title.value); fd.append('description', it.li.querySelector('.fu-desc').value);
+    fd.append('tags', tags().join(', '));
+    fd.append('chunk', f.slice(index * CHUNK, Math.min(f.size, (index + 1) * CHUNK)), 'phan');
+    return fetch('/phan', { method: 'POST', body: fd, credentials: 'same-origin' })
+      .then(function (r) { return r.json().catch(function () { return { loi: 'Máy chủ trả lỗi ' + r.status }; }).then(function (j) { j._http = r.status; return j; }); })
+      .catch(function () { return { loi: 'Mất kết nối Wi-Fi', _net: true }; })
+      .then(function (j) {
+        if (j.loi && (j._net || j._http >= 500) && tries < 4) {
+          it.li.querySelector('.fu-msg').textContent = 'Wi-Fi chập chờn, thử lại phần ' + (index + 1) + '…';
+          return new Promise(function (ok) { setTimeout(ok, 2000 * (tries + 1)); }).then(function () { return send(it, index, total, tries + 1); });
+        }
+        return j;
+      });
+  }
+  function upload(it) {
+    var total = Math.max(1, Math.ceil(it.file.size / CHUNK)), bar = it.li.querySelector('.progress > span');
+    var msg = it.li.querySelector('.fu-msg');
+    it.state = 'up'; it.li.classList.remove('bad'); msg.textContent = 'Đang tải…';
+    function step(i) {
+      return send(it, i, total, 0).then(function (j) {
+        if (j.loi) throw new Error(j.loi);
+        bar.style.width = Math.round(100 * Math.min(i + 1, total) / total) + '%';
+        if (!j.done) return step(j.next);
+        it.state = 'done'; it.li.classList.add('ok');
+        msg.textContent = j.kind === 'VID' ? 'Xong. Video đang được máy chủ nén, vài phút sau xem trong app ở Thư viện › Video chụp thật.' : 'Xong, đã vào Thư viện › Tư liệu gốc (ảnh #' + j.asset_id + ').';
+      });
+    }
+    return step(0).catch(function (e) {
+      it.state = 'err'; it.id = hex32(); it.li.classList.add('bad'); msg.textContent = 'Lỗi: ' + e.message;
+    });
+  }
+  go.addEventListener('click', function () {
+    if (busy) return;
+    busy = true; remember(); refresh();
+    var todo = items.filter(function (it) { return it.state === 'wait' || it.state === 'err'; });
+    todo.reduce(function (p, it) { return p.then(function () { refresh(); return upload(it); }); }, Promise.resolve())
+      .then(function () { busy = false; refresh(); });
+  });
+  window.addEventListener('beforeunload', function (e) { if (busy) { e.preventDefault(); e.returnValue = ''; } });
+})();
+</script>
+{% endif %}
+</main>
+</body>
+</html>

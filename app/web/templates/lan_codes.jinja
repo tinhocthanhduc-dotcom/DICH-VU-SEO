@@ -1,0 +1,52 @@
+{% extends "base.jinja" %}
+{% block title %}Cổng tải lên cửa hàng{% endblock %}
+{% block content %}
+<h1>Cổng tải lên trong cửa hàng</h1>
+<p class="muted">Điện thoại đang dùng Wi-Fi cửa hàng tải ảnh, video thẳng vào Z2: nhanh hơn, không tốn 4G, không đi vòng Cloudflare.
+  Cổng này chỉ có trang tải ảnh/video, chỉ nhận máy trong mạng cửa hàng. Vì đi bằng http (không có ổ khóa HTTPS), điện thoại đăng nhập bằng
+  <b>mã tải lên 8 số</b> ở đây, <b>không dùng mật khẩu app</b>. Lộ mã thì người ta cũng chỉ tải được ảnh vào Thư viện khi đang ở trong cửa hàng; bấm Thu hồi là mã hết dùng ngay.</p>
+
+<div class="card">
+  <h2>Địa chỉ mở trên điện thoại</h2>
+  {% if lan_url %}<p style="font-size:1.3rem"><b>{{ lan_url }}</b></p>
+  <p class="muted small">Gõ đúng địa chỉ này (có <code>http://</code> và <code>:8025</code>) khi điện thoại đang bắt Wi-Fi cửa hàng. Ở ngoài cửa hàng vẫn dùng Thư viện › Tải ảnh, video chụp thật như bình thường.</p>
+  {% else %}<p>Chưa đặt địa chỉ. Trên Z2 ghi <code>LAN_UPLOAD_URL=http://&lt;IP của Z2&gt;:8025</code> vào <code>deploy/.env</code> rồi cập nhật Z2 (xem docs/CONG-TAI-LEN-NOI-BO.md). Trong lúc chờ, địa chỉ là <code>http://&lt;IP của Z2 trong mạng cửa hàng&gt;:8025</code>.</p>{% endif %}
+</div>
+
+{% if new_code %}
+<div class="card">
+  <h2>Mã mới cho "{{ new_label }}"</h2>
+  <p style="font-size:2rem;letter-spacing:.1em"><b>{{ new_code }}</b></p>
+  <p>Đưa mã này cho người dùng điện thoại đó. <b>Mã chỉ hiện một lần</b>, rời trang là không xem lại được; quên thì thu hồi rồi tạo mã khác.</p>
+</div>
+{% endif %}
+{% if ok %}<p class="ok">{{ ok }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+<form method="post" action="/cai-dat/cong-tai-len/tao" class="card">
+  <h2>Tạo mã mới</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Tên mã <input name="label" maxlength="120" required placeholder="Ví dụ: Điện thoại thợ Hùng"></label>
+  <label>Ảnh ghi tên người <select name="user_id">{% for u in users %}<option value="{{ u.id }}" {% if u.id == user.id %}selected{% endif %}>{{ u.full_name }} ({{ u.username }})</option>{% endfor %}</select></label>
+  <label>Ảnh vào Thư viện của khách <select name="client_id">{% for c in clients %}<option value="{{ c.id }}">{{ c.code }} {{ c.name }}</option>{% endfor %}</select></label>
+  <p class="muted small">Người được chọn phải đang được giao khách đó. Mỗi điện thoại nên có mã riêng để thu hồi riêng.</p>
+  <button>Tạo mã</button>
+</form>
+
+{% if rows %}
+<div class="table-wrap"><table>
+  <thead><tr><th>Mã</th><th>Người, khách</th><th>Dùng lần cuối</th><th></th></tr></thead>
+  <tbody>
+  {% for c, u, k in rows %}
+  <tr{% if c.revoked_at %} class="muted"{% endif %}>
+    <td><b>{{ c.label }}</b><br><span class="muted small">tạo {{ c.created_at | vn_time }}</span></td>
+    <td>{{ u.full_name }}<br><span class="muted small">{{ k.code }} {{ k.name }}</span></td>
+    <td>{{ (c.last_used_at | vn_time) or 'chưa dùng' }}</td>
+    <td>{% if c.revoked_at %}Đã thu hồi {{ c.revoked_at | vn_time }}{% else %}
+      <form method="post" action="/cai-dat/cong-tai-len/{{ c.id }}/thu-hoi"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary small">Thu hồi</button></form>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endif %}
+{% endblock %}
