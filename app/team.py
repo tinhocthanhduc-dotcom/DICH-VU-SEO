@@ -33,10 +33,11 @@ from .models import (OPPORTUNITY_KINDS, TEAM_KINDS, Client, ContentItem, ImageJo
 from .web_publish import today_vn
 
 ACTOR = "Trưởng nhóm AI"
-QUOTA = {"anh_dd": 3, "bo_anh": 2, "link": 10, "mxh": 3}   # mặc định mỗi tuần, anh sửa ở trang Đội AI
+QUOTA = {"anh_dd": 3, "bo_anh": 2, "link": 10, "mxh": 3, "trung": 3}   # mặc định mỗi tuần, anh sửa ở trang Đội AI
 QUOTA_LABELS = {"anh_dd": "Ảnh đại diện cho bài trên web", "bo_anh": "Bộ ảnh sản phẩm", "link": "Link nội bộ chèn vào bài cũ",
-                "mxh": "Bài mạng xã hội (Facebook/Zalo, Google Business)"}
-QUOTA_MAX = {"anh_dd": 10, "bo_anh": 10, "link": 30, "mxh": 14}
+                "mxh": "Bài mạng xã hội (Facebook/Zalo, Google Business)",
+                "trung": "Cặp bài trùng chủ đề cho AI xử lý"}
+QUOTA_MAX = {"anh_dd": 10, "bo_anh": 10, "link": 30, "mxh": 14, "trung": 10}
 # Vai Mạng xã hội (đợt 3): thứ tự suất trong tuần, hết nguồn này thì lấy nguồn kia. Không bao giờ tự đăng.
 MXH_SLOTS = (("share", "FACEBOOK"), ("product", "FACEBOOK"), ("share", "GOOGLE"))
 MXH_DAYS = (1, 3, 5)          # Thứ 3, Thứ 5, Thứ 7 của tuần kế hoạch
@@ -312,6 +313,19 @@ def _links(session: Session, user: User, run: Run, n: int, today: date) -> None:
     session.commit()
 
 
+def _dups(session: Session, run: Run, n: int, today: date) -> None:
+    """Bài trùng chủ đề / ăn thịt từ khóa: mỗi cặp một phiếu, máy AI chọn Gộp / Tách hướng / Bỏ qua (app/dup_fix.py)."""
+    from . import dup_fix
+    for r in dup_fix.queue(session, run.client, n, run.week):
+        reason = (f"Google cho hiện cả 2 bài cho \"{r.query}\"." if r.query
+                  else f"Tiêu đề giống {round(r.similarity * 100)}%.")
+        t = _task(session, run.client, run.week, "BAI_TRUNG", f"dup:{r.id}", f"{r.a_title} ↔ {r.b_title}", reason,
+                  "Mỗi chủ đề chỉ còn một bài nhắm tới, Google không phân vân giữa hai bài của mình.", today)
+        if t:
+            run.made.append(t)
+    session.commit()
+
+
 # ---------- Mạng xã hội (đợt 3) ----------
 
 def _social_links(session: Session, c: Client) -> set[str]:
@@ -495,6 +509,7 @@ def run_client(session: Session, user: User, client_id: int, today: date | None 
     _featured(session, user, run, q["anh_dd"] - _count(session, c, run.week, "ANH_DD"), today)
     _product_sets(session, user, run, q["bo_anh"] - _count(session, c, run.week, "BO_ANH"), today)
     _links(session, user, run, q["link"], today)
+    _dups(session, run, q["trung"] - _count(session, c, run.week, "BAI_TRUNG"), today)
     _social(session, user, run, q["mxh"] - _count(session, c, run.week, "BAI_MXH"))
     _reviews(session, run, today)
     _campaign_jobs(session, run)
@@ -577,6 +592,9 @@ def _state(session: Session, t: TeamTask) -> tuple[str, str]:
             return "BO", "Đánh giá đã bị xóa."
         return {"CHO_MAY": ("GIAO", "Máy trên Z2 đang soạn trả lời."), "CHO_DUYET": ("CHO_DUYET", ""),
                 "DA_DANG": ("XONG", ""), "LOI": ("LOI", r.ai_error[:300])}.get(r.status, (t.status, t.note))
+    if kind == "dup":
+        from .dup_fix import task_state
+        return task_state(session, t)
     if kind == "links":
         from .models import LinkSuggestion
         ids = (t.data or {}).get("ids") or []
@@ -590,6 +608,8 @@ def refresh(session: Session, client_ids: list[int]) -> None:
     """Cập nhật trạng thái phiếu theo bài / phiếu ảnh thật (gọi khi mở trang và khi n8n hỏi việc)."""
     if not client_ids:
         return
+    from .dup_fix import advance
+    advance(session, client_ids)  # bài gộp đã thay xong: sinh phiếu chuyển hướng 301 chờ anh duyệt
     changed = False
     for t in session.scalars(select(TeamTask).where(TeamTask.client_id.in_(client_ids), TeamTask.status.not_in(FINAL))):
         status, note = _state(session, t)
@@ -709,7 +729,7 @@ def link(t: TeamTask) -> str:
     kind, _, rid = t.ref.partition(":")
     return {"content": f"/bai/{rid}", "media": f"/xuong-anh/{rid}", "sheet": f"/xuong-anh/bo/{rid}",
             "links": f"/khach-hang/{t.client_id}/lien-ket", "review": f"/khach-hang/{t.client_id}/danh-gia",
-            "cd": f"/chien-dich/{rid.partition(':')[0]}"}.get(kind, "")
+            "cd": f"/chien-dich/{rid.partition(':')[0]}", "dup": f"/khach-hang/{t.client_id}/bai-trung"}.get(kind, "")
 
 
 # ---------- Tự đăng có hẹn giờ (đợt 2) ----------

@@ -392,8 +392,12 @@ SCORE_LEVELS = {"kem": "Cần sửa gấp (dưới 50)", "kha": "Nên sửa (50�
 def seo_score_page(request: Request, client_id: int, loai: str = "post", muc: str = "", khu: str = "", tim: str = "",
                    ok: str = "", loi: str = "", user: User = Depends(web_user), session: Session = Depends(get_session)):
     from ..clients import plain
+    from .. import dup_fix
     client, rows = web_index.items(session, user, client_id)
-    dups = seo_score.dup_pairs(rows)
+    hidden = dup_fix.hidden_keys(session, client.id)  # cặp đã gộp xong / AI thấy không trùng: không hiện lại
+    dups = [d for d in seo_score.dup_pairs(rows)
+            if dup_fix.pair_key(dup_fix.ref_of(d[1]), dup_fix.ref_of(d[2])) not in hidden]
+    ref_by_link = {r.link: dup_fix.ref_of(r) for r in rows}
     areas = list(client.brand.areas or []) if client.brand else []
     scored = [r for r in rows if r.score is not None]
     counts = {k: sum(1 for r in scored if r.kind == k) for k in WEB_KINDS}
@@ -417,6 +421,9 @@ def seo_score_page(request: Request, client_id: int, loai: str = "post", muc: st
     for r in rows:
         for c in r.conflicts or []:
             key = (c["query"], frozenset((r.link, c["other"])))
+            other = ref_by_link.get(c["other"])
+            if other and dup_fix.pair_key(dup_fix.ref_of(r), other) in hidden:
+                continue
             if key not in seen:
                 seen.add(key)
                 conflicts.append((r, c))
@@ -425,6 +432,71 @@ def seo_score_page(request: Request, client_id: int, loai: str = "post", muc: st
                   dups=dups, SCORE_LEVELS=SCORE_LEVELS, issues=seo_score.issues, level=seo_score.level,
                   busy=busy, has_conn=session.get(WebConnection, client.id) is not None, FIX_MAX=FIX_MAX,
                   message=ok or None, error=loi or None)
+
+
+# ---------- Bài trùng chủ đề (Gộp / Tách hướng / Bỏ qua, chuyển hướng 301) ----------
+
+@router.get("/khach-hang/{client_id}/bai-trung", response_class=HTMLResponse)
+def dup_page(request: Request, client_id: int, ok: str = "", loi: str = "", user: User = Depends(web_user),
+             session: Session = Depends(get_session)):
+    from .. import dup_fix
+    from ..models import DUP_ACTIONS, DUP_STATUSES
+    client = client_svc.get_client(session, user, client_id)
+    from .. import team
+    team.refresh(session, [client.id])
+    rows = dup_fix.rows(session, client.id)
+    have = {r.pair_key for r in rows}
+    waiting = sum(1 for _, a, b, _ in dup_fix.candidates(session, client)
+                  if dup_fix.pair_key(dup_fix.ref_of(a), dup_fix.ref_of(b)) not in have)
+    return render(request, "dup_fixes.jinja", user, client=client, rows=rows,
+                  DUP_ACTIONS=DUP_ACTIONS, DUP_STATUSES=DUP_STATUSES, waiting=waiting,
+                  has_conn=session.get(WebConnection, client.id) is not None, message=ok or None, error=loi or None)
+
+
+async def _dup_act(request: Request, client_id: int, do: str, user: User, session: Session):
+    from .. import dup_fix
+    form = await checked_form(request)
+    base = f"/khach-hang/{client_id}/bai-trung"
+    row_id = int(form.get("id") or 0) if str(form.get("id") or "0").isdigit() else 0
+    client_svc.get_client(session, user, client_id)  # khách khác: 403/404, không chuyển trang
+    try:
+        if row_id:
+            r = session.get(dup_fix.DupFix, row_id)
+            if r is None or r.client_id != client_id:
+                raise BusinessError("NOT_FOUND", "Không thấy cặp bài này.", status=404)
+        if do == "giao-ai":
+            n = len(dup_fix.queue_now(session, user, client_id))
+            msg = f"Đã giao {n} cặp cho AI xem." if n else "Không còn cặp nào mới để giao."
+        elif do == "duyet-301":
+            dup_fix.approve_redirect(session, user, row_id)
+            msg = "Đã chuyển hướng 301 và đưa bài yếu về nháp."
+        elif do == "hoan-tac":
+            dup_fix.undo_redirect(session, user, row_id)
+            msg = "Đã bỏ chuyển hướng và đăng lại bài yếu."
+        elif do == "chon":
+            dup_fix.decide(session, user, row_id, str(form.get("cach") or ""), str(form.get("huong") or ""))
+            msg = "Đã ghi cách xử lý."
+        elif do == "giao-lai":
+            dup_fix.retry(session, user, row_id)
+            msg = "Đã giao lại cho AI."
+        else:
+            raise BusinessError("BAD_ACTION", "Việc không hợp lệ.")
+    except BusinessError as e:
+        session.rollback()
+        return _back(f"{base}?loi={e.message}")
+    return _back(f"{base}?ok={msg}")
+
+
+def _dup_route(do: str):
+    async def handler(request: Request, client_id: int, user: User = Depends(web_user),
+                      session: Session = Depends(get_session)):
+        return await _dup_act(request, client_id, do, user, session)
+    handler.__name__ = "dup_" + do.replace("-", "_")
+    router.post(f"/khach-hang/{{client_id}}/bai-trung/{do}")(handler)
+
+
+for _do in ("giao-ai", "duyet-301", "hoan-tac", "chon", "giao-lai"):
+    _dup_route(_do)
 
 
 FIX_MAX = 10  # mỗi lần bấm tối đa 10 bài, để máy viết kịp và người duyệt không bị ngợp
