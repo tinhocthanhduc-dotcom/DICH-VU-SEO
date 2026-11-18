@@ -38,6 +38,8 @@ services:
       SEO_ERP_COST_API_KEY: ${ERP_COST_API_KEY:-}
       # Ảnh tải lên, logo khách, ảnh đã ghép.
       SEO_MEDIA_DIR: /data/media
+      # Địa chỉ cổng tải lên trong cửa hàng (dịch vụ tai-len bên dưới), chỉ để hiện ở Cài đặt › Cổng tải lên cửa hàng.
+      SEO_LAN_UPLOAD_URL: ${LAN_UPLOAD_URL:-}
     volumes:
       - media:/data/media
     depends_on:
@@ -66,6 +68,35 @@ services:
     depends_on:
       web:
         condition: service_started
+
+  # Cổng tải lên trong mạng cửa hàng (app/upload_gate.py, docs/CONG-TAI-LEN-NOI-BO.md): điện thoại bắt Wi-Fi cửa hàng mở
+  # http://<IP Z2>:8025, nhập mã tải lên 8 số (không phải mật khẩu app). Chỉ có trang tải ảnh/video, chỉ nhận địa chỉ
+  # mạng nội bộ, từ chối yêu cầu đi qua Cloudflare/proxy. KHÔNG nối vào Cloudflare Tunnel.
+  # Không bật --proxy-headers: địa chỉ máy gửi lấy thẳng từ kết nối, không tin đầu X-Forwarded-For.
+  # Không chạy alembic (dịch vụ web lo). 1 tiến trình: bộ đếm nhập sai mã nằm trong bộ nhớ.
+  tai-len:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
+    restart: unless-stopped
+    command: ["uvicorn", "app.upload_gate:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+    environment:
+      SEO_DATABASE_URL: postgresql+psycopg://seo:${DB_PASSWORD}@db:5432/seo
+      SEO_SECRET_KEY: ${SECRET_KEY:?Đặt SECRET_KEY trong deploy/.env}
+      SEO_MEDIA_DIR: /data/media
+      # Dải mạng được phép (cách nhau dấu phẩy). Trống: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16.
+      SEO_LAN_UPLOAD_NETS: ${LAN_UPLOAD_NETS:-}
+    volumes:
+      - media:/data/media
+    depends_on:
+      web:
+        condition: service_started
+    # LAN_UPLOAD_BIND = IP của Z2 trong mạng cửa hàng (vd 192.168.1.10) để chỉ mở trên card mạng đó.
+    # Trống thì mở trên mọi card mạng của Z2 (app vẫn tự chặn máy ngoài mạng nội bộ).
+    ports:
+      - "${LAN_UPLOAD_BIND:-0.0.0.0}:8025:8000"
 
   # Cloudflare lo HTTPS cho marketing.quanlythanhduc.com, không mở cổng modem.
   cloudflared:
