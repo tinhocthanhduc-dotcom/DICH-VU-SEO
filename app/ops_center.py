@@ -61,6 +61,7 @@ class QueueCard:
     seo: int | None = None             # điểm SEO dự kiến của bài web nháp
     planned: date | None = None        # ngày đăng trong lịch
     late: bool = False                 # quá hạn (quá ngày đăng, khách hỏi quá 24 giờ)
+    not_auto: str = ""                 # bài chưa tự đăng vì sao (chưa có ảnh, chưa đạt soát chéo...)
 
     @property
     def quick_ok(self) -> bool:
@@ -146,10 +147,11 @@ def _bai_card(session: Session, i: ContentItem, client: Client, t: TeamTask | No
     from .seo_score import score_draft
     due = team.due_at(session, t, client) if t is not None and team.auto(client)["tu_dang"] else None
     scored = score_draft(i)
+    stop = "" if due is not None else team.why_not_auto(session, t, client)
     return QueueCard("BAI", i.id, client, i.title, _preview(i.meta_description or i.body), f"/bai/{i.id}",
                      i.updated_at, task=t, auto_due=due, never_auto=never_reason(session, f"content:{i.id}"),
                      seo=scored[0] if scored else None, planned=i.planned_date,
-                     late=bool(i.planned_date and i.planned_date < today))
+                     late=bool(i.planned_date and i.planned_date < today), not_auto=stop)
 
 
 def _cd_due(session: Session, c: Campaign) -> datetime | None:

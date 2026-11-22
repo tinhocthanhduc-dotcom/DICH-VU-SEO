@@ -191,3 +191,14 @@ def test_bai_da_duyet_hen_dang_thi_phieu_roi_khoi_hang_cho(db, owner, td):
     assert all(q.task is None or q.task.id != t.id for q in o.queue + o.auto_soon)
     db.expire_all()
     assert db.get(TeamTask, t.id).status == "XONG"
+
+
+def test_the_bai_ghi_vi_sao_chua_tu_dang(browser, db, owner, td):
+    """22/11/2026: bài nháp không có hẹn tự đăng thì thẻ ghi lý do (anh không phải đoán)."""
+    autopublish_policy.save(db, owner, td, True, 24, 24, 75)
+    i = _draft(db, owner, td, "Mẹo giữ máy in bền")
+    card = next(q for q in ops_center.queue(db, [db.get(type(td), td.id)], datetime.now(timezone.utc), owner)
+                if q.kind == "BAI" and q.id == i.id)
+    assert card.auto_due is None and "không do Đội AI giao" in card.not_auto
+    browser.login("tuan")
+    assert "Chưa tự đăng (" in browser.get("/dieu-hanh").text
