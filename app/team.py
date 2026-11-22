@@ -828,7 +828,8 @@ def due_at(session: Session, t: TeamTask, client: Client) -> datetime | None:
     return t.ready_at + timedelta(hours=h) if h is not None else None
 
 
-def _publish(session: Session, owner: User, t: TeamTask, hours: int, version: int = 0) -> None:
+def _publish(session: Session, owner: User, t: TeamTask, hours: int, version: int = 0,
+             now: datetime | None = None) -> None:
     from . import content, link_suggest
     from .studio_auto import approve_publish
     kind, _, rid = t.ref.partition(":")
@@ -852,7 +853,7 @@ def _publish(session: Session, owner: User, t: TeamTask, hours: int, version: in
             LinkSuggestion.id.in_((t.data or {}).get("ids") or [0]), LinkSuggestion.status == "NEW")))
         if ids:
             link_suggest.apply(session, owner, t.client_id, ids)
-    t.status, t.done_at = "XONG", datetime.now(timezone.utc)
+    t.status, t.done_at = "XONG", now or datetime.now(timezone.utc)  # cùng mốc với trần mỗi ngày
     t.data = {**(t.data or {}), "auto": True, "policy_version": version}
     t.note = f"Đội AI tự đăng sau {hours} giờ chờ duyệt (chính sách tự đăng phiên bản {version})."
     audit.log(session, owner.id, "team.autopublish", t.client_id, task_id=t.id, ref=t.ref, policy_version=version)
@@ -934,7 +935,7 @@ def autopublish(session: Session, owner: User, now: datetime | None = None) -> A
                     out.capped.append(t)
                     continue
                 try:
-                    _publish(session, owner, t, wait_hours(session, t, c), version)
+                    _publish(session, owner, t, wait_hours(session, t, c), version, now)
                     out.published.append(t)
                     today[t.kind] = today.get(t.kind, 0) + 1
                     if _is_product(session, t):
