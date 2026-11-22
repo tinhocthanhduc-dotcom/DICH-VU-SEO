@@ -823,6 +823,32 @@ def block_reason(session: Session, t: TeamTask, item: ContentItem, client: Clien
     return ""
 
 
+def why_not_auto(session: Session, t: TeamTask | None, client: Client) -> str:
+    """Vì sao việc này KHÔNG tự đăng (để ghi trên thẻ Điều hành). Trống = sẽ tự đăng, hoặc lý do đã ghi chỗ khác
+    (đã hoãn, giá / bảo hành / thông số)."""
+    from .autopublish_policy import never_reason
+    if not auto(client)["tu_dang"]:
+        return "tự đăng của khách này đang tắt"
+    if t is None:
+        return "bài không do Đội AI giao nên không có hẹn tự đăng"
+    if t.hold or never_reason(session, t.ref):
+        return ""
+    if AUTO_KINDS.get(t.kind) is None:
+        return "loại việc này luôn duyệt tay"
+    if t.status != "CHO_DUYET" or t.ready_at is None:
+        return ""
+    if t.kind in ("BAI_MOI", "BAI_SUA", "BAI_MXH"):
+        item = session.get(ContentItem, int(t.ref.split(":")[1]))
+        if item is None:
+            return ""
+        if item.ai_status:
+            return "máy đang viết / soát"
+        if (item.qc or {}).get("status") == "KHONG_DAT":
+            return "không đạt soát chéo"
+        return block_reason(session, t, item, client)
+    return ""
+
+
 def due_at(session: Session, t: TeamTask, client: Client) -> datetime | None:
     h = wait_hours(session, t, client)
     return t.ready_at + timedelta(hours=h) if h is not None else None

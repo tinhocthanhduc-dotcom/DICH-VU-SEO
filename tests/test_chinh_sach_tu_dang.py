@@ -60,6 +60,8 @@ def test_moi_lan_doi_la_mot_phien_ban(db, owner, td):
 @pytest.mark.parametrize("text,reason", [
     ("Nạp mực chỉ 50k mỗi lần.", "có giá tiền"),
     ("Giá bán: liên hệ", "có giá tiền"),
+    ("Giá từ 99 nghìn", "có giá tiền"),
+    ("Xem cách nhận báo giá từ Thành Đức qua Zalo hoặc hotline.", ""),
     ("Máy được bảo hành 12 tháng.", "có nội dung bảo hành"),
     ("Hộp mực in khoảng 2.600 trang.", "có thông số sản phẩm"),
     ("Độ phân giải 1200 dpi, tốc độ 20 ppm.", "có thông số sản phẩm"),

@@ -22,7 +22,8 @@
   {% if q.preview %}<p class="muted q-preview">{{ q.preview }}</p>{% endif %}
   {% if q.auto_due %}<p class="error">Sẽ tự đăng lúc {{ q.auto_due | vn_time }} nếu anh không duyệt hoặc hoãn.</p>
   {% elif q.task and q.task.hold %}<p class="muted">Đã hoãn: chờ anh duyệt tay.</p>
-  {% elif q.never_auto %}<p class="muted">Không tự đăng ({{ q.never_auto }}): chờ anh duyệt tay.</p>{% endif %}
+  {% elif q.never_auto %}<p class="muted">Không tự đăng ({{ q.never_auto }}): chờ anh duyệt tay.</p>
+  {% elif q.not_auto %}<p class="muted">Chưa tự đăng ({{ q.not_auto }}): anh duyệt tay hoặc chờ máy làm đủ.</p>{% endif %}
   {% if q.need_owner and not user.is_owner %}<p class="muted">Chờ Chủ duyệt ({{ q.need_owner }}).</p>{% endif %}
   {% if q.kind == 'BAI' and not q.quick_ok %}<p class="error">Điểm SEO dưới {{ quick_min }}: mở bài sửa trước khi duyệt.</p>{% endif %}
   <div class="actions">
