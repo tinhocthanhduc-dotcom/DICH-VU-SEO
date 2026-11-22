@@ -44,6 +44,10 @@
     {% elif q.kind == 'BINH_LUAN' %}<a class="button" href="{{ q.url }}">Trả lời</a>
     {% elif q.kind == 'KHACH_HOI' %}<a class="button" href="{{ q.url }}">Mở khách hỏi</a>
     {% elif q.kind == 'CO_HOI' %}<a class="button" href="{{ q.url }}">Xem đề xuất</a>
+    {% elif q.task and q.task.kind == 'CHUYEN_301' %}
+      {% if user.is_owner %}<form method="post" action="/dieu-hanh/phieu/{{ q.task.id }}/duyet-301"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button>Duyệt gộp (301)</button></form>{% endif %}
+      <a class="button secondary" href="{{ q.url }}">Xem 2 bài</a>
     {% else %}<a class="button secondary" href="{{ q.url }}">Xem / sửa</a>{% endif %}
     {% if q.task %}
       <form method="post" action="/dieu-hanh/phieu/{{ q.task.id }}/{{ 'bo-hoan' if q.task.hold else 'hoan' }}">
