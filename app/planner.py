@@ -46,6 +46,9 @@ def _slots(week_start: date, n: int, used: set[date]) -> list[date]:
     return out
 
 
+FIX_PURPOSE = "SUA_DIEM_THAP"   # bài sửa thêm cho bài điểm SEO thấp (hạn mức "sua" của Đội AI)
+
+
 def plan_week(session: Session, user: User, client_id: int, week_start: date) -> Planned:
     """Lấp lịch tuần bắt đầu `week_start` cho đủ số bài web mỗi tuần của khách. Chạy lại không tạo thừa."""
     client = get_client(session, user, client_id)
@@ -54,9 +57,10 @@ def plan_week(session: Session, user: User, client_id: int, week_start: date) ->
     if n <= 0:
         return out
     week_end = week_start + timedelta(days=WEEK_DAYS)
-    planned = list(session.scalars(select(ContentItem).where(
+    # Bài Đội AI sửa thêm cho bài điểm SEO thấp (team._fix_weak) có hạn mức riêng: không chiếm suất bài mỗi tuần.
+    planned = [i for i in session.scalars(select(ContentItem).where(
         ContentItem.client_id == client.id, ContentItem.channel == "WEB",
-        ContentItem.planned_date >= week_start, ContentItem.planned_date <= week_end)))
+        ContentItem.planned_date >= week_start, ContentItem.planned_date <= week_end)) if i.purpose != FIX_PURPOSE]
     need = n - len(planned)
     if need <= 0:
         return out

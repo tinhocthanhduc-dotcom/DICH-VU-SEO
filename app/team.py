@@ -12,6 +12,9 @@ Luật chọn việc (đợt 1):
 - SEO: gợi ý Search Console (từ khóa sát trang 1, ít bấm, bài không hiện) có bài trên web thì chiếm suất "sửa bài cũ" của
   tuần trước tiên; phần còn lại do bộ lập lịch lấp (từ khóa Đã chọn chưa có bài, bài điểm SEO thấp). Số bài theo
   "Bài web mỗi tuần" của khách.
+- Sửa bài điểm thấp (22/11/2026): ngoài suất trên, mỗi tuần thêm tối đa "sua" bài cũ điểm SEO dưới 80 cho AI viết lại,
+  rải đều Thứ 2–Thứ 7. Bài dưới 50 có lượt hiện Google trước, rồi bài dưới 50, rồi bài 50–79 nhiều lượt hiện. Bài vừa
+  sửa trong 90 ngày không lấy lại. Bài sửa đi đường tự đăng sau 24h có Zalo báo + Hoãn, trần 3 bài sửa/ngày.
 - Thiết kế: bài trên web thiếu ảnh đại diện → AI vẽ ảnh đại diện (tối đa anh_dd/tuần); sản phẩm chưa có bộ ảnh, nhiều
   lượt hiện Google trước → làm Bộ ảnh sản phẩm (tối đa bo_anh/tuần).
 - Mạng xã hội (đợt 3): chia sẻ bài web mới lên Facebook/Zalo và Google Business, giới thiệu sản phẩm (tối đa mxh/tuần);
@@ -33,11 +36,11 @@ from .models import (OPPORTUNITY_KINDS, TEAM_KINDS, Client, ContentItem, ImageJo
 from .web_publish import today_vn
 
 ACTOR = "Trưởng nhóm AI"
-QUOTA = {"anh_dd": 3, "bo_anh": 2, "link": 10, "mxh": 3, "trung": 3}   # mặc định mỗi tuần, anh sửa ở trang Đội AI
-QUOTA_LABELS = {"anh_dd": "Ảnh đại diện cho bài trên web", "bo_anh": "Bộ ảnh sản phẩm", "link": "Link nội bộ chèn vào bài cũ",
+QUOTA = {"sua": 7, "anh_dd": 3, "bo_anh": 2, "link": 10, "mxh": 3, "trung": 3}   # mặc định mỗi tuần, anh sửa ở trang Đội AI
+QUOTA_LABELS = {"sua": "Bài điểm SEO thấp cho AI sửa thêm (ngoài số bài web mỗi tuần)", "anh_dd": "Ảnh đại diện cho bài trên web", "bo_anh": "Bộ ảnh sản phẩm", "link": "Link nội bộ chèn vào bài cũ",
                 "mxh": "Bài mạng xã hội (Facebook/Zalo, Google Business)",
                 "trung": "Cặp bài trùng chủ đề cho AI xử lý"}
-QUOTA_MAX = {"anh_dd": 10, "bo_anh": 10, "link": 30, "mxh": 14, "trung": 10}
+QUOTA_MAX = {"sua": 21, "anh_dd": 10, "bo_anh": 10, "link": 30, "mxh": 14, "trung": 10}
 # Vai Mạng xã hội (đợt 3): mỗi vòng = 1 bài Facebook cho từng thứ anh chọn (chia sẻ bài web / giới thiệu sản phẩm xen
 # kẽ) rồi 1 bài Google Thứ 7; hết nguồn này thì lấy nguồn kia. Thứ đăng Facebook anh chọn ở trang Đội AI (18/11/2026).
 FB_DAYS = (1, 3)              # mặc định Thứ 3, Thứ 5 (0 = Thứ 2 ... 6 = Chủ nhật)
@@ -180,9 +183,9 @@ def _gsc_update(session: Session, user: User, run: Run) -> None:
     if content_plan.updates_per_week(n) == 0 or session.get(WebConnection, c.id) is None:
         return
     end = run.week + timedelta(days=planner.WEEK_DAYS)
-    week_items = list(session.scalars(select(ContentItem).where(
+    week_items = [i for i in session.scalars(select(ContentItem).where(
         ContentItem.client_id == c.id, ContentItem.channel == "WEB",
-        ContentItem.planned_date >= run.week, ContentItem.planned_date <= end)))
+        ContentItem.planned_date >= run.week, ContentItem.planned_date <= end)) if i.purpose != planner.FIX_PURPOSE]
     if len(week_items) >= n or any(i.update_ref for i in week_items):
         return
     busy = {i.update_ref for i in session.scalars(select(ContentItem).where(
@@ -247,6 +250,61 @@ def _seo(session: Session, user: User, run: Run) -> None:
             ContentItem.planned_date >= run.week, ContentItem.planned_date <= end).order_by(ContentItem.planned_date)):
         _content_task(session, run, item)
     session.commit()
+
+
+def weak_posts(session: Session, client: Client, today: date) -> list[WebItem]:
+    """Bài viết trên web điểm SEO dưới 80 sửa được, theo thứ tự nên sửa trước: dưới 50 có lượt hiện Google, dưới 50,
+    50–79 nhiều lượt hiện, rồi điểm thấp trước. Bỏ bài đang có bài cập nhật hoặc vừa sửa trong 90 ngày."""
+    from . import seo_score
+    from .models import DupFix
+    busy = content_plan._recently_updated(session, client.id, today)
+    # bài đang nằm trong cặp trùng (chờ AI xem, đang gộp/tách, đã gộp) để phần Bài trùng lo, không viết lại riêng
+    for a, b in session.execute(select(DupFix.a_ref, DupFix.b_ref).where(
+            DupFix.client_id == client.id, DupFix.status.not_in(("BO_QUA", "DA_GO")))):
+        busy |= {a, b}
+    rows = []
+    for w in session.scalars(select(WebItem).where(WebItem.client_id == client.id, WebItem.kind == "post",
+                                                   WebItem.score.is_not(None), WebItem.score < seo_score.GOOD)):
+        if f"{w.kind}:{w.wp_id}" in busy or problem(w.kind, w.link, w.content):
+            continue
+        impr = int((w.gsc or {}).get("impr") or 0)
+        rows.append(((w.score >= seo_score.FAIR, impr == 0, -impr, w.score, w.id), w))
+    return [w for _k, w in sorted(rows, key=lambda r: r[0])]
+
+
+def _fix_weak(session: Session, user: User, run: Run, n: int, today: date) -> None:
+    """Sửa thêm bài điểm SEO thấp: tối đa n bài/tuần (hạn mức "sua"), rải đều Thứ 2–Thứ 7, không chiếm suất bài mới."""
+    from . import seo_score
+    c = run.client
+    if n <= 0 or session.get(WebConnection, c.id) is None:
+        return
+    have = [t for t in session.scalars(select(TeamTask).where(TeamTask.client_id == c.id, TeamTask.week_start == run.week,
+                                                             TeamTask.kind == "BAI_SUA"))
+            if (t.data or {}).get("nguon") == "diem_thap"]
+    left = n - len(have)
+    if left <= 0:
+        return
+    days = planner.WEEK_DAYS
+    for k, w in enumerate(weak_posts(session, c, today)[:left]):
+        day = run.week + timedelta(days=((len(have) + k) * days) // n)
+        impr = int((w.gsc or {}).get("impr") or 0)
+        seen = f", Google cho hiện {impr} lần/28 ngày" if impr else ""
+        why = f"Điểm SEO {w.score}/100{seen}"
+        try:
+            item = content_plan.create_update_from_web(session, user, c, w, None, why, day)
+        except BusinessError as e:
+            run.notes.append(f"Không tạo được bài sửa cho \"{w.title}\": {e.message}")
+            continue
+        item.purpose = planner.FIX_PURPOSE
+        _event(item, ACTOR, "Giao việc", f"Sửa bài điểm SEO thấp, xếp ngày {day:%d/%m/%Y}")
+        target = "dưới 50" if w.score < seo_score.FAIR else "dưới 80"
+        t = _task(session, c, run.week, "BAI_SUA", f"content:{item.id}", item.title,
+                  why + f" (bài {target} điểm).",
+                  f"Điểm SEO từ 80 trở lên; sau 4 tuần xem lượt hiện trang này trong Search Console (hiện {impr}).",
+                  day, data={"nguon": "diem_thap"})
+        if t:
+            run.made.append(t)
+        session.commit()
 
 
 # ---------- Thiết kế ----------
@@ -545,6 +603,7 @@ def run_client(session: Session, user: User, client_id: int, today: date | None 
     _product_sets(session, user, run, q["bo_anh"] - _count(session, c, run.week, "BO_ANH"), today)
     _links(session, user, run, q["link"], today)
     _dups(session, run, q["trung"] - _count(session, c, run.week, "BAI_TRUNG"), today)
+    _fix_weak(session, user, run, q["sua"], today)  # sau Bài trùng: bài đang trong cặp trùng không sửa riêng
     _social(session, user, run, q["mxh"] - _count(session, c, run.week, "BAI_MXH"))
     _reviews(session, run, today)
     _campaign_jobs(session, run)

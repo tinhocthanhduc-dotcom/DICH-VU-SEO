@@ -19,7 +19,8 @@ Mỗi phiếu ghi **vì sao chọn** (số liệu) và **kết quả kỳ vọng
 ## Cách dùng
 
 1. Menu **Đội AI** (hoặc tab Đội AI trong trang khách) → **Bật Đội AI**.
-2. Đặt hạn mức tuần: Bài web (gồm bài sửa; từ 2 bài thì 1 bài là sửa), Ảnh đại diện, Bộ ảnh sản phẩm.
+2. Đặt hạn mức tuần: Bài web (gồm bài sửa; từ 2 bài thì 1 bài là sửa), Bài điểm SEO thấp cho AI sửa thêm, Ảnh đại diện,
+   Bộ ảnh sản phẩm.
    Đề xuất cho Thành Đức: 4 bài web (3 mới + 1 sửa), 3 ảnh đại diện, 2 bộ ảnh.
 3. Sáng Thứ 2, 6:00 workflow n8n **lập lịch tuần** (`deploy/n8n/lap-lich-tuan.json`, không cần sửa) gọi Trưởng nhóm cho
    tuần sau; tin Zalo có thêm dòng "Đội AI KH001: giao N việc". Muốn chạy ngay thì bấm **Giao việc ngay**. Bấm lại
@@ -130,3 +131,16 @@ Trang Đội AI → "Lịch đăng Facebook": anh tick các thứ trong tuần v
 Facebook cho từng thứ đã chọn (chia sẻ bài web / giới thiệu sản phẩm xen kẽ), rồi 1 bài Google Thứ 7; tổng vẫn theo
 hạn mức "Bài mạng xã hội". Mặc định Thứ 3, Thứ 5, 19:30. Migration 0067 cài sẵn cho khách nội bộ mỗi ngày 1 bài
 19:30 và nâng hạn mức mạng xã hội lên ít nhất 8 (7 Facebook + 1 Google). Lịch mới áp từ tuần giao việc kế tiếp.
+
+
+## Sửa thêm bài điểm SEO thấp (22/11/2026)
+
+Hạn mức "Bài điểm SEO thấp cho AI sửa thêm" (mặc định 7 bài/tuần, tối đa 21) nằm **ngoài** số bài web mỗi tuần, không
+chiếm suất bài mới. Mỗi lần giao việc tuần, Trưởng nhóm chọn bài viết trên web điểm dưới 80 theo thứ tự: dưới 50 có
+lượt hiện Google (nhiều trước), dưới 50 còn lại, rồi 50–79 nhiều lượt hiện. Bài đang có bài cập nhật hoặc vừa sửa trong
+90 ngày không lấy lại; trang chủ, trang có giá/thông số bị chặn như cũ. Bài rải đều Thứ 2–Thứ 7, máy trên Z2 viết lại,
+rồi đi đường tự đăng bài sửa sau 24h có Zalo báo + Hoãn (trần 3 bài sửa tự đăng mỗi ngày). Đặt 0 để tắt.
+
+Số liệu Search Console tự quét lại mỗi ngày khi n8n hỏi `/n8n/viec-cho` (8:00/16:00) nếu lần quét trước quá 20 giờ,
+nên điểm SEO và thứ tự bài cần sửa luôn theo số liệu Google mới (Google chậm khoảng 2 ngày). Trang Điểm SEO hiện lỗi
+quét nếu có.

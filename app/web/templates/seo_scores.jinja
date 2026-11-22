@@ -17,7 +17,8 @@
   {% if client.web_synced_at %}Dữ liệu web lấy lúc {{ client.web_synced_at | vn_time }}.{% endif %}
   {% if not client.gsc_site %}Khách chưa nối Search Console nên chưa chấm phần Google.
   {% elif not client.gsc_scanned_at %}Chưa quét Search Console: bấm "Quét ngay" ở trang Tổng quan để có phần Google.
-  {% else %}Số liệu Google quét lúc {{ client.gsc_scanned_at | vn_time }}.{% endif %}</p>
+  {% else %}Số liệu Google quét lúc {{ client.gsc_scanned_at | vn_time }} (máy tự quét lại mỗi sáng).{% endif %}</p>
+{% if client.gsc_site and client.gsc_scan_error %}<p class="warn-box card">Lần quét Search Console gần nhất bị lỗi: {{ client.gsc_scan_error }}</p>{% endif %}
 
 {% if not counts.values() | sum %}
 <p class="warn-box card">Chưa có bài nào được chấm. Bấm "Lấy bài từ web".</p>

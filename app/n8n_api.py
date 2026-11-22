@@ -4,6 +4,7 @@ Chỉ đọc. n8n KHÔNG có quyền duyệt hay đăng bài: tin nhắn chỉ d
 Xác thực bằng khóa riêng SEO_N8N_KEY (khác khóa máy viết), trống thì cổng tắt.
 """
 import hmac
+import logging
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
@@ -20,6 +21,8 @@ from . import planner, team
 from .models import TEAM_ROLES, Client, ContentItem, User
 from .web_publish import today_vn
 from zoneinfo import ZoneInfo
+
+log = logging.getLogger(__name__)
 
 VN = ZoneInfo("Asia/Ho_Chi_Minh")
 
@@ -207,10 +210,29 @@ def waiting(session: Session = Depends(get_session)):
     return notify(session, get_settings().public_url.rstrip("/"))
 
 
+def refresh_gsc(session: Session, now: datetime | None = None) -> list[str]:
+    """Quét lại Search Console mỗi ngày (n8n gọi /viec-cho lúc 8:00 và 16:00): khách nào quét đã quá 20 giờ thì quét,
+    để điểm SEO và thứ tự bài cần sửa theo số liệu Google mới. Chỉ đọc Google, không tốn tiền; lỗi không chặn tin nhắn."""
+    from . import opportunities
+    now = now or datetime.now(timezone.utc)
+    done = []
+    for c in session.scalars(select(Client).where(Client.status == "ACTIVE", Client.gsc_site != "").order_by(Client.code)):
+        if c.gsc_scanned_at and now - c.gsc_scanned_at < timedelta(hours=team.RESCAN_HOURS):
+            continue
+        try:
+            opportunities.scan(session, c)
+            done.append(c.code)
+        except Exception:  # noqa: BLE001 - quét lỗi bất ngờ không được làm mất tin Zalo
+            session.rollback()
+            log.exception("Quét Search Console tự động lỗi: %s", c.code)
+    return done
+
+
 def notify(session: Session, base: str, now: datetime | None = None, http=None) -> dict:
     """Đã cài Zalo trong app: nhắn từng Người duyệt việc của họ, rồi nhắn Chủ phần còn lại; n8n khỏi nhắn.
     Chưa cài: trả tin cho n8n nhắn Chủ như cũ."""
     from . import zalo
+    refresh_gsc(session, now)
     zalo.flush_outbox(session, base, http)
     handed: dict[int, str] = {}
     if zalo.enabled(session):
