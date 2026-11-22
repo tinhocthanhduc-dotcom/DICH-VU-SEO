@@ -366,6 +366,8 @@ def build(session: Session, user: User, now: datetime | None = None, base_url: s
     out.auto_on = any(c.package == "NOI_BO" and c.team_on and team.auto(c)["tu_dang"] for c in clients)
     if not clients:
         return out
+    # Phiếu đi theo bài / ảnh thật: bài đã duyệt hoặc hẹn đăng ở trang khác thì phiếu xong, không còn "Cần anh quyết".
+    team.refresh(session, [c.id for c in clients])
     out.campaigns = campaign_cards(session, clients, today_vn())
     out.queue, out.auto_soon = split_auto(queue(session, clients, now, user), now)
     out.auto_done = auto_done(session, clients, now)
