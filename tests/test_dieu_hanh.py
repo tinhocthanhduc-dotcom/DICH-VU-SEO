@@ -177,3 +177,17 @@ def test_trang_chu_chuyen_ve_dieu_hanh_menu_bo_viec_hom_nay(browser, owner):
     assert r.status_code == 303 and r.headers["location"] == "/dieu-hanh"
     page = browser.get("/dieu-hanh").text
     assert ">Việc hôm nay<" not in page and "Hệ thống ổn" in page
+
+
+def test_bai_da_duyet_hen_dang_thi_phieu_roi_khoi_hang_cho(db, owner, td):
+    """Bài 19 (22/11/2026): duyệt ở trang bài, Facebook hẹn đăng, mà thẻ phiếu vẫn nằm ở "Cần anh quyết"."""
+    item = _draft(db, owner, td, "Máy in Canon LBP 8730i")
+    t = TeamTask(client_id=td.id, week_start=MON, role="MXH", kind="BAI_MXH", ref=f"content:{item.id}",
+                 title="Máy in Canon LBP 8730i", status="CHO_DUYET", ready_at=datetime.now(timezone.utc))
+    db.add(t)
+    item.status = "ON_WEB_DRAFT"  # đã duyệt, Facebook hẹn giờ đăng
+    db.commit()
+    o = ops_center.build(db, owner)
+    assert all(q.task is None or q.task.id != t.id for q in o.queue + o.auto_soon)
+    db.expire_all()
+    assert db.get(TeamTask, t.id).status == "XONG"
