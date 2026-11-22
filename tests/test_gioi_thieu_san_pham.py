@@ -94,6 +94,19 @@ def test_ma_model_va_bien_the():
     assert product_post.primary_model("Máy in HP LaserJet M42625dn") == "M42625dn"
 
 
+def test_viet_tat_bo_duoi_khong_phai_model_khac():
+    from types import SimpleNamespace as NS
+    def item(text, name="Máy in Canon LBP8730i"):
+        return NS(product_data={"name": name}, title=name, body=text, images=[])
+    assert product_post.wrong_models(item("Canon LBP8730 in nhanh, LBP 8730i bền")) == []
+    assert product_post.wrong_models(item("Canon LBP8730 in nhanh", "Máy in Canon LBP 8730i")) == []
+    assert product_post.wrong_models(item("So với LBP8750n")) == []  # khác số: không phải biến thể gần giống
+    assert product_post.wrong_models(item("Máy LBP8730x")) == ["LBP8730X"]
+    assert product_post.wrong_models(item("Bản M42625fdn", "Máy in HP LaserJet M42625dn")) == ["M42625FDN"]
+    assert product_post.wrong_models(item("Bản M42625dn", "Máy in Canon LBP8730")) == []
+    assert product_post.wrong_models(item("Bản LBP8730i", "Máy in Canon LBP8730")) == ["LBP8730I"]
+
+
 # ---------- Kiểm tra nội dung đã có ----------
 
 def test_nhan_ra_trang_san_pham_da_lien_ket(db, td, m42):
