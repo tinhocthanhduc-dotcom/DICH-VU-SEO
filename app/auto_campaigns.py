@@ -11,6 +11,13 @@ Giới hạn: mỗi khách tối đa `per_week` nháp mỗi tuần (mặc địn
 Soát trùng (22/11/2026): một mã chỉ trong một chiến dịch chưa kết thúc; sản phẩm đã đăng bài Facebook trong 30 ngày
 thì dùng lại bài đó; nút Chạy kiểm lại, còn trùng thì cảnh báo và chỉ chạy khi anh bấm "Chạy dù trùng".
 Giá / bảo hành không bao giờ được máy tự duyệt: bài có giá / bảo hành vẫn bị chặn như mọi bài (product_post.blockers).
+
+Tự động hoàn toàn (anh chốt 22/11/2026):
+- Nút "Tạo chiến dịch nháp" trên thẻ Cơ hội bán cũng làm nháp đủ bộ như sáng Thứ 2 (make_draft, by_hand), không còn
+  ra chiến dịch trống; mã chưa ghép trang web thì mới tạo chiến dịch trống như cũ.
+- Ô "Tự chạy" (mặc định bật): nháp làm xong, Zalo báo anh kèm link Hoãn; RUN_AFTER_HOURS giờ sau không hoãn thì máy tự
+  bấm Chạy (run_due, lượt mỗi giờ). Không tự chạy khi: còn trùng, landing / kế hoạch còn thiếu, tự đăng đang Dừng, hoặc
+  Zalo không gửi được cho anh (chưa báo được thì không bao giờ tự chạy). Không bao giờ tự "Chạy dù trùng".
 """
 from __future__ import annotations
 
@@ -36,6 +43,7 @@ BUDGET_NOTE = ("Ngân sách gợi ý: 0đ quảng cáo (AI viết bài, vẽ ả
 INK_RE = re.compile(r"\b(muc|toner|drum|trong|ink|ruy bang|cartridge)\b")
 OPEN_POST = ("IDEA", "DRAFT", "TEAM_OK", "CHANGES")
 RECENT_POST_DAYS = 30  # sản phẩm đã đăng bài Facebook trong chừng này ngày thì nháp không viết bài mới
+RUN_AFTER_HOURS = 24  # Zalo báo xong, chừng này giờ không hoãn thì máy tự bấm Chạy (anh chọn 22/11/2026)
 
 
 # ---------- Soát trùng (anh chốt 22/11/2026) ----------
@@ -102,7 +110,8 @@ def settings(session: Session, client_id: int) -> dict:
     f = session.get(AppFlag, _flag_name(client_id))
     v = dict(f.value) if f is not None else {}
     n = v.get("per_week", DEFAULT_PER_WEEK)
-    return {"on": bool(v.get("on", True)), "per_week": max(0, min(MAX_PER_WEEK, int(n)))}
+    return {"on": bool(v.get("on", True)), "per_week": max(0, min(MAX_PER_WEEK, int(n))),
+            "tu_chay": bool(v.get("tu_chay", True))}
 
 
 def save_settings(session: Session, user: User, client_id: int, on: bool, per_week: str | int) -> dict:
@@ -119,8 +128,23 @@ def save_settings(session: Session, user: User, client_id: int, on: bool, per_we
     if f is None:
         f = AppFlag(name=_flag_name(client_id), value={})
         session.add(f)
-    f.value = {"on": bool(on), "per_week": n}
+    f.value = {**(f.value or {}), "on": bool(on), "per_week": n}
     audit.log(session, user.id, "auto_campaigns.settings", client_id, on=bool(on), per_week=n)
+    session.commit()
+    return settings(session, client_id)
+
+
+def save_auto_run(session: Session, user: User, client_id: int, on: bool) -> dict:
+    """Ô "Tự chạy": nháp chiến dịch Zalo báo xong RUN_AFTER_HOURS giờ thì máy tự bấm Chạy."""
+    if not user.is_owner:
+        raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ mới đổi được.", status=403)
+    get_client(session, user, client_id)
+    f = session.get(AppFlag, _flag_name(client_id))
+    if f is None:
+        f = AppFlag(name=_flag_name(client_id), value={})
+        session.add(f)
+    f.value = {**(f.value or {}), "tu_chay": bool(on)}
+    audit.log(session, user.id, "auto_campaigns.auto_run_setting", client_id, on=bool(on))
     session.commit()
     return settings(session, client_id)
 
@@ -159,7 +183,8 @@ class Run:
 def made_this_week(session: Session, client_id: int, now: datetime | None = None) -> int:
     since = (now or datetime.now(timezone.utc)) - timedelta(days=6)
     return session.scalar(select(func.count(Campaign.id)).where(
-        Campaign.client_id == client_id, Campaign.auto.has_key("opp_id"), Campaign.created_at >= since)) or 0
+        Campaign.client_id == client_id, Campaign.auto.has_key("opp_id"), ~Campaign.auto.has_key("by_hand"),
+        Campaign.created_at >= since)) or 0
 
 
 def _products(session: Session, client_id: int, codes: list[str]) -> list[Product]:
@@ -223,18 +248,24 @@ def confirm_web_specs(session: Session, owner: User, sheet_id: int) -> int:
     return n
 
 
-def make_draft(session: Session, owner: User, client: Client, opp_id: int, http=None) -> Campaign:
+NO_FULL_DRAFT = "NO_FULL_DRAFT"  # không làm được nháp đủ bộ (loại đề xuất / mã chưa ghép web): nút tay tạo nháp trống
+
+
+def make_draft(session: Session, owner: User, client: Client, opp_id: int, http=None,
+               by_hand: bool = False) -> Campaign:
     o = session.get(SalesOpportunity, opp_id)
-    if o is None or o.client_id != client.id or o.status != "MOI" or o.kind not in KINDS:
+    if o is None or o.client_id != client.id or o.status != "MOI":
         raise _bad("Đề xuất không còn để tạo nháp.")
+    if o.kind not in KINDS:
+        raise BusinessError(NO_FULL_DRAFT, "Loại đề xuất này không làm nháp đủ bộ được.", status=400)
     items = _products(session, client.id, list(o.codes or []))
     if not items:
-        raise _bad("Không tìm thấy sản phẩm của đề xuất.")
+        raise BusinessError(NO_FULL_DRAFT, "Không tìm thấy sản phẩm của đề xuất.", status=400)
     main = items[0]
     extra = items[1] if o.kind == "BAN_KEM" and len(items) > 1 else None
     w = session.get(WebItem, main.web_item_id) if main.web_item_id else None
     if w is None or w.client_id != client.id:
-        raise _bad(f"{main.ext_code} chưa ghép trang sản phẩm trên web.")
+        raise BusinessError(NO_FULL_DRAFT, f"{main.ext_code} chưa ghép trang sản phẩm trên web.", status=400)
     busy = other_campaigns(session, client.id, [p.id for p in items[:2]])
     if busy:
         o2, p2 = busy[0]
@@ -277,12 +308,13 @@ def make_draft(session: Session, owner: User, client: Client, opp_id: int, http=
         notes.append(note)
     c = session.get(Campaign, cid)
     c.auto = {"opp_id": opp_id, "kind": kind, "content_id": content_id, "sheet_id": sheet_id, "wp_id": w.wp_id,
-              "made_at": datetime.now(timezone.utc).isoformat(), "notes": notes}
+              "made_at": datetime.now(timezone.utc).isoformat(), "notes": notes, **({"by_hand": True} if by_hand else {})}
     o = session.get(SalesOpportunity, opp_id)
     o.status, o.campaign_id = "DA_TAO_CD", cid
     o.snooze_until = today_vn() + timedelta(days=sales_opps.DONE_DAYS)
-    o.decided_by, o.decided_at = "Máy (tự tạo nháp)", datetime.now(timezone.utc)
-    audit.log(session, None, "auto_campaigns.draft", client.id, campaign_id=cid, opp_id=opp_id)
+    o.decided_by = owner.full_name if by_hand else "Máy (tự tạo nháp)"
+    o.decided_at = datetime.now(timezone.utc)
+    audit.log(session, owner.id if by_hand else None, "auto_campaigns.draft", client.id, campaign_id=cid, opp_id=opp_id)
     session.commit()
     return c
 
@@ -349,7 +381,8 @@ def parts(session: Session, c: Campaign) -> dict:
         post = "Đã viết xong, chờ Chạy"
     lp = campaign_landing.landing(c).get("status", "")
     dups = duplicates(session, c) if c.status == "NHAP" else []
-    return {"item": item, "sheet": sheet, "post": post, "landing": lp, "notes": a.get("notes", []), "dups": dups}
+    return {"item": item, "sheet": sheet, "post": post, "landing": lp, "notes": a.get("notes", []), "dups": dups,
+            "tu_chay": auto_run_state(session, c) if c.status == "NHAP" else None}
 
 
 def run(session: Session, user: User, campaign_id: int, http=None, force: bool = False) -> list[str]:
@@ -518,3 +551,139 @@ def drop(session: Session, user: User, campaign_id: int) -> int:
     audit.log(session, user.id, "auto_campaigns.drop", client_id, campaign_id=campaign_id)
     session.commit()
     return client_id
+
+
+# ---------- Tự chạy (anh chốt 22/11/2026) ----------
+
+def _parse(ts: str | None) -> datetime | None:
+    try:
+        return datetime.fromisoformat(ts) if ts else None
+    except ValueError:
+        return None
+
+
+def auto_blockers(session: Session, c: Campaign) -> list[str]:
+    """Lý do máy KHÔNG được tự bấm Chạy nháp này (trống = được). Không bao giờ tự "Chạy dù trùng"."""
+    from . import autopublish_switch
+    out = list(duplicates(session, c))
+    stop = autopublish_switch.stopped(session)
+    if stop:
+        out.append(f"Tự đăng đang Dừng ({stop}).")
+    out += campaigns.plan_problems(session, c, campaigns.latest_plan(session, c))
+    if campaign_landing.landing(c).get("status") in ("", "NHAP", None):
+        out += [f"Landing: {p}" for p in campaign_landing.problems(session, c)]
+    return out
+
+
+def auto_run_state(session: Session, c: Campaign) -> dict:
+    """Để hiện trên trang chiến dịch: tắt / hoãn / bị chặn / chờ Zalo báo / sẽ tự chạy lúc ..."""
+    a = c.auto or {}
+    if not settings(session, c.client_id)["tu_chay"]:
+        return {"state": "TAT"}
+    if a.get("hold"):
+        return {"state": "HOAN", "by": a.get("hold_by", "")}
+    if a.get("blocked"):
+        return {"state": "CHAN", "why": a["blocked"]}
+    run_at = _parse(a.get("run_at"))
+    if run_at is None:
+        return {"state": "CHO_BAO"}
+    return {"state": "HEN", "run_at": run_at}
+
+
+def hold_link(base: str, campaign_id: int) -> str:
+    from .autopublish_switch import sign
+    return f"{base}/hoan-chien-dich/{campaign_id}?k={sign('hoan-cd', campaign_id)}"
+
+
+def check_hold_link(campaign_id: int, k: str) -> bool:
+    from .autopublish_switch import check
+    return check("hoan-cd", campaign_id, k)
+
+
+def set_hold(session: Session, user: User | None, campaign_id: int, hold: bool, via: str = "app") -> Campaign:
+    """Hoãn = máy không tự Chạy nháp này (anh vẫn bấm Chạy tay được). Bỏ hoãn = Zalo báo lại rồi chờ đủ giờ mới chạy."""
+    if user is not None:
+        campaigns._owner(user)
+        c = campaigns.get_campaign(session, user, campaign_id)
+    else:
+        c = session.get(Campaign, campaign_id)
+    if c is None or not is_auto(c) or c.status != "NHAP":
+        raise _bad("Chỉ hoãn được nháp tự tạo chưa chạy.")
+    a = {k: v for k, v in (c.auto or {}).items() if k not in ("hold", "hold_by", "notified_at", "run_at", "blocked")}
+    if hold:
+        a.update(hold=True, hold_by=user.full_name if user else "Anh (link Zalo)")
+    c.auto = a
+    audit.log(session, user.id if user else None, "auto_campaigns.hold" if hold else "auto_campaigns.unhold",
+              c.client_id, campaign_id=c.id, via=via)
+    session.commit()
+    return c
+
+
+def _vn(ts: datetime) -> str:
+    return (ts + timedelta(hours=7)).strftime("%H:%M %d/%m")
+
+
+def run_due(session: Session, owner: User, base: str, now: datetime | None = None, http=None) -> dict:
+    """Lượt mỗi giờ: báo Zalo nháp mới (kèm link Hoãn), tới giờ thì tự bấm Chạy. Trả số đã báo / đã chạy."""
+    from . import zalo
+    now = now or datetime.now(timezone.utc)
+    out = {"bao": 0, "chay": 0}
+    chat = zalo.owner_chat(session)
+    for cid in list(session.scalars(select(Campaign.id).where(Campaign.status == "NHAP", Campaign.auto.has_key("opp_id"))
+                                    .order_by(Campaign.id))):
+        try:
+            c = session.get(Campaign, cid)
+            if not settings(session, c.client_id)["on"] or not settings(session, c.client_id)["tu_chay"]:
+                continue
+            a = dict(c.auto or {})
+            if a.get("hold"):
+                continue
+            label = f"{c.code} · {c.name}"
+            blocks = auto_blockers(session, c)
+            if blocks:
+                if a.get("blocked") != blocks:
+                    text = (f"Nháp chiến dịch {label}: máy CHƯA tự chạy vì: " + " ".join(blocks)
+                            + f" Anh mở xem: {base}/chien-dich/{cid}#nhap-tu-dong")
+                    if chat:
+                        zalo.send(session, chat, text, http)
+                    c.auto = {**a, "blocked": blocks}
+                    session.commit()
+                continue
+            if a.get("blocked"):  # hết chặn: báo lại và chờ đủ giờ từ đầu, không chạy ngay
+                a = {k: v for k, v in a.items() if k not in ("blocked", "notified_at", "run_at")}
+                c.auto = a
+                session.commit()
+            run_at = _parse(a.get("run_at"))
+            if run_at is None:
+                at = now + timedelta(hours=RUN_AFTER_HOURS)
+                text = (f"Nháp chiến dịch {label}: máy sẽ TỰ CHẠY lúc {_vn(at)} (duyệt kế hoạch, đăng landing công "
+                        f"khai, xếp bài Facebook và bộ ảnh). Xem: {base}/chien-dich/{cid}#nhap-tu-dong\n"
+                        f"Không muốn chạy thì bấm Hoãn: {hold_link(base, cid)}")
+                if chat and zalo.send(session, chat, text, http):  # chưa báo được anh thì không bao giờ tự chạy
+                    c.auto = {**a, "notified_at": now.isoformat(), "run_at": at.isoformat()}
+                    session.commit()
+                    out["bao"] += 1
+                continue
+            if now < run_at:
+                continue
+            try:
+                done = run(session, owner, cid, http=http)
+            except BusinessError as e:
+                if e.status == 403:
+                    raise
+                session.rollback()
+                c = session.get(Campaign, cid)
+                c.auto = {**(c.auto or {}), "blocked": [e.message]}
+                session.commit()
+                continue
+            c = session.get(Campaign, cid)
+            c.auto = {**(c.auto or {}), "auto_ran": True, "ran_by": "Máy (tự chạy sau Zalo báo)"}
+            audit.log(session, None, "auto_campaigns.auto_run", c.client_id, campaign_id=cid)
+            session.commit()
+            out["chay"] += 1
+            if chat:
+                zalo.send(session, chat, f"Đã tự chạy chiến dịch {label}. " + " ".join(done)
+                          + f" {base}/chien-dich/{cid}", http)
+        except Exception:  # noqa: BLE001  một nháp lỗi không chặn các nháp khác
+            session.rollback()
+    return out

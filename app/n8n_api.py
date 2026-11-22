@@ -271,7 +271,8 @@ def plan(session: Session, base: str) -> dict:
             blocks.append(f"Cơ hội bán hàng {code}: {n} đề xuất tuần này: {base}/khach-hang/{codes[code]}/co-hoi-ban")
     for r in drafts:
         if r.made:
-            lines = [f"Nháp chiến dịch mới {r.client.code}: {len(r.made)} nháp, anh mở xem rồi bấm Chạy hoặc Bỏ"]
+            lines = [f"Nháp chiến dịch mới {r.client.code}: {len(r.made)} nháp. Bật Tự chạy thì app báo riêng từng nháp "
+                     "kèm link Hoãn, 24 giờ sau tự Chạy; tắt thì anh mở xem rồi bấm Chạy hoặc Bỏ"]
             lines += [f"- {c.name}: {base}/chien-dich/{c.id}#nhap-tu-dong" for c in r.made]
             blocks.append("\n".join(lines))
     codes = {c.code: c.id for c in session.scalars(select(Client).where(Client.code.in_(list(recs))))}
@@ -313,6 +314,7 @@ def erp_sync(session: Session = Depends(get_session)):
         owner = _owner(session)
         if owner is not None:
             auto_campaigns.follow_up(session, owner)
+            auto_campaigns.run_due(session, owner, get_settings().public_url.rstrip("/"))  # tự chạy nháp đủ 24h
     except Exception:  # noqa: BLE001
         session.rollback()
     if not get_settings().erp_api_key:

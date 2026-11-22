@@ -58,7 +58,7 @@ def test_nut_tren_trang(browser, db, owner, td, fb):
     db.expire_all()
     c = db.get(Client, td.id)
     assert db.get(FacebookConnection, td.id).auto_reply is False and c.auto_write is False and c.team_on is False
-    assert auto_campaigns.settings(db, td.id) == {"on": False, "per_week": 1}
+    assert auto_campaigns.settings(db, td.id) == {"on": False, "per_week": 1, "tu_chay": True}
     r = browser.submit(f"/tu-dong/{td.id}/tu-dang", {"tu_dang": "1", "cho_sua": "1", "cho_moi": "48", "diem_moi": "75"},
                        page="/tu-dong")
     assert "loi=" in r.headers["location"]  # chờ quá ngắn: báo lỗi, không lưu

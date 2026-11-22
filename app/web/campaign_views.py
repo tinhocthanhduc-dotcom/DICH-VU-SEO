@@ -152,6 +152,11 @@ async def campaign_action(request: Request, campaign_id: int, action: str, user:
         if action == "chay":
             from .. import auto_campaigns
             msg = " ".join(auto_campaigns.run(session, user, campaign_id, force=form.get("du_trung") == "1"))
+        elif action in ("hoan-tu-chay", "bo-hoan-tu-chay"):
+            from .. import auto_campaigns
+            auto_campaigns.set_hold(session, user, campaign_id, action == "hoan-tu-chay")
+            msg = ("Đã hoãn: máy không tự Chạy nháp này, anh bấm Chạy tay khi muốn." if action == "hoan-tu-chay"
+                   else "Đã bỏ hoãn: app nhắn Zalo lại rồi chờ đủ giờ mới tự Chạy.")
         elif action == "bo-nhap":
             from .. import auto_campaigns
             cid = auto_campaigns.drop(session, user, campaign_id)

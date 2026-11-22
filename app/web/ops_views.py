@@ -143,6 +143,37 @@ def hold_do(task_id: int, request: Request, k: str = "", session: Session = Depe
                       "trong app.", done=True)
 
 
+@router.get("/hoan-chien-dich/{campaign_id}", response_class=HTMLResponse)
+def hold_campaign_page(campaign_id: int, request: Request, k: str = "", session: Session = Depends(get_session)):
+    """Mở từ tin Zalo "máy sẽ tự Chạy": hỏi lại một lần rồi mới hoãn, không cần đăng nhập."""
+    from .. import auto_campaigns
+    from ..models import Campaign
+    if not auto_campaigns.check_hold_link(campaign_id, k):
+        return _bad_link(request)
+    c = session.get(Campaign, campaign_id)
+    if c is None or c.status != "NHAP":
+        return _link_page(request, "Không còn nháp", "Nháp này đã chạy hoặc đã bỏ.", done=True)
+    if (c.auto or {}).get("hold"):
+        return _link_page(request, "Đã hoãn", f"\"{c.name}\" đã hoãn rồi, máy không tự Chạy.", done=True)
+    return _link_page(request, "Hoãn tự chạy", f"Hoãn \"{c.name}\"? Máy sẽ không tự Chạy nháp này, anh mở app bấm "
+                      "Chạy tay khi muốn.", action=f"/hoan-chien-dich/{campaign_id}?k={k}", button="Hoãn, không tự chạy")
+
+
+@router.post("/hoan-chien-dich/{campaign_id}", response_class=HTMLResponse)
+def hold_campaign_do(campaign_id: int, request: Request, k: str = "", session: Session = Depends(get_session)):
+    from .. import auto_campaigns
+    from ..errors import BusinessError
+    if not auto_campaigns.check_hold_link(campaign_id, k):
+        return _bad_link(request)
+    try:
+        c = auto_campaigns.set_hold(session, None, campaign_id, True, via="zalo_link")
+    except BusinessError:
+        session.rollback()
+        return _link_page(request, "Không còn nháp", "Nháp này đã chạy hoặc đã bỏ.", done=True)
+    return _link_page(request, "Đã hoãn", f"Đã hoãn \"{c.name}\": máy không tự Chạy. Khi nào muốn chạy, anh bấm "
+                      "Chạy trong app.", done=True)
+
+
 @router.get("/dung-tu-dang", response_class=HTMLResponse)
 def stop_page(request: Request, k: str = "", session: Session = Depends(get_session)):
     from .. import autopublish_switch as sw
