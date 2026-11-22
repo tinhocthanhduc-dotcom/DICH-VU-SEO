@@ -208,3 +208,73 @@ def test_bai_cho_may_viet_thi_lam_noi_moi_gio(db, owner, td, data, browser):
     db.refresh(item)
     # Bài đã duyệt, hoặc bị chặn chờ duyệt tay (thông số chưa kiểm): không còn chờ máy nữa.
     assert item.status == "APPROVED" or any("duyệt tay" in n for n in may.auto["notes"])
+
+
+# ---------- Soát trùng (22/11/2026) ----------
+
+def test_ban_kem_bo_qua_ma_dang_trong_chien_dich(db, owner, td, data):
+    from app.models import Product
+    run = auto_campaigns.run_client(db, owner, td)
+    assert len(run.made) == 2
+    good = db.query(Product).filter_by(client_id=td.id, ext_code="TD-GOOD").one()
+    ink = db.query(Product).filter_by(client_id=td.id, ext_code="TD-INK").one()
+    busy = sales_opps._in_campaign(db, td.id, TODAY)
+    assert {good.id, ink.id} <= busy
+    assert sales_opps._pairs(db, td.id, TODAY, [good, ink], busy) == []
+
+
+def test_mot_ma_mot_nhap(db, owner, td, data):
+    auto_campaigns.run_client(db, owner, td)
+    may = next(c for c in _auto(db, td) if campaigns.products_of(db, c)[0].ext_code == "TD-GOOD")
+    good = campaigns.products_of(db, may)[0]
+    o = SalesOpportunity(client_id=td.id, kind="BAN_KEM", key="TD-GOOD+TD-INK", codes=["TD-GOOD", "TD-INK"],
+                         title="Máy + mực", reason="", numbers={"cung_don": 6, "ngay": 180}, score=9, status="MOI")
+    db.add(o)
+    db.commit()
+    with pytest.raises(Exception) as e:
+        auto_campaigns.make_draft(db, owner, td, o.id)
+    assert "không tạo nháp trùng mã" in str(e.value.message)
+    assert len(_auto(db, td)) == 2 and good.ext_code == "TD-GOOD"
+
+
+def test_bai_fb_vua_dang_thi_dung_lai(db, owner, td, data):
+    old = ContentItem(client_id=td.id, title="Máy in HP Laser 108w", channel="FACEBOOK", status="PUBLISHED",
+                      product_ref="product:11", planned_date=TODAY - timedelta(days=5))
+    db.add(old)
+    db.commit()
+    auto_campaigns.run_client(db, owner, td)
+    may = next(c for c in _auto(db, td) if campaigns.products_of(db, c)[0].ext_code == "TD-GOOD")
+    assert may.auto["content_id"] == old.id
+    assert any("không viết bài mới" in n for n in may.auto["notes"])
+    assert db.query(ContentItem).filter_by(client_id=td.id, product_ref="product:11").count() == 1
+
+
+def test_bai_fb_cu_hon_30_ngay_van_viet_moi(db, owner, td, data):
+    old = ContentItem(client_id=td.id, title="Máy in HP Laser 108w", channel="FACEBOOK", status="PUBLISHED",
+                      product_ref="product:11", planned_date=TODAY - timedelta(days=40))
+    db.add(old)
+    db.commit()
+    auto_campaigns.run_client(db, owner, td)
+    may = next(c for c in _auto(db, td) if campaigns.products_of(db, c)[0].ext_code == "TD-GOOD")
+    assert may.auto["content_id"] != old.id
+
+
+def test_chay_kiem_lai_va_chay_du_trung(db, owner, td, data, browser):
+    auto_campaigns.run_client(db, owner, td)
+    may = next(c for c in _auto(db, td) if campaigns.products_of(db, c)[0].ext_code == "TD-GOOD")
+    # Sau khi tạo nháp, có người đăng tay một bài FB cho chính sản phẩm này.
+    db.add(ContentItem(client_id=td.id, title="Bài đăng tay 108w", channel="FACEBOOK", status="PUBLISHED",
+                       product_ref="product:11", planned_date=TODAY - timedelta(days=1)))
+    db.commit()
+    browser.login("tuan")
+    page = f"/chien-dich/{may.id}"
+    html = browser.get(page).text
+    assert "Có chỗ trùng" in html and "Chạy dù trùng" in html
+    r = browser.submit(f"{page}/chay", {}, page=page)
+    assert r.status_code == 400 and "Chưa chạy vì có chỗ trùng" in r.text
+    db.refresh(may)
+    assert may.status == "NHAP"
+    r = browser.submit(f"{page}/chay", {"du_trung": "1"}, page=page)
+    assert r.status_code == 303
+    db.refresh(may)
+    assert may.status == "DANG_CHAY" and may.auto.get("ran_despite")

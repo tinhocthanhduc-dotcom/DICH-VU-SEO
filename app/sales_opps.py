@@ -169,7 +169,8 @@ def _good_margin(products: list[Product], s: Sales, busy: set[int]) -> list[Cand
     return out
 
 
-def _pairs(session: Session, client_id: int, today: date, products: list[Product]) -> list[Candidate]:
+def _pairs(session: Session, client_id: int, today: date, products: list[Product],
+           busy: set[int] = frozenset()) -> list[Candidate]:
     by_code = {p.ext_code.upper(): p for p in products}
     n: dict[str, int] = defaultdict(int)
     both: dict[tuple[str, str], int] = defaultdict(int)
@@ -190,6 +191,8 @@ def _pairs(session: Session, client_id: int, today: date, products: list[Product
         main, extra = (a, b) if k / n[a] >= k / n[b] else (b, a)
         share = k / n[main]
         pm, pe = by_code[main], by_code[extra]
+        if pm.id in busy or pe.id in busy:
+            continue  # một trong hai mã đang nằm trong chiến dịch khác (soát trùng 22/11/2026)
         if share < PAIR_SHARE or any(x.stock_available is not None and x.stock_available <= 0 for x in (pm, pe)):
             continue
         why = (f"{PAIR_WINDOW} ngày qua có {n[main]} đơn mua {main}, {k} đơn trong đó mua kèm {extra} "
@@ -240,7 +243,7 @@ def candidates(session: Session, client: Client, today: date, res: ScanResult, h
     # Một mã chỉ một loại: biên cao mà bán chậm là tồn chậm (trang ghi thêm "còn chỗ giảm giá").
     slow_codes = {c.key for c in slow}
     return ([c for c in _good_margin(products, s, busy) if c.key not in slow_codes] + slow
-            + _pairs(session, client.id, today, products) + _rebuy(client, res, http))
+            + _pairs(session, client.id, today, products, busy) + _rebuy(client, res, http))
 
 
 def _rebuy(client: Client, res: ScanResult, http=None) -> list[Candidate]:
