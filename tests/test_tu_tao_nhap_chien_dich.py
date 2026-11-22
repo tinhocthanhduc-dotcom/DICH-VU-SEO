@@ -151,7 +151,7 @@ def test_trang_co_hoi_ban_luu_cong_tac(db, owner, td, data, browser):
     page = f"/khach-hang/{td.id}/co-hoi-ban"
     assert "Tự tạo nháp chiến dịch" in browser.get(page).text
     r = browser.submit(f"{page}/tu-tao", {"bat": "1", "so": "3"}, page=page)
-    assert r.status_code == 303 and auto_campaigns.settings(db, td.id) == {"on": True, "per_week": 3}
+    assert r.status_code == 303 and auto_campaigns.settings(db, td.id) == {"on": True, "per_week": 3, "tu_chay": True}
     r = browser.submit(f"{page}/tu-tao", {"so": "2"}, page=page)
     assert auto_campaigns.settings(db, td.id)["on"] is False
 
@@ -278,3 +278,103 @@ def test_chay_kiem_lai_va_chay_du_trung(db, owner, td, data, browser):
     assert r.status_code == 303
     db.refresh(may)
     assert may.status == "DANG_CHAY" and may.auto.get("ran_despite")
+
+
+# ---------- Tự động hoàn toàn (22/11/2026) ----------
+
+def _zalo(monkeypatch, ok=True):
+    from app import zalo
+    sent = []
+    monkeypatch.setattr(zalo, "owner_chat", lambda session: "chat-anh")
+    monkeypatch.setattr(zalo, "send", lambda session, chat, text, http=None: (sent.append(text), ok)[1])
+    return sent
+
+
+def test_nut_tao_nhap_tay_ra_du_bo(db, owner, td, data, browser):
+    good = db.query(SalesOpportunity).filter_by(client_id=td.id, key="TD-GOOD").one()
+    browser.login("tuan")
+    page = f"/khach-hang/{td.id}/co-hoi-ban"
+    assert "Tự chạy nháp" in browser.get(page).text
+    r = browser.submit(f"{page}/tao-chien-dich", {"ma": str(good.id)}, page=page)
+    assert r.status_code == 303 and "#nhap-tu-dong" in r.headers["location"]
+    c = _auto(db, td)[0]
+    assert c.auto.get("by_hand") and c.auto.get("content_id") and c.landing["status"] == "NHAP"
+    assert campaigns.latest_plan(db, c) is not None
+    # Nháp tay không ăn vào suất tự tạo sáng Thứ 2.
+    assert auto_campaigns.made_this_week(db, td.id) == 0
+    html = browser.get(r.headers["location"]).text
+    assert "Tự chạy:" in html and "Chờ báo Zalo" in html and "Hoãn, không tự chạy" in html
+
+
+def test_nut_tao_nhap_ma_chua_ghep_web_ra_nhap_trong(db, owner, td, data, browser):
+    slow = db.query(SalesOpportunity).filter_by(client_id=td.id, key="TD-SLOW").one()
+    browser.login("tuan")
+    page = f"/khach-hang/{td.id}/co-hoi-ban"
+    r = browser.submit(f"{page}/tao-chien-dich", {"ma": str(slow.id)}, page=page)
+    assert r.status_code == 303
+    db.refresh(slow)
+    c = db.get(Campaign, slow.campaign_id)
+    assert c.status == "NHAP" and not auto_campaigns.is_auto(c)
+
+
+def test_tu_chay_sau_24h(db, owner, td, data, monkeypatch):
+    from datetime import datetime, timezone
+    sent = _zalo(monkeypatch)
+    monkeypatch.setattr(auto_campaigns, "auto_blockers", lambda session, c: [])
+    auto_campaigns.run_client(db, owner, td)
+    now = datetime(2027, 3, 1, 2, tzinfo=timezone.utc)
+    assert auto_campaigns.run_due(db, owner, "https://app", now=now) == {"bao": 2, "chay": 0}
+    assert "TỰ CHẠY" in sent[0] and "/hoan-chien-dich/" in sent[0]
+    # Chưa đủ 24 giờ: không chạy, không báo lại.
+    assert auto_campaigns.run_due(db, owner, "https://app", now=now + timedelta(hours=23)) == {"bao": 0, "chay": 0}
+    may, muc = _auto(db, td)
+    auto_campaigns.set_hold(db, owner, muc.id, True)
+    assert auto_campaigns.run_due(db, owner, "https://app", now=now + timedelta(hours=25)) == {"bao": 0, "chay": 1}
+    db.expire_all()
+    may, muc = db.get(Campaign, may.id), db.get(Campaign, muc.id)
+    assert may.status == "DANG_CHAY" and may.auto["auto_ran"] and muc.status == "NHAP"
+    assert any("Đã tự chạy" in t for t in sent)
+
+
+def test_zalo_loi_thi_khong_tu_chay(db, owner, td, data, monkeypatch):
+    from datetime import datetime, timezone
+    _zalo(monkeypatch, ok=False)
+    monkeypatch.setattr(auto_campaigns, "auto_blockers", lambda session, c: [])
+    auto_campaigns.run_client(db, owner, td)
+    now = datetime(2027, 3, 1, 2, tzinfo=timezone.utc)
+    for h in (0, 30, 60):
+        assert auto_campaigns.run_due(db, owner, "https://app", now=now + timedelta(hours=h)) == {"bao": 0, "chay": 0}
+    assert all(c.status == "NHAP" for c in _auto(db, td))
+
+
+def test_tat_tu_chay_va_con_trung(db, owner, td, data, monkeypatch):
+    from datetime import datetime, timezone
+    sent = _zalo(monkeypatch)
+    auto_campaigns.run_client(db, owner, td)
+    may = next(c for c in _auto(db, td) if campaigns.products_of(db, c)[0].ext_code == "TD-GOOD")
+    db.add(ContentItem(client_id=td.id, title="Bài đăng tay 108w", channel="FACEBOOK", status="PUBLISHED",
+                       product_ref="product:11", planned_date=TODAY - timedelta(days=1)))
+    db.commit()
+    assert any("đăng" in b or "trùng" in b.lower() for b in auto_campaigns.auto_blockers(db, may))
+    now = datetime(2027, 3, 1, 2, tzinfo=timezone.utc)
+    auto_campaigns.run_due(db, owner, "https://app", now=now)
+    auto_campaigns.run_due(db, owner, "https://app", now=now + timedelta(hours=48))
+    db.refresh(may)
+    assert may.status == "NHAP" and may.auto.get("blocked")
+    assert any("CHƯA tự chạy" in t for t in sent)
+    auto_campaigns.save_auto_run(db, owner, td.id, False)
+    assert auto_campaigns.auto_run_state(db, may)["state"] == "TAT"
+
+
+def test_link_hoan_tu_zalo(db, owner, td, data, browser):
+    auto_campaigns.run_client(db, owner, td)
+    c = _auto(db, td)[0]
+    link = auto_campaigns.hold_link("", c.id)
+    assert browser.get(link.replace("k=", "k=sai")).status_code == 403
+    assert "Hoãn tự chạy" in browser.get(link).text
+    db.refresh(c)
+    assert not c.auto.get("hold")  # mở link chưa hoãn (máy xem trước link của Zalo không tự bấm)
+    r = browser.post(link)
+    assert r.status_code == 200 and "Đã hoãn" in r.text
+    db.refresh(c)
+    assert c.auto["hold"] and auto_campaigns.auto_run_state(db, c)["state"] == "HOAN"

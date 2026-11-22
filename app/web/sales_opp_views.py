@@ -22,7 +22,7 @@ def _page(request, session, user, client_id, http_status=200, **extra):
     return render(request, "sales_opps.jinja", user, http_status=http_status, client=client, rows=new, done=done,
                   last=svc.last_scan(session, client.id), KINDS=SALES_OPP_KINDS, STATUSES=SALES_OPP_STATUSES,
                   MARGIN_BANDS=MARGIN_BANDS, MAX_SHOWN=svc.MAX_SHOWN, GOALS=svc.GOALS, auto=auto_svc.settings(session, client.id),
-                  AUTO_MAX=auto_svc.MAX_PER_WEEK, **extra)
+                  AUTO_MAX=auto_svc.MAX_PER_WEEK, AUTO_RUN_HOURS=auto_svc.RUN_AFTER_HOURS, **extra)
 
 
 @router.get("/khach-hang/{client_id}/co-hoi-ban", response_class=HTMLResponse)
@@ -44,6 +44,10 @@ async def opp_action(request: Request, client_id: int, action: str, user: User =
             st = auto_svc.save_settings(session, user, client_id, form.get("bat") == "1", form.get("so", ""))
             msg = (f"Đã bật tự tạo nháp: tối đa {st['per_week']} nháp mỗi tuần." if st["on"] and st["per_week"]
                    else "Đã tắt tự tạo nháp chiến dịch.")
+        elif action == "tu-chay":
+            st = auto_svc.save_auto_run(session, user, client_id, form.get("bat") == "1")
+            msg = (f"Đã bật Tự chạy: nháp chiến dịch Zalo báo xong {auto_svc.RUN_AFTER_HOURS} giờ thì máy tự Chạy."
+                   if st["tu_chay"] else "Đã tắt Tự chạy: nháp chiến dịch chờ anh bấm Chạy.")
         elif action in ("bo-qua", "da-lam"):
             raw = form.get("ma", "")
             if not raw.isdigit():
@@ -55,9 +59,22 @@ async def opp_action(request: Request, client_id: int, action: str, user: User =
             raw = form.get("ma", "")
             if not raw.isdigit():
                 raise BusinessError("NOT_FOUND", "Không tìm thấy đề xuất.", status=404)
-            o = svc.create_campaign(session, user, client_id, int(raw))
-            return RedirectResponse(f"/chien-dich/{o.campaign_id}?ok=" + quote(
-                "Đã tạo chiến dịch nháp từ đề xuất. Soạn kế hoạch rồi duyệt như thường."), status_code=303)
+            try:  # anh chốt 22/11/2026: bấm tay cũng ra nháp đủ bộ (kế hoạch, landing, bài FB, bộ ảnh)
+                c = auto_svc.make_draft(session, user, client_svc.get_client(session, user, client_id), int(raw),
+                                        by_hand=True)
+            except BusinessError as e:
+                if e.code != auto_svc.NO_FULL_DRAFT:
+                    raise
+                session.rollback()
+                o = svc.create_campaign(session, user, client_id, int(raw))
+                return RedirectResponse(f"/chien-dich/{o.campaign_id}?ok=" + quote(
+                    f"{e.message} Nên app chỉ tạo chiến dịch trống: soạn kế hoạch rồi duyệt như thường."), status_code=303)
+            st = auto_svc.settings(session, client_id)
+            tail = (f"App sẽ nhắn Zalo kèm link Hoãn, {auto_svc.RUN_AFTER_HOURS} giờ sau tự Chạy." if st["tu_chay"]
+                    else "Anh xem rồi bấm Chạy.")
+            return RedirectResponse(f"/chien-dich/{c.id}?ok=" + quote(
+                "Đã tạo nháp đủ bộ: kế hoạch, landing, bài Facebook, bộ ảnh (máy đang làm). " + tail)
+                + "#nhap-tu-dong", status_code=303)
         else:
             raise BusinessError("NOT_FOUND", "Không có thao tác này.", status=404)
     except BusinessError as e:

@@ -12,6 +12,10 @@
   {% if user.is_owner %}Đề xuất <b>Biên tốt</b> chỉ tài khoản Chủ thấy. App không có số giá vốn, chỉ có nhóm biên do app quản lý tính.{% endif %}</p>
 <p class="auto-status">Tự tạo nháp chiến dịch: {% if auto.on and auto.per_week %}<span class="tag tag-active">Đang bật</span> tối đa {{ auto.per_week }} nháp/tuần{% else %}<span class="tag tag-paused">Đang tắt</span>{% endif %}
   · <a href="/tu-dong#khach-{{ client.id }}-nhap_cd">Bật / tắt ở trang Tự động</a></p>
+<p class="auto-status">Tự chạy nháp: {% if auto.tu_chay %}<span class="tag tag-active">Đang bật</span> Zalo báo xong {{ AUTO_RUN_HOURS }} giờ, anh không bấm Hoãn thì máy tự Chạy (không chạy khi còn trùng, landing thiếu, tự đăng đang Dừng hoặc Zalo không gửi được).{% else %}<span class="tag tag-paused">Đang tắt</span> nháp chờ anh bấm Chạy.{% endif %}
+  {% if user.is_owner %}<form method="post" action="/khach-hang/{{ client.id }}/co-hoi-ban/tu-chay" style="display:inline">
+    <input type="hidden" name="csrf" value="{{ csrf }}">{% if not auto.tu_chay %}<input type="hidden" name="bat" value="1">{% endif %}
+    <button class="secondary">{{ 'Tắt Tự chạy' if auto.tu_chay else 'Bật Tự chạy' }}</button></form>{% endif %}</p>
 {% if last.at %}<p class="muted">Lần quét gần nhất: {{ last.at[:16].replace('T', ' ') }} (giờ máy chủ, UTC), {{ last.found }} đề xuất.
   {% for n in last.notes %}{{ n }} {% endfor %}</p>{% else %}<p class="muted">Chưa quét lần nào.</p>{% endif %}
 {% for o in rows %}
@@ -26,7 +30,7 @@
   <div class="actions">
     {% if o.kind in GOALS %}<form method="post" action="/khach-hang/{{ client.id }}/co-hoi-ban/tao-chien-dich" style="display:inline">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ma" value="{{ o.id }}">
-      <button>Tạo chiến dịch nháp</button></form>{% endif %}
+      <button>Tạo chiến dịch nháp (đủ bộ)</button></form>{% endif %}
     {% for act, label in [('da-lam', 'Đã làm'), ('bo-qua', 'Bỏ qua')] %}
     <form method="post" action="/khach-hang/{{ client.id }}/co-hoi-ban/{{ act }}" style="display:inline">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ma" value="{{ o.id }}">

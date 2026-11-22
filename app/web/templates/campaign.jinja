@@ -24,6 +24,18 @@
     <li>Bộ ảnh sản phẩm: {% if auto.sheet %}<a href="/xuong-anh/bo/{{ auto.sheet.id }}">{{ auto.sheet.title }}</a>{% else %}<span class="muted">chưa có</span>{% endif %}</li>
   </ul>
   {% for n in auto.notes %}<p class="muted">{{ n }}</p>{% endfor %}
+  {% set tc = auto.tu_chay %}
+  {% if tc and c.status == 'NHAP' %}
+  <p class="auto-status">Tự chạy:
+    {% if tc.state == 'TAT' %}<span class="tag tag-paused">Đang tắt</span> anh bấm Chạy (bật ở trang Cơ hội bán).
+    {% elif tc.state == 'HOAN' %}<span class="tag tag-paused">Đã hoãn</span>{% if tc.by %} bởi {{ tc.by }}{% endif %}, máy không tự Chạy.
+    {% elif tc.state == 'CHAN' %}<span class="tag tag-paused">Chưa tự chạy</span> vì: {{ tc.why | join(' ') }}
+    {% elif tc.state == 'CHO_BAO' %}<span class="tag tag-active">Chờ báo Zalo</span> app nhắn anh trước (kèm link Hoãn), rồi đủ giờ mới tự Chạy. Zalo chưa gửi được thì không tự chạy.
+    {% else %}<span class="tag tag-active">Đã hẹn</span> máy tự Chạy lúc <b>{{ tc.run_at | vn_time }}</b> nếu anh không Hoãn.{% endif %}
+  </p>
+  {% if user.is_owner and tc.state in ('HEN', 'CHO_BAO', 'CHAN', 'HOAN') %}
+  <form method="post" action="/chien-dich/{{ c.id }}/{{ 'bo-hoan-tu-chay' if tc.state == 'HOAN' else 'hoan-tu-chay' }}" class="actions"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">{{ 'Bỏ hoãn, cho tự chạy' if tc.state == 'HOAN' else 'Hoãn, không tự chạy' }}</button></form>{% endif %}
+  {% endif %}
   {% if auto.dups %}
   <div class="warn-box"><strong>Có chỗ trùng, anh xem trước khi Chạy:</strong>
     <ul>{% for d in auto.dups %}<li>{{ d }}</li>{% endfor %}</ul></div>{% endif %}

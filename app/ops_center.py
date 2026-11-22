@@ -152,6 +152,12 @@ def _bai_card(session: Session, i: ContentItem, client: Client, t: TeamTask | No
                      late=bool(i.planned_date and i.planned_date < today))
 
 
+def _cd_due(session: Session, c: Campaign) -> datetime | None:
+    from . import auto_campaigns
+    st = auto_campaigns.auto_run_state(session, c)
+    return st.get("run_at") if st["state"] == "HEN" else None
+
+
 def queue(session: Session, clients: list[Client], now: datetime, user: User | None = None) -> list[QueueCard]:
     """Mọi việc đang chờ một quyết định của người: mỗi việc đúng một thẻ."""
     from .autopublish_policy import never_reason
@@ -193,7 +199,8 @@ def queue(session: Session, clients: list[Client], now: datetime, user: User | N
                 out.append(QueueCard("NHAP_CD", c.id, by_id[c.client_id], f"Nháp chiến dịch {c.code} · {c.name}",
                                      _preview(msg), f"/chien-dich/{c.id}", c.created_at,
                                      need_owner="kế hoạch và ngân sách chiến dịch",
-                                     why=f"Tự tạo từ Cơ hội bán. Bài Facebook: {post.lower()}."))
+                                     why=f"Tự tạo từ Cơ hội bán. Bài Facebook: {post.lower()}.",
+                                     auto_due=_cd_due(session, c)))
             else:
                 out.append(QueueCard("KE_HOACH", c.id, by_id[c.client_id], f"Kế hoạch {c.code} · {c.name}",
                                      _preview(msg), f"/chien-dich/{c.id}", p.created_at,
@@ -243,7 +250,8 @@ def split_auto(cards: list[QueueCard], now: datetime) -> tuple[list[QueueCard], 
     return [q for q in cards if id(q) not in keep], soon
 
 
-AUTO_ACTIONS = {"team.autopublish": "Tự đăng", "auto_campaigns.draft": "Tự tạo nháp chiến dịch"}
+AUTO_ACTIONS = {"team.autopublish": "Tự đăng", "auto_campaigns.draft": "Tự tạo nháp chiến dịch",
+                "auto_campaigns.auto_run": "Tự chạy chiến dịch"}
 
 
 def auto_done(session: Session, clients: list[Client], now: datetime) -> list[Done]:
@@ -261,7 +269,7 @@ def auto_done(session: Session, clients: list[Client], now: datetime) -> list[Do
                             f"/doi-ai?khach={a.client_id}" if t else ""))
         else:
             c = session.get(Campaign, d.get("campaign_id") or 0)
-            out.append(Done(a.at, f"Tự tạo nháp chiến dịch: {c.code + ' · ' + c.name if c else ''}",
+            out.append(Done(a.at, f"{AUTO_ACTIONS[a.action]}: {c.code + ' · ' + c.name if c else ''}",
                             f"/chien-dich/{c.id}" if c else ""))
     n = session.scalar(select(func.count()).select_from(FacebookComment).where(
         FacebookComment.client_id.in_(ids), FacebookComment.status == "DA_TRA_LOI",
