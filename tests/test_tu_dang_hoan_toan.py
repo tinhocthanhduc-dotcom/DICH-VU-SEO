@@ -162,6 +162,8 @@ def test_bai_facebook_chi_tu_len_page_khi_bat(db, owner, td, monkeypatch):  # no
     db.commit()
     assert team.block_reason(db, t, item, td) == "chưa nối Facebook Page"
     _fb(db, td)
+    assert team.block_reason(db, t, item, td) == "chưa có ảnh"     # bài Facebook phải có ảnh (22/11/2026)
+    monkeypatch.setattr("app.facebook.has_photo", lambda s, i: True)
     assert team.wait_hours(db, t, td) == 24
     calls = []
     monkeypatch.setattr("app.content.approve_and_publish", lambda s, u, i, http=None, **kw: calls.append((i, kw)))

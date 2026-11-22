@@ -188,9 +188,11 @@ def _item_page(request, session, user, item_id, **extra):
     review_url = f"{base}/duyet/{item.review_token}" if item.review_token else ""
     has_web = session.get(WebConnection, item.client_id) is not None
     fb_ready = item.channel == "FACEBOOK" and facebook.ready(facebook.connection(session, item.client_id))
+    fb_repost = fb_ready and user.is_owner and facebook.needs_repost(session, item)
     from .. import permissions
     ref = f"content:{item.id}"
     return render(request, "content_item.jinja", user, item=item, writer=content_svc.writer_of(item), fb_ready=fb_ready,
+                  fb_repost=fb_repost,
                   can_ok=permissions.can_approve(session, user, ref),
                   owner_why="" if user.is_owner else permissions.owner_reason(session, ref),
                   checks=content_svc.checks(item), draft_score=seo_score.score_draft(item), old_web=_old_web(session, item),
@@ -245,6 +247,7 @@ router.post("/bai/{item_id}/da-dang")(_guard(lambda s, u, i, f: content_svc.mark
 router.post("/bai/{item_id}/duyet-dang")(_guard(lambda s, u, i, f: content_svc.approve_and_publish(s, u, i)))
 router.post("/bai/{item_id}/len-web")(_guard(lambda s, u, i, f: content_svc.push_to_web(s, u, i)))
 router.post("/bai/{item_id}/len-facebook")(_guard(lambda s, u, i, f: facebook.publish(s, u, i)))
+router.post("/bai/{item_id}/facebook-dang-lai")(_guard(lambda s, u, i, f: facebook.repost_with_photo(s, u, i)))
 router.post("/bai/{item_id}/doi-bai-cu")(_guard(lambda s, u, i, f: content_svc.retarget(s, u, i, str(f.get("url", "")))))
 router.post("/bai/{item_id}/thanh-bai-moi")(_guard(lambda s, u, i, f: content_svc.to_new_post(s, u, i)))
 router.post("/bai/{item_id}/hoan-tac")(_guard(lambda s, u, i, f: content_svc.undo_update(s, u, i)))

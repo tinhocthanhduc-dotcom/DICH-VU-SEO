@@ -800,6 +800,8 @@ def block_reason(session: Session, t: TeamTask, item: ContentItem, client: Clien
             return "chỉ bài Facebook tự lên Page"
         if not facebook.ready(facebook.connection(session, client.id)):
             return "chưa nối Facebook Page"
+        if not facebook.has_photo(session, item):
+            return "chưa có ảnh"
         return ""
     if t.kind != "BAI_MOI":
         return ""
