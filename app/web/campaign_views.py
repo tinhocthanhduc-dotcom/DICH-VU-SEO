@@ -151,7 +151,7 @@ async def campaign_action(request: Request, campaign_id: int, action: str, user:
     try:
         if action == "chay":
             from .. import auto_campaigns
-            msg = " ".join(auto_campaigns.run(session, user, campaign_id))
+            msg = " ".join(auto_campaigns.run(session, user, campaign_id, force=form.get("du_trung") == "1"))
         elif action == "bo-nhap":
             from .. import auto_campaigns
             cid = auto_campaigns.drop(session, user, campaign_id)

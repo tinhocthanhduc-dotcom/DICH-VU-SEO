@@ -24,9 +24,12 @@
     <li>Bộ ảnh sản phẩm: {% if auto.sheet %}<a href="/xuong-anh/bo/{{ auto.sheet.id }}">{{ auto.sheet.title }}</a>{% else %}<span class="muted">chưa có</span>{% endif %}</li>
   </ul>
   {% for n in auto.notes %}<p class="muted">{{ n }}</p>{% endfor %}
+  {% if auto.dups %}
+  <div class="warn-box"><strong>Có chỗ trùng, anh xem trước khi Chạy:</strong>
+    <ul>{% for d in auto.dups %}<li>{{ d }}</li>{% endfor %}</ul></div>{% endif %}
   {% if user.is_owner and c.status == 'NHAP' %}
   <div class="actions wrap">
-    <form method="post" action="/chien-dich/{{ c.id }}/chay"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Chạy</button></form>
+    <form method="post" action="/chien-dich/{{ c.id }}/chay"><input type="hidden" name="csrf" value="{{ csrf }}">{% if auto.dups %}<input type="hidden" name="du_trung" value="1"><button class="danger-btn">Chạy dù trùng</button>{% else %}<button>Chạy</button>{% endif %}</form>
     <form method="post" action="/chien-dich/{{ c.id }}/bo-nhap"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">Bỏ nháp này</button></form>
   </div>{% endif %}
 </div>

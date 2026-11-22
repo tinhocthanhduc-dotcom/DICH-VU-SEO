@@ -8,6 +8,8 @@ khai, tự duyệt + đăng bài Facebook và bộ ảnh; phần máy chưa xong
 đề xuất 4 tuần).
 
 Giới hạn: mỗi khách tối đa `per_week` nháp mỗi tuần (mặc định 2, chọn 0–3); chỉ mã đã ghép trang sản phẩm trên web.
+Soát trùng (22/11/2026): một mã chỉ trong một chiến dịch chưa kết thúc; sản phẩm đã đăng bài Facebook trong 30 ngày
+thì dùng lại bài đó; nút Chạy kiểm lại, còn trùng thì cảnh báo và chỉ chạy khi anh bấm "Chạy dù trùng".
 Giá / bảo hành không bao giờ được máy tự duyệt: bài có giá / bảo hành vẫn bị chặn như mọi bài (product_post.blockers).
 """
 from __future__ import annotations
@@ -22,7 +24,8 @@ from sqlalchemy.orm import Session
 from . import audit, campaign_landing, campaign_templates, campaigns, sales_opps
 from .clients import get_client, plain
 from .errors import BusinessError
-from .models import (AppFlag, Campaign, Client, ContentItem, Product, ProductSheet, SalesOpportunity, User, WebItem)
+from .models import (AppFlag, Campaign, CampaignProduct, Client, ContentItem, Product, ProductSheet, SalesOpportunity,
+                     User, WebItem)
 from .web_publish import today_vn
 
 KINDS = ("BIEN_TOT", "TON_CHAM", "BAN_KEM")  # Bán lại khách cũ làm bên app quản lý, không thành chiến dịch
@@ -32,6 +35,59 @@ BUDGET_NOTE = ("Ngân sách gợi ý: 0đ quảng cáo (AI viết bài, vẽ ả
                "Muốn chạy quảng cáo Facebook thì ghi số tiền vào dòng này trước khi bấm Chạy.")
 INK_RE = re.compile(r"\b(muc|toner|drum|trong|ink|ruy bang|cartridge)\b")
 OPEN_POST = ("IDEA", "DRAFT", "TEAM_OK", "CHANGES")
+RECENT_POST_DAYS = 30  # sản phẩm đã đăng bài Facebook trong chừng này ngày thì nháp không viết bài mới
+
+
+# ---------- Soát trùng (anh chốt 22/11/2026) ----------
+# 1) Một mã chỉ nằm trong một chiến dịch chưa kết thúc (nháp hoặc đang chạy), kể cả đề xuất Bán kèm.
+# 2) Sản phẩm đã đăng bài Facebook trong RECENT_POST_DAYS ngày thì nháp dùng lại bài đó, không viết bài mới.
+# 3) Nút Chạy kiểm lại lần cuối; còn trùng thì cảnh báo, anh bấm "Chạy dù trùng" mới chạy.
+
+def other_campaigns(session: Session, client_id: int, product_ids: list[int],
+                    exclude_id: int | None = None) -> list[tuple[Campaign, Product]]:
+    """Chiến dịch khác (nháp / đang chạy, chưa hết hạn) đang có một trong các mã này."""
+    if not product_ids:
+        return []
+    q = (select(Campaign, Product)
+         .join(CampaignProduct, (CampaignProduct.campaign_id == Campaign.id)
+               & (CampaignProduct.client_id == Campaign.client_id))
+         .join(Product, Product.id == CampaignProduct.product_id)
+         .where(Campaign.client_id == client_id, Campaign.status.in_(("NHAP", "DANG_CHAY")),
+                Campaign.end_date >= today_vn(), CampaignProduct.product_id.in_(product_ids))
+         .order_by(Campaign.id))
+    if exclude_id is not None:
+        q = q.where(Campaign.id != exclude_id)
+    return [(c, p) for c, p in session.execute(q)]
+
+
+def _posted_on(it: ContentItem) -> date:
+    return it.planned_date or (it.updated_at or datetime.now(timezone.utc)).date()
+
+
+def recent_post(session: Session, client_id: int, wp_id: int | None,
+                exclude_id: int | None = None) -> ContentItem | None:
+    """Bài Facebook giới thiệu sản phẩm này đã đăng trong RECENT_POST_DAYS ngày qua (mới nhất)."""
+    if not wp_id:
+        return None
+    since = today_vn() - timedelta(days=RECENT_POST_DAYS)
+    rows = [it for it in session.scalars(select(ContentItem).where(
+        ContentItem.client_id == client_id, ContentItem.product_ref == f"product:{wp_id}",
+        ContentItem.channel == "FACEBOOK", ContentItem.status == "PUBLISHED"))
+        if it.id != exclude_id and _posted_on(it) >= since]
+    return max(rows, key=lambda it: (_posted_on(it), it.id), default=None)
+
+
+def duplicates(session: Session, c: Campaign) -> list[str]:
+    """Những chỗ trùng của nháp tự tạo, kiểm lúc mở trang và lúc bấm Chạy."""
+    a = c.auto or {}
+    ids = [p.id for p in campaigns.products_of(session, c)]
+    out = [f"{p.ext_code} đang nằm trong chiến dịch {o.code} \"{o.name}\" "
+           f"({'đang chạy' if o.status == 'DANG_CHAY' else 'nháp'})."
+           for o, p in other_campaigns(session, c.client_id, ids, exclude_id=c.id)]
+    it = recent_post(session, c.client_id, a.get("wp_id"), exclude_id=a.get("content_id"))
+    if it is not None:
+        out.append(f"Sản phẩm đã có bài Facebook đăng ngày {_posted_on(it):%d/%m/%Y} (\"{it.title[:80]}\").")
+    return out
 
 
 def _bad(msg: str) -> BusinessError:
@@ -179,6 +235,10 @@ def make_draft(session: Session, owner: User, client: Client, opp_id: int, http=
     w = session.get(WebItem, main.web_item_id) if main.web_item_id else None
     if w is None or w.client_id != client.id:
         raise _bad(f"{main.ext_code} chưa ghép trang sản phẩm trên web.")
+    busy = other_campaigns(session, client.id, [p.id for p in items[:2]])
+    if busy:
+        o2, p2 = busy[0]
+        raise _bad(f"{p2.ext_code} đang nằm trong chiến dịch {o2.code}, không tạo nháp trùng mã.")
     mau = "DAY_MA_HOP_MUC" if is_ink(main.name) else "DAY_MA_SAN_PHAM"
     goal, goal_text = target(o)
     start = campaign_templates.next_monday(today_vn())
@@ -200,7 +260,13 @@ def make_draft(session: Session, owner: User, client: Client, opp_id: int, http=
     session.commit()
     wid = w.id
     notes = []
-    content_id, note = _post(session, owner, client, session.get(WebItem, wid), start, http)
+    w = session.get(WebItem, wid)
+    old = recent_post(session, client.id, w.wp_id)
+    if old is not None:
+        content_id, note = old.id, (f"Sản phẩm đã có bài Facebook đăng ngày {_posted_on(old):%d/%m/%Y}: "
+                                    "không viết bài mới, chiến dịch dùng lại bài đó.")
+    else:
+        content_id, note = _post(session, owner, client, w, start, http)
     if note:
         notes.append(note)
     sheet_id, note = (None, "Trang sản phẩm chưa có ảnh nên chưa làm bộ ảnh.")
@@ -282,20 +348,28 @@ def parts(session: Session, c: Campaign) -> dict:
     else:
         post = "Đã viết xong, chờ Chạy"
     lp = campaign_landing.landing(c).get("status", "")
-    return {"item": item, "sheet": sheet, "post": post, "landing": lp, "notes": a.get("notes", [])}
+    dups = duplicates(session, c) if c.status == "NHAP" else []
+    return {"item": item, "sheet": sheet, "post": post, "landing": lp, "notes": a.get("notes", []), "dups": dups}
 
 
-def run(session: Session, user: User, campaign_id: int, http=None) -> list[str]:
-    """Nút Chạy: duyệt kế hoạch, duyệt + đăng landing công khai trên web, duyệt bài Facebook nếu đã viết xong."""
+def run(session: Session, user: User, campaign_id: int, http=None, force: bool = False) -> list[str]:
+    """Nút Chạy: duyệt kế hoạch, duyệt + đăng landing công khai trên web, duyệt bài Facebook nếu đã viết xong.
+    Còn trùng (mã trong chiến dịch khác, bài FB vừa đăng) thì dừng lại báo, trừ khi anh bấm "Chạy dù trùng"."""
     campaigns._owner(user)
     c = campaigns.get_campaign(session, user, campaign_id)
     if not is_auto(c):
         raise _bad("Nút Chạy chỉ dành cho nháp tự tạo từ Cơ hội bán.")
     if c.status != "NHAP":
         raise _bad("Chiến dịch này đã chạy rồi.")
+    dups = duplicates(session, c)
+    if dups and not force:
+        raise BusinessError("DUPLICATE", "Chưa chạy vì có chỗ trùng: " + " ".join(dups)
+                            + " Mở nháp để xem, bấm \"Chạy dù trùng\" nếu anh vẫn muốn chạy.", status=400)
     cid, content_id = c.id, (c.auto or {}).get("content_id")
     campaigns.approve_plan(session, user, cid)
     done = ["Đã duyệt kế hoạch, chiến dịch chuyển Đang chạy."]
+    if dups:
+        done.append("Anh đã chọn chạy dù trùng.")
     try:
         if campaign_landing.landing(session.get(Campaign, cid)).get("status") == "NHAP":
             campaign_landing.approve(session, user, cid)
@@ -314,7 +388,7 @@ def run(session: Session, user: User, campaign_id: int, http=None) -> list[str]:
         done.append("Phần máy chưa làm xong, app tự duyệt và đăng khi xong (kiểm mỗi giờ).")
     c = session.get(Campaign, cid)
     c.auto = {**(c.auto or {}), "ran_by": user.full_name, "ran_at": datetime.now(timezone.utc).isoformat(),
-              "pending": pending}
+              "pending": pending, **({"ran_despite": dups} if dups else {})}
     audit.log(session, user.id, "auto_campaigns.run", c.client_id, campaign_id=cid)
     session.commit()
     return done
