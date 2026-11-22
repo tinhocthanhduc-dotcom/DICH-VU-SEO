@@ -411,6 +411,15 @@ def _codes_in(item: ContentItem) -> set[str]:
     return model_codes(text)
 
 
+def _short_of(code: str, full: str) -> bool:
+    """code là full bỏ bớt chữ ở đầu và/hoặc cuối, phần số giữ nguyên: "lbp8730" / "8730i" của "lbp8730i"."""
+    i = full.find(code)
+    if i < 0:
+        return False
+    head, tail = full[:i], full[i + len(code):]
+    return (not head or head.isalpha()) and (not tail or tail.isalpha())
+
+
 def wrong_models(item: ContentItem) -> list[str]:
     """Model gần giống mà khác model sản phẩm xuất hiện trong tiêu đề / bài / chữ trên ảnh."""
     mine = model_codes((item.product_data or {}).get("name") or item.title)
@@ -418,6 +427,9 @@ def wrong_models(item: ContentItem) -> list[str]:
         return []
     out = []
     for code in sorted(_codes_in(item) - mine):
+        # Cùng model viết tắt bỏ đầu / đuôi chữ ("LBP8730", "8730i" cho "LBP8730i") không phải model khác.
+        if any(_short_of(code, m) for m in mine):
+            continue
         if any(_digits(code) == _digits(m) and not code.isdigit() for m in mine if _digits(m)):
             out.append(code.upper())
     return out
