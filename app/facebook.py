@@ -19,7 +19,7 @@ from urllib.parse import urlencode
 
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import audit, bundles, markdown, publications
@@ -324,7 +324,7 @@ def photo_source(session: Session, item: ContentItem) -> tuple[str, str] | None:
     """Ảnh sẽ đăng kèm khi bài Facebook chưa có ảnh đăng kèm (không tải gì, chỉ chọn):
     ("file", đường dẫn ảnh trên Z2) | ("url", link ảnh trên web khách); kèm câu nguồn ảnh. None = không tìm được ảnh.
     Thứ tự: ảnh Thư viện chèn trong bài / chọn làm ảnh đại diện → ảnh sản phẩm đã tải → ảnh đại diện bài web dẫn tới
-    → ảnh đại diện bài web cùng từ khóa → ảnh Thư viện khớp tiêu đề (ưu tiên ảnh chụp thật)."""
+    → ảnh đại diện bài web cùng từ khóa → ảnh gốc Thư viện khớp tiêu đề (không lấy ảnh thành phẩm có chữ bài khác)."""
     from .inline_images import match_slot
     from .media_tagging import postable
     from .models import Keyword, MediaAsset
@@ -365,7 +365,9 @@ def photo_source(session: Session, item: ContentItem) -> tuple[str, str] | None:
         kw = session.get(Keyword, item.keyword_id)
         if kw is not None:
             about = f"{about} {kw.keyword}"
-    a = match_slot(about, list(raw_choices(session, item.client_id, limit=400)))
+    # Chỉ ảnh chụp / ảnh gốc (GOC): ảnh thành phẩm (ANH) thường in chữ của bài khác, vd. "Nạp mực QUẬN 10" cho bài Quận 7.
+    pool = [a for a in raw_choices(session, item.client_id, limit=400) if a.kind == "GOC"]
+    a = match_slot(about, pool)
     if asset_ok(a):
         return "file", a.file, f"ảnh Thư viện #{a.id} khớp tiêu đề"
     return None
@@ -488,11 +490,17 @@ def needs_repost(session: Session, item: ContentItem) -> bool:
         Publication.status.in_(("DA_DANG", "LEN_LICH")), Publication.ext_id != "").limit(1)) is not None
 
 
-def repost_with_photo(session: Session, user: User, item_id: int, planned_date=None,
+# Ghi chú việc Codex vẽ (cũng là dấu nhận biết): vẽ xong thì app tự duyệt + hẹn đăng lại bài Facebook.
+REDRAW_NOTE = "Ảnh cho bài Facebook đăng lại: minh họa đúng nội dung tiêu đề, khu vực ghi trên ảnh phải đúng như tiêu đề."
+
+
+def repost_with_photo(session: Session, user: User, item_id: int, planned_date=None, draw: bool = False,
                       http: httpx.Client | None = None, now: datetime | None = None) -> ContentItem:
-    """Bài đã lên Page chữ trơn: xóa bài cũ trên Page rồi đăng lại kèm ảnh máy chọn (photo_source). Chỉ Chủ bấm.
-    `planned_date`: ngày đăng lại (đăng lúc giờ đăng Facebook ngày đó); bỏ trống = giữ ngày cũ, ngày đã qua thì đăng ngay.
-    Không tìm được ảnh thì báo trước, KHÔNG xóa bài cũ."""
+    """Bài đã lên Page chữ trơn: xóa bài cũ trên Page rồi đăng lại kèm ảnh. Chỉ Chủ bấm.
+    - Có ảnh hợp (photo_source) và không ép vẽ: đăng lại ngay / hẹn giờ kèm ảnh đó.
+    - `draw=True` hoặc không tìm được ảnh: bài về Nháp, nhờ Codex vẽ ảnh Vuông theo tiêu đề; vẽ xong app tự duyệt và
+      hẹn đăng (anh Tuấn 22/11/2026: "ảnh không hợp thì kêu Codex tạo ảnh").
+    `planned_date`: ngày đăng lại (giờ đăng Facebook ngày đó); bỏ trống = giữ ngày cũ, ngày đã qua thì đăng ngay."""
     from .content import get_item
     if not user.is_owner:
         raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ đăng lại bài trên Facebook Page.", status=403)
@@ -502,9 +510,21 @@ def repost_with_photo(session: Session, user: User, item_id: int, planned_date=N
     conn = connection(session, item.client_id)
     if not ready(conn):
         raise BusinessError("NO_FACEBOOK", "Facebook Page đang mất kết nối. Nối lại rồi bấm lại.")
-    src = photo_source(session, item)
-    if src is None:
-        raise BusinessError("NO_IMAGE", NO_IMAGE)
+    src = None if draw else photo_source(session, item)
+    job = None
+    if src is None:  # nhờ Codex vẽ: kiểm chữ trên ảnh trước khi xóa bài cũ
+        from .image_jobs import _validate
+        from .images import TEMPLATES
+        from .models import ImageJob
+        was, item.status = item.status, "DRAFT"   # _validate chỉ nhận bài đang nháp; bài sẽ về Nháp ngay dưới
+        try:
+            sizes, headline, subline, tag = _validate(item, "MEO", ["VUONG"], item.title, "", TEMPLATES["MEO"][3])
+        except BusinessError as e:
+            item.status = was
+            raise BusinessError("NO_IMAGE", f"Không nhờ Codex vẽ được ({e.message}). " + NO_IMAGE)
+        item.status = was
+        job = ImageJob(template="MEO", sizes=sizes, headline=headline, subline=subline, tag=tag, show_phone=True,
+                       note=REDRAW_NOTE, status="QUEUED", changed_at=func.now(), created_by=user.full_name[:120])
     g, token = Graph(http), decrypt(conn.page_token_enc)
     pubs = list(session.scalars(select(Publication).where(
         Publication.content_id == item.id, Publication.channel == "FACEBOOK", Publication.level == 1,
@@ -521,12 +541,35 @@ def repost_with_photo(session: Session, user: User, item_id: int, planned_date=N
         item.planned_date = planned_date
     elif item.planned_date is not None and item.planned_date < _today(now):
         item.planned_date = None  # ngày cũ đã qua: đăng ngay
+    if job is not None:
+        item.status = "DRAFT"
+        item.image_jobs.append(job)
+        _event(item, user.full_name, "Xóa bài chữ trơn trên Facebook Page, nhờ Codex vẽ ảnh rồi tự đăng lại",
+               "Vẽ xong app tự duyệt và hẹn đăng" + (f" ngày {item.planned_date:%d/%m}" if item.planned_date else ""))
+        session.commit()
+        return item
     item.status = "APPROVED"
     _event(item, user.full_name, "Xóa bài chữ trơn trên Facebook Page để đăng lại kèm ảnh", src[2])
     bundles.approve(session, item, f"{user.full_name} (đăng lại kèm ảnh)")
     session.commit()
     item = get_item(session, user, item_id)
     return after_approve(session, user, item, http=http, now=now)
+
+
+def after_redraw(session: Session, item: ContentItem) -> None:
+    """Codex vẽ xong ảnh cho bài đang chờ đăng lại Facebook: Chủ (tài khoản Chủ) duyệt + hẹn đăng như đã bấm.
+    Lỗi thì để bài ở Nháp, ghi lịch sử cho anh duyệt tay."""
+    from .content import approve_and_publish
+    owner = _owner_user(session)
+    if owner is None or item.client.package != "NOI_BO":
+        return
+    try:
+        approve_and_publish(session, owner, item.id)
+    except BusinessError as e:
+        session.rollback()
+        item = session.get(ContentItem, item.id)
+        _event(item, "Tự động", "Vẽ ảnh xong nhưng chưa tự đăng lại Facebook được", e.message)
+        session.commit()
 
 
 def _today(now: datetime | None):

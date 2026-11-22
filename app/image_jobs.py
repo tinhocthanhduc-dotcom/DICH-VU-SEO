@@ -404,10 +404,16 @@ def submit(session: Session, job_id: int, image_b64: str) -> int:
     made = _make(item, "Codex (Z2)", job.template, job.sizes, job.headline, job.subline, job.tag, job.show_phone,
                  photo, "")
     _back_to_draft(item, "Codex (Z2)", f"Vẽ ảnh nền xong, tạo {len(made)} ảnh mẫu {TEMPLATES[job.template][0]}")
+    from .facebook import REDRAW_NOTE
+    redraw = job.note.startswith(REDRAW_NOTE) and item.channel == "FACEBOOK"
     item.image_jobs.remove(job)
     session.delete(job)
     session.commit()
-    return len(item.images)
+    n = len(item.images)
+    if redraw:  # bài đăng lại Facebook kèm ảnh (22/11/2026): vẽ xong tự duyệt + hẹn đăng
+        from .facebook import after_redraw
+        after_redraw(session, item)
+    return n
 
 
 def fail(session: Session, job_id: int, reason: str) -> None:

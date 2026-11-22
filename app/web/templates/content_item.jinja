@@ -148,6 +148,7 @@
       {% if fb_repost %}
     <p class="warn">Bài này lên Facebook không kèm ảnh. Bấm để xóa bài cũ trên Page và đăng lại kèm ảnh máy chọn (ảnh bài web dẫn tới, ảnh bài web cùng từ khóa hoặc ảnh Thư viện khớp tiêu đề).</p>
     <form method="post" action="/bai/{{ item.id }}/facebook-dang-lai" onsubmit="return confirm('Xóa bài chữ trơn trên Facebook Page rồi đăng lại kèm ảnh? Lượt thích, bình luận của bài cũ sẽ mất.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Đăng lại kèm ảnh</button></form>
+    <form method="post" action="/bai/{{ item.id }}/facebook-dang-lai" onsubmit="return confirm('Xóa bài chữ trơn trên Facebook Page, nhờ Codex vẽ ảnh, vẽ xong tự đăng lại?')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="draw" value="1"><button class="secondary-btn">Nhờ Codex vẽ ảnh rồi đăng lại</button></form>
     {% endif %}
 
     {% elif item.channel == 'FACEBOOK' and fb_ready and item.status == 'APPROVED' and can_ok %}
@@ -167,6 +168,7 @@
     {% if fb_repost %}
     <p class="warn">Bài này lên Facebook không kèm ảnh. Bấm để xóa bài cũ trên Page và đăng lại kèm ảnh máy chọn (ảnh bài web dẫn tới, ảnh bài web cùng từ khóa hoặc ảnh Thư viện khớp tiêu đề).</p>
     <form method="post" action="/bai/{{ item.id }}/facebook-dang-lai" onsubmit="return confirm('Xóa bài chữ trơn trên Facebook Page rồi đăng lại kèm ảnh? Lượt thích, bình luận của bài cũ sẽ mất.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Đăng lại kèm ảnh</button></form>
+    <form method="post" action="/bai/{{ item.id }}/facebook-dang-lai" onsubmit="return confirm('Xóa bài chữ trơn trên Facebook Page, nhờ Codex vẽ ảnh, vẽ xong tự đăng lại?')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="draw" value="1"><button class="secondary-btn">Nhờ Codex vẽ ảnh rồi đăng lại</button></form>
     {% endif %}
 
     {% if item.update_ref and item.update_backup.content %}
