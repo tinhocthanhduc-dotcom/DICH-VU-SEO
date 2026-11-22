@@ -217,3 +217,33 @@ def test_cong_may_ai(db, owner, td, pair, browser):
                     headers={**h, "X-Claim": jobs[0]["claim"]})
     assert r.status_code == 200, r.text
     assert db.get(DupFix, jobs[0]["id"]).status == "BO_QUA"
+
+
+def test_the_dieu_hanh_co_nut_duyet_gop_301(db, owner, td, pair, browser, make_user, monkeypatch):
+    """Phiếu Gộp trên trang Điều hành: Chủ bấm duyệt ngay trên thẻ; Người duyệt chỉ thấy "Chờ Chủ duyệt"."""
+    r = dup_fix.queue(db, td, 5)[0]
+    r.action, r.status = "GOP", "CHO_301"
+    t = TeamTask(client_id=td.id, kind="CHUYEN_301", ref=f"dup:{r.id}", title="Gộp: Cho thuê máy in → Thuê máy in",
+                 status="CHO_DUYET", week_start=date(2026, 11, 16), role="SEO")
+    db.add(t)
+    db.commit()
+    log = []
+    real = content.wordpress_for
+    monkeypatch.setattr(content, "wordpress_for", lambda s, cid, http=None: real(s, cid, _wp(log)))
+    monkeypatch.setattr("app.opportunities.scan", lambda *a, **k: 0)
+
+    from app.clients import assign_member
+    assign_member(db, owner, td.id, make_user("duyet", "approver").id, True)
+    browser.login("duyet")
+    page = browser.get("/dieu-hanh").text
+    assert "Gộp: Cho thuê máy in" in page and f"/dieu-hanh/phieu/{t.id}/duyet-301" not in page
+    assert "Chờ Chủ duyệt (chuyển hướng 301)" in page
+
+    browser.login("tuan")
+    page = browser.get("/dieu-hanh").text
+    assert f"/dieu-hanh/phieu/{t.id}/duyet-301" in page and "Duyệt gộp (301)" in page
+    res = browser.submit(f"/dieu-hanh/phieu/{t.id}/duyet-301", {}, page="/dieu-hanh")
+    assert res.status_code == 303 and "ok=" in res.headers["location"], res.headers["location"]
+    assert [m for m, *_ in log] == ["POST", "POST"]
+    db.expire_all()
+    assert db.get(DupFix, r.id).status == "XONG" and db.get(TeamTask, t.id).status == "XONG"

@@ -55,6 +55,14 @@ async def act(kind: str, item_id: int, action: str, request: Request, user: User
         elif kind == "phieu" and action == "tu-choi":
             team.skip(session, user, item_id)
             msg = "Đã bỏ phiếu."
+        elif kind == "phieu" and action == "duyet-301":
+            from .. import dup_fix
+            from ..models import TeamTask
+            t = session.get(TeamTask, item_id)
+            if t is None or t.kind != "CHUYEN_301" or not t.ref.startswith("dup:"):
+                raise BusinessError("NOT_FOUND", "Không thấy phiếu gộp bài này.", status=404)
+            r = dup_fix.approve_redirect(session, user, int(t.ref.split(":")[1]))
+            msg = f"Đã chuyển hướng 301 {r.redirect['tu']} → {r.redirect['den']}, bài yếu về nháp (có Hoàn tác ở trang Bài trùng)."
         elif kind == "nhap-cd" and action == "chay":
             from .. import auto_campaigns
             msg = " ".join(auto_campaigns.run(session, user, item_id))

@@ -183,7 +183,7 @@ def queue(session: Session, clients: list[Client], now: datetime, user: User | N
         out.append(QueueCard("PHIEU", t.id, client, t.title, _preview(t.reason or t.note), team.link(t), t.ready_at,
                              task=t, never_auto=never_reason(session, t.ref)))
     for q in out:
-        q.need_owner = q.never_auto
+        q.need_owner = q.never_auto or ("chuyển hướng 301" if q.task is not None and q.task.kind == "CHUYEN_301" else "")
     for c in session.scalars(select(Campaign).where(Campaign.client_id.in_(ids), Campaign.status.in_(("NHAP", "DANG_CHAY")))):
         p = campaigns.latest_plan(session, c)
         if p is not None and p.status == "NHAP":
