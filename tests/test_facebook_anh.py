@@ -113,13 +113,6 @@ def test_dang_lai_kem_anh_bai_da_len_chu_tron(db, owner, noi_bo, connected, monk
     monkeypatch.setattr(facebook, "Graph", lambda http=None, _g=facebook.Graph: _g(_fb(log)))
     item = content.approve_and_publish(db, owner, item.id)
     assert item.status == "PUBLISHED" and facebook.needs_repost(db, item)
-    a.tags = []
-    db.commit()
-    with pytest.raises(BusinessError) as e:   # không có ảnh: báo trước, không xóa bài cũ
-        facebook.repost_with_photo(db, owner, item.id)
-    assert e.value.code == "NO_IMAGE" and not [x for x in log if x[0] == "DELETE"]
-    a.tags = ["Nạp mực", "tận nơi", "Bình Tân"]
-    db.commit()
     log.clear()
     item = facebook.repost_with_photo(db, owner, item.id)
     assert [x[0] for x in log][:1] == ["DELETE"] and log[0][1] == "111_999"
@@ -127,3 +120,44 @@ def test_dang_lai_kem_anh_bai_da_len_chu_tron(db, owner, noi_bo, connected, monk
     assert item.status == "PUBLISHED"
     pubs = db.query(Publication).filter_by(content_id=item.id).all()
     assert sorted(p.status for p in pubs) == ["DA_DANG", "DA_GO"]
+
+
+def test_khong_lay_anh_thanh_pham_co_chu_bai_khac(db, owner, noi_bo, connected):  # noqa: F811
+    """22/11: bài Nạp mực Quận 7 suýt lấy ảnh thành phẩm in chữ "Nạp mực QUẬN 10". Chỉ lấy ảnh gốc."""
+    _asset(db, noi_bo, ["Nạp mực", "tận nơi", "Bình Tân"], kind="ANH")
+    item = _draft(db, owner, noi_bo, "Nạp mực tận nơi Bình Tân")
+    assert facebook.photo_source(db, item) is None
+
+
+def test_dang_lai_nho_codex_ve_anh_xong_tu_hen_dang(db, owner, noi_bo, connected, monkeypatch):  # noqa: F811
+    """Anh Tuấn 22/11: ảnh không hợp thì kêu Codex tạo ảnh. Xóa bài cũ, Codex vẽ, vẽ xong tự duyệt + hẹn đăng."""
+    import base64
+    import io
+    from datetime import timedelta
+    from app import image_jobs
+    from app.models import ImageJob, Publication
+    from app.web_publish import today_vn
+    a = _asset(db, noi_bo, ["Nạp mực", "tận nơi", "Bình Tân"])
+    log = []
+    monkeypatch.setattr(facebook, "Graph", lambda http=None, _g=facebook.Graph: _g(_fb(log)))
+    item = content.approve_and_publish(db, owner, _draft(db, owner, noi_bo, "x").id)
+    assert item.status == "PUBLISHED"
+    a.tags = ["Nạp mực", "tận nơi", "Bình Tân", "Không đăng: sai quận"]
+    db.commit()
+    log.clear()
+    day = today_vn() + timedelta(days=3)
+    item = facebook.repost_with_photo(db, owner, item.id, planned_date=day, draw=True)
+    assert item.status == "DRAFT" and [x[0] for x in log] == ["DELETE"]
+    job = db.query(ImageJob).filter_by(content_id=item.id).one()
+    assert job.note == facebook.REDRAW_NOTE and job.sizes == ["VUONG"]
+    job.status = "RUNNING"
+    db.commit()
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 64), "white").save(buf, "PNG")
+    image_jobs.submit(db, job.id, base64.b64encode(buf.getvalue()).decode())
+    db.expire_all()
+    item = db.get(ContentItem, item.id)
+    assert item.images and item.status == "ON_WEB_DRAFT"       # tự duyệt, hẹn Facebook đăng ngày đã chọn
+    feed = [x for x in log if x[1] == "111/feed"][-1][3]
+    assert "scheduled_publish_time" in feed and "attached_media" in feed
+    assert sorted(p.status for p in db.query(Publication).filter_by(content_id=item.id)) == ["DA_GO", "LEN_LICH"]
