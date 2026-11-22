@@ -481,6 +481,8 @@ def approve_on_behalf(session: Session, user: User, item_id: int, note: str) -> 
     note = (note or "").strip()
     if not note and item.client.package != "NOI_BO":
         raise BusinessError("NOTE_REQUIRED", "Ghi rõ khách duyệt bằng cách nào, ví dụ: \"Anh Nam duyệt qua Zalo 10/12\".")
+    from .facebook import require_photo
+    require_photo(session, item)  # bài Facebook duyệt xong tự lên Page: phải có ảnh (22/11/2026)
     item.status = "APPROVED"
     item.review_token = None
     _event(item, user.full_name, "Ghi nhận khách đã duyệt", note or "Khách nội bộ")
@@ -846,6 +848,9 @@ def approve_and_publish(session: Session, user: User, item_id: int, http=None, p
     bad = for_item(session, item)
     if bad:
         raise BusinessError("PROTECTED_PAGE", bad)
+    if post_social:
+        from .facebook import require_photo
+        require_photo(session, item)  # bài Facebook duyệt xong tự lên Page: phải có ảnh (22/11/2026)
     item.status = "APPROVED"
     item.review_token = None
     item.ai_status, item.ai_error = None, ""  # đã duyệt bản này thì không để máy ghi đè

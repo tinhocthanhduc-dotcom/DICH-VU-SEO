@@ -294,9 +294,115 @@ def _event(item: ContentItem, actor: str, action: str, note: str = "") -> None:
     item.events.append(ContentEvent(actor=actor[:120], action=action, note=(note or "")[:2000]))
 
 
+NO_IMAGE = ("Bài Facebook chưa có ảnh và máy không tìm được ảnh hợp (ảnh bài web dẫn tới, ảnh sản phẩm, ảnh Thư viện "
+            "khớp tiêu đề). Thêm ảnh ở mục \"Ảnh đăng kèm\" rồi duyệt lại (anh Tuấn 22/11/2026: bài Facebook luôn kèm ảnh).")
+
+
+def _norm_link(url: str) -> str:
+    return (url or "").split("#", 1)[0].split("?", 1)[0].rstrip("/").lower()
+
+
+def _web_item_of(session: Session, item: ContentItem):
+    """Bài / trang / sản phẩm trên web mà bài Facebook dẫn tới (theo link đích hoặc mã sản phẩm)."""
+    from .models import WebItem
+    if (item.product_ref or "").startswith("product:") and item.product_ref[8:].isdigit():
+        w = session.scalar(select(WebItem).where(WebItem.client_id == item.client_id, WebItem.kind == "product",
+                                                 WebItem.wp_id == int(item.product_ref[8:])))
+        if w is not None:
+            return w
+    want = _norm_link(item.target_url)
+    if not want:
+        return None
+    for w in session.scalars(select(WebItem).where(WebItem.client_id == item.client_id,
+                                                   WebItem.link.ilike(f"%{want.rsplit('/', 1)[-1]}%"))).all():
+        if _norm_link(w.link) == want:
+            return w
+    return None
+
+
+def photo_source(session: Session, item: ContentItem) -> tuple[str, str] | None:
+    """Ảnh sẽ đăng kèm khi bài Facebook chưa có ảnh đăng kèm (không tải gì, chỉ chọn):
+    ("file", đường dẫn ảnh trên Z2) | ("url", link ảnh trên web khách); kèm câu nguồn ảnh. None = không tìm được ảnh.
+    Thứ tự: ảnh Thư viện chèn trong bài / chọn làm ảnh đại diện → ảnh sản phẩm đã tải → ảnh đại diện bài web dẫn tới
+    → ảnh đại diện bài web cùng từ khóa → ảnh Thư viện khớp tiêu đề (ưu tiên ảnh chụp thật)."""
+    from .inline_images import match_slot
+    from .media_tagging import postable
+    from .models import Keyword, MediaAsset
+
+    def asset_ok(a) -> bool:
+        return a is not None and a.client_id == item.client_id and a.status == "READY" and bool(a.file) \
+            and a.kind in ("GOC", "ANH") and postable(a)
+    refs = [aid for aid, _ in markdown.image_refs(item.body or "")]
+    ref = item.featured_ref or ""
+    if ref.startswith("thu-vien:") and ref[9:].isdigit():
+        refs.insert(0, int(ref[9:]))
+    for aid in refs:
+        a = session.get(MediaAsset, aid)
+        if asset_ok(a):
+            return "file", a.file, f"ảnh Thư viện #{a.id} trong bài"
+    photo = (item.product_data or {}).get("photo") if isinstance(item.product_data, dict) else None
+    if photo:
+        return "file", str(photo), "ảnh sản phẩm trên web"
+    w = _web_item_of(session, item)
+    if w is not None:
+        for url in [w.featured_image, *(w.gallery or []), *(w.body_images or [])]:
+            if url and str(url).startswith("https://"):
+                return "url", str(url), f"ảnh trên web: {w.title[:80]}"
+    if item.keyword_id:  # bài cùng từ khóa đã lên web: lấy ảnh đại diện bài web đó
+        from .models import WebItem
+        wp_ids = session.scalars(select(ContentItem.wp_post_id).where(
+            ContentItem.client_id == item.client_id, ContentItem.channel == "WEB",
+            ContentItem.keyword_id == item.keyword_id, ContentItem.wp_post_id.is_not(None),
+            ContentItem.status.in_(("ON_WEB_DRAFT", "PUBLISHED"))).order_by(ContentItem.id.desc())).all()
+        for wp_id in wp_ids:
+            w = session.scalar(select(WebItem).where(WebItem.client_id == item.client_id, WebItem.kind == "post",
+                                                     WebItem.wp_id == wp_id))
+            if w is not None and (w.featured_image or "").startswith("https://"):
+                return "url", w.featured_image, f"ảnh bài web cùng từ khóa: {w.title[:80]}"
+    from .studio import raw_choices
+    about = item.title.split(":", 1)[-1] if item.title.lower().startswith("chia sẻ:") else item.title
+    if item.keyword_id:
+        kw = session.get(Keyword, item.keyword_id)
+        if kw is not None:
+            about = f"{about} {kw.keyword}"
+    a = match_slot(about, list(raw_choices(session, item.client_id, limit=400)))
+    if asset_ok(a):
+        return "file", a.file, f"ảnh Thư viện #{a.id} khớp tiêu đề"
+    return None
+
+
+def has_photo(session: Session, item: ContentItem) -> bool:
+    return bool(item.images) or photo_source(session, item) is not None
+
+
+def require_photo(session: Session, item: ContentItem) -> None:
+    """Gọi trước khi duyệt bài Facebook sẽ tự lên Page: chưa có ảnh nào thì chặn ngay, bài giữ nguyên bước cũ."""
+    if item.channel == "FACEBOOK" and ready(connection(session, item.client_id)) and not has_photo(session, item):
+        raise BusinessError("NO_IMAGE", NO_IMAGE)
+
+
+def _fallback_photo(session: Session, item: ContentItem, http: httpx.Client | None) -> tuple[str, bytes, str]:
+    """(tên file, dữ liệu ảnh, nguồn) cho bài chưa có ảnh đăng kèm; không tìm được thì chặn, không đăng chữ trơn."""
+    from .images import path_of
+    src = photo_source(session, item)
+    if src is None:
+        raise BusinessError("NO_IMAGE", NO_IMAGE)
+    kind, ref, note = src
+    if kind == "file":
+        path = path_of(ref)
+        try:
+            with open(path, "rb") as f:
+                return path.name, f.read(), note
+        except OSError:
+            raise BusinessError("NO_IMAGE", f"Không mở được {note} trên máy chủ. " + NO_IMAGE)
+    from .content import wordpress_for
+    return "web.jpg", wordpress_for(session, item.client_id, http).fetch_image(ref), note
+
+
 def publish(session: Session, user: User, item_id: int, http: httpx.Client | None = None,
             at: datetime | None = None) -> ContentItem:
-    """Bài Facebook đã duyệt lên Page: có ảnh thì tải ảnh (ẩn) rồi đăng một bài kèm các ảnh, không ảnh thì đăng chữ.
+    """Bài Facebook đã duyệt lên Page: tải ảnh (ẩn) rồi đăng một bài kèm các ảnh. Bài chưa có ảnh đăng kèm thì máy lấy
+    ảnh hợp (photo_source); không có ảnh nào thì chặn, không đăng chữ trơn (anh Tuấn 22/11/2026).
     `at`: hẹn giờ trên Facebook (Facebook tự đăng lúc đó, bài chuyển "chờ đăng" tới khi app thấy đã lên)."""
     from .content import get_item
     from .images import path_of
@@ -321,12 +427,19 @@ def publish(session: Session, user: User, item_id: int, http: httpx.Client | Non
     g = Graph(http)
     token = decrypt(conn.page_token_enc)
     try:
-        media = []
+        files = []
         for img in list(item.images)[:MAX_PHOTOS]:
             path = path_of(img.file)
             with open(path, "rb") as f:
-                up = g.post(f"{conn.page_id}/photos", {"published": "false", "access_token": token},
-                            files={"source": (path.name, f.read(), "image/jpeg")})
+                files.append((path.name, f.read()))
+        extra = ""
+        if not files:  # bài chưa có ảnh đăng kèm: máy lấy ảnh hợp, không có thì chặn (không đăng chữ trơn)
+            name, raw, extra = _fallback_photo(session, item, http)
+            files.append((name, raw))
+        media = []
+        for name, raw in files:
+            up = g.post(f"{conn.page_id}/photos", {"published": "false", "access_token": token},
+                        files={"source": (name, raw, "image/jpeg")})
             media.append(up["id"])
         data = {"message": message_of(item), "access_token": token}
         if at is not None:
@@ -350,6 +463,8 @@ def publish(session: Session, user: User, item_id: int, http: httpx.Client | Non
     except BusinessError:
         link = ""
     link = link or f"https://www.facebook.com/{post_id}"
+    if extra:
+        _event(item, user.full_name, "Bài chưa có ảnh đăng kèm: máy tự lấy ảnh đăng cùng", extra)
     if at is None:
         item.status = "PUBLISHED"
         _event(item, user.full_name, "Đăng lên Facebook", link)
@@ -362,6 +477,60 @@ def publish(session: Session, user: User, item_id: int, http: httpx.Client | Non
     audit.log(session, user.id, "content.push_facebook", item.client_id, content_id=item.id, post_id=post_id)
     session.commit()
     return item
+
+
+def needs_repost(session: Session, item: ContentItem) -> bool:
+    """Bài Facebook đã lên Page (hoặc đã hẹn) mà bài không có ảnh đăng kèm: có thể đã lên chữ trơn (trước 22/11/2026)."""
+    if item.channel != "FACEBOOK" or item.status not in ("PUBLISHED", "ON_WEB_DRAFT") or item.images:
+        return False
+    return session.scalar(select(Publication.id).where(
+        Publication.content_id == item.id, Publication.channel == "FACEBOOK", Publication.level == 1,
+        Publication.status.in_(("DA_DANG", "LEN_LICH")), Publication.ext_id != "").limit(1)) is not None
+
+
+def repost_with_photo(session: Session, user: User, item_id: int, planned_date=None,
+                      http: httpx.Client | None = None, now: datetime | None = None) -> ContentItem:
+    """Bài đã lên Page chữ trơn: xóa bài cũ trên Page rồi đăng lại kèm ảnh máy chọn (photo_source). Chỉ Chủ bấm.
+    `planned_date`: ngày đăng lại (đăng lúc giờ đăng Facebook ngày đó); bỏ trống = giữ ngày cũ, ngày đã qua thì đăng ngay.
+    Không tìm được ảnh thì báo trước, KHÔNG xóa bài cũ."""
+    from .content import get_item
+    if not user.is_owner:
+        raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ đăng lại bài trên Facebook Page.", status=403)
+    item = get_item(session, user, item_id)
+    if not needs_repost(session, item):
+        raise BusinessError("BAD_STEP", "Chỉ bài Facebook đã lên Page (hoặc đã hẹn) mà chưa có ảnh mới đăng lại kèm ảnh.")
+    conn = connection(session, item.client_id)
+    if not ready(conn):
+        raise BusinessError("NO_FACEBOOK", "Facebook Page đang mất kết nối. Nối lại rồi bấm lại.")
+    src = photo_source(session, item)
+    if src is None:
+        raise BusinessError("NO_IMAGE", NO_IMAGE)
+    g, token = Graph(http), decrypt(conn.page_token_enc)
+    pubs = list(session.scalars(select(Publication).where(
+        Publication.content_id == item.id, Publication.channel == "FACEBOOK", Publication.level == 1,
+        Publication.status.in_(("DA_DANG", "LEN_LICH")))))
+    for p in pubs:
+        if p.ext_id:
+            try:
+                g._do("DELETE", p.ext_id, params={"access_token": token})
+            except BusinessError as e:
+                if "does not exist" not in e.message and "mã 100" not in e.message:
+                    raise
+        p.status = "DA_GO"
+    if planned_date is not None:
+        item.planned_date = planned_date
+    elif item.planned_date is not None and item.planned_date < _today(now):
+        item.planned_date = None  # ngày cũ đã qua: đăng ngay
+    item.status = "APPROVED"
+    _event(item, user.full_name, "Xóa bài chữ trơn trên Facebook Page để đăng lại kèm ảnh", src[2])
+    bundles.approve(session, item, f"{user.full_name} (đăng lại kèm ảnh)")
+    session.commit()
+    item = get_item(session, user, item_id)
+    return after_approve(session, user, item, http=http, now=now)
+
+
+def _today(now: datetime | None):
+    return (now or datetime.now(timezone.utc)).astimezone(VN).date()
 
 
 # ---------- Tự đăng bài đã duyệt (anh chọn 17/11: duyệt xong không phải bấm thêm) ----------
@@ -430,8 +599,8 @@ def run_due(session: Session, http: httpx.Client | None = None, now: datetime | 
         ContentItem.planned_date <= today_vn() + timedelta(days=SCHEDULE_MAX_DAYS))).all()
     for cid in ids:
         item = session.get(ContentItem, cid)
-        if not ready(connection(session, item.client_id)):
-            continue
+        if not ready(connection(session, item.client_id)) or not has_photo(session, item):
+            continue  # chưa có ảnh: chờ thêm ảnh (thẻ Điều hành ghi "chưa có ảnh"), không ghi lỗi mỗi giờ
         try:
             after_approve(session, owner, item, http=http, now=now)
             done["hen"] += 1

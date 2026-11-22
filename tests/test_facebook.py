@@ -60,7 +60,20 @@ def connected(db, owner, noi_bo):  # noqa: F811
     url = facebook.login_url(db, owner, noi_bo.id)
     state = parse_qs(urlparse(url).query)["state"][0]
     facebook.finish_login(db, owner, state, "CODE", http=_fb([]))
+    _thu_vien(db, noi_bo)
     return facebook.connection(db, noi_bo.id)
+
+
+def _thu_vien(db, client):
+    """Ảnh Thư viện khớp tiêu đề bài mẫu: bài Facebook chưa có ảnh đăng kèm thì máy lấy ảnh này (22/11/2026)."""
+    from app.models import MediaAsset
+    rel = f"kh{client.id}/goc/nap-muc-binh-tan.jpg"
+    path = images.media_root() / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (40, 40), "green").save(path)
+    db.add(MediaAsset(client_id=client.id, kind="GOC", file=rel, headline="Nạp mực tận nơi Bình Tân", status="READY",
+                      tags=["Nạp mực"]))
+    db.commit()
 
 
 def _approved(db, owner, client):  # noqa: F811
@@ -280,6 +293,8 @@ def test_luot_moi_gio_hen_bai_da_duyet_truoc_khi_noi_page(db, owner, noi_bo, mon
     facebook.finish_login(db, owner, state, "CODE", http=_fb([]))
     log = []
     monkeypatch.setattr(facebook, "Graph", lambda http=None, _g=facebook.Graph: _g(_fb(log)))
+    assert facebook.run_due(db)["hen"] == 0   # chưa có ảnh nào: không đăng chữ trơn, chờ thêm ảnh
+    _thu_vien(db, noi_bo)
     assert facebook.run_due(db)["hen"] == 1
     db.expire_all()
     assert content.get_item(db, owner, item.id).status == "ON_WEB_DRAFT"
