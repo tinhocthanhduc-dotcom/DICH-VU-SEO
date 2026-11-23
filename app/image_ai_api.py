@@ -11,7 +11,8 @@ router = APIRouter(prefix="/ai/anh", tags=["Codex vẽ ảnh"], dependencies=[De
 
 
 class Picture(BaseModel):
-    anh_base64: str
+    anh_base64: str = ""
+    svg: str = ""  # việc kiểu "svg" (sơ đồ): Codex gửi chữ SVG, app tự vẽ ra PNG
 
 
 class Failure(BaseModel):
@@ -26,8 +27,8 @@ def take(session: Session = Depends(get_session)):
 @router.post("/viec/{job_id}/anh")
 def submit(job_id: int, body: Picture, session: Session = Depends(get_session),
     claim: str = Depends(claim_of)):
-    n = ai_runs.submitted(session, "VE_ANH", job_id, lambda: image_jobs.submit(session, job_id, body.anh_base64),
-                          body.anh_base64, claim=claim)
+    n = ai_runs.submitted(session, "VE_ANH", job_id, lambda: image_jobs.submit(session, job_id, body.anh_base64, body.svg),
+                          body.svg or body.anh_base64, claim=claim)
     return {"ok": True, "so_anh": n}
 
 

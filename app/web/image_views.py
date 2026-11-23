@@ -17,7 +17,7 @@ from .content_views import _item_page
 router = APIRouter(include_in_schema=False)
 templates.env.globals.update(IMAGE_TEMPLATES=image_svc.TEMPLATES, IMAGE_PICK=image_svc.PICKABLE, IMAGE_SIZES=image_svc.SIZES, size_name=image_svc.size_name,
                              SIZE_GROUPS=image_svc.SIZE_GROUPS,
-                             IMAGE_DRAWABLE=job_svc.DRAWABLE, image_worker_note=job_svc.worker_note,
+                             IMAGE_DRAWABLE=job_svc.DRAWABLE, image_worker_note=job_svc.worker_note, image_wants_svg=job_svc.wants_svg,
                              can_download=image_svc.can_download)
 
 
@@ -68,6 +68,14 @@ async def image_job_cancel(request: Request, job_id: int, user: User = Depends(w
                            session: Session = Depends(get_session)):
     await checked_form(request)
     item = job_svc.cancel(session, user, job_id)
+    return RedirectResponse(f"/bai/{item.id}#anh", status_code=303)
+
+
+@router.post("/viec-anh/{job_id}/ve-lai")
+async def image_job_retry(request: Request, job_id: int, user: User = Depends(web_user),
+                          session: Session = Depends(get_session)):
+    await checked_form(request)
+    item = job_svc.retry(session, user, job_id)
     return RedirectResponse(f"/bai/{item.id}#anh", status_code=303)
 
 
