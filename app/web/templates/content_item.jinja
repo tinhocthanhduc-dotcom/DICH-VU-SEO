@@ -331,9 +331,10 @@
       Codex không vẽ được ảnh "{{ j.headline }}": {{ j.error }}
     {% else %}
       <meta http-equiv="refresh" content="30">
-      <b>{{ 'Đang chờ Codex nhận việc vẽ…' if j.status == 'QUEUED' else 'Codex đang vẽ ảnh nền…' }}</b>
+      <b>{{ 'Đang chờ Codex nhận việc vẽ…' if j.status == 'QUEUED' else ('Codex đang vẽ sơ đồ…' if image_wants_svg(j) else 'Codex đang vẽ ảnh nền…') }}</b>
       "{{ j.headline }}" ({{ IMAGE_TEMPLATES[j.template][0] }}). Trang tự tải lại, thường mất 2–5 phút.
     {% endif %}
+    {% if j.status == 'FAILED' and editable %}<form method="post" action="/viec-anh/{{ j.id }}/ve-lai" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Vẽ lại</button></form>{% endif %}
     <form method="post" action="/viec-anh/{{ j.id }}/huy" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">{{ 'Bỏ' if j.status == 'FAILED' else 'Hủy' }}</button></form>
   </div>
   {% endfor %}

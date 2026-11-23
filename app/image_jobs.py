@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, object_session
 
-from . import markdown
+from . import diagram, markdown
 from .content import EDITABLE, _event, get_item
 from .errors import BusinessError
 from .images import NO_TEXT, TEMPLATES, _back_to_draft, _make, _validate, save_photo
@@ -22,6 +22,9 @@ WORKER = "codex-anh-z2"
 STUCK_MINUTES = 30  # đang vẽ quá lâu (Codex chết giữa chừng) thì đưa lại vào hàng chờ
 # Mẫu dùng được ảnh nền vẽ: ảnh Sản phẩm và Trước/Sau phải là ảnh chụp thật, không để AI vẽ.
 DRAWABLE = ("MEO", "UU_DAI", "GIU_NGUYEN", "SP_NEN")  # SP_NEN: chỉ vẽ nền, sản phẩm là ảnh thật ghép vào
+# image_gen từ chối thì dừng ngay, không thử lại (mỗi lần thử tốn hàng chục nghìn token), app tự đổi cách vẽ.
+STOP_ON_REFUSAL = ("Nếu image_gen từ chối hoặc báo lỗi: KHÔNG thử lại, KHÔNG đổi mô tả để thử lần nữa; ghi một dòng"
+                   " lý do (bắt đầu bằng \"image_gen từ chối:\" nếu bị từ chối) vào file loi.txt rồi dừng.")
 
 
 def ratio_text(size: str) -> str:
@@ -50,8 +53,45 @@ def _outline(body: str, limit: int = 1200) -> str:
     return "\n".join(lines)[:limit]
 
 
+def wants_svg(job: ImageJob) -> bool:
+    """Ảnh giữa bài dạng sơ đồ / biểu đồ / bản vẽ, hoặc ảnh image_gen đã từ chối một lần: Codex viết SVG, app tự vẽ."""
+    return bool(job.slot) and (diagram.is_diagram(job.slot) or job.note.startswith(diagram.FALLBACK_NOTE))
+
+
 def build_prompt(item: ContentItem, job: ImageJob) -> str:
+    if wants_svg(job):
+        return _svg_prompt(item, job)
     return _prompt(item.client, item.title, _outline(item.body), job)
+
+
+def _svg_prompt(item: ContentItem, job: ImageJob) -> str:
+    """Không dùng image_gen (hay từ chối sơ đồ, vẽ chữ sai): Codex viết file SVG gọn, app vẽ ra PNG theo màu thương hiệu."""
+    from .images import size_dims
+    brand = item.client.brand or BrandProfile()
+    w, h = size_dims(job.sizes[0] if job.sizes else "NGANG") or (1200, 630)
+    colors = ", ".join(brand.colors) if brand.colors else "#0B3A82 (xanh đậm), #E30613 (đỏ)"
+    outline = _outline(item.body)
+    parts = [
+        f"KHÔNG dùng công cụ tạo ảnh image_gen. Hãy tự viết một file SVG tên {diagram.FILE_NAME} trong thư mục hiện tại:"
+        f" sơ đồ minh họa phẳng, rõ ràng, khung viewBox=\"0 0 {w} {h}\".",
+        f"Sơ đồ cần vẽ: {job.slot}",
+        f"Bài viết: {item.title}" + (f" của {item.client.name}" if item.client.name else ""),
+    ]
+    if outline:
+        parts.append("Nội dung bài (để sơ đồ đúng ý bài):\n" + outline)
+    if job.note and not job.note.startswith(diagram.FALLBACK_NOTE):
+        parts.append(f"Yêu cầu thêm: {job.note}")
+    parts += [
+        f"Màu thương hiệu: {colors}. Nền trắng hoặc xám rất nhạt, nét đậm vừa, bố cục thoáng, dễ đọc trên điện thoại.",
+        "Chỉ dùng các thẻ: svg, g (chỉ được transform=\"translate(x,y)\"), rect, circle, ellipse, line, polyline, polygon, text."
+        " Thuộc tính dùng được: fill, stroke, stroke-width, stroke-dasharray, opacity, fill-opacity, rx, font-size,"
+        " font-weight=\"bold\", text-anchor. Không dùng path, tspan, image, filter, gradient, style, script, font-family.",
+        "Nhãn chữ tiếng Việt có dấu, ngắn (1–4 chữ), cỡ chữ từ 20 trở lên; mỗi thẻ text là một dòng."
+        " Vùng nhìn của camera, hướng đi... vẽ bằng polygon màu mờ (fill-opacity 0.25) hoặc đường nét đứt.",
+        "Không ghi giá, số điện thoại, tên hãng, logo hay địa chỉ web trong sơ đồ.",
+        f"Chỉ tạo đúng file {diagram.FILE_NAME}. Không tạo hay sửa file nào khác, không chạy lệnh nào khác.",
+    ]
+    return "\n".join(parts)
 
 
 def build_project_prompt(project, job: ImageJob) -> str:
@@ -93,6 +133,7 @@ def _prompt(client, title: str, outline: str, job: ImageJob) -> str:
         "Thiết bị, máy móc vẽ đúng hình dáng thực tế, không bịa chi tiết lạ.",
         "TUYỆT ĐỐI không có chữ, số, logo, tên hãng hay watermark trong ảnh.",
         "Lưu ảnh vào thư mục hiện tại với tên anh-1.png. Không tạo hay sửa file nào khác, không chạy lệnh nào khác.",
+        STOP_ON_REFUSAL,
     ]
     return "\n".join(parts)
 
@@ -120,6 +161,7 @@ def _background_prompt(client, title: str, job: ImageJob, ratio: str) -> str:
         "TUYỆT ĐỐI không vẽ máy in, hộp mực, linh kiện, máy tính hay bất kỳ sản phẩm nào ở chỗ đặt sản phẩm.",
         "TUYỆT ĐỐI không có chữ, số, logo, tên hãng hay watermark trong ảnh.",
         "Lưu ảnh vào thư mục hiện tại với tên anh-1.png. Không tạo hay sửa file nào khác, không chạy lệnh nào khác.",
+        STOP_ON_REFUSAL,
     ]
     return "\n".join(parts)
 
@@ -324,8 +366,10 @@ def take_jobs(session: Session, limit: int = 2) -> list[dict]:
         if not ai_gate.admit(session, item.client, "VE_ANH", job.id):
             continue
         job.status, job.changed_at = "RUNNING", func.now()
-        out.append({"id": job.id, "ten": f"{item.client.code} · {item.title}", "lenh": build_prompt(item, job),
-                    "so_anh": 1})
+        task = {"id": job.id, "ten": f"{item.client.code} · {item.title}", "lenh": build_prompt(item, job), "so_anh": 1}
+        if wants_svg(job):
+            task["kieu"] = "svg"  # Codex viết so-do.svg, máy gửi về chữ SVG, app tự vẽ ra PNG
+        out.append(task)
     session.commit()
     return out
 
@@ -377,12 +421,23 @@ def _submit_project(session: Session, job: ImageJob, image_b64: str) -> int:
     return len(made)
 
 
-def submit(session: Session, job_id: int, image_b64: str) -> int:
+def submit(session: Session, job_id: int, image_b64: str, svg: str = "") -> int:
     """Codex gửi ảnh nền về: lưu làm ảnh 1 rồi ghép theo mẫu và các cỡ đã chọn, việc xong thì xóa.
+    Sơ đồ (svg): app tự vẽ ra PNG đúng cỡ rồi làm như ảnh thường.
 
     Trả về số ảnh của bài (việc của bài) hoặc số cỡ đã ghép thử (việc của phiếu Xưởng ảnh).
     """
     job, item = _running(session, job_id)
+    if svg:
+        from .images import size_dims
+        w, h = size_dims(job.sizes[0] if job.sizes else "NGANG") or (1200, 630)
+        try:
+            png = diagram.render(svg, w, h)
+        except BusinessError as e:
+            job.status, job.error = "FAILED", f"Sơ đồ Codex gửi về không vẽ được: {e.message}"
+            session.commit()
+            raise BusinessError(e.code, e.message, status=422)
+        image_b64 = base64.b64encode(png).decode()
     if item is None:
         return _submit_project(session, job, image_b64)
     if item.status not in EDITABLE:
@@ -426,6 +481,37 @@ def fail(session: Session, job_id: int, reason: str) -> None:
         p = session.get(MediaProject, job.project_id)
         _log(p, "Codex (Z2)", "Không vẽ được ảnh", job.error)
         retry_failed_draw(p, job)
+    elif job.slot and not wants_svg(job) and diagram.refused(reason):
+        # image_gen từ chối ảnh giữa bài: không bắt anh bấm lại, tự chuyển sang vẽ sơ đồ minh họa bằng SVG (một lần).
+        job.note = (diagram.FALLBACK_NOTE + " " + job.note)[:300]
+        job.status, job.error, job.changed_at = "QUEUED", "", func.now()
+        _event(item, "Codex (Z2)", "image_gen từ chối vẽ ảnh giữa bài, chuyển sang tự vẽ sơ đồ minh họa", job.slot)
     else:
+        job.error = friendly_error(job.error)
         _event(item, "Codex (Z2)", "Không vẽ được ảnh", job.error)
     session.commit()
+
+
+def friendly_error(reason: str) -> str:
+    """Lý do lỗi dễ hiểu cho anh: bỏ dòng đếm token, nói rõ khi bị từ chối / hết lượt / quá giờ."""
+    r = re.sub(r"\|?\s*tokens? used\s*\|?\s*[\d.,]*", "", reason or "", flags=re.I).strip(" |")
+    if diagram.refused(r):
+        return "Công cụ vẽ ảnh của Codex từ chối vẽ cảnh này. Sửa mô tả cho đơn giản hơn rồi bấm Vẽ lại, hoặc chọn ảnh Thư viện."
+    if re.search(r"quá \d+ giây|timeout", r, re.I):
+        return "Codex vẽ quá lâu nên đã dừng. Bấm Vẽ lại để thử lần nữa."
+    if re.search(r"usage limit|rate limit|hết lượt|quota", r, re.I):
+        return "Codex đã hết lượt vẽ trong gói ChatGPT, thường có lại sau vài giờ. Bấm Vẽ lại sau."
+    return r or "Codex không vẽ được."
+
+
+def retry(session: Session, user: User, job_id: int) -> ContentItem:
+    """Vẽ lại việc bị lỗi: đưa về hàng chờ. Ảnh giữa bài dạng sơ đồ thì lần này Codex viết SVG, không gọi image_gen."""
+    job, item = _get(session, user, job_id)
+    if job.status != "FAILED":
+        raise BusinessError("NOT_FAILED", "Việc vẽ này đang chạy, không cần vẽ lại.")
+    if item.status not in EDITABLE:
+        raise BusinessError("LOCKED", "Bài đã gửi duyệt. Đưa về nháp rồi vẽ lại.")
+    job.status, job.error, job.changed_at = "QUEUED", "", func.now()
+    _event(item, user.full_name, "Nhờ Codex vẽ lại ảnh" + (" (vẽ sơ đồ)" if wants_svg(job) else ""))
+    session.commit()
+    return item

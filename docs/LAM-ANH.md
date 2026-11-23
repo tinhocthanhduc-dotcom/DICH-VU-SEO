@@ -40,6 +40,10 @@ dùng khi muốn cảnh cụ thể.
 - Mẫu Sản phẩm và Trước và sau không nhờ vẽ được: phải là ảnh chụp thật.
 - Bài đã gửi duyệt trong lúc Codex đang vẽ thì app không ghép nữa, báo lỗi để anh đưa về nháp rồi nhờ lại.
 - Ảnh Codex vẽ cũng phải duyệt cùng bài như mọi ảnh khác.
+- Ảnh giữa bài dạng **sơ đồ, biểu đồ, bản vẽ, mặt bằng** (chỗ `[ẢNH: Sơ đồ ...]`): Codex không dùng image_gen mà viết
+  một file SVG gọn, app tự vẽ ra PNG theo màu thương hiệu, chữ tiếng Việt rõ (23/11/2026).
+- image_gen từ chối vẽ ảnh giữa bài: Codex dừng ngay, không thử lại cho tốn token; app tự chuyển chỗ đó sang vẽ sơ đồ
+  minh họa một lần. Vẫn lỗi thì thẻ đỏ có nút **Vẽ lại** (hoặc **Bỏ** để chọn ảnh Thư viện tay).
 - Việc vẽ chạy chung dòng cron máy Codex `scripts/may_ai.py --may codex` (xem `docs/MAY-VIET-BAI.md`), không cần cài
   thêm gì. Codex trên Z2 phải đang đăng nhập gói ChatGPT có công cụ vẽ ảnh.
 
