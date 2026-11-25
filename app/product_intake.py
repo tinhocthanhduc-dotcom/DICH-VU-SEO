@@ -145,6 +145,9 @@ def _route(session: Session, row: ProductIntake, p: Product, by: str) -> None:
     row.note = (f"Web đã có \"{w.title[:120]}\": không tạo trang trùng, chỉ làm bộ ảnh." if w
                 else f"Web chưa có {p.ext_code}: chờ tạo trang sản phẩm.")
     row.decided_by = by[:120]
+    # làm lại sau khi đã bỏ: quên việc Đăng web cũ để gửi việc mới, nhắn Zalo lại trước khi hẹn tự đăng
+    row.ext_job, row.ext_state, row.ext_link = "", "", ""
+    row.sent_at = row.notified_at = row.photos_at = None
 
 
 def _ask(session: Session, row: ProductIntake, candidates: list[Product], why: str) -> None:

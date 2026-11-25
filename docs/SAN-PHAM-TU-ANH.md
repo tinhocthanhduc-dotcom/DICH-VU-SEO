@@ -30,6 +30,7 @@ Kết quả mỗi đợt nằm ở **Khách › Bán hàng › Sản phẩm từ
 | Chờ tạo trang trên web | Web chưa có mã này, chờ gửi sang Đăng web (chưa có khóa, hoặc app quản lý chưa nhận). |
 | Web đã có, chờ làm bộ ảnh | Đã ghép trang, hoặc ô SKU trên web = mã TD. Không tạo trùng, lượt sau máy làm bộ ảnh. |
 | Cần anh chọn mã | Không khớp chắc. App nhắn Zalo (hộp thư ra) kèm link; anh chọn mã gợi ý hoặc gõ mã, hay Bỏ qua. |
+| Bỏ qua | Anh bỏ qua, hoặc việc bên Đăng web bị Bỏ/xóa. Nút **Làm lại (dùng đúng ảnh đã chụp)** gửi việc mới sang Đăng web với chính ảnh đợt đó; soạn xong máy nhắn Zalo lại rồi mới hẹn tự đăng. |
 
 Đóng trang trước khi tải xong đợt thì sau 30 phút máy tự chốt đợt đó (khi mở trang Sản phẩm từ ảnh). Video không
 dùng làm ảnh sản phẩm. Chỉ Chủ hoặc Người duyệt chọn mã được.

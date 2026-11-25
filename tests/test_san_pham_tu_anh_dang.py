@@ -163,3 +163,32 @@ def test_trang_hien_link_dang_web(browser, db, owner, ready):  # noqa: F811
     browser.login("tuan")
     html = browser.get(f"/khach-hang/{ready.client_id}/san-pham-tu-anh").text
     assert "/dang-web/viec/J1" in html and "Đã gửi, app quản lý đang soạn" in html
+
+
+def test_bo_o_dang_web_roi_lam_lai_gui_viec_moi_va_nhan_zalo_lai(browser, db, owner, ready):  # noqa: F811
+    erp, sent = _ERP(), []
+    _zalo_on(db, owner)
+    pub.run(db, erp.client(), _zalo(sent))
+    erp.state["J1"].update(trang_thai="xem_truoc")
+    pub.run(db, erp.client(), _zalo(sent))
+    db.refresh(ready)
+    assert ready.notified_at and len(sent) == 1
+    erp.state["J1"].update(trang_thai="bo")          # anh lỡ bấm Bỏ bên Đăng web
+    pub.run(db, erp.client(), _zalo(sent))
+    db.refresh(ready)
+    assert ready.status == "BO_QUA" and "Làm lại" in ready.note
+    browser.login("tuan")
+    page = f"/khach-hang/{ready.client_id}/san-pham-tu-anh"
+    assert "Làm lại (dùng đúng ảnh đã chụp)" in browser.get(page).text
+    erp.state.clear()
+    r = browser.submit(f"/san-pham-tu-anh/{ready.id}/chon", {"code": "TD-0248"}, page=page)
+    assert r.status_code in (200, 303)
+    db.refresh(ready)
+    assert ready.status == "MOI" and ready.ext_job == "" and ready.notified_at is None
+    pub.run(db, erp.client(), _zalo(sent))            # gửi việc mới với đúng ảnh cũ
+    db.refresh(ready)
+    assert ready.status == "GUI" and len(erp.sent) == 2 and erp.sent[1].count(b'name="anh"') == 2
+    erp.state["J1"].update(trang_thai="xem_truoc")
+    pub.run(db, erp.client(), _zalo(sent))
+    db.refresh(ready)
+    assert ready.status == "CHO_DANG" and len(sent) == 2   # nhắn Zalo lại trước khi hẹn tự đăng
