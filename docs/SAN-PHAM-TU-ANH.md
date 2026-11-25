@@ -5,7 +5,7 @@ Kế hoạch 25/11/2026, anh Tuấn chọn phương án **A: tự đăng, không
 | Đợt | Việc | Ở đâu | Trạng thái |
 | --- | --- | --- | --- |
 | 1 | Cổng tải nhận đợt "Tạo trang sản phẩm trên web", khớp model ra mã TD, chia nhánh, Zalo hỏi khi không chắc | App này | Xong |
-| 2 | Tạo trang sản phẩm mới + tự đăng (Zalo báo trước 4 giờ, Hoãn, Gỡ 7 ngày) | App quản lý, màn Đăng web | Chưa làm |
+| 2 | Tạo trang sản phẩm mới + tự đăng (Zalo báo trước 4 giờ, Hoãn, Gỡ 7 ngày) | App quản lý (màn Đăng web) + app này gửi/theo dõi | Xong |
 | 3 | Tự làm Bộ 5 ảnh từ ảnh vừa chụp, đưa lên album | App này | Chưa làm |
 
 ## Dùng (Đợt 1)
@@ -25,7 +25,7 @@ Kết quả mỗi đợt nằm ở **Khách › Bán hàng › Sản phẩm từ
 
 | Trạng thái | Nghĩa |
 | --- | --- |
-| Chờ tạo trang trên web | Web chưa có mã này. Đợt 2 sẽ tạo trang. |
+| Chờ tạo trang trên web | Web chưa có mã này, chờ gửi sang Đăng web (chưa có khóa, hoặc app quản lý chưa nhận). |
 | Web đã có, chờ làm bộ ảnh | Đã ghép trang, hoặc ô SKU trên web = mã TD. Không tạo trùng, Đợt 3 làm bộ ảnh. |
 | Cần anh chọn mã | Không khớp chắc. App nhắn Zalo (hộp thư ra) kèm link; anh chọn mã gợi ý hoặc gõ mã, hay Bỏ qua. |
 
@@ -34,3 +34,25 @@ dùng làm ảnh sản phẩm. Chỉ Chủ hoặc Người duyệt chọn mã đ
 
 Code: `app/product_intake.py`, bảng `product_intakes` (migration 0068), cổng `POST /dot-xong` (8025) và
 `POST /thu-vien/tai-nhanh/dot-xong` (app).
+
+## Tự đăng (Đợt 2)
+
+Phiếu **Chờ tạo trang trên web** được gửi ngay (và mỗi giờ cùng lượt n8n `/n8n/dong-bo-erp`) sang màn Đăng web của app
+quản lý: tối đa 6 ảnh (thu nhỏ còn cạnh dài 2400px) + mã TD. Bên đó kiểm trùng, tách nền, Codex viết, **không giá, không
+số tháng bảo hành**, thông số chỉ lấy theo trang hãng.
+
+| Trạng thái | Nghĩa |
+| --- | --- |
+| Đã gửi, app quản lý đang soạn | Đang soạn. Soạn xong lượt sau app nhắn Zalo cho anh. |
+| Đã nhắn Zalo, chờ tự đăng | App đã nhắn Zalo (link Xem/Hoãn), rồi mới báo app quản lý; 4 giờ sau máy tự đăng công khai. |
+| Cần anh xem ở Đăng web | Không tự đăng: AI còn điểm chưa chắc, có thể trùng, lỗi, anh đã hoãn hoặc tự đăng đang dừng. Hộp thư ra nhắn anh một lần. |
+| Đã lên web / Đã gỡ về nháp | Có link trang. Gỡ về nháp làm ở Đăng web trong 7 ngày. |
+
+Không nhắn được Zalo thì **không** hẹn tự đăng (phiếu đứng ở "Đã gửi", lượt sau thử lại). App quản lý giới hạn 3 sản
+phẩm tự đăng mỗi ngày, lỗi 2 lần liên tiếp thì tự dừng.
+
+Cài một lần: app quản lý › Quản trị › Trợ lý AI › dòng **Growth OS · Gửi ảnh sản phẩm lên Đăng web** › Tạo khóa, dán vào
+`deploy/.env` dòng `ERP_PUBLISH_API_KEY=tdai_…`, rồi `git fetch && scripts/len-z2.sh <commit> that`. Chỉ mã đồng bộ từ
+app quản lý (không phải mã nhập tay) mới được gửi.
+
+Code: `app/intake_publish.py` (migration 0069), bên app quản lý `app/marketing_publish.py`.

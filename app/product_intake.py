@@ -6,7 +6,8 @@ Anh chụp sản phẩm, tải lên cổng tải (8025 hoặc trang Tải nhanh 
 1. Trong lúc tải: mỗi ảnh xong thì gắn vào phiếu của đợt (trạng thái TAI).
 2. Tải xong đợt (trang gọi /dot-xong, hoặc quá 30 phút không thêm ảnh thì tự chốt): máy khớp chữ model ra đúng một
    mã hàng TD trong danh sách Sản phẩm (đồng bộ từ app quản lý).
-   - Khớp chắc một mã, web chưa có sản phẩm đó → MOI: chờ tạo trang trên web (Đợt 2, màn Đăng web của app quản lý).
+   - Khớp chắc một mã, web chưa có sản phẩm đó → MOI: gửi sang màn Đăng web của app quản lý (Đợt 2,
+     app/intake_publish.py), máy bên đó soạn, Zalo báo anh, 4 giờ sau tự đăng.
    - Khớp chắc một mã, web đã có (đã ghép trang, hoặc ô SKU trên web = mã TD) → BO_SUNG: không tạo trùng, chờ làm Bộ 5
      ảnh và thay album (Đợt 3).
    - Không chắc (không có mã nào, hoặc nhiều mã ngang nhau) → CAN_CHON: Zalo nhắn anh link chọn mã. Không đoán.
@@ -189,6 +190,9 @@ def finish(session: Session, user: User, client_id: int, batch: str, model_text:
         row.title = " ".join((title or "").split())[:200] or row.title
         settle(session, row, user.full_name)
     session.commit()
+    if row.status == "MOI":  # gửi ngay sang Đăng web của app quản lý (Đợt 2), lỗi thì lượt mỗi giờ gửi lại
+        from . import intake_publish
+        intake_publish.run_quietly(session, client.id)
     if row.status == "CAN_CHON":  # nhắn Zalo ngay, khỏi chờ lượt n8n mỗi giờ; lỗi thì để hộp thư ra gửi sau
         try:
             from .config import get_settings
@@ -203,6 +207,9 @@ def message(row: ProductIntake) -> str:
     code = row.product.ext_code if row.product else ""
     if row.status == "MOI":
         return f"Khớp {code}. Web chưa có sản phẩm này: đã đưa vào hàng chờ tạo trang."
+    if row.status == "GUI":
+        return (f"Khớp {code}. Đã gửi sang Đăng web, máy đang soạn (không giá). Soạn xong app nhắn Zalo, "
+                "4 giờ sau tự đăng nếu anh không hoãn.")
     if row.status == "BO_SUNG":
         return f"Khớp {code}. Web đã có sản phẩm này: không tạo trùng, chỉ làm thêm bộ ảnh."
     if row.status == "CAN_CHON":
@@ -264,6 +271,9 @@ def choose(session: Session, user: User, intake_id: int, product_id: int | None 
     _route(session, row, p, user.full_name)
     audit.log(session, user.id, "intake.choose", row.client_id, intake_id=row.id, product_id=p.id, status=row.status)
     session.commit()
+    if row.status == "MOI":
+        from . import intake_publish
+        intake_publish.run_quietly(session, row.client_id)
     return row
 
 
