@@ -803,7 +803,20 @@ details.way[open] > summary { border-bottom: 1px solid var(--line); padding-bott
 .up-field small { font-weight: 400; color: var(--muted); }
 .up-make { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line, #dde3ea); border-radius: 10px; }
 .up-make input { width: 20px; height: 20px; margin-top: 2px; flex: none; }
+.up-make-text { flex: 1; min-width: 0; }
 .up-make small { display: block; margin-top: 2px; }
+.up-prod { position: relative; }
+.up-prod > label { display: block; }
+.up-prod input { margin-top: 6px; }
+.up-suggest { list-style: none; margin: 4px 0 0; padding: 4px; border: 1px solid var(--field-line, #cfd6de); border-radius: 10px;
+  background: var(--card, #fff); max-height: 50vh; overflow-y: auto; box-shadow: 0 6px 18px rgba(15, 30, 50, .12); }
+.up-suggest li { display: flex; gap: 10px; align-items: baseline; padding: 10px; border-radius: 8px; cursor: pointer;
+  font-weight: 400; font-size: .92rem; line-height: 1.35; }
+.up-suggest li + li { border-top: 1px solid var(--line, #e6eaef); }
+.up-suggest li.on, .up-suggest li:hover { background: var(--bg, #f3f5f8); }
+.up-suggest .up-code { flex: none; font-weight: 700; color: var(--primary, #c62828); white-space: nowrap; }
+.up-suggest .up-name { min-width: 0; overflow-wrap: anywhere; }
+.up-suggest .up-none { color: var(--muted); cursor: default; }
 .up-product-done { margin-top: 6px; }
 .up-group { border: 1px solid var(--line); border-radius: 12px; margin: 8px 0; background: var(--bg); }
 .up-group > summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 11px 14px; cursor: pointer; }

@@ -21,12 +21,16 @@
     {% endfor %}
     {% if done_endpoint %}
     <label class="up-field up-make" id="up-make" hidden><input type="checkbox" name="make_product" value="1">
-      Tạo trang sản phẩm trên web <small>Máy tự khớp mã hàng, web chưa có thì tạo trang (không ghi giá), web có rồi thì chỉ làm thêm bộ ảnh.</small></label>
+      <span class="up-make-text">Tạo trang sản phẩm trên web <small>Máy tự khớp mã hàng, web chưa có thì tạo trang (không ghi giá), web có rồi thì chỉ làm thêm bộ ảnh.</small></span></label>
     {% endif %}
-    <label class="up-field">Sản phẩm, model máy <small class="up-opt">(không bắt buộc)</small>
-      <input name="product" list="up-products" maxlength="200" placeholder="VD: HP LaserJet 107a, hộp mực 85A">
-      <datalist id="up-products">{% for p in products %}<option value="{{ p }}">{% endfor %}</datalist>
-    </label>
+    <div class="up-field up-prod">
+      <label for="up-product">Sản phẩm, model máy <small class="up-opt">(không bắt buộc)</small></label>
+      <input id="up-product" name="product" maxlength="200" placeholder="Gõ model hoặc mã, vd. 85A, 107a, TD-0248"
+             autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" role="combobox"
+             aria-autocomplete="list" aria-controls="up-suggest" aria-expanded="false">
+      <ul class="up-suggest" id="up-suggest" role="listbox" hidden></ul>
+      <script type="application/json" id="up-products-data">{{ (products or []) | tojson }}</script>
+    </div>
     <label class="up-field">Mô tả chung <small>(không bắt buộc)</small>
       <input name="title" maxlength="200" placeholder="VD: Thay trục từ HP 107a tại văn phòng khách Bình Tân">
     </label>

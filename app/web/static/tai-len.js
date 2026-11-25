@@ -49,6 +49,60 @@
     form.product.required = makeOn();
   }
   if (make) make.addEventListener('change', showMake);
+
+  /* ---- Gợi ý mã hàng ngay dưới ô (bàn phím iPhone cắt chữ gợi ý datalist): gõ không dấu, bấm là chọn ---- */
+  var pick = form.product, box = document.getElementById('up-suggest'), PRODUCTS = [];
+  try { PRODUCTS = JSON.parse((document.getElementById('up-products-data') || {}).textContent || '[]') || []; } catch (e) {}
+  function fold(s) {
+    return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+  }
+  function flat(s) { return fold(s).replace(/[^a-z0-9]/g, ''); }
+  PRODUCTS.forEach(function (p) { p.f = fold(p.c + ' ' + p.n + ' ' + p.m); p.x = flat(p.c + ' ' + p.n + ' ' + p.m); p.k = flat(p.c); });
+  var shown = [], cur = -1;
+  function suggest() {
+    if (!box) return;
+    var q = fold(pick.value).trim(), words = q.split(/[\s,\/]+/).filter(Boolean);
+    if (!q || !PRODUCTS.length) { close(); return; }
+    var qf = flat(q);
+    shown = PRODUCTS.filter(function (p) {
+      return words.every(function (w) { var wf = flat(w); return p.f.indexOf(w) >= 0 || (wf && p.x.indexOf(wf) >= 0); });
+    }).map(function (p) {
+      var s = (p.k && p.k === qf ? 0 : p.k && p.k.indexOf(qf) === 0 ? 1 : p.c ? 2 : 3);
+      return [s, p];
+    }).sort(function (a, b) { return a[0] - b[0] || (a[1].c || '~').localeCompare(b[1].c || '~'); })
+      .slice(0, 8).map(function (a) { return a[1]; });
+    cur = -1;
+    box.innerHTML = shown.length ? shown.map(function (p, i) {
+      return '<li role="option" data-i="' + i + '">' + (p.c ? '<span class="up-code">' + esc(p.c) + '</span>' : '') +
+        '<span class="up-name">' + esc(p.n || p.m) + '</span></li>';
+    }).join('') : '<li class="up-none">Không thấy mã nào. Vẫn tải được: máy khớp theo chữ đã gõ, không chắc thì nhắn Zalo hỏi.</li>';
+    box.hidden = false; pick.setAttribute('aria-expanded', 'true');
+  }
+  function close() { if (box) { box.hidden = true; box.innerHTML = ''; } shown = []; cur = -1; pick.setAttribute('aria-expanded', 'false'); }
+  function choose(i) {
+    var p = shown[i]; if (!p) return;
+    pick.value = (p.c ? p.c + ' · ' : '') + (p.n || p.m);
+    pick.value = pick.value.slice(0, 200);
+    close(); remember();
+  }
+  if (box) {
+    pick.addEventListener('input', suggest);
+    pick.addEventListener('focus', function () { if (pick.value.trim()) suggest(); });
+    pick.addEventListener('blur', function () { setTimeout(close, 150); });
+    pick.addEventListener('keydown', function (e) {
+      if (box.hidden || !shown.length) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault(); cur = (cur + (e.key === 'ArrowDown' ? 1 : shown.length - 1)) % shown.length;
+        Array.prototype.forEach.call(box.children, function (li, i) { li.classList.toggle('on', i === cur); });
+      } else if (e.key === 'Enter' && cur >= 0) { e.preventDefault(); choose(cur); }
+      else if (e.key === 'Escape') close();
+    });
+    /* pointerdown (trước blur) để bấm trên iPhone không bị đóng danh sách trước */
+    box.addEventListener('pointerdown', function (e) {
+      var li = e.target.closest && e.target.closest('li[data-i]'); if (!li) return;
+      e.preventDefault(); choose(+li.dataset.i);
+    });
+  }
   function remember() { try { localStorage.setItem(KEY, JSON.stringify(tags())); } catch (e) {} }
   try { (JSON.parse(localStorage.getItem(KEY) || '[]') || []).forEach(function (t) {
     chips.forEach(function (c) { if (c.dataset.tag === t) setChip(c, true); }); }); } catch (e) {}
