@@ -192,3 +192,21 @@ def test_bo_o_dang_web_roi_lam_lai_gui_viec_moi_va_nhan_zalo_lai(browser, db, ow
     pub.run(db, erp.client(), _zalo(sent))
     db.refresh(ready)
     assert ready.status == "CHO_DANG" and len(sent) == 2   # nhắn Zalo lại trước khi hẹn tự đăng
+
+
+def test_viet_lai_ben_dang_web_thi_nhan_zalo_lai(db, owner, ready):  # noqa: F811
+    erp, sent = _ERP(), []
+    _zalo_on(db, owner)
+    pub.run(db, erp.client(), _zalo(sent))
+    erp.state["J1"].update(trang_thai="xem_truoc")
+    pub.run(db, erp.client(), _zalo(sent))
+    assert len(sent) == 1 and erp.bao == ["J1"]
+    erp.state["J1"].update(trang_thai="cho_soan")      # anh bấm Viết lại: bên kia bỏ giờ hẹn cũ
+    erp.state["J1"].pop("tu_dang_luc")
+    pub.run(db, erp.client(), _zalo(sent))
+    db.refresh(ready)
+    assert ready.status == "GUI" and ready.notified_at is None
+    erp.state["J1"].update(trang_thai="xem_truoc")
+    pub.run(db, erp.client(), _zalo(sent))
+    db.refresh(ready)
+    assert ready.status == "CHO_DANG" and len(sent) == 2 and erp.bao == ["J1", "J1"]

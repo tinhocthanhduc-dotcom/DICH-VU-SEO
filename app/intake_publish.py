@@ -206,6 +206,7 @@ def follow(session: Session, row: ProductIntake, http: httpx.Client, zalo_http=N
         row.status, row.note = "BO_QUA", "Đã bỏ ở màn Đăng web. Muốn làm lại với đúng ảnh này: bấm Làm lại."
     elif st in ("cho_soan", "dang_soan"):
         row.status, row.note = "GUI", "App quản lý đang soạn trang sản phẩm."
+        row.notified_at = None   # anh bấm Viết lại: bản mới soạn xong phải nhắn Zalo lại rồi mới hẹn tự đăng
     elif st in ("cho_dang", "dang_dang"):
         row.status, row.note = "CHO_DANG", "Đang đăng lên web."
     elif st == "co_the_trung":
