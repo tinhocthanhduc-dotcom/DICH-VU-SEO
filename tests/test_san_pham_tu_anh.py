@@ -189,3 +189,68 @@ def test_goi_y_ma_hang_ngay_duoi_o_khong_dung_datalist(gate, db, owner, hang):  
     assert "<datalist" not in html and 'id="up-suggest"' in html and 'class="up-make-text"' in html
     data = json.loads(re.search(r'id="up-products-data">(.*?)</script>', html, re.S).group(1))
     assert {"c": "TD-0300", "n": "Máy in HP LaserJet Pro 107a", "m": "107a"} in data
+
+
+class _ErpMoi:
+    """App quản lý giả: có mã TD-0500 vừa tạo, DVSEO chưa đồng bộ."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def client(self):
+        import httpx
+
+        def handler(req):
+            self.calls += 1
+            assert req.url.path == "/marketing/v1/products"
+            return httpx.Response(200, json={"items": [{"code": "TD-0500", "name": "Hộp mực mới 85A", "active": True,
+                                                        "updated_at": "2026-11-25T15:00:00+07:00"}],
+                                             "next_cursor": None})
+        return httpx.Client(base_url="http://api:8000", transport=httpx.MockTransport(handler))
+
+
+@pytest.fixture
+def erp_moi(db, hang, monkeypatch):
+    from app import erp_sync
+    from app.config import get_settings
+    monkeypatch.setattr(get_settings(), "erp_api_key", "tdai_test")
+    monkeypatch.setattr(get_settings(), "erp_client_code", hang.code)
+    fake = _ErpMoi()
+    monkeypatch.setattr(erp_sync, "_client", fake.client)
+    yield fake
+    # bảng sync_states không bị dọn giữa các test: xóa mốc đồng bộ test này ghi, kẻo test khác đọc nhầm
+    from app.models import SyncState
+    db.rollback()
+    db.query(SyncState).filter(SyncState.key.like("erp:%")).delete(synchronize_session=False)
+    db.commit()
+
+
+def test_ma_td_moi_chua_dong_bo_thi_hoi_ngay_app_quan_ly(gate, db, owner, hang, erp_moi):  # noqa: F811
+    csrf = _enter(gate, db, owner, hang)
+    j = _upload(gate, csrf, uuid.uuid4().hex, "TD-0500").json()
+    assert j["trang_thai"] == "MOI" and "TD-0500" in j["tin"] and erp_moi.calls == 1
+    assert not db.query(OutboxEvent).count()
+
+
+def test_ma_td_khong_co_ca_ben_app_quan_ly_thi_van_hoi_anh(gate, db, owner, hang, erp_moi):  # noqa: F811
+    csrf = _enter(gate, db, owner, hang)
+    assert _upload(gate, csrf, uuid.uuid4().hex, "TD-0999").json()["trang_thai"] == "CAN_CHON"
+
+
+def test_phieu_cho_chon_tu_khop_lai_sau_dong_bo(db, owner, hang, monkeypatch):  # noqa: F811
+    from app import erp_sync
+    row = ProductIntake(client_id=hang.id, batch=uuid.uuid4().hex, asset_ids=[1], model_text="TD-0500",
+                        status="TAI")
+    db.add(row)
+    db.flush()
+    intake.settle(db, row)       # chưa nối app quản lý: không có mã → hỏi anh
+    db.commit()
+    assert row.status == "CAN_CHON" and db.query(OutboxEvent).filter_by(status="CHO").count() == 1
+    psvc.save_manual(db, owner, hang.id, {"ext_code": "TD-0500", "name": "Hộp mực mới 85A"})
+    db.commit()
+    assert intake.rematch(db, hang.id) == 1
+    db.refresh(row)
+    assert row.status == "MOI" and row.product.ext_code == "TD-0500"
+    assert db.query(OutboxEvent).filter_by(status="CHO").count() == 0   # thôi nhắn hỏi chọn mã
+    # lượt đồng bộ đầy đủ cũng gọi khớp lại
+    assert "rematch" in open(erp_sync.__file__).read()

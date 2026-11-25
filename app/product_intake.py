@@ -20,13 +20,13 @@ from __future__ import annotations
 import re
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from . import audit, outbox
 from .clients import get_client, plain
 from .errors import BusinessError
-from .models import MediaAsset, Product, ProductIntake, User, WebItem
+from .models import MediaAsset, OutboxEvent, Product, ProductIntake, User, WebItem
 from .product_post import model_codes, same_model
 
 BATCH = re.compile(r"^[0-9a-f]{32}$")
@@ -166,7 +166,15 @@ def settle(session: Session, row: ProductIntake, by: str = "Máy") -> ProductInt
         row.status = "BO_QUA"
         row.note = "Đợt này không có ảnh nào (chỉ video hoặc tải lỗi)."
         return row
-    p, cands, why = match(session, row.client_id, f"{row.model_text} {row.title}".strip())
+    text = f"{row.model_text} {row.title}".strip()
+    p, cands, why = match(session, row.client_id, text)
+    if p is None and _TD.search(text):  # mã TD vừa tạo bên app quản lý, chưa tới lượt đồng bộ: hỏi ngay rồi khớp lại
+        try:
+            from . import erp_sync
+            if erp_sync.refresh_products(session, get_client_row(session, row.client_id)):
+                p, cands, why = match(session, row.client_id, text)
+        except Exception:  # noqa: BLE001  (app quản lý tắt, lỗi mạng: vẫn hỏi anh như cũ)
+            pass
     if p is not None:
         _route(session, row, p, by)
     else:
@@ -227,6 +235,37 @@ def sweep(session: Session, client_id: int | None = None) -> int:
         settle(session, r)
     session.commit()
     return len(rows)
+
+
+def get_client_row(session: Session, client_id: int):
+    from .models import Client
+    return session.get(Client, client_id)
+
+
+def rematch(session: Session, client_id: int | None = None) -> int:
+    """Sau mỗi lượt đồng bộ app quản lý: phiếu đang "Cần anh chọn mã" mà giờ khớp chắc được một mã (thường là mã TD
+    vừa tạo) thì tự chuyển sang tạo trang / bổ sung ảnh, gửi luôn sang Đăng web. Vẫn không chắc thì để nguyên. Commit."""
+    q = select(ProductIntake).where(ProductIntake.status == "CAN_CHON")
+    if client_id:
+        q = q.where(ProductIntake.client_id == client_id)
+    n = 0
+    for row in session.scalars(q.with_for_update(skip_locked=True)).all():
+        if not row.asset_ids:
+            continue
+        p, _, _ = match(session, row.client_id, f"{row.model_text} {row.title}".strip())
+        if p is not None:
+            _route(session, row, p, "Máy (sau đồng bộ)")
+            # tin Zalo hỏi chọn mã chưa gửi thì thôi gửi (đã tự khớp)
+            session.execute(update(OutboxEvent).where(OutboxEvent.dedupe_key == f"sp-chon-ma:{row.id}",
+                                                      OutboxEvent.status == "CHO").values(status="BO"))
+            audit.log(session, None, "intake.rematch", row.client_id, intake_id=row.id, product_id=p.id,
+                      status=row.status)
+            n += 1
+    session.commit()
+    if n:
+        from . import intake_publish
+        intake_publish.run_quietly(session, client_id)
+    return n
 
 
 # ---------- Anh xem, chọn ----------

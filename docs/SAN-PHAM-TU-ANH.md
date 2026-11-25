@@ -17,7 +17,9 @@ Kế hoạch 25/11/2026, anh Tuấn chọn phương án **A: tự đăng, không
 
 Máy chỉ đi tiếp khi khớp **chắc một mã** trong Sản phẩm (đồng bộ từ app quản lý, chỉ hàng đang bán):
 
-- Gõ mã TD: khớp đúng mã đó.
+- Gõ mã TD: khớp đúng mã đó. Mã vừa tạo bên app quản lý mà chưa tới lượt đồng bộ thì máy hỏi ngay app quản lý rồi khớp
+  lại (không phải chờ). Phiếu đang "Cần anh chọn mã" cũng tự khớp lại sau mỗi lượt đồng bộ (mỗi giờ, hoặc nút Đồng bộ ở
+  Đơn hàng) nếu giờ khớp chắc được một mã.
 - Gõ model: so mã model (107a khác 107w, 12A là mã mực ngắn vẫn nhận). Nhiều mã cùng model thì chấm thêm theo chữ
   (hãng, dòng); vẫn ngang điểm thì **không đoán**.
 
