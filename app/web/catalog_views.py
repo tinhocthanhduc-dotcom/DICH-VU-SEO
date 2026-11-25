@@ -7,11 +7,12 @@ from sqlalchemy.orm import Session
 
 from .. import clients as client_svc
 from .. import listings as listing_svc
+from .. import product_intake as intake_svc
 from .. import products as svc
 from ..db import get_session
 from ..errors import BusinessError
-from ..models import (BRIEF_STATUSES, FACT_KINDS, LISTING_CHANNELS, LISTING_STATUSES, MARGIN_BANDS, PRODUCT_SOURCES,
-                      User)
+from ..models import (BRIEF_STATUSES, FACT_KINDS, INTAKE_STATUSES, LISTING_CHANNELS, LISTING_STATUSES, MARGIN_BANDS,
+                      PRODUCT_SOURCES, User)
 from . import form_data, render, web_user
 
 router = APIRouter(include_in_schema=False)
@@ -146,3 +147,48 @@ async def listing_action(request: Request, listing_id: int, action: str, user: U
         session.rollback()
         return _listing(request, session, user, listing_id, error=e.message, http_status=400)
     return RedirectResponse(f"/tin-san/{listing_id}?ok=" + quote(msg), status_code=303)
+
+
+# ---------- Sản phẩm từ ảnh (cổng tải, 25/11/2026) ----------
+
+def _intakes(request, session, user, client_id, **extra):
+    client = client_svc.get_client(session, user, client_id)
+    rows = intake_svc.list_rows(session, user, client.id)
+    return render(request, "product_intakes.jinja", user, client=client, rows=rows,
+                  photos={r.id: intake_svc.photos(session, r) for r in rows}, INTAKE_STATUSES=INTAKE_STATUSES,
+                  **extra)
+
+
+@router.get("/khach-hang/{client_id}/san-pham-tu-anh", response_class=HTMLResponse)
+def intake_list(request: Request, client_id: int, ok: str = "", user: User = Depends(web_user),
+                session: Session = Depends(get_session)):
+    return _intakes(request, session, user, client_id, message=ok[:200])
+
+
+@router.post("/san-pham-tu-anh/{intake_id}/chon")
+async def intake_choose(request: Request, intake_id: int, user: User = Depends(web_user),
+                        session: Session = Depends(get_session)):
+    form = await form_data(request)
+    row = intake_svc.get_row(session, user, intake_id)
+    try:
+        pid = int(form.get("product_id") or 0)
+    except ValueError:
+        pid = 0
+    try:
+        row = intake_svc.choose(session, user, intake_id, pid or None, form.get("code", ""))
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _intakes(request, session, user, row.client_id, error=e.message, http_status=400)
+    return RedirectResponse(intake_svc.page_of(row.client_id) + "?ok=" + quote(intake_svc.message(row))
+                            + f"#p{row.id}", status_code=303)
+
+
+@router.post("/san-pham-tu-anh/{intake_id}/bo-qua")
+async def intake_skip(request: Request, intake_id: int, user: User = Depends(web_user),
+                      session: Session = Depends(get_session)):
+    await form_data(request)
+    row = intake_svc.skip(session, user, intake_id)
+    return RedirectResponse(intake_svc.page_of(row.client_id) + "?ok=" + quote("Đã bỏ qua đợt ảnh này."),
+                            status_code=303)

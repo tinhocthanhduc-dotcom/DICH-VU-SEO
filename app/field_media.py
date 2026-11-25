@@ -105,14 +105,19 @@ def _sweep_tmp() -> None:
 
 def receive_chunk(session: Session, user: User, client_id: int, upload_id: str, index: int, total: int,
                   size: int, name: str, mime: str, data: bytes, title: str = "", description: str = "",
-                  tags: str = "") -> dict:
+                  tags: str = "", intake: str = "", model_text: str = "") -> dict:
     """Ghi một phần của file. Phần cuối thì lưu vào Thư viện. Gửi lại đúng phần đã nhận (mạng chập chờn) thì bỏ qua.
 
+    `intake`: mã đợt khi anh tick "Tạo trang sản phẩm trên web" (app/product_intake.py), ảnh gắn vào phiếu của đợt.
     Trả {"done": False, "next": index + 1} hoặc {"done": True, "asset_id", "kind", "proc"}."""
     client = get_client(session, user, client_id)
     if not _UPLOAD_ID.match(upload_id or ""):
         raise BusinessError("BAD_UPLOAD", "Mã tải lên không hợp lệ, tải lại trang rồi thử lại.")
     kind = kind_of(name, mime)
+    if intake:
+        from .product_intake import BATCH
+        if not BATCH.match(intake):
+            raise BusinessError("BAD_UPLOAD", "Mã đợt tải không hợp lệ, tải lại trang rồi thử lại.")
     limit = VIDEO_MAX if kind == "VID" else MAX_UPLOAD
     if size <= 0 or size > limit:
         raise BusinessError("TOO_BIG", f"\"{name}\" quá lớn (tối đa {limit // (1024 * 1024)} MB)."
@@ -151,14 +156,14 @@ def receive_chunk(session: Session, user: User, client_id: int, upload_id: str, 
         shutil.rmtree(folder, ignore_errors=True)
         raise BusinessError("BAD_CHUNK", "File nhận được thiếu dữ liệu, thử tải lại file này.")
     try:
-        a = _store(session, user, client.id, kind, part, name, title, description, tags)
+        a = _store(session, user, client.id, kind, part, name, title, description, tags, intake, model_text)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
     return {"done": True, "asset_id": a.id, "kind": a.kind, "proc": a.proc}
 
 
 def _store(session: Session, user: User, client_id: int, kind: str, part: Path, name: str, title: str,
-           description: str, tags: str) -> MediaAsset:
+           description: str, tags: str, intake: str = "", model_text: str = "") -> MediaAsset:
     title = " ".join((title or "").split())[:200]
     desc = " ".join((description or "").split())[:500] or title
     tag_list = clean_tags(tags)
@@ -180,6 +185,9 @@ def _store(session: Session, user: User, client_id: int, kind: str, part: Path, 
     session.add(a)
     session.flush()
     audit.log(session, user.id, "media.field_upload", client_id, asset_id=a.id, loai=a.kind, ten=name[:120])
+    if intake:
+        from . import product_intake
+        product_intake.attach(session, client_id, intake, a, model_text, title, user.full_name)
     session.commit()
     if a.kind == "VID":
         kick()

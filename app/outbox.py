@@ -17,7 +17,8 @@ from .models import Client, OutboxEvent
 
 TOPICS = {"AI_LOI": "Máy AI cần người xem", "AI_CHO": "Việc AI đang nằm chờ (chính sách / ngân sách)",
           "HE_THONG": "Cập nhật hệ thống (Z2 tự lên bản mới)",
-          "FB_BINH_LUAN": "Bình luận Facebook cần anh trả lời (hỏi giá / khiếu nại)"}
+          "FB_BINH_LUAN": "Bình luận Facebook cần anh trả lời (hỏi giá / khiếu nại)",
+          "SP_CHON_MA": "Ảnh sản phẩm từ cổng tải cần anh chọn mã hàng"}
 MAX_ATTEMPTS = 12  # n8n lấy 12 lần (~2 giờ) mà không báo đã gửi thì bỏ, tránh nhắn mãi một tin hỏng
 
 
@@ -31,8 +32,11 @@ def add(session: Session, topic: str, payload: dict, client_id: int | None = Non
     session.execute(stmt)
 
 
-def _line(e: OutboxEvent, code: str) -> str:
+def _line(e: OutboxEvent, code: str, base: str = "") -> str:
     p = e.payload or {}
+    if e.topic == "SP_CHON_MA":
+        return (f"- {code}Ảnh sản phẩm \"{p.get('model', '')[:80]}\": {p.get('ly_do', '')[:120]} "
+                f"→ chọn mã: {base}{p.get('duong_dan', '')}")
     if e.topic == "AI_LOI":
         return (f"- {code}Máy {p.get('may') or '?'} ({p.get('viec', '')}): {p.get('loai', '')}. "
                 f"{p.get('loi', '')[:160]}")
@@ -56,9 +60,10 @@ def take(session: Session, base: str = "", limit: int = 20) -> dict:
     session.commit()
     if not rows:
         return {"co_tin": False, "tin": "", "ma": []}
-    lines = [_line(r, f"{codes[r.client_id]}: " if r.client_id in codes else "") for r in rows]
+    lines = [_line(r, f"{codes[r.client_id]}: " if r.client_id in codes else "", base) for r in rows]
     head = ("Dịch vụ SEO: cập nhật hệ thống" if all(r.topic == "HE_THONG" for r in rows)
             else "Dịch vụ SEO: có bình luận Facebook cần anh trả lời" if all(r.topic == "FB_BINH_LUAN" for r in rows)
+            else "Dịch vụ SEO: ảnh sản phẩm cần anh chọn mã hàng" if all(r.topic == "SP_CHON_MA" for r in rows)
             else "Dịch vụ SEO: máy AI cần anh xem")
     tail = [f"Mở app: {base}/"] if base else []
     return {"co_tin": True, "tin": "\n".join([head] + lines + tail)[:1900], "ma": [r.id for r in rows]}

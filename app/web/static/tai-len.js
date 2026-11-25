@@ -5,7 +5,8 @@
   var form = document.getElementById('up');
   if (!form) return;
   var CHUNK = +form.dataset.chunk, PHOTO_MAX = +form.dataset.photoMax, VIDEO_MAX = +form.dataset.videoMax;
-  var ENDPOINT = form.dataset.endpoint, LIB = form.dataset.lib || '';
+  var ENDPOINT = form.dataset.endpoint, LIB = form.dataset.lib || '', DONE = form.dataset.done || '';
+  var make = form.make_product, makeBox = document.getElementById('up-make'), batch = '';
   var input = document.getElementById('up-files'), list = document.getElementById('up-list');
   var bar = document.getElementById('up-bar'), go = document.getElementById('up-go'), count = document.getElementById('up-count'), sub = document.getElementById('up-sub');
   var total = form.querySelector('.up-total'), totalBar = total.querySelector('span'), done = document.getElementById('up-done');
@@ -37,11 +38,22 @@
     var p = form.product.value.trim(); if (p) out.push(p);
     return out;
   }
+  /* ---- Tạo trang sản phẩm: chỉ khi Cảnh gì có "Sản phẩm"; tick thì ô model bắt buộc ---- */
+  function scene() { return chips.some(function (c) { return c.dataset.tag === 'Sản phẩm' && c.classList.contains('on'); }); }
+  function makeOn() { return !!(make && DONE && scene() && make.checked); }
+  function showMake() {
+    if (!makeBox) return;
+    makeBox.hidden = !scene();
+    var opt = form.querySelector('.up-opt');
+    if (opt) opt.textContent = makeOn() ? '(bắt buộc: model hoặc mã TD)' : '(không bắt buộc)';
+    form.product.required = makeOn();
+  }
+  if (make) make.addEventListener('change', showMake);
   function remember() { try { localStorage.setItem(KEY, JSON.stringify(tags())); } catch (e) {} }
   try { (JSON.parse(localStorage.getItem(KEY) || '[]') || []).forEach(function (t) {
     chips.forEach(function (c) { if (c.dataset.tag === t) setChip(c, true); }); }); } catch (e) {}
-  chips.forEach(function (c) { c.addEventListener('click', function () { setChip(c, !c.classList.contains('on')); showPicked(); remember(); }); });
-  showPicked();
+  chips.forEach(function (c) { c.addEventListener('click', function () { setChip(c, !c.classList.contains('on')); showPicked(); showMake(); remember(); }); });
+  showPicked(); showMake();
 
   /* ---- Danh sách file ---- */
   function waiting() { return items.filter(function (it) { return it.state === 'wait' || it.state === 'err'; }); }
@@ -108,6 +120,7 @@
     fd.append('name', f.name); fd.append('mime', f.type || '');
     fd.append('title', form.title.value); fd.append('description', $(it.li, '.up-note').value);
     fd.append('tags', tags().join(', '));
+    if (makeOn()) { fd.append('intake', batch); fd.append('product', form.product.value.trim()); }
     fd.append('chunk', f.slice(index * CHUNK, Math.min(f.size, (index + 1) * CHUNK)), 'phan');
     return fetch(ENDPOINT, { method: 'POST', body: fd, credentials: 'same-origin' })
       .then(function (r) { return r.json().catch(function () { return { loi: 'Máy chủ trả lỗi ' + r.status }; }).then(function (j) { j._http = r.status; return j; }); })
@@ -139,7 +152,18 @@
   }
 
   /* ---- Xong một đợt: gọn lại, sẵn sàng đợt mới ---- */
-  function finishBatch() {
+  function productDone() {
+    if (!batch) return Promise.resolve(null);
+    var fd = new FormData();
+    fd.append('csrf', form.csrf.value);
+    if (form.client_id) fd.append('client_id', form.client_id.value);
+    fd.append('intake', batch); fd.append('product', form.product.value.trim()); fd.append('title', form.title.value);
+    return fetch(DONE, { method: 'POST', body: fd, credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { return j.loi ? { tin: 'Chưa tạo được phiếu sản phẩm: ' + j.loi } : j; })
+      .catch(function () { return { tin: 'Mất kết nối khi báo xong đợt. Máy sẽ tự khớp mã sau 30 phút.' }; });
+  }
+  function finishBatch(product) {
     var ok = items.filter(function (it) { return it.state === 'done'; });
     if (!ok.length) return;
     var photos = ok.filter(function (it) { return it.kind !== 'VID'; }).length, videos = ok.length - photos;
@@ -157,7 +181,8 @@
     if (videos) parts.push(videos + ' video');
     var where = LIB ? ' <a href="' + LIB + '">Xem trong Thư viện</a>' : ' Xem lại trong app ở Thư viện.';
     done.innerHTML = '<div class="up-done-head"><span class="up-done-tick">✓</span><div><b>Đã tải xong ' + parts.join(', ') + '</b>' +
-      '<small>' + (videos ? 'Video đang được máy chủ nén, vài phút sau xem được.' : 'Chọn tiếp đợt mới ở trên.') + where + '</small></div></div>' +
+      '<small>' + (videos ? 'Video đang được máy chủ nén, vài phút sau xem được.' : 'Chọn tiếp đợt mới ở trên.') + where + '</small>' +
+      (product && product.tin ? '<div class="up-product-done"><b>Sản phẩm:</b> ' + esc(product.tin) + '</div>' : '') + '</div></div>' +
       '<details><summary>Các đợt đã tải lúc này (' + batches.length + ')</summary><ul>' + batches.map(function (h) {
         return '<li><b>' + h.at + '</b> · ' + (h.photos ? h.photos + ' ảnh' : '') + (h.photos && h.videos ? ', ' : '') + (h.videos ? h.videos + ' video' : '') + '</li>';
       }).join('') + '</ul></details>';
@@ -173,9 +198,19 @@
     try {
       var todo = waiting();
       if (!todo.length) return;
+      if (makeOn() && !form.product.value.trim()) {
+        sub.textContent = 'Đã tick "Tạo trang sản phẩm trên web": gõ model hoặc mã TD trước khi tải lên.';
+        form.product.focus(); return;
+      }
+      if (!items.some(function (it) { return it.state === 'err'; })) batch = makeOn() ? hex32() : '';
       busy = true; remember(); done.hidden = true; refresh();
       todo.reduce(function (p, it) { return p.then(function () { return upload(it); }); }, Promise.resolve())
-        .then(function () { busy = false; finishBatch(); refresh(); })
+        .then(function () {
+          var pending = items.some(function (it) { return it.state === 'err'; });
+          return (pending ? Promise.resolve(null) : productDone()).then(function (product) {
+            busy = false; if (!pending) batch = ''; finishBatch(product); refresh();
+          });
+        })
         .catch(oops);
     } catch (e) { oops(e); }
   });
