@@ -27,7 +27,7 @@ from . import audit
 from .clients import get_client
 from .errors import BusinessError
 from .images import MAX_UPLOAD, media_root, path_of, save_photo
-from .models import MediaAsset, User, WebItem
+from .models import MediaAsset, Product, User, WebItem
 
 log = logging.getLogger(__name__)
 
@@ -54,11 +54,23 @@ def ffmpeg_ok() -> bool:
     return bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
 
 
-def product_names(session: Session, client_id: int, limit: int = 400) -> list[str]:
-    """Tên sản phẩm trên web của khách: gợi ý cho ô "Sản phẩm" khi tải lên."""
+def product_names(session: Session, client_id: int, limit: int = 3000) -> list[dict]:
+    """Gợi ý cho ô "Sản phẩm, model máy" khi tải lên: mã hàng đang bán (mã TD + tên), rồi tên sản phẩm trên web chưa
+    ghép mã. Trang tải tự lọc theo chữ gõ (không dấu) và hiện danh sách ngay dưới ô (25/11/2026: gợi ý trên bàn phím
+    iPhone bị cắt chữ, khó tìm mã)."""
+    out, seen = [], set()
+    for code, name, model in session.execute(
+            select(Product.ext_code, Product.name, Product.model)
+            .where(Product.client_id == client_id, Product.active.is_(True), Product.ext_code != "")
+            .order_by(Product.ext_code).limit(limit)).all():
+        out.append({"c": code, "n": (name or "").strip()[:160], "m": (model or "").strip()[:60]})
+        seen.add((name or "").strip().lower())
     rows = session.scalars(select(WebItem.title).where(WebItem.client_id == client_id, WebItem.kind == "product")
                            .order_by(WebItem.title).limit(limit)).all()
-    return list(dict.fromkeys(t.strip() for t in rows if t and t.strip()))
+    for t in dict.fromkeys(t.strip() for t in rows if t and t.strip()):
+        if t.lower() not in seen:
+            out.append({"c": "", "n": t[:160], "m": ""})
+    return out
 
 
 def clean_tags(raw: str) -> list[str]:

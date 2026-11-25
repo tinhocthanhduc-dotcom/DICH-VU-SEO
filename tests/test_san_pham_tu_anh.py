@@ -178,3 +178,14 @@ def test_trang_tai_co_o_tao_trang_san_pham(gate, browser, db, owner, hang):  # n
     assert "Tạo trang sản phẩm trên web" in gate.get("/").text
     browser.login("tuan")
     assert "Tạo trang sản phẩm trên web" in browser.get(f"/thu-vien/tai-nhanh?khach={hang.id}").text
+
+
+def test_goi_y_ma_hang_ngay_duoi_o_khong_dung_datalist(gate, db, owner, hang):  # noqa: F811
+    """25/11/2026: gợi ý datalist hiện trên bàn phím iPhone bị cắt chữ. Trang có danh sách mã TD + tên để tự lọc."""
+    import json
+    import re
+    _enter(gate, db, owner, hang)
+    html = gate.get("/").text
+    assert "<datalist" not in html and 'id="up-suggest"' in html and 'class="up-make-text"' in html
+    data = json.loads(re.search(r'id="up-products-data">(.*?)</script>', html, re.S).group(1))
+    assert {"c": "TD-0300", "n": "Máy in HP LaserJet Pro 107a", "m": "107a"} in data
