@@ -297,6 +297,22 @@ def sync_orders(session: Session, client: Client, http: httpx.Client, res: SyncR
     st.value = {**st.value, "since": top}
 
 
+def refresh_products(session: Session, client: Client, http: httpx.Client | None = None) -> int:
+    """Chỉ đọc mã hàng mới/đổi từ lần trước (rất nhanh), không commit. Dùng khi anh gõ mã TD vừa tạo bên app quản lý
+    mà lượt đồng bộ mỗi giờ chưa chạy tới (Sản phẩm từ ảnh, 25/11/2026). Không nối app quản lý thì trả 0."""
+    if not enabled() or client.code != get_settings().erp_client_code:
+        return 0
+    own = http is None
+    http = http or _client()
+    res = SyncResult()
+    try:
+        sync_products(session, client, http, res)
+    finally:
+        if own:
+            http.close()
+    return res.products
+
+
 def run(session: Session, user: User | None = None, http: httpx.Client | None = None) -> SyncResult:
     """Một lượt đồng bộ đầy đủ. Lỗi giữa chừng thì không ghi gì (giữ mốc cũ, lượt sau đọc lại)."""
     if not get_settings().erp_api_key:
@@ -325,6 +341,11 @@ def run(session: Session, user: User | None = None, http: httpx.Client | None = 
                                              "summary": res.summary()}
     audit.log(session, user.id if user else None, "erp.sync", client.id, products=res.products, orders=res.orders)
     session.commit()
+    try:  # phiếu ảnh sản phẩm đang chờ chọn mã vì mã TD chưa đồng bộ: giờ có mã thì tự khớp và đi tiếp
+        from . import product_intake
+        product_intake.rematch(session, client.id)
+    except Exception:  # noqa: BLE001
+        session.rollback()
     return res
 
 
