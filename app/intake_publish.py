@@ -186,7 +186,7 @@ def follow(session: Session, row: ProductIntake, http: httpx.Client, zalo_http=N
     except httpx.HTTPError:
         return
     if r.status_code == 404:
-        row.status, row.note = "BO_QUA", "Việc bên Đăng web không còn (đã xóa)."
+        row.status, row.note = "BO_QUA", "Việc bên Đăng web không còn (đã xóa). Muốn làm lại với đúng ảnh này: bấm Làm lại."
         session.commit()
         return
     if r.status_code != 200:
@@ -203,7 +203,7 @@ def follow(session: Session, row: ProductIntake, http: httpx.Client, zalo_http=N
             row.note = ("Đã lên web công khai." if j.get("trang_thai_web") == "publish"
                         else "Đã lên web ở dạng Nháp (anh chưa bấm đăng công khai).")
     elif st == "bo":
-        row.status, row.note = "BO_QUA", "Đã bỏ ở màn Đăng web."
+        row.status, row.note = "BO_QUA", "Đã bỏ ở màn Đăng web. Muốn làm lại với đúng ảnh này: bấm Làm lại."
     elif st in ("cho_soan", "dang_soan"):
         row.status, row.note = "GUI", "App quản lý đang soạn trang sản phẩm."
     elif st in ("cho_dang", "dang_dang"):
