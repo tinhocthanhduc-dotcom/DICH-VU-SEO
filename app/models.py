@@ -1468,7 +1468,9 @@ INTAKE_STATUSES = {"TAI": "Đang tải ảnh", "CAN_CHON": "Cần anh chọn mã
                    "BO_SUNG": "Web đã có, chờ làm bộ ảnh", "BO_QUA": "Bỏ qua",
                    # Đợt 2: gửi sang màn Đăng web của app quản lý (app/intake_publish.py)
                    "GUI": "Đã gửi, app quản lý đang soạn", "CHO_DANG": "Đã nhắn Zalo, chờ tự đăng",
-                   "CAN_XEM": "Cần anh xem ở Đăng web", "DA_DANG": "Đã lên web", "DA_GO": "Đã gỡ về nháp"}
+                   "CAN_XEM": "Cần anh xem ở Đăng web", "DA_DANG": "Đã lên web", "DA_GO": "Đã gỡ về nháp",
+                   # Đợt 3: tự làm Bộ 5 ảnh từ ảnh vừa chụp rồi đưa lên album (app/intake_photos.py)
+                   "LAM_ANH": "Đang làm bộ ảnh", "CO_ANH": "Bộ ảnh đã lên web"}
 
 
 class ProductIntake(Base):
@@ -1499,6 +1501,7 @@ class ProductIntake(Base):
     ext_link: Mapped[str] = mapped_column(String(300), default="")     # trang sản phẩm trên web khi đã đăng
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    photos_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # bắt đầu làm bộ ảnh
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now())

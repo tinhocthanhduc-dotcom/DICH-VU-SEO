@@ -19,7 +19,8 @@ TOPICS = {"AI_LOI": "Máy AI cần người xem", "AI_CHO": "Việc AI đang n�
           "HE_THONG": "Cập nhật hệ thống (Z2 tự lên bản mới)",
           "FB_BINH_LUAN": "Bình luận Facebook cần anh trả lời (hỏi giá / khiếu nại)",
           "SP_CHON_MA": "Ảnh sản phẩm từ cổng tải cần anh chọn mã hàng",
-          "SP_CAN_XEM": "Sản phẩm từ ảnh không tự đăng được, cần anh xem ở Đăng web"}
+          "SP_CAN_XEM": "Sản phẩm từ ảnh không tự đăng được, cần anh xem ở Đăng web",
+          "SP_BO_ANH": "Bộ ảnh sản phẩm từ ảnh chụp đã lên trang web"}
 MAX_ATTEMPTS = 12  # n8n lấy 12 lần (~2 giờ) mà không báo đã gửi thì bỏ, tránh nhắn mãi một tin hỏng
 
 
@@ -38,6 +39,9 @@ def _line(e: OutboxEvent, code: str, base: str = "") -> str:
     if e.topic == "SP_CHON_MA":
         return (f"- {code}Ảnh sản phẩm \"{p.get('model', '')[:80]}\": {p.get('ly_do', '')[:120]} "
                 f"→ chọn mã: {base}{p.get('duong_dan', '')}")
+    if e.topic == "SP_BO_ANH":
+        return (f"- {code}Sản phẩm {p.get('ma', '')}: đã đưa {p.get('so_anh', '')} ảnh lên trang {p.get('link', '')} "
+                f"→ xem / hoàn tác: {base}{p.get('duong_dan', '')}")
     if e.topic == "SP_CAN_XEM":
         return (f"- {code}Sản phẩm {p.get('ma', '')} chưa tự đăng: {p.get('ly_do', '')[:160]} "
                 f"→ xem ở Đăng web: {p.get('link', '')}")
@@ -69,6 +73,7 @@ def take(session: Session, base: str = "", limit: int = 20) -> dict:
             else "Dịch vụ SEO: có bình luận Facebook cần anh trả lời" if all(r.topic == "FB_BINH_LUAN" for r in rows)
             else "Dịch vụ SEO: ảnh sản phẩm cần anh chọn mã hàng" if all(r.topic == "SP_CHON_MA" for r in rows)
             else "Dịch vụ SEO: sản phẩm từ ảnh cần anh xem" if all(r.topic == "SP_CAN_XEM" for r in rows)
+            else "Dịch vụ SEO: bộ ảnh sản phẩm đã lên web" if all(r.topic == "SP_BO_ANH" for r in rows)
             else "Dịch vụ SEO: máy AI cần anh xem")
     tail = [f"Mở app: {base}/"] if base else []
     return {"co_tin": True, "tin": "\n".join([head] + lines + tail)[:1900], "ma": [r.id for r in rows]}
