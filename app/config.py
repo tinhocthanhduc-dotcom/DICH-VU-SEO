@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     # Khóa thứ hai "Growth OS · Lãi đóng góp (có giá vốn)" (phạm vi marketing_cost), chỉ để gọi POST /contribution.
     # Trống thì không tính lãi; phần còn lại vẫn chạy.
     erp_cost_api_key: str = ""
+    # Khóa thứ ba "Growth OS · Gửi ảnh sản phẩm lên Đăng web" (phạm vi marketing_post): Sản phẩm từ ảnh gửi ảnh + mã TD
+    # sang màn Đăng web để máy tự đăng (không giá). Trống thì phiếu dừng ở "Chờ tạo trang trên web".
+    erp_publish_api_key: str = ""
     erp_client_code: str = "KH001"   # khách nhận dữ liệu ERP (Thành Đức)
     erp_web_url: str = "https://quanlythanhduc.com"  # địa chỉ app quản lý mở trên trình duyệt (link Nhắc mực)
 

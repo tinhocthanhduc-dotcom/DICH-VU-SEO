@@ -1465,7 +1465,10 @@ class Recommendation(Base):
 
 
 INTAKE_STATUSES = {"TAI": "Đang tải ảnh", "CAN_CHON": "Cần anh chọn mã", "MOI": "Chờ tạo trang trên web",
-                   "BO_SUNG": "Web đã có, chờ làm bộ ảnh", "BO_QUA": "Bỏ qua"}
+                   "BO_SUNG": "Web đã có, chờ làm bộ ảnh", "BO_QUA": "Bỏ qua",
+                   # Đợt 2: gửi sang màn Đăng web của app quản lý (app/intake_publish.py)
+                   "GUI": "Đã gửi, app quản lý đang soạn", "CHO_DANG": "Đã nhắn Zalo, chờ tự đăng",
+                   "CAN_XEM": "Cần anh xem ở Đăng web", "DA_DANG": "Đã lên web", "DA_GO": "Đã gỡ về nháp"}
 
 
 class ProductIntake(Base):
@@ -1491,6 +1494,11 @@ class ProductIntake(Base):
     note: Mapped[str] = mapped_column(String(300), default="")
     created_by: Mapped[str] = mapped_column(String(120), default="")
     decided_by: Mapped[str] = mapped_column(String(120), default="")
+    ext_job: Mapped[str] = mapped_column(String(40), default="")       # mã việc ở màn Đăng web app quản lý
+    ext_state: Mapped[str] = mapped_column(String(20), default="")     # trạng thái việc bên đó (xem_truoc, da_dang…)
+    ext_link: Mapped[str] = mapped_column(String(300), default="")     # trang sản phẩm trên web khi đã đăng
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now())

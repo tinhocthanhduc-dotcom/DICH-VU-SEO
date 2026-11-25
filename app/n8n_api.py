@@ -327,6 +327,11 @@ def erp_sync(session: Session = Depends(get_session)):
         product_intake.sweep(session)
     except Exception:  # noqa: BLE001
         session.rollback()
+    try:  # đi nhờ lượt mỗi giờ: phiếu ảnh sản phẩm gửi sang Đăng web app quản lý + theo dõi tới khi lên web
+        from . import intake_publish
+        intake_publish.run(session)
+    except Exception:  # noqa: BLE001
+        session.rollback()
     try:  # đi nhờ lượt mỗi giờ: gửi hộp thư ra bằng Zalo của app (khỏi cần workflow n8n "hộp thư ra")
         zalo.flush_outbox(session, get_settings().public_url.rstrip("/"))
     except Exception:  # noqa: BLE001

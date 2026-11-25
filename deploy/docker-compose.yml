@@ -36,6 +36,7 @@ services:
       # Khóa đọc app quản lý (tạo ở app quản lý › Quản trị › Trợ lý AI › Growth OS). Trống thì không đồng bộ.
       SEO_ERP_API_KEY: ${ERP_API_KEY:-}
       SEO_ERP_COST_API_KEY: ${ERP_COST_API_KEY:-}
+      SEO_ERP_PUBLISH_API_KEY: ${ERP_PUBLISH_API_KEY:-}
       # Ảnh tải lên, logo khách, ảnh đã ghép.
       SEO_MEDIA_DIR: /data/media
       # Địa chỉ cổng tải lên trong cửa hàng (dịch vụ tai-len bên dưới), chỉ để hiện ở Cài đặt › Cổng tải lên cửa hàng.

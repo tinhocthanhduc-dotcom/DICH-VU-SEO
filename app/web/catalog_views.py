@@ -7,8 +7,10 @@ from sqlalchemy.orm import Session
 
 from .. import clients as client_svc
 from .. import listings as listing_svc
+from .. import intake_publish
 from .. import product_intake as intake_svc
 from .. import products as svc
+from ..config import get_settings
 from ..db import get_session
 from ..errors import BusinessError
 from ..models import (BRIEF_STATUSES, FACT_KINDS, INTAKE_STATUSES, LISTING_CHANNELS, LISTING_STATUSES, MARGIN_BANDS,
@@ -156,7 +158,7 @@ def _intakes(request, session, user, client_id, **extra):
     rows = intake_svc.list_rows(session, user, client.id)
     return render(request, "product_intakes.jinja", user, client=client, rows=rows,
                   photos={r.id: intake_svc.photos(session, r) for r in rows}, INTAKE_STATUSES=INTAKE_STATUSES,
-                  **extra)
+                  publish_on=intake_publish.enabled(), erp_web_url=get_settings().erp_web_url.rstrip("/"), **extra)
 
 
 @router.get("/khach-hang/{client_id}/san-pham-tu-anh", response_class=HTMLResponse)
