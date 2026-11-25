@@ -53,7 +53,7 @@
   <ul>{% for s in shots %}<li>{{ s.about }} <span class="muted small">· {{ s.title }}</span></li>{% endfor %}</ul>
 </details>
 {% endif %}
-{{ upload_kit("/phan") }}
+{{ upload_kit("/phan", done_endpoint="/dot-xong") }}
 <form method="post" action="/thoat" class="gate-foot"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Thoát mã trên điện thoại này</button></form>
 {% endif %}
 </main>

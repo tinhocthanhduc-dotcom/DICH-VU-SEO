@@ -322,6 +322,11 @@ def erp_sync(session: Session = Depends(get_session)):
     """n8n gọi mỗi giờ: đọc sản phẩm, tồn, nhóm biên, đơn + báo giá từ app quản lý (chỉ đọc). Lỗi thì báo để nhắn Zalo."""
     from . import erp_sync as svc
     from . import facebook, zalo
+    try:  # đi nhờ lượt mỗi giờ: đợt ảnh sản phẩm tải dở quá 30 phút thì chốt (không chắc mã thì vào hộp thư ra)
+        from . import product_intake
+        product_intake.sweep(session)
+    except Exception:  # noqa: BLE001
+        session.rollback()
     try:  # đi nhờ lượt mỗi giờ: gửi hộp thư ra bằng Zalo của app (khỏi cần workflow n8n "hộp thư ra")
         zalo.flush_outbox(session, get_settings().public_url.rstrip("/"))
     except Exception:  # noqa: BLE001

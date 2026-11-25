@@ -801,6 +801,10 @@ details.way[open] > summary { border-bottom: 1px solid var(--line); padding-bott
 .up-step span { width: 26px; height: 26px; border-radius: 50%; background: var(--navy); color: #fff; display: grid; place-items: center; font-size: .85rem; }
 .up-field { display: block; margin: 12px 0 0; font-weight: 600; font-size: .92rem; }
 .up-field small { font-weight: 400; color: var(--muted); }
+.up-make { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line, #dde3ea); border-radius: 10px; }
+.up-make input { width: 20px; height: 20px; margin-top: 2px; flex: none; }
+.up-make small { display: block; margin-top: 2px; }
+.up-product-done { margin-top: 6px; }
 .up-group { border: 1px solid var(--line); border-radius: 12px; margin: 8px 0; background: var(--bg); }
 .up-group > summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 11px 14px; cursor: pointer; }
 .up-group > summary::-webkit-details-marker { display: none; }

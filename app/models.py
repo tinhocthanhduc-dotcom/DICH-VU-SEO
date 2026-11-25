@@ -1462,3 +1462,43 @@ class Recommendation(Base):
     campaign: Mapped["Campaign | None"] = relationship(
         primaryjoin="and_(Recommendation.campaign_id == Campaign.id, Recommendation.client_id == Campaign.client_id)",
         foreign_keys="[Recommendation.campaign_id]", viewonly=True)
+
+
+INTAKE_STATUSES = {"TAI": "Đang tải ảnh", "CAN_CHON": "Cần anh chọn mã", "MOI": "Chờ tạo trang trên web",
+                   "BO_SUNG": "Web đã có, chờ làm bộ ảnh", "BO_QUA": "Bỏ qua"}
+
+
+class ProductIntake(Base):
+    """Sản phẩm từ ảnh: một đợt ảnh tải lên có tick "Tạo trang sản phẩm trên web" (app/product_intake.py)."""
+    __tablename__ = "product_intakes"
+    __table_args__ = (
+        UniqueConstraint("client_id", "batch", name="product_intakes_batch_unique"),
+        ForeignKeyConstraint(["client_id", "product_id"], ["products.client_id", "products.id"],
+                             name="product_intakes_product_cung_khach", ondelete="SET NULL (product_id)"),
+        ForeignKeyConstraint(["client_id", "web_item_id"], ["web_items.client_id", "web_items.id"],
+                             name="product_intakes_web_item_cung_khach", ondelete="SET NULL (web_item_id)"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    batch: Mapped[str] = mapped_column(String(32))
+    model_text: Mapped[str] = mapped_column(String(200), default="")
+    title: Mapped[str] = mapped_column(String(200), default="")
+    asset_ids: Mapped[list] = mapped_column(JSONB, default=list)
+    status: Mapped[str] = mapped_column(String(10), default="TAI")       # INTAKE_STATUSES
+    product_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    web_item_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    candidates: Mapped[list] = mapped_column(JSONB, default=list)        # [{id, ext_code, name}] khi cần chọn
+    note: Mapped[str] = mapped_column(String(300), default="")
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    decided_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+
+    client: Mapped[Client] = relationship()
+    product: Mapped["Product | None"] = relationship(
+        primaryjoin="and_(ProductIntake.product_id == Product.id, ProductIntake.client_id == Product.client_id)",
+        foreign_keys="[ProductIntake.product_id]", viewonly=True)
+    web_item: Mapped[WebItem | None] = relationship(
+        primaryjoin="and_(ProductIntake.web_item_id == WebItem.id, ProductIntake.client_id == WebItem.client_id)",
+        foreign_keys="[ProductIntake.web_item_id]", viewonly=True)
