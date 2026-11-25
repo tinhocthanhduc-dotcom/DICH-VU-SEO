@@ -8,8 +8,8 @@ Anh chụp sản phẩm, tải lên cổng tải (8025 hoặc trang Tải nhanh 
    mã hàng TD trong danh sách Sản phẩm (đồng bộ từ app quản lý).
    - Khớp chắc một mã, web chưa có sản phẩm đó → MOI: gửi sang màn Đăng web của app quản lý (Đợt 2,
      app/intake_publish.py), máy bên đó soạn, Zalo báo anh, 4 giờ sau tự đăng.
-   - Khớp chắc một mã, web đã có (đã ghép trang, hoặc ô SKU trên web = mã TD) → BO_SUNG: không tạo trùng, chờ làm Bộ 5
-     ảnh và thay album (Đợt 3).
+   - Khớp chắc một mã, web đã có (đã ghép trang, hoặc ô SKU trên web = mã TD) → BO_SUNG: không tạo trùng, máy tự làm
+     Bộ 5 ảnh từ ảnh vừa chụp và đưa lên album (Đợt 3, app/intake_photos.py).
    - Không chắc (không có mã nào, hoặc nhiều mã ngang nhau) → CAN_CHON: Zalo nhắn anh link chọn mã. Không đoán.
 3. Anh chọn mã (hoặc Bỏ qua) trên tab Bán hàng › Sản phẩm từ ảnh của khách.
 

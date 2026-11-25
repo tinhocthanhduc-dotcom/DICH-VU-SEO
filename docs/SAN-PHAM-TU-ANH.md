@@ -6,7 +6,7 @@ Kế hoạch 25/11/2026, anh Tuấn chọn phương án **A: tự đăng, không
 | --- | --- | --- | --- |
 | 1 | Cổng tải nhận đợt "Tạo trang sản phẩm trên web", khớp model ra mã TD, chia nhánh, Zalo hỏi khi không chắc | App này | Xong |
 | 2 | Tạo trang sản phẩm mới + tự đăng (Zalo báo trước 4 giờ, Hoãn, Gỡ 7 ngày) | App quản lý (màn Đăng web) + app này gửi/theo dõi | Xong |
-| 3 | Tự làm Bộ 5 ảnh từ ảnh vừa chụp, đưa lên album | App này | Chưa làm |
+| 3 | Tự làm Bộ 5 ảnh từ ảnh vừa chụp, đưa lên album | App này | Xong |
 
 ## Dùng (Đợt 1)
 
@@ -28,7 +28,7 @@ Kết quả mỗi đợt nằm ở **Khách › Bán hàng › Sản phẩm từ
 | Trạng thái | Nghĩa |
 | --- | --- |
 | Chờ tạo trang trên web | Web chưa có mã này, chờ gửi sang Đăng web (chưa có khóa, hoặc app quản lý chưa nhận). |
-| Web đã có, chờ làm bộ ảnh | Đã ghép trang, hoặc ô SKU trên web = mã TD. Không tạo trùng, Đợt 3 làm bộ ảnh. |
+| Web đã có, chờ làm bộ ảnh | Đã ghép trang, hoặc ô SKU trên web = mã TD. Không tạo trùng, lượt sau máy làm bộ ảnh. |
 | Cần anh chọn mã | Không khớp chắc. App nhắn Zalo (hộp thư ra) kèm link; anh chọn mã gợi ý hoặc gõ mã, hay Bỏ qua. |
 
 Đóng trang trước khi tải xong đợt thì sau 30 phút máy tự chốt đợt đó (khi mở trang Sản phẩm từ ảnh). Video không
@@ -58,3 +58,17 @@ Cài một lần: app quản lý › Quản trị › Trợ lý AI › dòng **G
 app quản lý (không phải mã nhập tay) mới được gửi.
 
 Code: `app/intake_publish.py` (migration 0069), bên app quản lý `app/marketing_publish.py`.
+
+## Bộ 5 ảnh tự động (Đợt 3)
+
+Phiếu **Web đã có** và phiếu **Đã lên web** (trang máy vừa tự đăng; chờ app lấy trang mới từ web về) được làm bộ ảnh ở
+lượt n8n mỗi giờ, tối đa 3 bộ mới mỗi lượt:
+
+1. **Đang làm bộ ảnh**: mở Bộ ảnh của trang đó (Xưởng ảnh › Bộ ảnh). Ảnh chụp đầu tiên làm ảnh gốc ô 01 (tách nền
+   trắng) và 03, ảnh thứ hai làm ô 02. Thông số lấy nguyên từ trang web được tự xác nhận để ghép ảnh 03 và giao Codex soạn
+   ảnh 04. Ảnh 05 tự lấy hộp mực trên web nếu tìm được.
+2. Ghép xong thì máy tự duyệt và đưa lên album: ảnh 01 làm ảnh đại diện, ảnh cũ để sau. Quá 24 giờ mà còn ảnh máy chưa
+   làm xong (vd. Codex chưa soạn ảnh 04) thì đưa các ảnh đã xong.
+3. **Bộ ảnh đã lên web**: hộp thư ra nhắn anh kèm link trang và link Bộ ảnh (bấm **Hoàn tác** ở đó nếu không ưng).
+
+Code: `app/intake_photos.py` (migration 0070, cột `photos_at`).

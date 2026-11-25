@@ -9,7 +9,8 @@
   Máy khớp chữ model ra đúng một mã hàng: web chưa có thì chờ tạo trang, web đã có thì chỉ làm thêm bộ ảnh (không tạo trùng).
   Không chắc mã nào thì máy nhắn Zalo và chờ anh chọn bên dưới. Trang tạo ra không ghi giá, không ghi số tháng bảo hành.
   Mã mới được gửi sang màn Đăng web của app quản lý: soạn xong app nhắn Zalo, 4 giờ sau máy tự đăng nếu anh không bấm Hoãn
-  (tối đa 3 sản phẩm/ngày, gỡ về nháp được trong 7 ngày).{% if not publish_on %} <b>Chưa có khóa gửi ảnh (ERP_PUBLISH_API_KEY), mã mới dừng ở “Chờ tạo trang trên web”.</b>{% endif %}</p>
+  (tối đa 3 sản phẩm/ngày, gỡ về nháp được trong 7 ngày). Web đã có hoặc vừa đăng xong thì máy tự làm Bộ 5 ảnh từ ảnh
+  vừa chụp, tự duyệt và đưa lên album (ảnh 01 làm ảnh đại diện, hoàn tác được ở trang Bộ ảnh).{% if not publish_on %} <b>Chưa có khóa gửi ảnh (ERP_PUBLISH_API_KEY), mã mới dừng ở “Chờ tạo trang trên web”.</b>{% endif %}</p>
 <div class="card table-wrap">
 <table>
   <thead><tr><th>Đợt ảnh</th><th>Ảnh</th><th>Mã hàng</th><th>Trạng thái</th></tr></thead>
@@ -22,9 +23,10 @@
     <td>{% if r.product %}<a href="/san-pham/{{ r.product.id }}"><b>{{ r.product.ext_code }}</b></a><br>{{ r.product.name }}
         {% if r.web_item %}<br><a class="small" href="{{ r.web_item.link }}" target="_blank" rel="noopener">Trang trên web ↗</a>{% endif %}
         {% if r.ext_link %}<br><a class="small" href="{{ r.ext_link }}" target="_blank" rel="noopener">Trang trên web ↗</a>{% endif %}
+        {% if sets.get(r.id) %}<br><a class="small" href="/xuong-anh/bo/{{ sets[r.id] }}">Bộ ảnh (xem, hoàn tác) ›</a>{% endif %}
         {% if r.ext_job %}<br><a class="small" href="{{ erp_web_url }}/dang-web/viec/{{ r.ext_job }}" target="_blank" rel="noopener">Xem ở Đăng web (Hoãn, Gỡ) ↗</a>{% endif %}
       {% else %}<span class="muted">Chưa có</span>{% endif %}</td>
-    <td><span class="tag {{ 'tag-paused' if r.status in ('CAN_CHON', 'CAN_XEM') else 'tag-active' if r.status in ('MOI', 'BO_SUNG', 'GUI', 'CHO_DANG', 'DA_DANG') else '' }}">{{ INTAKE_STATUSES.get(r.status, r.status) }}</span>
+    <td><span class="tag {{ 'tag-paused' if r.status in ('CAN_CHON', 'CAN_XEM') else 'tag-active' if r.status in ('MOI', 'BO_SUNG', 'GUI', 'CHO_DANG', 'DA_DANG', 'LAM_ANH', 'CO_ANH') else '' }}">{{ INTAKE_STATUSES.get(r.status, r.status) }}</span>
       {% if r.note %}<br><span class="muted small">{{ r.note }}</span>{% endif %}
       {% if r.status in ('CAN_CHON', 'BO_QUA') and r.asset_ids %}
       <form method="post" action="/san-pham-tu-anh/{{ r.id }}/chon" class="stack" style="margin-top:8px">
