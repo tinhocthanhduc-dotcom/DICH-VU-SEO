@@ -219,3 +219,16 @@ def test_dang_cong_khai_luon(db, owner, camp):
     assert page["status"] == "publish" and c.landing["status"] == "DA_DANG" and c.landing["link"]
     links = db.query(TrackingLink).filter_by(campaign_id=camp.id).all()
     assert sorted(x.channel for x in links) == ["FACEBOOK", "GBP", "ZALO"]
+
+
+def test_bang_chien_dich_co_cot_landing(db, owner, td, camp, browser):
+    """Anh xem tất cả landing trên bảng Chiến dịch: trạng thái + link mở trang (26/11/2026)."""
+    browser.login("tuan")
+    page = f"/khach-hang/{td.id}/chien-dich"
+    html = browser.get(page).text
+    assert "<th>Landing</th>" in html and "Chưa có" in html
+    camp.landing = {"status": "DA_DANG", "link": "https://thanhduc.vn/hop-muc-136x/", "wp_id": 5}
+    db.commit()
+    html = browser.get(page).text
+    assert "Đang chạy trên web" in html and 'href="https://thanhduc.vn/hop-muc-136x/"' in html
+    assert f'/chien-dich/{camp.id}#landing' in html

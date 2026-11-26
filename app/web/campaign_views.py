@@ -26,7 +26,7 @@ def _list(request, session, user, client_id, **extra):
     from .. import campaign_templates as tpl
     return render(request, "campaigns.jinja", user, client=client, rows=svc.list_campaigns(session, user, client.id),
                   products=product_svc.list_products(session, user, client.id), TEMPLATES=tpl.TEMPLATES,
-                  next_monday=tpl.next_monday().isoformat(), cach=extra.pop("cach", request.query_params.get("cach", "")), **CTX, **extra)
+                  next_monday=tpl.next_monday().isoformat(), LP_STATUSES=landing_svc.STATUSES, cach=extra.pop("cach", request.query_params.get("cach", "")), **CTX, **extra)
 
 
 def _detail(request, session, user, campaign_id, **extra):
