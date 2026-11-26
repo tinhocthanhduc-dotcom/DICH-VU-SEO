@@ -156,6 +156,30 @@ def fingerprint(session: Session, c: Campaign, d: dict) -> str:
     return hashlib.sha256(blob.encode()).hexdigest()
 
 
+LP_SUFFIX = "giao-tan-noi"
+
+
+def taken_slug(session: Session, client_id: int, slug: str) -> str:
+    """Tiêu đề trang web (sản phẩm / bài) đang dùng đúng đường dẫn này, trống = còn trống.
+    Landing trùng đường dẫn trang sản phẩm thì khách mở link landing lại thấy trang sản phẩm (26/11/2026)."""
+    from .models import WebItem
+    if not slug:
+        return ""
+    w = session.scalar(select(WebItem).where(WebItem.client_id == client_id, WebItem.slug == slug).limit(1))
+    return w.title if w is not None else ""
+
+
+def free_slug(session: Session, client_id: int, slug: str) -> str:
+    """Đường dẫn landing không trùng trang có sẵn trên web: trùng thì thêm "-giao-tan-noi" (rồi số)."""
+    if not taken_slug(session, client_id, slug):
+        return slug
+    for i in range(1, 20):
+        cand = f"{slug}-{LP_SUFFIX}" + (f"-{i}" if i > 1 else "")
+        if not taken_slug(session, client_id, cand):
+            return cand
+    return f"{slug}-{LP_SUFFIX}-{int(datetime.now(timezone.utc).timestamp())}"
+
+
 def problems(session: Session, c: Campaign) -> list[str]:
     from .models import WebConnection
     d, out = data_of(c), []
@@ -167,6 +191,9 @@ def problems(session: Session, c: Campaign) -> list[str]:
         out.append("Cần ít nhất 2 lợi ích.")
     if not d.get("slug"):
         out.append("Chưa có đường dẫn trang.")
+    elif landing(c).get("status") != "DA_DANG" and taken_slug(session, c.client_id, d["slug"]):
+        out.append(f"Đường dẫn \"{d['slug']}\" trùng trang có sẵn trên web "
+                   f"(\"{taken_slug(session, c.client_id, d['slug'])[:80]}\"), đổi đường dẫn khác.")
     if session.get(WebConnection, c.client_id) is None:
         out.append("Khách chưa có Kết nối web.")
     return out

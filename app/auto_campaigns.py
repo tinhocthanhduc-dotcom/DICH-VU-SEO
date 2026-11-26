@@ -248,6 +248,20 @@ def confirm_web_specs(session: Session, owner: User, sheet_id: int) -> int:
     return n
 
 
+def link_web(session: Session, p: Product) -> WebItem | None:
+    """Mã kho chưa ghép trang web: web ghi đúng mã này (sku) ở đúng một trang sản phẩm thì tự ghép."""
+    if p.web_item_id:
+        return session.get(WebItem, p.web_item_id)
+    rows = list(session.scalars(select(WebItem).where(
+        WebItem.client_id == p.client_id, WebItem.kind == "product",
+        func.upper(func.trim(WebItem.sku)) == (p.ext_code or "").strip().upper())).all()) if p.ext_code else []
+    if len(rows) != 1:
+        return None
+    p.web_item_id = rows[0].id
+    session.flush()
+    return rows[0]
+
+
 NO_FULL_DRAFT = "NO_FULL_DRAFT"  # không làm được nháp đủ bộ (loại đề xuất / mã chưa ghép web): nút tay tạo nháp trống
 
 
@@ -263,6 +277,7 @@ def make_draft(session: Session, owner: User, client: Client, opp_id: int, http=
         raise BusinessError(NO_FULL_DRAFT, "Không tìm thấy sản phẩm của đề xuất.", status=400)
     main = items[0]
     extra = items[1] if o.kind == "BAN_KEM" and len(items) > 1 else None
+    link_web(session, main)
     w = session.get(WebItem, main.web_item_id) if main.web_item_id else None
     if w is None or w.client_id != client.id:
         raise BusinessError(NO_FULL_DRAFT, f"{main.ext_code} chưa ghép trang sản phẩm trên web.", status=400)
@@ -367,6 +382,59 @@ def is_auto(c: Campaign) -> bool:
     sản phẩm ("tay": True, 26/11/2026). Nháp tay không có opp_id nên không vào lượt tự chạy 24h, anh bấm Chạy."""
     a = c.auto or {}
     return bool(a.get("opp_id") or a.get("tay"))
+
+
+def blank_opp(session: Session, c: Campaign) -> SalesOpportunity | None:
+    """Nháp TRỐNG tạo từ Cơ hội bán trước 22/11/2026 (chỉ tên + sản phẩm, chưa kế hoạch): trả đề xuất gốc."""
+    if c.status != "NHAP" or is_auto(c) or campaigns.latest_plan(session, c) is not None:
+        return None
+    return session.scalar(select(SalesOpportunity).where(
+        SalesOpportunity.client_id == c.client_id, SalesOpportunity.campaign_id == c.id))
+
+
+def fill_blank(session: Session, user: User, campaign_id: int, http=None) -> Campaign:
+    """Nháp trống: làm lại thành nháp đủ bộ (kế hoạch, landing, bài FB, bộ ảnh) từ đề xuất gốc.
+    Kiểm trước (loại đề xuất, mã ghép web, trùng mã) rồi mới bỏ vỏ cũ, để lỗi thì nháp cũ còn nguyên."""
+    campaigns._owner(user)
+    c = campaigns.get_campaign(session, user, campaign_id)
+    o = blank_opp(session, c)
+    if o is None:
+        raise _bad("Nháp này không phải nháp trống từ Cơ hội bán.")
+    if o.kind not in KINDS:
+        raise _bad("Loại đề xuất này không làm nháp đủ bộ được.")
+    items = _products(session, c.client_id, list(o.codes or []))
+    if not items:
+        raise _bad("Không tìm thấy sản phẩm của đề xuất.")
+    if link_web(session, items[0]) is None:
+        raise _bad(f"{items[0].ext_code} chưa có trang sản phẩm trên web (hoặc web chưa ghi mã này). "
+                   "Đăng trang sản phẩm lên web trước, hoặc bỏ nháp này.")
+    busy = other_campaigns(session, c.client_id, [p.id for p in items[:2]], exclude_id=c.id)
+    if busy:
+        o2, p2 = busy[0]
+        raise _bad(f"{p2.ext_code} đang nằm trong chiến dịch {o2.code}. Bỏ một trong hai nháp trước.")
+    client = session.get(Client, c.client_id)
+    oid = o.id
+    session.delete(c)
+    o.status, o.campaign_id = "MOI", None
+    session.flush()
+    return make_draft(session, user, client, oid, http=http, by_hand=True)
+
+
+def drop_blank(session: Session, user: User, campaign_id: int) -> int:
+    """Bỏ nháp trống: xóa vỏ, đề xuất gốc ẩn 4 tuần (như nút Bỏ của nháp đủ bộ)."""
+    campaigns._owner(user)
+    c = campaigns.get_campaign(session, user, campaign_id)
+    o = blank_opp(session, c)
+    if o is None:
+        raise _bad("Chỉ bỏ được nháp trống chưa chạy.")
+    client_id = c.client_id
+    o.status, o.campaign_id = "BO_QUA", None
+    o.snooze_until = today_vn() + timedelta(days=sales_opps.SKIP_DAYS)
+    o.decided_by, o.decided_at = user.full_name, datetime.now(timezone.utc)
+    session.delete(c)
+    audit.log(session, user.id, "auto_campaigns.drop", client_id, campaign_id=campaign_id)
+    session.commit()
+    return client_id
 
 
 def parts(session: Session, c: Campaign) -> dict:
