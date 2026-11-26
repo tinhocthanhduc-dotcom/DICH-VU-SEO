@@ -39,14 +39,19 @@
   </div>
 </details>
 <div class="card table-wrap"><table>
-  <thead><tr><th>Mã · Tên</th><th>Thời gian</th><th>Mục tiêu</th><th>Trạng thái</th></tr></thead>
+  <thead><tr><th>Mã · Tên</th><th>Thời gian</th><th>Mục tiêu</th><th>Trạng thái</th><th>Landing</th></tr></thead>
   <tbody>
   {% for c in rows %}
   <tr><td><a href="/chien-dich/{{ c.id }}"><b>{{ c.code }}</b></a><br>{{ c.name }}{% if c.ref_code %} · mã giới thiệu <b>{{ c.ref_code }}</b>{% endif %}</td>
     <td>{{ c.start_date.strftime('%d/%m/%Y') }} – {{ c.end_date.strftime('%d/%m/%Y') }}</td>
     <td>{{ CAMPAIGN_GOALS[c.goal] }}</td>
-    <td><span class="tag {{ 'tag-active' if c.status == 'DANG_CHAY' and not c.paused else 'tag-paused' }}">{{ 'Tạm dừng' if c.paused else CAMPAIGN_STATUSES[c.status] }}</span></td></tr>
-  {% else %}<tr><td colspan="4" class="muted">Chưa có chiến dịch.</td></tr>{% endfor %}
+    <td><span class="tag {{ 'tag-active' if c.status == 'DANG_CHAY' and not c.paused else 'tag-paused' }}">{{ 'Tạm dừng' if c.paused else CAMPAIGN_STATUSES[c.status] }}</span></td>
+    {% set lp = c.landing or {} %}
+    <td>{% if lp.status %}<span class="tag {{ 'tag-active' if lp.status == 'DA_DANG' else 'tag-paused' }}">{{ LP_STATUSES.get(lp.status, lp.status) }}</span>
+      {% if lp.link %}<br><a href="{{ lp.link }}" target="_blank" rel="noopener">Mở trang trên web</a>{% endif %}
+      <br><a href="/chien-dich/{{ c.id }}#landing" class="muted">Sửa, duyệt</a>
+      {% else %}<span class="muted">Chưa có</span>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="5" class="muted">Chưa có chiến dịch.</td></tr>{% endfor %}
   </tbody>
 </table></div>
 {% endblock %}
