@@ -247,6 +247,23 @@ async def web_remove_gallery(request: Request, user: User = Depends(web_user), s
     return _back(f"/xuong-anh/web/PRODUCT/{item_id}?khach={client_id}")
 
 
+@router.post("/xuong-anh/web/doi-cho")
+async def web_move_gallery(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    """Đổi thứ tự một ảnh trong album sản phẩm trên web."""
+    form = await checked_form(request)
+    f = {k: v for k, v in form.items() if isinstance(v, str)}
+    client_id, item_id = _int(f.get("client_id")) or 0, f.get("item_id", "")
+    try:
+        studio.move_gallery_image(session, user, client_id, item_id, _int(f.get("media_id")) or 0,
+                                  -1 if f.get("huong") == "trai" else 1)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _web_item_page(request, session, user, client_id, "PRODUCT", item_id, e.message)
+    return _back(f"/xuong-anh/web/PRODUCT/{item_id}?khach={client_id}#album")
+
+
 # ---------- Một phiếu ----------
 
 def _project_page(request, session, user, project_id, http_status=200, **extra):

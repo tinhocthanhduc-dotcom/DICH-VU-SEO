@@ -495,3 +495,21 @@ def test_go_mot_anh_khoi_album_san_pham(browser, db, owner, khach, monkeypatch, 
     with pytest.raises(BusinessError):
         studio.remove_gallery_image(db, nv, khach.id, "5", 23, http=http)
     assert [im["id"] for im in web.product["images"]] == [21, 23]
+
+
+def test_doi_thu_tu_anh_album(browser, db, owner, khach, monkeypatch):
+    web = FakeWeb()
+    web.product["images"].append({"id": 23, "src": "https://tiema.vn/u/album-2.jpg", "alt": ""})
+    http = httpx.Client(transport=httpx.MockTransport(web))
+    real = studio.wordpress_for
+    monkeypatch.setattr(studio, "wordpress_for", lambda s, cid, h=None: real(s, cid, http))
+    browser.login("tuan")
+    page = f"/xuong-anh/web/PRODUCT/5?khach={khach.id}"
+    assert "Vị trí 2" in browser.get(page).text
+    form = {"client_id": khach.id, "kind": "PRODUCT", "item_id": "5", "slot": "GALLERY", "src": "", "media_id": "23",
+            "huong": "trai"}
+    r = browser.submit("/xuong-anh/web/doi-cho", form, page=page)
+    assert r.status_code == 303, r.text
+    assert [im["id"] for im in web.product["images"]] == [21, 23, 22]
+    browser.submit("/xuong-anh/web/doi-cho", form, page=page)          # đã đứng đầu album: không vượt ảnh đại diện
+    assert [im["id"] for im in web.product["images"]] == [21, 23, 22]

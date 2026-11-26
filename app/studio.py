@@ -852,6 +852,27 @@ def remove_gallery_image(session: Session, user: User, client_id: int, item_id: 
     return len(keep) - 1
 
 
+def move_gallery_image(session: Session, user: User, client_id: int, item_id: str, media_id: int, step: int,
+                       http=None) -> None:
+    """Đổi chỗ một ảnh album sản phẩm trên web sang trái (-1) / phải (+1). Ảnh đại diện (ảnh đầu) giữ nguyên."""
+    client = get_client(session, user, client_id)
+    permissions.require_approve(session, user)
+    if not str(item_id).isdigit() or not media_id or step not in (-1, 1):
+        raise BusinessError("NOT_FOUND", "Không rõ ảnh nào.", status=404)
+    wp = wordpress_for(session, client.id, http)
+    ids = wp.product_image_ids(item_id)
+    if media_id not in ids[1:]:
+        raise BusinessError("WEB_CHANGED", "Ảnh này không còn trong album (ai đó đã sửa trên web). Tải lại trang.")
+    i = ids.index(media_id)
+    j = i + step
+    if j < 1 or j >= len(ids):
+        return
+    ids[i], ids[j] = ids[j], ids[i]
+    wp.set_product_images(item_id, ids)
+    audit.log(session, user.id, "web.gallery_move", client.id, item_id=str(item_id), media_id=int(media_id), step=step)
+    session.commit()
+
+
 WEB_MODES = ("LAM_LAI", "THAY", "THEM")
 
 

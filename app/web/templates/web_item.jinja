@@ -17,13 +17,13 @@
   {% if item.url %}<a class="button secondary" href="{{ item.url }}" target="_blank" rel="noopener">Mở trên web</a>{% endif %}
 </div>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
-<p class="muted wi-intro"><b>Làm lại ảnh này</b>: ghép ảnh cũ vào khung thương hiệu. <b>Thay bằng ảnh khác</b> / <b>Thêm ảnh</b>: chọn ảnh trong Thư viện, tải ảnh từ máy, hoặc nhờ AI vẽ. Duyệt xong (nhóm rồi khách) mới đưa lên đúng chỗ, hoàn tác được. <b>Gỡ khỏi album</b>: bỏ ngay ảnh đó khỏi trang sản phẩm (ảnh vẫn còn trong thư viện ảnh của web).</p>
+<p class="muted wi-intro"><b>Làm lại ảnh này</b>: ghép ảnh cũ vào khung thương hiệu. <b>Thay bằng ảnh khác</b> / <b>Thêm ảnh</b>: chọn ảnh trong Thư viện, tải ảnh từ máy, hoặc nhờ AI vẽ. Duyệt xong (nhóm rồi khách) mới đưa lên đúng chỗ, hoàn tác được. <b>◀ ▶</b>: đổi thứ tự ảnh album. <b>Gỡ khỏi album</b>: bỏ ngay ảnh đó khỏi trang sản phẩm (ảnh vẫn còn trong thư viện ảnh của web).</p>
 
 {% for slot, label in WEB_SLOTS.items() %}
 {% set imgs = item.images | selectattr('slot', 'equalto', slot) | list %}
 {% if imgs or slot != 'GALLERY' or item.kind == 'PRODUCT' %}
 {% set add_label = 'Thêm ảnh đại diện' if slot == 'FEATURED' else 'Thêm ảnh vào album' %}
-<section class="card wi-slot">
+<section class="card wi-slot"{% if slot == 'GALLERY' %} id="album"{% endif %}>
   <div class="wi-slot-head">
     <h2>{{ label }} <span class="muted">({{ imgs | length }})</span></h2>
     {% if item.can_add[slot] %}{{ opener(slot, '', 'THEM', '+ ' ~ add_label, add_label) }}{% endif %}
@@ -42,6 +42,11 @@
           {{ opener(slot, im.src, 'THAY', 'Thay bằng ảnh khác', 'Thay ' ~ label | lower) }}
         </div>
         {% if slot == 'GALLERY' and im.media_id and can_remove %}
+        <div class="wi-order">
+          <form method="post" action="/xuong-anh/web/doi-cho">{{ hidden(slot, im.src) }}<input type="hidden" name="media_id" value="{{ im.media_id }}"><input type="hidden" name="huong" value="trai"><button type="submit" title="Lên trước" aria-label="Lên trước" {% if loop.first %}disabled{% endif %}>◀</button></form>
+          <span class="muted small">Vị trí {{ loop.index }}</span>
+          <form method="post" action="/xuong-anh/web/doi-cho">{{ hidden(slot, im.src) }}<input type="hidden" name="media_id" value="{{ im.media_id }}"><input type="hidden" name="huong" value="phai"><button type="submit" title="Xuống sau" aria-label="Xuống sau" {% if loop.last %}disabled{% endif %}>▶</button></form>
+        </div>
         <form method="post" action="/xuong-anh/web/go-album" class="wi-remove" onsubmit="return confirm('Gỡ ảnh này khỏi album trên web? Ảnh vẫn còn trong thư viện ảnh của web.')">
           {{ hidden(slot, im.src) }}<input type="hidden" name="media_id" value="{{ im.media_id }}">
           <button type="submit">Gỡ khỏi album</button></form>
