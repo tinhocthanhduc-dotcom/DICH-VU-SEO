@@ -62,7 +62,7 @@ Code: `app/intake_publish.py` (migration 0069), bên app quản lý `app/marketi
 
 ## Bộ 5 ảnh tự động (Đợt 3)
 
-Phiếu **Web đã có** và phiếu **Đã lên web** (trang máy vừa tự đăng; chờ app lấy trang mới từ web về) được làm bộ ảnh ở
+Phiếu **Web đã có** và phiếu **Đã lên web** (trang máy vừa tự đăng; app tự lấy lại danh sách web, tối đa 1 lần/giờ, để thấy trang mới) được làm bộ ảnh ở
 lượt n8n mỗi giờ, tối đa 3 bộ mới mỗi lượt:
 
 1. **Đang làm bộ ảnh**: mở Bộ ảnh của trang đó (Xưởng ảnh › Bộ ảnh). Ảnh chụp đầu tiên làm ảnh gốc ô 01 (tách nền

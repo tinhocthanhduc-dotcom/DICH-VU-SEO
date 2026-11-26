@@ -25,6 +25,7 @@ from .models import ProductIntake, ProductSheet, User, WebConnection, WebItem
 ACTOR = "Máy (sản phẩm từ ảnh)"
 START_PER_RUN = 3          # mỗi lượt mở tối đa chừng này bộ ảnh (ghép ảnh, tách nền tốn CPU Z2)
 GIVE_UP = timedelta(hours=24)
+WEB_REFRESH = timedelta(minutes=50)   # lượt n8n mỗi giờ: trang vừa đăng thì lấy lại danh sách web
 
 
 def _now() -> datetime:
@@ -57,11 +58,30 @@ def sheet_of(session: Session, row: ProductIntake) -> ProductSheet | None:
                                                      ProductSheet.product_ref == str(w.wp_id)))
 
 
+def _refresh_web(session: Session, client_id: int, http=None) -> bool:
+    """Trang vừa đăng chưa có trong danh sách web của app: lấy lại danh sách (tối đa 1 lần/giờ mỗi khách)."""
+    from . import web_index
+    from .models import Client
+    client = session.get(Client, client_id)
+    if client is None or session.get(WebConnection, client_id) is None:
+        return False
+    if client.web_synced_at and _now() - client.web_synced_at < WEB_REFRESH:
+        return False
+    try:
+        web_index.sync_client(session, None, client_id, http=http, client=client)
+    except BusinessError:
+        session.rollback()
+        return False
+    return True
+
+
 def start(session: Session, owner: User, row: ProductIntake, http=None) -> str:
     """Mở bộ ảnh với ảnh vừa chụp. Trả "" nếu đã mở, còn không lý do (để lượt sau thử lại). Commit."""
     from . import auto_campaigns, product_sets
     from .team import product_dict
     w = _web_item(session, row)
+    if w is None and row.status == "DA_DANG" and _refresh_web(session, row.client_id, http):
+        w = _web_item(session, row)
     if w is None:
         row.note = "Chờ app lấy trang sản phẩm mới từ web về (đồng bộ web) rồi mới làm bộ ảnh."
         session.commit()
