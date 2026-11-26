@@ -17,7 +17,7 @@
   {% if item.url %}<a class="button secondary" href="{{ item.url }}" target="_blank" rel="noopener">Mở trên web</a>{% endif %}
 </div>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
-<p class="muted wi-intro"><b>Làm lại ảnh này</b>: ghép ảnh cũ vào khung thương hiệu. <b>Thay bằng ảnh khác</b> / <b>Thêm ảnh</b>: chọn ảnh trong Thư viện, tải ảnh từ máy, hoặc nhờ AI vẽ. Duyệt xong (nhóm rồi khách) mới đưa lên đúng chỗ, hoàn tác được.</p>
+<p class="muted wi-intro"><b>Làm lại ảnh này</b>: ghép ảnh cũ vào khung thương hiệu. <b>Thay bằng ảnh khác</b> / <b>Thêm ảnh</b>: chọn ảnh trong Thư viện, tải ảnh từ máy, hoặc nhờ AI vẽ. Duyệt xong (nhóm rồi khách) mới đưa lên đúng chỗ, hoàn tác được. <b>Gỡ khỏi album</b>: bỏ ngay ảnh đó khỏi trang sản phẩm (ảnh vẫn còn trong thư viện ảnh của web).</p>
 
 {% for slot, label in WEB_SLOTS.items() %}
 {% set imgs = item.images | selectattr('slot', 'equalto', slot) | list %}
@@ -41,6 +41,11 @@
           <form method="post" action="/xuong-anh/web/tao">{{ hidden(slot, im.src) }}<button class="secondary-btn">Làm lại ảnh này</button></form>
           {{ opener(slot, im.src, 'THAY', 'Thay bằng ảnh khác', 'Thay ' ~ label | lower) }}
         </div>
+        {% if slot == 'GALLERY' and im.media_id and can_remove %}
+        <form method="post" action="/xuong-anh/web/go-album" class="wi-remove" onsubmit="return confirm('Gỡ ảnh này khỏi album trên web? Ảnh vẫn còn trong thư viện ảnh của web.')">
+          {{ hidden(slot, im.src) }}<input type="hidden" name="media_id" value="{{ im.media_id }}">
+          <button type="submit">Gỡ khỏi album</button></form>
+        {% endif %}
       </figcaption>
     </figure>
   {% endfor %}</div>
