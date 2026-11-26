@@ -193,7 +193,7 @@ def create_from(session: Session, user: User, client_id: int, form: dict, getlis
                                     "kpi_note": filled["kpi_note"], "cost_note": "AI trong gói, không chạy quảng cáo."},
                        made_by)
     d, _ = campaign_landing.clean(filled["landing"], strict=True)
-    d["slug"] = campaign_landing.slugify(c.name)
+    d["slug"] = campaign_landing.free_slug(session, client_id, campaign_landing.slugify(c.name))
     c.landing = {"data": d, "status": "NHAP", "made_by": made_by, "warn": []}
     audit.log(session, user.id, "campaign.from_template", c.client_id, campaign_id=c.id, mau=key)
     session.commit()

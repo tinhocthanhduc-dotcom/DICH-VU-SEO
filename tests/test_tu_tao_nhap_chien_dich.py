@@ -446,3 +446,19 @@ def test_bo_nhap_trong(db, owner, td, data, browser):
     assert db.query(Campaign).filter_by(id=cid).first() is None
     o = db.get(SalesOpportunity, oid)
     assert o.status == "BO_QUA" and o.campaign_id is None
+
+
+def test_landing_khong_trung_duong_dan_trang_san_pham(db, owner, td, data):
+    """Mẫu Hộp mực đặt tên chiến dịch theo sản phẩm: đường dẫn landing không được trùng trang sản phẩm."""
+    from app import campaign_landing, campaign_templates
+    w = db.query(WebItem).filter_by(client_id=td.id, wp_id=12).one()
+    p = db.query(Product).filter_by(client_id=td.id, ext_code="TD-INK").one()
+    c = campaign_templates.create_from(db, owner, td.id, {"mau": "DAY_MA_HOP_MUC"},
+                                       lambda k: [str(p.id)] if k == "product_ids" else [])
+    w.slug = campaign_landing.slugify(c.name)
+    db.commit()
+    assert any("trùng trang có sẵn" in x for x in campaign_landing.problems(db, c))
+    assert campaign_landing.free_slug(db, td.id, w.slug) == w.slug + "-giao-tan-noi"
+    c2 = campaign_templates.create_from(db, owner, td.id, {"mau": "DAY_MA_HOP_MUC"},
+                                        lambda k: [str(p.id)] if k == "product_ids" else [])
+    assert c2.landing["data"]["slug"] == w.slug + "-giao-tan-noi"
