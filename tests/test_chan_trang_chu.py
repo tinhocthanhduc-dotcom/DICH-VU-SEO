@@ -251,3 +251,49 @@ def test_dan_link_trang_de_viet_lai(browser, db, owner, td):
                      data={"url": HOME, "csrf": csrf, "back": f"/khach-hang/{td.id}/lich"}, follow_redirects=False)
     assert r.status_code == 303 and "/lich?loi=" in r.headers["location"]
     assert "trang chủ" in browser.get(r.headers["location"]).text
+
+
+def test_bai_cu_da_gop_301_khong_bao_nham_trang_chu(db, owner, td):
+    """Anh Tuấn 26/11/2026, bài 66: bài cũ /cho-thue-may/ đã gộp 301 về bài khác (về nháp), WordPress trả link ?p=...
+    App phải báo bài cũ đã gộp + chỉ bài đang đăng, không báo "trang chủ"."""
+    from app.models import DupFix
+    assert "không còn đăng" in problem("post", "https://thanhduc.vn/?p=1500")
+    assert "trang chủ" in problem("post", "https://thanhduc.vn/")
+    old, to = "https://thanhduc.vn/cho-thue-may/", "https://thanhduc.vn/thue-may-in-gia-re-tai-hcm/"
+    db.add(DupFix(client_id=td.id, pair_key="post:1500|post:1935", a_ref="post:1500", b_ref="post:1935",
+                  a_link=old, b_link=to, strong_ref="post:1935", status="XONG", redirect={"tu": old, "den": to}))
+    item = ContentItem(client_id=td.id, title="Cho thuê máy in", channel="WEB", status="APPROVED", update_ref="post:1500",
+                       request_note=f"Bài cũ: {old}", body="Bài.", meta_description="m" * 140)
+    db.add(item)
+    db.commit()
+    texts = [t for t, _u in content.publish_blockers(db, item)]
+    assert any(to in t and "trang chủ" not in t for t in texts)
+    posts = []
+
+    def handler(req):
+        if req.method == "GET":
+            return httpx.Response(200, json={"id": 1500, "link": "https://thanhduc.vn/?p=1500", "status": "draft",
+                                             "content": {"raw": "x"}, "title": {"raw": "t"}})
+        posts.append(req)
+        return httpx.Response(200, json={"id": 1500, "status": "publish"})
+    with pytest.raises(BusinessError) as e:
+        content.push_to_web(db, owner, item.id, http=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert e.value.code == "PROTECTED_PAGE" and to in e.value.message and "trang chủ" not in e.value.message
+    assert posts == []
+
+
+def test_bai_cu_ve_nhap_ngoai_app_cung_bao_ro(db, owner, td):
+    w = _web(db, td)
+    item = ContentItem(client_id=td.id, title="Sửa máy in", channel="WEB", status="APPROVED", update_ref=f"post:{w.wp_id}",
+                       request_note=f"Bài cũ: {w.link}", body="Bài.", meta_description="m" * 140)
+    db.add(item)
+    db.commit()
+
+    def handler(req):
+        if req.method == "GET":
+            return httpx.Response(200, json={"id": 11, "link": "https://thanhduc.vn/?p=11", "status": "draft",
+                                             "content": {"raw": "x"}, "title": {"raw": "t"}})
+        return httpx.Response(200, json={"id": 11, "status": "publish"})
+    with pytest.raises(BusinessError) as e:
+        content.push_to_web(db, owner, item.id, http=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert "không còn đăng" in e.value.message and "trang chủ" not in e.value.message

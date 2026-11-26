@@ -642,13 +642,17 @@ def push_to_web(session: Session, user: User, item_id: int, http=None) -> Conten
         featured = None if is_cat else featured_media(session, wp, item)
         meta = {} if is_cat else wp.seo_meta(item.meta_description, item.keyword.keyword if item.keyword else "")
         if item.update_ref:  # bài cập nhật: thay nội dung bài cũ đang đăng, giữ đường dẫn
-            from .update_guard import for_item, problem
+            from .update_guard import GONE, for_item, gone, problem
             bad = for_item(session, item)
             if bad:
                 raise BusinessError("PROTECTED_PAGE", bad)
             kind, wp_id = item.update_ref.split(":")
             live = wp.post_raw(kind, int(wp_id))  # đối chiếu lần cuối với web thật: đúng trang nào, dựng bằng gì
+            if live.get("status", "publish") not in ("publish", ""):  # bài cũ đã về nháp/đã xóa (vd gộp 301)
+                raise BusinessError("PROTECTED_PAGE", gone(session, item.client_id, item.update_ref))
             bad = problem(kind, live.get("link", "") or "x/x", live.get("content", ""))
+            if bad == GONE:  # link ?p= của bài ẩn: báo kèm bài nhận chuyển hướng
+                raise BusinessError("PROTECTED_PAGE", gone(session, item.client_id, item.update_ref))
             if bad:
                 raise BusinessError("PROTECTED_PAGE", bad)
             if not item.update_backup:  # giữ bản cũ để Hoàn tác (lần đăng lại sau lỗi không ghi đè bản gốc)
