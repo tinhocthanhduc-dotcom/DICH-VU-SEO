@@ -199,7 +199,8 @@ class WordPress:
                 return str(v.get("raw") if v.get("raw") is not None else v.get("rendered", ""))
             return str(v or "")
         return {"title": raw("title"), "content": raw("content"), "excerpt": raw("excerpt"),
-                "featured_media": int(p.get("featured_media") or 0), "link": str(p.get("link") or "")}
+                "featured_media": int(p.get("featured_media") or 0), "link": str(p.get("link") or ""),
+                "status": str(p.get("status") or "")}
 
     @staticmethod
     def seo_meta(description: str, keyword: str = "") -> dict:

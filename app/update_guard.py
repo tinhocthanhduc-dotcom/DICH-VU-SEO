@@ -17,8 +17,32 @@ HOME = ("Trang này là trang chủ của web: app không bao giờ thay nội d
         "đăng bài này thành một bài viết riêng.")
 
 
+GONE = ("Bài cũ trên web không còn đăng (đã về nháp hoặc đã xóa, thường do đã gộp bài trùng và chuyển hướng 301 sang "
+        "bài khác): app không thay nội dung vào bài đã ẩn.")
+
+
 def path_of(link: str) -> str:
     return (urlparse(link or "").path or "/").strip("/")
+
+
+def _hidden(link: str) -> bool:
+    """Link kiểu https://web/?p=123 hoặc ?page_id=123: WordPress trả link này cho bài nháp/đã xóa, không phải trang chủ."""
+    u = urlparse(link or "")
+    return not (u.path or "/").strip("/") and bool(re.search(r"(^|&)(p|page_id|cat|product_cat)=", u.query or ""))
+
+
+def gone(session, client_id: int, ref: str) -> str:
+    """Câu báo bài cũ đã bị gộp 301 / không còn đăng, kèm bài đang nhận chuyển hướng (nếu app biết)."""
+    from sqlalchemy import select
+
+    from .models import DupFix
+    for r in session.scalars(select(DupFix).where(DupFix.client_id == client_id, DupFix.status == "XONG")):
+        to = (r.redirect or {}).get("den", "")
+        if r.weak_ref == ref and to and not (r.redirect or {}).get("go_luc"):
+            return (f"Bài cũ {(r.redirect or {}).get('tu', '')} đã gộp vào {to} (chuyển hướng 301, bài cũ về nháp): app "
+                    f"không thay nội dung vào bài đã ẩn. Dán {to} vào ô \"Đổi bài cũ\" để thay vào bài đang đăng, hoặc "
+                    "bấm \"Chuyển thành bài mới\".")
+    return GONE + " Dán link bài đang đăng vào ô \"Đổi bài cũ\", hoặc bấm \"Chuyển thành bài mới\"."
 
 
 def problem(kind: str, link: str, content: str = "") -> str:
@@ -26,6 +50,8 @@ def problem(kind: str, link: str, content: str = "") -> str:
     if kind not in ("post", "page", "product_cat"):
         return "Chỉ thay được bài viết, trang nội dung và mô tả danh mục sản phẩm; sản phẩm sửa trong wp-admin."
     p = path_of(link)
+    if link and _hidden(link):
+        return GONE
     if not link or not p:
         return HOME
     if kind == "page" and p.split("/")[-1] in SYSTEM_SLUGS:
@@ -51,5 +77,9 @@ def for_item(session, item) -> str:
                                              WebItem.wp_id == int(wp_id)))
     if w is None:
         old = item.request_note.rsplit("Bài cũ: ", 1)[-1].strip() if "Bài cũ: " in item.request_note else ""
-        return problem(kind, old) if old else ""
+        bad = problem(kind, old) if old else ""
+        if bad:
+            return bad
+        moved = gone(session, item.client_id, item.update_ref)
+        return moved if not moved.startswith(GONE) else ""
     return problem(w.kind, w.link, w.content)
