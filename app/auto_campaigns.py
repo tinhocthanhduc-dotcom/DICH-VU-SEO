@@ -363,7 +363,10 @@ def run_all(session: Session, owner: User, http=None) -> list[Run]:
 # ---------- Trên trang chiến dịch ----------
 
 def is_auto(c: Campaign) -> bool:
-    return bool((c.auto or {}).get("opp_id"))
+    """Nháp đủ bộ (bài FB + bộ ảnh + landing) có nút Chạy: tự tạo từ Cơ hội bán, hoặc anh yêu cầu tạo tay cho một
+    sản phẩm ("tay": True, 26/11/2026). Nháp tay không có opp_id nên không vào lượt tự chạy 24h, anh bấm Chạy."""
+    a = c.auto or {}
+    return bool(a.get("opp_id") or a.get("tay"))
 
 
 def parts(session: Session, c: Campaign) -> dict:
@@ -391,7 +394,7 @@ def run(session: Session, user: User, campaign_id: int, http=None, force: bool =
     campaigns._owner(user)
     c = campaigns.get_campaign(session, user, campaign_id)
     if not is_auto(c):
-        raise _bad("Nút Chạy chỉ dành cho nháp tự tạo từ Cơ hội bán.")
+        raise _bad("Nút Chạy chỉ dành cho nháp đủ bộ (tự tạo từ Cơ hội bán hoặc tạo tay).")
     if c.status != "NHAP":
         raise _bad("Chiến dịch này đã chạy rồi.")
     dups = duplicates(session, c)
@@ -578,6 +581,8 @@ def auto_blockers(session: Session, c: Campaign) -> list[str]:
 def auto_run_state(session: Session, c: Campaign) -> dict:
     """Để hiện trên trang chiến dịch: tắt / hoãn / bị chặn / chờ Zalo báo / sẽ tự chạy lúc ..."""
     a = c.auto or {}
+    if not a.get("opp_id"):
+        return {"state": "TAY"}  # nháp tạo tay: không vào lượt tự chạy, anh bấm Chạy
     if not settings(session, c.client_id)["tu_chay"]:
         return {"state": "TAT"}
     if a.get("hold"):

@@ -15,7 +15,7 @@
 
 {% if auto %}
 <div class="card" id="nhap-tu-dong">
-  <h2>Nháp tự tạo từ Cơ hội bán</h2>
+  <h2>{{ 'Nháp đủ bộ (tạo theo yêu cầu)' if c.auto and c.auto.tay else 'Nháp tự tạo từ Cơ hội bán' }}</h2>
   <p class="muted">App tự làm sẵn các phần dưới. {% if c.status == 'NHAP' %}Anh xem nhanh rồi bấm <b>Chạy</b>: duyệt kế hoạch, đăng landing công khai trên web, tự duyệt và đăng bài Facebook, tự duyệt bộ ảnh và đưa lên trang sản phẩm. Phần nào máy chưa làm xong thì app tự duyệt khi xong. Bài có giá, bảo hành hoặc thông số lệch web vẫn chờ anh duyệt tay.{% endif %}</p>
   <ul>
     <li>Kế hoạch: {{ PLAN_STATUSES[plan.status] if plan else 'chưa có' }}{% if plan and plan.plan.cost_note %} · <span class="muted">{{ plan.plan.cost_note }}</span>{% endif %}</li>
@@ -27,7 +27,8 @@
   {% set tc = auto.tu_chay %}
   {% if tc and c.status == 'NHAP' %}
   <p class="auto-status">Tự chạy:
-    {% if tc.state == 'TAT' %}<span class="tag tag-paused">Đang tắt</span> anh bấm Chạy (bật ở trang Cơ hội bán).
+    {% if tc.state == 'TAY' %}<span class="tag tag-paused">Không tự chạy</span> nháp tạo theo yêu cầu, anh xem rồi bấm Chạy.
+    {% elif tc.state == 'TAT' %}<span class="tag tag-paused">Đang tắt</span> anh bấm Chạy (bật ở trang Cơ hội bán).
     {% elif tc.state == 'HOAN' %}<span class="tag tag-paused">Đã hoãn</span>{% if tc.by %} bởi {{ tc.by }}{% endif %}, máy không tự Chạy.
     {% elif tc.state == 'CHAN' %}<span class="tag tag-paused">Chưa tự chạy</span> vì: {{ tc.why | join(' ') }}
     {% elif tc.state == 'CHO_BAO' %}<span class="tag tag-active">Chờ báo Zalo</span> app nhắn anh trước (kèm link Hoãn), rồi đủ giờ mới tự Chạy. Zalo chưa gửi được thì không tự chạy.

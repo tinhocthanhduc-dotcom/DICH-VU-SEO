@@ -378,3 +378,13 @@ def test_link_hoan_tu_zalo(db, owner, td, data, browser):
     assert r.status_code == 200 and "Đã hoãn" in r.text
     db.refresh(c)
     assert c.auto["hold"] and auto_campaigns.auto_run_state(db, c)["state"] == "HOAN"
+
+
+def test_nhap_tay_du_bo_co_nut_chay_khong_tu_chay():
+    """Nháp đủ bộ anh yêu cầu tạo tay (auto.tay, không opp_id): có nút Chạy, không vào lượt tự chạy 24h."""
+    tay = Campaign(auto={"tay": True, "content_id": 1, "sheet_id": 2, "wp_id": 3})
+    assert auto_campaigns.is_auto(tay)
+    assert auto_campaigns.is_auto(Campaign(auto={"opp_id": 5}))
+    assert not auto_campaigns.is_auto(Campaign(auto={}))
+    assert not auto_campaigns.is_auto(Campaign(auto=None))
+    assert auto_campaigns.auto_run_state(None, tay) == {"state": "TAY"}
