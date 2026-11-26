@@ -388,3 +388,61 @@ def test_nhap_tay_du_bo_co_nut_chay_khong_tu_chay():
     assert not auto_campaigns.is_auto(Campaign(auto={}))
     assert not auto_campaigns.is_auto(Campaign(auto=None))
     assert auto_campaigns.auto_run_state(None, tay) == {"state": "TAY"}
+
+
+def _blank(db, td, owner, key):
+    """Nháp trống như nút Tạo nháp cũ (trước 22/11/2026): chỉ tên + sản phẩm."""
+    o = db.query(SalesOpportunity).filter_by(client_id=td.id, key=key).one()
+    sales_opps.create_campaign(db, owner, td.id, o.id)
+    db.refresh(o)
+    return db.get(Campaign, o.campaign_id), o
+
+
+def test_nhap_trong_lam_du_bo_va_chay_mot_nut(db, owner, td, data, browser):
+    c, o = _blank(db, td, owner, "TD-INK")
+    assert auto_campaigns.blank_opp(db, c).id == o.id
+    browser.login("tuan")
+    page = f"/chien-dich/{c.id}"
+    html = browser.get(page).text
+    assert "Nháp trống từ Cơ hội bán" in html and "Làm đủ bộ và Chạy" in html
+    cid = c.id
+    r = browser.submit(f"{page}/lam-du-bo", {}, page=page)
+    assert r.status_code == 303
+    db.expunge_all()
+    assert db.query(Campaign).filter_by(id=cid).first() is None
+    o = db.query(SalesOpportunity).filter_by(client_id=td.id, key="TD-INK").one()
+    new = db.get(Campaign, o.campaign_id)
+    assert new.status == "DANG_CHAY" and new.auto.get("opp_id") == o.id and new.auto.get("by_hand")
+    assert new.auto.get("content_id") and campaigns.latest_plan(db, new) is not None
+
+
+def test_nhap_trong_chua_ghep_web_bao_loi_giu_nguyen(db, owner, td, data):
+    c, o = _blank(db, td, owner, "TD-SLOW")
+    with pytest.raises(Exception) as e:
+        auto_campaigns.fill_blank(db, owner, c.id)
+    assert "chưa có trang sản phẩm" in str(e.value.message)
+    db.rollback()
+    assert db.get(Campaign, c.id) is not None
+
+
+def test_nhap_trong_tu_ghep_web_theo_sku(db, owner, td, data):
+    w = web(db, td, 99, "Máy scan cũ")
+    w.sku = "td-slow"
+    db.commit()
+    c, o = _blank(db, td, owner, "TD-SLOW")
+    new = auto_campaigns.fill_blank(db, owner, c.id)
+    assert db.query(Product).filter_by(client_id=td.id, ext_code="TD-SLOW").one().web_item_id == w.id
+    assert new.auto["wp_id"] == 99
+
+
+def test_bo_nhap_trong(db, owner, td, data, browser):
+    c, o = _blank(db, td, owner, "TD-SLOW")
+    browser.login("tuan")
+    page = f"/chien-dich/{c.id}"
+    cid, oid = c.id, o.id
+    r = browser.submit(f"{page}/bo-nhap", {}, page=page)
+    assert r.status_code == 303
+    db.expunge_all()
+    assert db.query(Campaign).filter_by(id=cid).first() is None
+    o = db.get(SalesOpportunity, oid)
+    assert o.status == "BO_QUA" and o.campaign_id is None

@@ -13,7 +13,17 @@
 <ol class="steps" aria-label="Các bước chiến dịch">{% for st in steps %}<li class="{{ 'done' if st.done }}{{ ' now' if st.now }}"><a href="{{ st.url }}">{{ st.label }}{% if st.hint %}<span class="muted">{{ st.hint }}</span>{% endif %}</a></li>{% endfor %}</ol>
 <p>Sản phẩm: {% for p in chosen %}<a href="/san-pham/{{ p.id }}">{{ p.ext_code }}</a>{{ ', ' if not loop.last }}{% else %}<span class="muted">chưa chọn</span>{% endfor %}</p>
 
-{% if auto %}
+{% if auto and auto.blank %}
+<div class="card" id="nhap-tu-dong">
+  <h2>Nháp trống từ Cơ hội bán</h2>
+  <p class="muted">Nháp này tạo trước khi nút Tạo nháp làm đủ bộ, nên mới có tên và sản phẩm. Bấm <b>Làm đủ bộ và Chạy</b>: app soạn kế hoạch, landing, bài Facebook kèm bộ ảnh rồi chạy luôn (duyệt kế hoạch, đăng landing, xếp bài). Bài có giá, bảo hành hoặc thông số lệch web vẫn chờ anh duyệt tay.</p>
+  {% if user.is_owner %}
+  <div class="actions wrap">
+    <form method="post" action="/chien-dich/{{ c.id }}/lam-du-bo"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Làm đủ bộ và Chạy</button></form>
+    <form method="post" action="/chien-dich/{{ c.id }}/bo-nhap"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">Bỏ nháp này</button></form>
+  </div>{% endif %}
+</div>
+{% elif auto %}
 <div class="card" id="nhap-tu-dong">
   <h2>{{ 'Nháp đủ bộ (tạo theo yêu cầu)' if c.auto and c.auto.tay else 'Nháp tự tạo từ Cơ hội bán' }}</h2>
   <p class="muted">App tự làm sẵn các phần dưới. {% if c.status == 'NHAP' %}Anh xem nhanh rồi bấm <b>Chạy</b>: duyệt kế hoạch, đăng landing công khai trên web, tự duyệt và đăng bài Facebook, tự duyệt bộ ảnh và đưa lên trang sản phẩm. Phần nào máy chưa làm xong thì app tự duyệt khi xong. Bài có giá, bảo hành hoặc thông số lệch web vẫn chờ anh duyệt tay.{% endif %}</p>

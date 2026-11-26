@@ -77,7 +77,10 @@ def steps(c, plan, lp: dict, links: list, auto: dict | None) -> list[dict]:
 
 def _auto_ctx(session, c):
     from .. import auto_campaigns
-    return auto_campaigns.parts(session, c) if auto_campaigns.is_auto(c) else None
+    if auto_campaigns.is_auto(c):
+        return auto_campaigns.parts(session, c)
+    o = auto_campaigns.blank_opp(session, c)
+    return {"blank": True, "opp": o} if o is not None else None
 
 
 def _profit_ctx(session, user, c) -> dict:
@@ -152,6 +155,18 @@ async def campaign_action(request: Request, campaign_id: int, action: str, user:
         if action == "chay":
             from .. import auto_campaigns
             msg = " ".join(auto_campaigns.run(session, user, campaign_id, force=form.get("du_trung") == "1"))
+        elif action == "lam-du-bo":
+            from .. import auto_campaigns
+            new = auto_campaigns.fill_blank(session, user, campaign_id)
+            nid = new.id
+            try:
+                msg = "Đã làm đủ bộ. " + " ".join(auto_campaigns.run(session, user, nid))
+            except BusinessError as e:
+                if e.status == 403:
+                    raise
+                session.rollback()
+                msg = "Đã làm đủ bộ nhưng chưa chạy: " + e.message
+            return RedirectResponse(f"/chien-dich/{nid}?ok=" + quote(msg), status_code=303)
         elif action in ("hoan-tu-chay", "bo-hoan-tu-chay"):
             from .. import auto_campaigns
             auto_campaigns.set_hold(session, user, campaign_id, action == "hoan-tu-chay")
@@ -159,7 +174,9 @@ async def campaign_action(request: Request, campaign_id: int, action: str, user:
                    else "Đã bỏ hoãn: app nhắn Zalo lại rồi chờ đủ giờ mới tự Chạy.")
         elif action == "bo-nhap":
             from .. import auto_campaigns
-            cid = auto_campaigns.drop(session, user, campaign_id)
+            c0 = svc.get_campaign(session, user, campaign_id)
+            cid = (auto_campaigns.drop_blank if auto_campaigns.blank_opp(session, c0) is not None
+                   else auto_campaigns.drop)(session, user, campaign_id)
             return RedirectResponse(f"/khach-hang/{cid}/co-hoi-ban?ok=" + quote(
                 "Đã bỏ nháp chiến dịch, đề xuất ẩn 4 tuần. Bài và bộ ảnh vẫn giữ để dùng sau."), status_code=303)
         elif action == "sua":
