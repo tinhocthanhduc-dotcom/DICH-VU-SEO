@@ -84,3 +84,35 @@ def test_trang_phieu_co_link_bo_anh(gate, browser, db, owner, hang):  # noqa: F8
     browser.login("tuan")
     html = browser.get(f"/khach-hang/{row.client_id}/san-pham-tu-anh").text
     assert "Đang làm bộ ảnh" in html and "/xuong-anh/bo/" in html
+
+
+def test_vua_dang_xong_thi_tu_lay_lai_danh_sach_web(db, owner, hang):  # noqa: F811
+    import httpx
+
+    from app.models import Client
+    p = db.query(Product).filter_by(ext_code="TD-0300").one()
+    row = ProductIntake(client_id=hang.id, batch=uuid.uuid4().hex, asset_ids=[], status="DA_DANG", product_id=p.id)
+    db.add(row)
+    db.commit()
+    calls = []
+
+    def handler(req: httpx.Request):
+        calls.append(req.url.path)
+        if req.url.path == "/wp-json/wc/store/v1/products":
+            return httpx.Response(200, json=[{"id": 21, "name": "Máy in HP Laser 108w", "sku": "TD-0300",
+                                              "permalink": "https://thanhduc.vn/sp/hp-108w", "images": []}])
+        if req.url.path.startswith("/wp-json/wp/v2/"):
+            return httpx.Response(200, json=[])
+        return httpx.Response(404)
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    intake_photos.run(db, http)
+    db.refresh(row)
+    assert db.query(WebItem).filter_by(sku="TD-0300").count() == 1    # đã lấy trang vừa đăng về
+    assert row.web_item_id or "đồng bộ web" not in (row.note or "")
+    # vừa lấy xong: lượt sau trong vòng 50 phút không lấy lại cả web
+    n = len(calls)
+    db.query(WebItem).delete()
+    row.status, row.web_item_id = "DA_DANG", None
+    db.commit()
+    intake_photos.run(db, http)
+    assert len(calls) == n and db.get(Client, hang.id).web_synced_at

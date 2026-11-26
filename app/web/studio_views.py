@@ -204,7 +204,9 @@ def _web_item_page(request, session, user, client_id, kind, item_id, error: str 
     client = client_svc.get_client(session, user, client_id)
     data = studio.web_item(session, user, client.id, kind, item_id)
     lib = studio.pick_choices(session, client.id, kind, item_id, data.get("name", ""))
+    from .. import permissions
     return render(request, "web_item.jinja", user, http_status=400 if error else 200, client=client, item=data,
+                  can_remove=permissions.can_approve(session, user),
                   WEB_KINDS=studio.WEB_KINDS, lib=lib, lib_same=sum(1 for r in lib if r["same"]), error=error)
 
 
@@ -227,6 +229,39 @@ async def web_create(request: Request, user: User = Depends(web_user), session: 
         session.rollback()
         return _web_item_page(request, session, user, client_id, kind, item_id, e.message)
     return _back(f"/xuong-anh/{p.id}" + ("#ket-qua" if source else ""))
+
+
+@router.post("/xuong-anh/web/go-album")
+async def web_remove_gallery(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    """Gỡ một ảnh khỏi album sản phẩm trên web (ảnh vẫn còn trong thư viện ảnh của web)."""
+    form = await checked_form(request)
+    f = {k: v for k, v in form.items() if isinstance(v, str)}
+    client_id, item_id = _int(f.get("client_id")) or 0, f.get("item_id", "")
+    try:
+        studio.remove_gallery_image(session, user, client_id, item_id, _int(f.get("media_id")) or 0)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _web_item_page(request, session, user, client_id, "PRODUCT", item_id, e.message)
+    return _back(f"/xuong-anh/web/PRODUCT/{item_id}?khach={client_id}")
+
+
+@router.post("/xuong-anh/web/doi-cho")
+async def web_move_gallery(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    """Đổi thứ tự một ảnh trong album sản phẩm trên web."""
+    form = await checked_form(request)
+    f = {k: v for k, v in form.items() if isinstance(v, str)}
+    client_id, item_id = _int(f.get("client_id")) or 0, f.get("item_id", "")
+    try:
+        studio.move_gallery_image(session, user, client_id, item_id, _int(f.get("media_id")) or 0,
+                                  -1 if f.get("huong") == "trai" else 1)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _web_item_page(request, session, user, client_id, "PRODUCT", item_id, e.message)
+    return _back(f"/xuong-anh/web/PRODUCT/{item_id}?khach={client_id}#album")
 
 
 # ---------- Một phiếu ----------

@@ -373,6 +373,11 @@ main:has(.wi) { max-width: 1320px; }
 .wi-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: auto; padding-top: 4px; }
 .wi-actions form { margin: 0; display: contents; }
 .wi-actions button { width: 100%; padding: 8px 6px; font-size: .88rem; }
+.wi-order { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 8px; }
+.wi-order form { margin: 0; }
+.wi-order button { min-width: 44px; padding: 6px 10px; }
+.wi-remove { margin: 6px 0 0; text-align: center; }
+.wi-remove button { background: none; border: 0; color: var(--danger, #c0392b); font-size: .85rem; text-decoration: underline; cursor: pointer; padding: 4px; min-height: 0; box-shadow: none; }
 
 .pk { width: min(1180px, calc(100vw - 24px)); height: min(880px, calc(100vh - 24px)); max-width: none; max-height: none;
       padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); }
