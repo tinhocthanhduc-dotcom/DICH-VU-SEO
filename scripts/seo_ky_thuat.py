@@ -184,7 +184,8 @@ def dem_loi(cid: int) -> dict[str, tuple[int, int]]:
 
 
 def quet(env: dict[str, str]) -> int:
-    base = "http://127.0.0.1:8026"
+    # SEOnaut chỉ mở trên IP LAN (GS_BIND), không có 127.0.0.1, nên lấy đúng địa chỉ trong file env.
+    base = (env.get("SEONAUT_URL") or "http://127.0.0.1:8026").rstrip("/")
     if not env.get("SEONAUT_EMAIL") or not env.get("SEONAUT_PASSWORD"):
         print("Thiếu SEONAUT_EMAIL / SEONAUT_PASSWORD trong deploy/.env.giam-sat")
         return 1
