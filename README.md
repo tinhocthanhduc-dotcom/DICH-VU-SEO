@@ -133,9 +133,15 @@ danh sách. Trang Lịch có nút lập ngay. Code: `app/planner.py`, workflow `
 - Chủ ghi nhận xét, xem kỹ rồi bấm **tạo link cho khách** (không cần đăng nhập), có tin Zalo soạn sẵn; thu hồi được.
 - Từ ngày 3 hằng tháng, trang Điều hành nhắc khách nào chưa được gửi báo cáo tháng trước.
 
+## Giám sát (Uptime Kuma + SEOnaut)
+
+Hai phần mềm mã nguồn mở chạy riêng trên Z2, chỉ mở trong Wi-Fi cửa hàng: **Uptime Kuma** canh thanhduc.vn, app, n8n,
+cổng tải ảnh và hạn SSL, sập là nhắn Zalo; **SEOnaut** quét SEO kỹ thuật thanhduc.vn chiều Chủ nhật, sáng Thứ 2 nhắn
+Zalo tóm tắt tiếng Việt so với tuần trước. Cài và gỡ: `docs/GIAM-SAT.md`.
+
 ## Sắp làm
 
-1. Video ngắn, kiểm tra SEO kỹ thuật.
+1. Video ngắn.
 
 ## Thư mục
 

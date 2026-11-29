@@ -1,0 +1,63 @@
+# Giám sát cho Z2 (docs/GIAM-SAT.md): Uptime Kuma canh web/app, SEOnaut quét SEO kỹ thuật thanhduc.vn.
+# Chạy riêng, KHÔNG đụng database hay ổ dữ liệu của app Dịch vụ SEO:
+#   docker compose -f deploy/docker-compose.giam-sat.yml --env-file deploy/.env.giam-sat up -d
+# Gỡ hẳn (xóa cả dữ liệu giám sát):
+#   docker compose -f deploy/docker-compose.giam-sat.yml --env-file deploy/.env.giam-sat down -v
+#
+# Hai trang này chỉ mở trong mạng cửa hàng (GS_BIND = IP của Z2, vd 192.168.10.200), KHÔNG nối vào Cloudflare Tunnel:
+# SEOnaut cho bất kỳ ai mở trang tự tạo tài khoản, nên không được đưa ra Internet.
+# Phiên bản ghim cố định; muốn lên bản mới thì sửa tag ở đây qua PR.
+name: giamsat
+services:
+  # Uptime Kuma (MIT, https://github.com/louislam/uptime-kuma). Dữ liệu SQLite trong ổ "kuma".
+  uptime-kuma:
+    image: louislam/uptime-kuma:2.5.12-slim
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Ho_Chi_Minh
+    volumes:
+      - kuma:/app/data
+    ports:
+      - "${GS_BIND:-127.0.0.1}:8027:3001"
+
+  # Database riêng của SEOnaut (MySQL, SEOnaut không chạy được trên PostgreSQL). Không mở cổng.
+  seonaut-db:
+    image: mysql:8.4
+    restart: unless-stopped
+    # Giữ RAM thấp: web vài nghìn trang, không cần bộ đệm lớn.
+    command: ["--innodb-buffer-pool-size=128M", "--performance-schema=OFF", "--max-connections=30"]
+    environment:
+      MYSQL_DATABASE: seonaut
+      MYSQL_USER: seonaut
+      MYSQL_PASSWORD: ${SEONAUT_DB_PASSWORD:?Đặt SEONAUT_DB_PASSWORD trong deploy/.env.giam-sat}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      TZ: Asia/Ho_Chi_Minh
+    volumes:
+      - seonaut-db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --silent"]
+      interval: 10s
+      retries: 10
+
+  # SEOnaut (MIT, https://github.com/StJudeWasHere/seonaut). Ảnh ghim theo commit a67387f (08/10/2026).
+  seonaut:
+    image: ghcr.io/stjudewashere/seonaut:main-a67387f
+    restart: unless-stopped
+    command: ["sh", "-c", "/bin/wait && /app/seonaut"]
+    environment:
+      WAIT_HOSTS: seonaut-db:3306
+      WAIT_TIMEOUT: "300"
+      SEONAUT_DATABASE_SERVER: seonaut-db
+      SEONAUT_DATABASE_PASSWORD: ${SEONAUT_DB_PASSWORD}
+      SEONAUT_SERVER_URL: ${SEONAUT_URL:-http://127.0.0.1:8026}
+      SEONAUT_UI_THEME: light
+      TZ: Asia/Ho_Chi_Minh
+    depends_on:
+      seonaut-db:
+        condition: service_healthy
+    ports:
+      - "${GS_BIND:-127.0.0.1}:8026:9000"
+
+volumes:
+  kuma:
+  seonaut-db:

@@ -1,0 +1,4 @@
+{% capture t %}{% if heartbeatJSON %}{% if heartbeatJSON.status == 0 %}🔴 SẬP: {{ name }}{% else %}✅ Đã chạy lại: {{ name }}{% endif %}
+{{ hostnameOrURL }}
+{{ heartbeatJSON.msg }}
+Lúc {{ heartbeatJSON.localDateTime }}{% else %}Thử báo Zalo từ Uptime Kuma: {{ name }}{% endif %}{% endcapture %}{"chat_id": "MA_CHAT_CUA_ANH", "text": {{ t | json }}}

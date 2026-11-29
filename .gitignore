@@ -3,6 +3,7 @@ __pycache__/
 .env
 deploy/.env
 deploy/.env.staging
+deploy/.env.giam-sat
 .venv/
 venv/
 .pytest_cache/

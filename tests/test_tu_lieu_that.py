@@ -1,6 +1,5 @@
 """Thư viện ảnh, video chụp thật: tải từng phần từ điện thoại, gắn thẻ, video nén trên Z2 (18/11/2026)."""
 import io
-import os
 import shutil
 import subprocess
 import uuid
@@ -157,7 +156,8 @@ def test_video_hong_bao_loi_va_xoa_duoc(browser, db, owner, khach, monkeypatch):
     monkeypatch.setenv("SEO_VIDEO_INLINE", "1")
     browser.login("tuan")
     csrf = browser.csrf(f"{PAGE}?khach={khach.id}")
-    j = _send(browser, khach.id, os.urandom(5000), "hong.mp4", "video/mp4", field_media.CHUNK, csrf)
+    # Byte cố định, không dùng os.urandom: khoảng 0,3% chuỗi ngẫu nhiên bị ffprobe nhận nhầm là phụ đề -> báo "không có hình".
+    j = _send(browser, khach.id, b"\x00" * 5000, "hong.mp4", "video/mp4", field_media.CHUNK, csrf)
     db.expire_all()
     a = db.get(MediaAsset, j["asset_id"])
     aid = a.id

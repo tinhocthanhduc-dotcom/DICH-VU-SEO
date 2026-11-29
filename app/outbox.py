@@ -17,6 +17,7 @@ from .models import Client, OutboxEvent
 
 TOPICS = {"AI_LOI": "Máy AI cần người xem", "AI_CHO": "Việc AI đang nằm chờ (chính sách / ngân sách)",
           "HE_THONG": "Cập nhật hệ thống (Z2 tự lên bản mới)",
+          "SEO_KT": "Quét SEO kỹ thuật hằng tuần (SEOnaut trên Z2, docs/GIAM-SAT.md)",
           "FB_BINH_LUAN": "Bình luận Facebook cần anh trả lời (hỏi giá / khiếu nại)",
           "SP_CHON_MA": "Ảnh sản phẩm từ cổng tải cần anh chọn mã hàng",
           "SP_CAN_XEM": "Sản phẩm từ ảnh không tự đăng được, cần anh xem ở Đăng web",
@@ -50,6 +51,8 @@ def _line(e: OutboxEvent, code: str, base: str = "") -> str:
                 f"{p.get('loi', '')[:160]}")
     if e.topic == "FB_BINH_LUAN":
         return f"- {code}Bình luận Facebook ({p.get('loai', '')}): \"{p.get('trich', '')[:140]}\" → trả lời ở tab Facebook"
+    if e.topic == "SEO_KT":
+        return f"- {p.get('loi', '')[:1500]}"
     if e.topic in ("AI_CHO", "HE_THONG"):
         return f"- {code}{p.get('loi', '')[:200]}"
     return f"- {code}{TOPICS.get(e.topic, e.topic)}"
@@ -74,6 +77,7 @@ def take(session: Session, base: str = "", limit: int = 20) -> dict:
             else "Dịch vụ SEO: ảnh sản phẩm cần anh chọn mã hàng" if all(r.topic == "SP_CHON_MA" for r in rows)
             else "Dịch vụ SEO: sản phẩm từ ảnh cần anh xem" if all(r.topic == "SP_CAN_XEM" for r in rows)
             else "Dịch vụ SEO: bộ ảnh sản phẩm đã lên web" if all(r.topic == "SP_BO_ANH" for r in rows)
+            else "Dịch vụ SEO: kết quả quét SEO kỹ thuật tuần này" if all(r.topic == "SEO_KT" for r in rows)
             else "Dịch vụ SEO: máy AI cần anh xem")
     tail = [f"Mở app: {base}/"] if base else []
     return {"co_tin": True, "tin": "\n".join([head] + lines + tail)[:1900], "ma": [r.id for r in rows]}
