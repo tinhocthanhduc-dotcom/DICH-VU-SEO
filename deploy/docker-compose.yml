@@ -64,6 +64,8 @@ services:
       SEO_DATABASE_URL: postgresql+psycopg://seo:${DB_PASSWORD}@db:5432/seo
       SEO_SECRET_KEY: ${SECRET_KEY:?Đặt SECRET_KEY trong deploy/.env}
       SEO_MEDIA_DIR: /data/media
+      SEO_GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      SEO_GEMINI_MONTH_VND: ${GEMINI_MONTH_VND:-200000}
     volumes:
       - media:/data/media
     depends_on:

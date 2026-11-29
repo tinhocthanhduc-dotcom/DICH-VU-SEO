@@ -341,11 +341,13 @@ def take_jobs(session: Session, limit: int = 2) -> list[dict]:
     session.execute(update(ImageJob).where(ImageJob.status == "RUNNING", ImageJob.changed_at < stuck)
                     .values(status="QUEUED"))
     jobs = session.scalars(select(ImageJob).where(ImageJob.status == "QUEUED")
-                           .order_by(ImageJob.changed_at, ImageJob.id).limit(limit)
+                           .order_by(ImageJob.changed_at, ImageJob.id).limit(limit * 5)
                            .with_for_update(skip_locked=True)).all()
-    from . import ai_gate
+    from . import ai_gate, gemini_images
     out = []
     for job in jobs:
+        if len(out) >= limit:
+            break
         if job.project_id is not None:
             from .models import MediaProject
             from .studio import EDITABLE as P_EDITABLE
@@ -362,6 +364,8 @@ def take_jobs(session: Session, limit: int = 2) -> list[dict]:
         item = session.get(ContentItem, job.content_id)
         if item.status not in EDITABLE:  # bài đã gửi khách/duyệt trong lúc chờ: không vẽ nữa
             job.status, job.error = "FAILED", "Bài đã gửi duyệt nên không ghép ảnh nữa. Đưa về nháp rồi nhờ vẽ lại."
+            continue
+        if gemini_images.reserved(session, job, item):  # ảnh đại diện / ảnh FB: để Gemini vẽ (29/11/2026)
             continue
         if not ai_gate.admit(session, item.client, "VE_ANH", job.id):
             continue
@@ -421,7 +425,7 @@ def _submit_project(session: Session, job: ImageJob, image_b64: str) -> int:
     return len(made)
 
 
-def submit(session: Session, job_id: int, image_b64: str, svg: str = "") -> int:
+def submit(session: Session, job_id: int, image_b64: str, svg: str = "", by: str = "Codex (Z2)") -> int:
     """Codex gửi ảnh nền về: lưu làm ảnh 1 rồi ghép theo mẫu và các cỡ đã chọn, việc xong thì xóa.
     Sơ đồ (svg): app tự vẽ ra PNG đúng cỡ rồi làm như ảnh thường.
 
@@ -451,14 +455,14 @@ def submit(session: Session, job_id: int, image_b64: str, svg: str = "") -> int:
             data = base64.b64decode(image_b64 or "", validate=True)
         except (binascii.Error, ValueError):
             raise BusinessError("BAD_IMAGE", "ảnh gửi về không đúng dạng base64.")
-        photo = save_photo(item.client_id, data, "ảnh Codex vẽ")
+        photo = save_photo(item.client_id, data, f"ảnh {by} vẽ")
     except BusinessError as e:
-        job.status, job.error = "FAILED", f"Ảnh Codex gửi về không dùng được: {e.message}"
+        job.status, job.error = "FAILED", f"Ảnh {by} gửi về không dùng được: {e.message}"
         session.commit()
         raise BusinessError(e.code, e.message, status=422)
-    made = _make(item, "Codex (Z2)", job.template, job.sizes, job.headline, job.subline, job.tag, job.show_phone,
+    made = _make(item, by, job.template, job.sizes, job.headline, job.subline, job.tag, job.show_phone,
                  photo, "")
-    _back_to_draft(item, "Codex (Z2)", f"Vẽ ảnh nền xong, tạo {len(made)} ảnh mẫu {TEMPLATES[job.template][0]}")
+    _back_to_draft(item, by, f"Vẽ ảnh nền xong, tạo {len(made)} ảnh mẫu {TEMPLATES[job.template][0]}")
     from .facebook import REDRAW_NOTE
     redraw = job.note.startswith(REDRAW_NOTE) and item.channel == "FACEBOOK"
     item.image_jobs.remove(job)

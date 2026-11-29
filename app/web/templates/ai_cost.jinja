@@ -8,6 +8,10 @@
 <p class="muted">Mỗi việc AI được giữ chỗ ngân sách trước khi giao cho máy; hết ngân sách thì việc nằm chờ và app nhắn Zalo.
   Gói đăng nhập trên Z2 (Codex, Claude) chỉ chạy việc của khách <b>Nội bộ</b>; khách ngoài cần khóa API riêng (BYOK, nhập ở trang <a href="/khoa-ai">Khóa AI</a>).
   Ô trần để trống là không giới hạn.</p>
+<p class="card">{% if gemini.on %}<b>Gemini vẽ ảnh đại diện bài web và ảnh Facebook</b> (khóa công ty): tháng này khoảng
+  {{ "{:,}".format(gemini.spent).replace(",", ".") }}đ / trần {{ "{:,}".format(gemini.cap).replace(",", ".") }}đ
+  (ước tính {{ "{:,}".format(gemini.each).replace(",", ".") }}đ một ảnh). Chạm trần hoặc Gemini lỗi thì Codex vẽ, miễn phí.
+  {% else %}Gemini vẽ ảnh đang <b>tắt</b>: Codex vẽ mọi ảnh (miễn phí). Bật bằng khóa GEMINI_API_KEY trong deploy/.env trên Z2 (docs/LAM-ANH.md).{% endif %}</p>
 
 <div class="card table-wrap"><table>
   <thead><tr><th>Khách</th><th>Chính sách AI</th><th>Tháng này</th><th>Đặt trần</th></tr></thead>
