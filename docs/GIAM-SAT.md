@@ -35,7 +35,7 @@ Z2 tự lên bản mới mỗi 15 phút nên sau khi PR merge thư mục đã c�
 ## 2. Uptime Kuma
 
 1. Điện thoại/máy tính bắt Wi-Fi cửa hàng, mở `http://192.168.10.200:8027`. Lần đầu nó hỏi tạo tài khoản quản trị:
-   tạo ngay (tên + mật khẩu riêng, không dùng lại mật khẩu app). Chọn ngôn ngữ Tiếng Việt ở Cài đặt › Giao diện.
+   chọn database **SQLite** (Embedded/SQLite) rồi tạo tài khoản quản trị ngay (tên + mật khẩu riêng, không dùng lại mật khẩu app). Chọn ngôn ngữ Tiếng Việt ở Cài đặt › Giao diện.
 2. **Cài đặt › Thông báo › Thiết lập thông báo**:
    - Loại: **Webhook**. Tên: `Zalo canh máy`.
    - URL: `https://bot-api.zaloplatforms.com/bot<TOKEN>/sendMessage`, thay `<TOKEN>` bằng `CANH_MAY_ZALO_BOT_TOKEN`

@@ -84,3 +84,20 @@ def test_tin_seo_kt_qua_hop_thu_ra_nhieu_dong(db):
     assert res["tin"].startswith("Dịch vụ SEO: kết quả quét SEO kỹ thuật tuần này\n- thanhduc.vn")
     assert "404, link hỏng): 2" in res["tin"]
     assert outbox.ack(db, res["ma"]) == 1
+
+
+def test_quet_dung_dia_chi_seonaut_trong_env(monkeypatch):
+    seen = []
+
+    class _Opener:
+        def open(self, url, data=None, timeout=None):
+            seen.append(url)
+            raise OSError("dừng thử")
+
+    monkeypatch.setattr(kt.urllib.request, "build_opener", lambda *a: _Opener())
+    env = {"SEONAUT_EMAIL": "a@b.vn", "SEONAUT_PASSWORD": "x", "SEONAUT_URL": "http://192.168.10.200:8026/"}
+    try:
+        kt.quet(env)
+    except OSError:
+        pass
+    assert seen == ["http://192.168.10.200:8026/signin"]   # không gọi 127.0.0.1 (SEOnaut chỉ mở trên IP LAN)
