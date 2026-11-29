@@ -53,6 +53,13 @@ class Settings(BaseSettings):
     # Phiên bản Graph API của Facebook (mỗi bản sống khoảng 2 năm; Meta báo trước khi tắt).
     facebook_graph_version: str = "v24.0"
 
+    # Gemini vẽ ảnh đại diện bài web + ảnh bài Facebook của khách Nội bộ (anh Tuấn chốt 29/11/2026, app/gemini_images.py).
+    # Khóa API Gemini của công ty (Google AI Studio, phải bật thanh toán). Trống thì tắt, Codex vẽ như cũ.
+    gemini_api_key: str = ""
+    gemini_image_model: str = "gemini-nano-banana-2.1"
+    gemini_image_vnd: int = Field(default=1500, ge=0)        # ước tính tiền một ảnh (khổ 1K), để đếm trần tháng
+    gemini_month_vnd: int = Field(default=200_000, ge=0)     # trần tiền Gemini mỗi tháng; chạm trần thì Codex vẽ
+
     @property
     def is_staging(self) -> bool:
         return self.env.strip().lower() != "production"

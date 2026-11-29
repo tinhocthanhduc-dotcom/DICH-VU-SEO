@@ -140,6 +140,12 @@ def run_once(session) -> int:
     if get_settings().is_staging:
         return 0
     done = 0
+    try:  # Gemini vẽ ảnh đại diện / ảnh FB bằng khóa công ty (app/gemini_images.py); không có khóa thì bỏ qua
+        from . import gemini_images
+        done += gemini_images.run_once(session)
+    except Exception:  # noqa: BLE001
+        session.rollback()
+        log.exception("gemini vẽ ảnh")
     for kind, (take, submit, fail) in handlers().items():
         tier = ai_keys.KIND_TIER[kind]
         for may in MAYS:

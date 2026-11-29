@@ -47,6 +47,21 @@ dùng khi muốn cảnh cụ thể.
 - Việc vẽ chạy chung dòng cron máy Codex `scripts/may_ai.py --may codex` (xem `docs/MAY-VIET-BAI.md`), không cần cài
   thêm gì. Codex trên Z2 phải đang đăng nhập gói ChatGPT có công cụ vẽ ảnh.
 
+## Gemini vẽ ảnh đại diện + ảnh Facebook (tùy chọn, trả phí)
+
+Từ 29/11/2026 (anh Tuấn chốt): ảnh đại diện bài web và ảnh bài Facebook của khách **Nội bộ** do Gemini vẽ bằng khóa API
+của công ty; ảnh giữa bài, sơ đồ, phiếu Xưởng ảnh vẫn do Codex vẽ (miễn phí). Chữ, logo, hotline vẫn do app tự ghép.
+
+Bật trên Z2:
+1. Tạo khóa ở aistudio.google.com/apikey, bật thanh toán (nạp tối thiểu 5 USD).
+2. Ghi vào `deploy/.env`: `GEMINI_API_KEY=...` và (tùy chọn) `GEMINI_MONTH_VND=200000`.
+3. `docker compose up -d ai-api` (hoặc lên bản như thường lệ).
+
+Cách chạy: máy `ai-api` hỏi việc mỗi 30 giây, nhận ảnh đại diện / ảnh FB đang chờ, gọi Gemini, gửi ảnh về app ghép.
+Quay về Codex khi: chưa có khóa; tiền tháng này (ước tính `SEO_GEMINI_IMAGE_VND`, mặc định 1.500đ/ảnh) chạm trần;
+Gemini lỗi hoặc từ chối việc đó (không thử lại); việc nằm chờ quá 15 phút. Xem tiền đã dùng ở trang **Chi phí AI**.
+Tắt: xóa `GEMINI_API_KEY` rồi khởi động lại `ai-api`.
+
 ## Quy tắc
 
 - Chữ trên ảnh ghi giá hoặc hứa "… phút" mà hồ sơ khách cấm thì app **không cho tạo ảnh**.

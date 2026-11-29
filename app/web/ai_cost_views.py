@@ -58,7 +58,16 @@ def page(request: Request, thang: str = "", ok: str = "", loi: str = "", user: U
     month = _month(thang)
     return render(request, "ai_cost.jinja", user, month=month, rows=rows(session, month),
                   alloc=ai_gate.allocation(session, month), AI_POLICIES=AI_POLICIES, WRITERS=WRITERS,
-                  DEFAULT_PERIOD=ai_gate.DEFAULT_PERIOD, message=ok, error=loi)
+                  DEFAULT_PERIOD=ai_gate.DEFAULT_PERIOD, gemini=_gemini(session), message=ok, error=loi)
+
+
+def _gemini(session: Session) -> dict:
+    """Gemini vẽ ảnh bằng khóa công ty: bật chưa, tháng này đã tiêu bao nhiêu / trần."""
+    from .. import gemini_images
+    from ..config import get_settings
+    s = get_settings()
+    return {"on": gemini_images.enabled(), "spent": gemini_images.month_spent(session), "cap": s.gemini_month_vnd,
+            "each": s.gemini_image_vnd}
 
 
 def _back(month: str, ok: str = "", err: str = "") -> RedirectResponse:
