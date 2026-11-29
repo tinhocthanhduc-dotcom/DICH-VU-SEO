@@ -56,8 +56,8 @@ class Settings(BaseSettings):
     # Gemini vẽ ảnh đại diện bài web + ảnh bài Facebook của khách Nội bộ (anh Tuấn chốt 29/11/2026, app/gemini_images.py).
     # Khóa API Gemini của công ty (Google AI Studio, phải bật thanh toán). Trống thì tắt, Codex vẽ như cũ.
     gemini_api_key: str = ""
-    gemini_image_model: str = "gemini-nano-banana-2.1"
-    gemini_image_vnd: int = Field(default=1500, ge=0)        # ước tính tiền một ảnh (khổ 1K), để đếm trần tháng
+    gemini_image_model: str = "gemini-3.1-flash-image"  # Nano Banana 2, có trong danh sách model của khóa (29/11)
+    gemini_image_vnd: int = Field(default=1800, ge=0)        # ước tính một ảnh 1K (0,067 USD), để đếm trần tháng
     gemini_month_vnd: int = Field(default=200_000, ge=0)     # trần tiền Gemini mỗi tháng; chạm trần thì Codex vẽ
 
     @property

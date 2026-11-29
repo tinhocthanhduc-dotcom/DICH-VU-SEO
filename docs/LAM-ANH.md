@@ -58,8 +58,10 @@ Bật trên Z2:
 3. `docker compose up -d ai-api` (hoặc lên bản như thường lệ).
 
 Cách chạy: máy `ai-api` hỏi việc mỗi 30 giây, nhận ảnh đại diện / ảnh FB đang chờ, gọi Gemini, gửi ảnh về app ghép.
-Quay về Codex khi: chưa có khóa; tiền tháng này (ước tính `SEO_GEMINI_IMAGE_VND`, mặc định 1.500đ/ảnh) chạm trần;
+Quay về Codex khi: chưa có khóa; tiền tháng này (ước tính `SEO_GEMINI_IMAGE_VND`, mặc định 1.800đ/ảnh) chạm trần;
 Gemini lỗi hoặc từ chối việc đó (không thử lại); việc nằm chờ quá 15 phút. Xem tiền đã dùng ở trang **Chi phí AI**.
+Khóa phải ở gói trả phí (bật Billing cho project của khóa trong AI Studio); gói miễn phí báo lỗi 429 quota `limit: 0`.
+Đổi model: `GEMINI_IMAGE_MODEL=` trong `deploy/.env` (mặc định `gemini-3.1-flash-image`).
 Tắt: xóa `GEMINI_API_KEY` rồi khởi động lại `ai-api`.
 
 ## Quy tắc

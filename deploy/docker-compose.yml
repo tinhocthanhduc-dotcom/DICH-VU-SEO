@@ -66,6 +66,7 @@ services:
       SEO_MEDIA_DIR: /data/media
       SEO_GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       SEO_GEMINI_MONTH_VND: ${GEMINI_MONTH_VND:-200000}
+      SEO_GEMINI_IMAGE_MODEL: ${GEMINI_IMAGE_MODEL:-gemini-3.1-flash-image}
     volumes:
       - media:/data/media
     depends_on:
