@@ -33,6 +33,23 @@ def image_slots(md: str) -> list[str]:
     return [m.group(1).strip() for raw in (md or "").splitlines() if (m := SLOT_LINE.match(raw.strip()))]
 
 
+_TABLE_ROW = re.compile(r"^\|.*\|$")
+_TABLE_SEP = re.compile(r"^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$")
+
+
+def _cells(line: str) -> list[str]:
+    return [c.strip() for c in line.strip().strip("|").split("|")]
+
+
+def _table(rows: list[str]) -> str:
+    """Bảng Markdown kiểu | a | b | (dòng thứ hai là |---|---|) → bảng HTML của WordPress."""
+    head, body = _cells(rows[0]), [_cells(r) for r in rows[2:]]
+    n = len(head)
+    th = "".join(f"<th>{_inline(c)}</th>" for c in head)
+    trs = "".join("<tr>" + "".join(f"<td>{_inline(c)}</td>" for c in (r + [""] * n)[:n]) + "</tr>" for r in body)
+    return f'<figure class="wp-block-table"><table><thead><tr>{th}</tr></thead><tbody>{trs}</tbody></table></figure>'
+
+
 def to_html(md: str, img_src=None, slots: bool = False) -> str:
     """img_src(mã ảnh) trả về link ảnh, None thì bỏ ảnh đó. slots=True: hiện ô chỗ gợi ý chèn ảnh (xem trước trong app)."""
     out: list[str] = []
@@ -50,8 +67,21 @@ def to_html(md: str, img_src=None, slots: bool = False) -> str:
             out.append(f"</{list_tag}>")
             list_tag = ""
 
-    for raw in (md or "").replace("\r\n", "\n").split("\n"):
-        line = raw.strip()
+    lines = (md or "").replace("\r\n", "\n").split("\n")
+    i = -1
+    while i + 1 < len(lines):
+        i += 1
+        line = lines[i].strip()
+        if _TABLE_ROW.match(line) and i + 1 < len(lines) and _TABLE_SEP.match(lines[i + 1].strip()):
+            flush_para()
+            close_list()
+            rows = [line, lines[i + 1].strip()]
+            i += 1
+            while i + 1 < len(lines) and _TABLE_ROW.match(lines[i + 1].strip()):
+                i += 1
+                rows.append(lines[i].strip())
+            out.append(_table(rows))
+            continue
         if not line:
             flush_para()
             close_list()

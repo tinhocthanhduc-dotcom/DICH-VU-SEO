@@ -201,6 +201,7 @@ def auto_featured(item: ContentItem) -> ImageJob | None:
 
 
 MAX_SLOT_DRAWS = 2  # mỗi bài tự vẽ tối đa chừng này ảnh giữa bài (anh Tuấn chốt 17/11/2026)
+MAX_SLOT_DRAWS_CHAT = 6  # bài nhập từ chat ChatGPT: giữ đủ hình + sơ đồ của cuộc chat (anh dặn 04/12/2026)
 
 
 def auto_slots(item: ContentItem) -> list[ImageJob]:
@@ -212,7 +213,7 @@ def auto_slots(item: ContentItem) -> list[ImageJob]:
     have = {j.slot for j in item.image_jobs if j.slot}
     out = []
     for about in markdown.image_slots(item.body or ""):
-        if len(have) + len(out) >= MAX_SLOT_DRAWS:
+        if len(have) + len(out) >= (MAX_SLOT_DRAWS_CHAT if item.chat_source else MAX_SLOT_DRAWS):
             break
         about = " ".join(about.split())[:300]
         if not about or about in have or any(j.slot == about for j in out):

@@ -150,7 +150,11 @@ _LENGTH = {"WEB": "khoảng 900–1.300 chữ", "FACEBOOK": "khoảng 120–220 
 
 def build_prompt(item: ContentItem) -> str:
     """Yêu cầu gửi cho máy viết trên Z2 (Codex hoặc Claude, gói có sẵn, không tốn API). Kèm hồ sơ thương hiệu để AI viết đúng giọng."""
+    from .chat_import import PLACEHOLDER, topic
+    from_chat = bool(item.chat_source)
     kw = item.keyword.keyword if item.keyword else item.title
+    if from_chat and item.title == PLACEHOLDER:
+        kw = item.keyword.keyword if item.keyword else "(tự chọn cụm từ khách hay gõ trên Google cho vấn đề này)"
     lines = [
         "Anh/chị là người viết nội dung marketing tiếng Việt cho doanh nghiệp địa phương ở TP.HCM.",
         "",
@@ -159,9 +163,11 @@ def build_prompt(item: ContentItem) -> str:
         "",
         "VIỆC CẦN LÀM:",
         f"- Kênh: {CHANNELS[item.channel]}",
-        f"- Chủ đề: {item.title}",
+        f"- Chủ đề: {item.title}" if not (from_chat and item.title == PLACEHOLDER)
+        else "- Chủ đề: tự đặt tiêu đề theo kết luận của cuộc trò chuyện bên dưới (đúng điều khách hay tìm trên Google)",
         f"- Từ khóa chính: {kw}",
-        f"- Độ dài: {_LENGTH[item.channel]}",
+        f"- Độ dài: {_LENGTH[item.channel]}" if not from_chat
+        else "- Độ dài: đủ để giữ toàn bộ nội dung đã chốt (không cắt cho ngắn), thường 1.000–2.500 chữ",
     ]
     if item.request_note:
         lines.append(f"- Yêu cầu thêm: {item.request_note}")
@@ -170,6 +176,30 @@ def build_prompt(item: ContentItem) -> str:
                   "- Giữ những ý đúng và hữu ích của bài cũ, sửa chỗ lỗi thời, bổ sung phần còn thiếu theo yêu cầu thêm ở trên.",
                   "- Viết lại thành một bài hoàn chỉnh, không ghi kiểu \"bài đã được cập nhật\".",
                   "", "BÀI CŨ ĐANG CÓ TRÊN WEB:", item.update_source or "(không lấy được chữ bài cũ)", ""]
+    if from_chat:
+        lines += ["", "NGUỒN: CUỘC TRÒ CHUYỆN VỚI CHATGPT (người trong công ty hỏi, sửa đi sửa lại tới khi ra kết quả).",
+                  "Xuất thành MỘT bài web hoàn chỉnh từ các câu trả lời cuối cùng đã chốt:",
+                  "- GIỮ TOÀN BỘ nội dung các câu trả lời đã chốt: mọi bước, mọi lưu ý, mọi bảng, mọi hình, mọi sơ đồ. "
+                  "Không tóm tắt, không cắt ý. Chỉ bỏ phần hỏi qua hỏi lại, câu chào, các cách đã thử nhưng sai hoặc bị "
+                  "người hỏi bác bỏ, các bản cũ đã được sửa lại ở phía sau (giữ bản sửa sau cùng).",
+                  "- KIỂM TRA TÍNH CHÍNH XÁC: thông tin kỹ thuật sai thì sửa cho đúng; không chắc chắn thì bỏ, không bịa "
+                  "thêm. Mã máy, mã mực, thông số chỉ ghi khi cuộc chat đã chốt rõ.",
+                  "- CHUẨN SEO: tiêu đề chứa cụm từ khách hay tìm; đoạn đầu trả lời ngay vấn đề; chia mục ## và ### rõ "
+                  "ràng; câu ngắn; từ khóa xuất hiện tự nhiên. Sự cố / lỗi máy thì theo bố cục Triệu chứng → Nguyên nhân "
+                  "→ Cách xử lý (từng bước) → Khi nào nên gọi thợ, nhưng vẫn giữ đủ nội dung gốc.",
+                  "- BẢNG: giữ nguyên mọi bảng, viết dạng bảng Markdown (| cột | cột | rồi dòng |---|---|).",
+                  "- HÌNH ĐÚNG VỊ TRÍ: mỗi dòng [HÌNH TRONG CHAT: ...] trong cuộc chat → một dòng riêng [ẢNH: mô tả ngắn "
+                  "nội dung hình] đặt đúng chỗ tương ứng trong bài (ngay dưới tiêu đề phụ hoặc bước liên quan). "
+                  "Có mục \"HÌNH ANH TẢI KÈM\" thì dùng ảnh thật đó: một dòng riêng ![mô tả hình có từ khóa](thu-vien:MÃ) "
+                  "đúng mã đã cho, đặt ở chỗ hình đó minh họa; mỗi ảnh dùng một lần.",
+                  "- SƠ ĐỒ KỸ THUẬT: sơ đồ trong cuộc chat (vẽ bằng ký tự, mermaid, khối code, mô tả luồng / cấu tạo) → một "
+                  "dòng riêng [ẢNH: Sơ đồ <tên>: <liệt kê đủ các khối, mũi tên, nhãn theo thứ tự>] đặt đúng chỗ; app sẽ "
+                  "tự vẽ sơ đồ. Không dùng khối code ``` trong bài.",
+                  "- Không nhắc tới ChatGPT, AI hay cuộc trò chuyện; viết như kinh nghiệm thực tế của kỹ thuật viên "
+                  "công ty.",
+                  "- Không ghi giá, kể cả khi cuộc chat có nói giá. Thời gian thợ tới nơi chỉ ghi \"có mặt trong ngày\".",
+                  "- Cuối bài mời khách gọi thợ / nhắn Zalo theo thông tin thương hiệu.",
+                  "", "=== CUỘC TRÒ CHUYỆN ===", item.chat_source, "=== HẾT CUỘC TRÒ CHUYỆN ===", ""]
     if item.status == "CHANGES" and item.client_feedback and item.body:
         lines += ["", "ĐÂY LÀ BẢN SỬA. Khách đã đọc bản dưới đây và góp ý:", item.client_feedback,
                   "Giữ những phần khách không nhắc tới, sửa đúng theo góp ý.", "", "BẢN KHÁCH ĐÃ ĐỌC:",
@@ -182,8 +212,13 @@ def build_prompt(item: ContentItem) -> str:
             "- Dùng từ khóa chính tự nhiên trong tiêu đề, đoạn đầu và 1–2 tiêu đề phụ. Không nhồi từ khóa.",
             "- Chia mục bằng tiêu đề phụ (## ...), có danh sách gạch đầu dòng khi liệt kê, đoạn văn ngắn.",
             "- Cuối bài có lời mời liên hệ theo thông tin thương hiệu.",
+        ]
+        lines += [
             "- Đánh dấu 1–2 chỗ nên có ảnh minh họa bằng một dòng riêng dạng [ẢNH: mô tả ngắn ảnh nên có], "
             "đặt ngay dưới tiêu đề phụ liên quan. Không tự chèn ảnh hay link ảnh; người duyệt sẽ chọn ảnh thật.",
+        ] if not from_chat else [
+            "- Ảnh và sơ đồ: làm đúng mục HÌNH ĐÚNG VỊ TRÍ và SƠ ĐỒ KỸ THUẬT ở trên. Cuộc chat không có hình nào thì "
+            "đánh dấu 1–2 chỗ [ẢNH: mô tả] dưới tiêu đề phụ liên quan.",
         ]
     else:
         lines += ["- Câu ngắn, dễ đọc trên điện thoại, 1–3 biểu tượng cảm xúc là đủ, kết bằng lời mời liên hệ."]
@@ -191,7 +226,7 @@ def build_prompt(item: ContentItem) -> str:
         from .product_post import prompt_lines
         lines += prompt_lines(item)
     session = object_session(item)
-    related = web_index.similar(session, item.client_id, item.title, exclude_item_id=item.id, web_only=True) \
+    related = web_index.similar(session, item.client_id, topic(item), exclude_item_id=item.id, web_only=True) \
         if session is not None else []
     if item.update_ref:  # chính bài đang được cập nhật không tính là "bài khác đã có"
         old = item.request_note.rsplit("Bài cũ: ", 1)[-1].strip().rstrip("/")
@@ -200,7 +235,7 @@ def build_prompt(item: ContentItem) -> str:
         lines += ["", "BÀI ĐÃ CÓ TRÊN WEB CỦA KHÁCH (gần chủ đề này):"]
         lines += [f"- {m.title}: {m.link}" for m in related]
         lines += ["- Không viết lặp lại nội dung các bài trên; tìm góc khác, trả lời câu hỏi khác."]
-    links = internal_links.candidates(session, item.client_id, item.title) \
+    links = internal_links.candidates(session, item.client_id, topic(item)) \
         if session is not None and item.channel == "WEB" else []
     if links:
         lines += ["", "LIÊN KẾT NỘI BỘ (trang có sẵn trên web của khách, dùng để dẫn link):"]
@@ -365,6 +400,9 @@ def ai_submit(session: Session, item_id: int, text: str) -> ContentItem:
         session.commit()
         raise
     item.ai_status, item.ai_error = None, ""
+    if item.chat_source:  # bài nhập từ chat ChatGPT: gắn từ khóa + quét trùng theo tiêu đề máy vừa đặt
+        from .chat_import import after_write
+        after_write(session, item)
     if item.product_ref:  # bài giới thiệu sản phẩm: máy quên link trang sản phẩm thì thêm cuối bài
         from .product_post import ensure_link
         ensure_link(item)

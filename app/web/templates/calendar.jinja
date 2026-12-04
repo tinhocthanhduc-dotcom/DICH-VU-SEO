@@ -36,6 +36,19 @@
   <p class="muted" style="flex-basis:100%;margin:0">Bài viết, trang hoặc danh mục sản phẩm (danh mục chỉ thay phần mô tả). App tạo bài cập nhật lấy tên theo trang, máy viết dựa trên nội dung cũ; duyệt xong mới thay lên web, có Hoàn tác. Không dùng cho trang chủ, giỏ hàng.</p>
 </form>
 
+<form method="post" action="/khach-hang/{{ client.id }}/nhap-chat" class="card filters" id="nhap-chat" enctype="multipart/form-data">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <strong style="flex-basis:100%">Nhập bài từ chat ChatGPT</strong>
+  <input type="url" name="url" placeholder="Dán link chia sẻ ChatGPT, vd https://chatgpt.com/share/..." style="flex:3 1 320px">
+  <input name="note" placeholder="Dặn thêm (không bắt buộc), vd nhấn mạnh máy Brother" style="flex:2 1 220px">
+  <details style="flex-basis:100%"><summary>Link không đọc được? Dán toàn văn cuộc chat</summary>
+    <textarea name="text" rows="8" style="width:100%" placeholder="Trong ChatGPT: chọn hết cuộc chat (Ctrl+A), chép rồi dán vào đây"></textarea>
+  </details>
+  <label style="flex-basis:100%">Hình trong chat (không bắt buộc, tối đa 10): <input type="file" name="photos" accept="image/*" multiple></label>
+  <button>Viết thành bài</button>
+  <p class="muted" style="flex-basis:100%;margin:0">Trong ChatGPT bấm Chia sẻ → Sao chép liên kết. Máy trên Z2 giữ toàn bộ nội dung các câu trả lời đã chốt (bảng, hình, sơ đồ), bỏ phần hỏi qua lại và cách đã thử sai, kiểm tra lại cho đúng rồi viết thành bài web chuẩn SEO (không ghi giá). Hình tải kèm được đặt đúng chỗ trong bài; hình không tải kèm và sơ đồ thì app lấy ảnh Thư viện hoặc tự vẽ lại (tối đa 6). Bài đi luồng như bài mới: quét trùng, soát chéo, ảnh, link nội bộ{% if client.team_on %}, rồi tự đăng theo cấu hình Đội AI (Zalo báo trước, có nút Hoãn; có giá, bảo hành, thông số hoặc trùng bài thì chờ duyệt tay){% else %}, rồi chờ duyệt{% endif %}.</p>
+</form>
+
 {% if user.is_owner %}
 <form method="post" action="/khach-hang/{{ client.id }}/lap-lich-tuan" class="card filters">
   <input type="hidden" name="csrf" value="{{ csrf }}">
