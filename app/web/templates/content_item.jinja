@@ -101,11 +101,17 @@
     <p>{% if item.ai_status in ('QUEUED', 'RUNNING') %}Máy trên Z2 đang viết, xong sẽ hiện ở đây để anh/chị đọc và duyệt.{% else %}Chọn máy rồi bấm "Viết bài" ở mục Máy viết bên dưới.{% endif %}</p>
   {% elif item.status in ('DRAFT', 'CHANGES') %}
     {% if item.status == 'CHANGES' %}<p class="error">Khách yêu cầu sửa: {{ item.client_feedback }}</p>{% endif %}
-    {% if product and product.blockers %}
+    {# Chủ bấm duyệt tay thì cảnh báo model không chặn (04/12/2026), các lỗi khác vẫn chặn #}
+    {% set hard = (product.blockers | reject('equalto', product.model_warn) | list
+                   if (product and user and user.is_owner) else (product.blockers if product else [])) %}
+    {% if hard %}
     <div class="blockers"><b>Vì sao chưa gửi duyệt được</b>
-      <ul class="plain">{% for b in product.blockers %}<li>! {{ b }}</li>{% endfor %}</ul></div>
+      <ul class="plain">{% for b in hard %}<li>! {{ b }}</li>{% endfor %}</ul></div>
+    {% elif product and product.model_warn %}
+    <div class="blockers"><b>Cảnh báo model (không chặn khi anh duyệt tay)</b>
+      <ul class="plain"><li>! {{ product.model_warn }} Anh đọc lại; vẫn đúng thì bấm duyệt, app ghi lại vào lịch sử bài.</li></ul></div>
     {% endif %}
-    {% if not (product and product.blockers) %}
+    {% if not hard %}
     {% if item.client.package == 'NOI_BO' %}
     <p>Đọc lại bài và ảnh, sửa nếu cần.{% if can_ok %} Ổn thì bấm Duyệt và đăng: {{ publish_when }}{% elif owner_why %} Bài này chờ Chủ duyệt ({{ owner_why }}).{% else %} Người duyệt hoặc Chủ sẽ duyệt.{% endif %}</p>
     {% if can_ok and item.status == 'DRAFT' and not update_bad %}

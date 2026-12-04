@@ -496,15 +496,18 @@ def _owner(user: User) -> None:
         raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ mới làm được bước này.", status=403)
 
 
-def team_approve(session: Session, user: User, item_id: int) -> ContentItem:
+def team_approve(session: Session, user: User, item_id: int, manual: bool = False) -> ContentItem:
+    """manual=True: người bấm nút trên giao diện (không phải máy tự duyệt)."""
     item = get_item(session, user, item_id)
     permissions.require_approve(session, user, f"content:{item.id}")
     _need(item, "DRAFT")
     from .product_post import require_ready
-    require_ready(item)
+    skipped = require_ready(item, owner_manual=manual and user.is_owner)
     item.status = "TEAM_OK"
     item.ai_status, item.ai_error = None, ""  # đã duyệt bản này thì không để Codex ghi đè
     _event(item, user.full_name, "Nhóm duyệt")
+    if skipped:
+        _event(item, user.full_name, "Chủ duyệt tay, bỏ qua cảnh báo model", skipped)
     session.commit()
     return item
 
@@ -886,7 +889,8 @@ def publish_when(item: ContentItem, has_web: bool) -> str:
     return "bài đăng lên web ngay."
 
 
-def approve_and_publish(session: Session, user: User, item_id: int, http=None, post_social: bool = True) -> ContentItem:
+def approve_and_publish(session: Session, user: User, item_id: int, http=None, post_social: bool = True,
+                        manual: bool = False) -> ContentItem:
     """Khách nội bộ (Thành Đức): Chủ vừa là nhóm vừa là khách nên một lần bấm thay cho Nhóm duyệt + Khách duyệt,
     rồi bài web lên luôn (đăng ngay hoặc hẹn ngày). Vẫn là người duyệt bấm, không có đường máy tự đăng."""
     item = get_item(session, user, item_id)
@@ -896,7 +900,8 @@ def approve_and_publish(session: Session, user: User, item_id: int, http=None, p
     _need(item, "DRAFT", "TEAM_OK")
     from .product_post import require_ready
     from .update_guard import for_item
-    require_ready(item)
+    # Chủ bấm duyệt tay: cảnh báo model chỉ ghi lại, không chặn (máy tự duyệt thì vẫn chặn)
+    skipped = require_ready(item, owner_manual=manual and user.is_owner)
     bad = for_item(session, item)
     if bad:
         raise BusinessError("PROTECTED_PAGE", bad)
@@ -907,6 +912,8 @@ def approve_and_publish(session: Session, user: User, item_id: int, http=None, p
     item.review_token = None
     item.ai_status, item.ai_error = None, ""  # đã duyệt bản này thì không để máy ghi đè
     _event(item, user.full_name, "Duyệt (khách nội bộ)")
+    if skipped:
+        _event(item, user.full_name, "Chủ duyệt tay, bỏ qua cảnh báo model", skipped)
     from .studio import from_content
     from_content(session, item)
     bundles.approve(session, item, user.full_name)

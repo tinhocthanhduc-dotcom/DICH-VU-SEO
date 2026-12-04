@@ -44,10 +44,10 @@ async def act(kind: str, item_id: int, action: str, request: Request, user: User
                 raise BusinessError("LOW_SEO", f"\"{item.title}\" mới {scored[0]}/100 điểm SEO: mở bài sửa trước "
                                     "(hoặc duyệt ở trang bài nếu anh vẫn muốn đăng).")
             if item.client.package == "NOI_BO":
-                content.approve_and_publish(session, user, item_id)
+                content.approve_and_publish(session, user, item_id, manual=True)
                 msg = f"Đã duyệt và đăng \"{item.title}\"."
             else:
-                content.team_approve(session, user, item_id)
+                content.team_approve(session, user, item_id, manual=True)
                 msg = f"Nhóm đã duyệt \"{item.title}\", chờ gửi khách."
         elif kind == "phieu" and action in ("hoan", "bo-hoan"):
             team.set_hold(session, user, item_id, action == "hoan")
