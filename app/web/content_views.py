@@ -152,6 +152,28 @@ async def calendar_add(request: Request, client_id: int, user: User = Depends(we
     return _back(f"/bai/{item.id}")
 
 
+@router.post("/khach-hang/{client_id}/nhap-chat")
+async def chat_import(request: Request, client_id: int, user: User = Depends(web_user),
+                      session: Session = Depends(get_session)):
+    """Nhập bài từ cuộc chat ChatGPT: link chia sẻ, hoặc dán toàn văn khi link không đọc được."""
+    from starlette.datastructures import UploadFile
+    from .. import chat_import as chat_svc
+    from .. import images as image_svc
+    raw = await checked_form(request)
+    form = {k: v for k, v in raw.items() if isinstance(v, str)}
+    photos = []
+    for f in raw.getlist("photos"):
+        if isinstance(f, UploadFile) and f.filename:
+            data = await f.read(image_svc.MAX_UPLOAD + 1)
+            if len(data) > image_svc.MAX_UPLOAD:
+                raise BusinessError("TOO_BIG", f"Hình \"{f.filename}\" quá lớn.")
+            if data:
+                photos.append((f.filename, data))
+    item = chat_svc.create(session, user, client_id, form.get("url", ""), form.get("text", ""), form.get("note", ""),
+                           photos=photos)
+    return _back(f"/bai/{item.id}")
+
+
 # ---------- Bài viết ----------
 
 def _old_web(session, item):
