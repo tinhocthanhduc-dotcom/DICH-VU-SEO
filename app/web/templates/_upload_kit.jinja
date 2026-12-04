@@ -1,7 +1,7 @@
 {# Khung tải ảnh, video dùng chung: trang "Tải ảnh, video chụp thật" của app và cổng tải lên cửa hàng (cổng 8025).
    Biến cần: csrf, SCENES, SERVICES, DISTRICTS, products, CHUNK, PHOTO_MAX, VIDEO_MAX, video_ok.
    endpoint: nơi nhận từng phần; lib_url: link Thư viện để xem lại ('' = không có link, như ở cổng 8025);
-   clients/client_id: chỉ trang app (chọn khách); done_endpoint: nơi báo xong một đợt "Tạo trang sản phẩm trên web".
+   clients/client_id: chỉ trang app (chọn khách); done_endpoint: nơi báo xong một đợt "Tạo trang sản phẩm trên web" / "Cập nhật ảnh mô tả cho bài viết".
    JS ở /static/tai-len.js. #}
 {% macro upload_kit(endpoint, lib_url='', clients=None, client_id=None, done_endpoint='') %}
 <form id="up" class="up" onsubmit="return false" data-endpoint="{{ endpoint }}" data-lib="{{ lib_url }}" data-done="{{ done_endpoint }}"
@@ -22,6 +22,8 @@
     {% if done_endpoint %}
     <label class="up-field up-make" id="up-make" hidden><input type="checkbox" name="make_product" value="1">
       <span class="up-make-text">Tạo trang sản phẩm trên web <small>Máy tự khớp mã hàng, web chưa có thì tạo trang (không ghi giá), web có rồi thì chỉ làm thêm bộ ảnh.</small></span></label>
+    <label class="up-field up-make" id="up-posts"><input type="checkbox" name="update_posts" value="1">
+      <span class="up-make-text">Cập nhật ảnh mô tả cho bài viết <small>Máy tìm bài trên web khớp model, dịch vụ, khu vực, chèn ảnh thật vào đúng đoạn (alt chuẩn SEO), Zalo báo trước rồi tự đăng. Không có bài khớp thì báo lại, không tạo bài mới.</small></span></label>
     {% endif %}
     <div class="up-field up-prod">
       <label for="up-product">Sản phẩm, model máy <small class="up-opt">(không bắt buộc)</small></label>
