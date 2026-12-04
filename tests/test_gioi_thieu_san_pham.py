@@ -107,6 +107,27 @@ def test_viet_tat_bo_duoi_khong_phai_model_khac():
     assert product_post.wrong_models(item("Bản LBP8730i", "Máy in Canon LBP8730")) == ["LBP8730I"]
 
 
+def test_linh_kien_dung_chung_nhieu_may_va_chu_say_khong_phai_model():
+    """Bài 93 (04/12/2026): rulo sấy dùng chung nhiều máy Brother bị chặn nhầm 2701DW, M2701D, SAY2361."""
+    from types import SimpleNamespace as NS
+    name = "Rulo sấy Brother 2321D/2361DN/2366DW/2701D"
+    specs = [["2320/2321D/2361DN/2366DW/M2520/M2701D/2701DW", "Dùng cho"]]
+    body = ("Rulo sấy 2361 dùng cho Brother HL-L2366DW, M2701D, 2701DW. Bộ sấy 2366 thay nhanh. "
+            "Trục sấy 2701 bền.")
+    it = NS(product_data={"name": name, "model": "2366DW"}, title=name, body=body, images=[], specs=specs)
+    assert product_post.wrong_models(it) == []
+    assert "say2361" not in product_post.model_codes("Rulo sấy 2361") and "say2361" not in product_post.model_codes("rulo say 2361")
+    # Không có ô thông số: tên sản phẩm có 2701D, bài ghi M2701D / 2701DW cùng họ máy vẫn hợp lệ
+    it2 = NS(product_data={"name": name}, title=name, body="Hợp máy M2701D và 2701DW, 2321D.", images=[], specs=[])
+    assert product_post.wrong_models(it2) == []
+    # Hậu tố lạ (không phải D/DN/DW) vẫn bị bắt
+    it3 = NS(product_data={"name": name}, title=name, body="Không dùng cho 2366CDW.", images=[], specs=specs)
+    assert product_post.wrong_models(it3) == ["2366CDW"]
+    # Máy in (một model) vẫn bắt biến thể DN/DW như cũ
+    it4 = NS(product_data={"name": "Máy in Brother HL-L2366DW"}, title="x", body="Bản HL-L2366DN", images=[], specs=[])
+    assert "L2366DN" in product_post.wrong_models(it4)
+
+
 # ---------- Kiểm tra nội dung đã có ----------
 
 def test_nhan_ra_trang_san_pham_da_lien_ket(db, td, m42):
@@ -245,6 +266,26 @@ def test_duyet_can_kiem_thong_so_va_duyet_lai_khi_doi_anh_hoac_noi_dung(db, owne
     content.mark_published(db, owner, item.id, "https://facebook.com/thanhduc/posts/1")
     assert item.status == "PUBLISHED"
     assert "Đánh dấu đã đăng" in [e.action for e in item.events]
+
+
+def test_chu_duyet_tay_khong_bi_chan_boi_canh_bao_model(db, owner, make_user, td, m42):
+    """Anh Tuấn 04/12/2026: nút duyệt tay phải ưu tiên. Chủ bấm duyệt thì cảnh báo model chỉ ghi lịch sử;
+    máy tự duyệt (manual=False) vẫn bị chặn; lỗi khác (chưa kiểm thông số) vẫn chặn."""
+    item = product_post.start(db, owner, td.id, m42.wp_id, "FACEBOOK")
+    content.set_body(db, owner, item.id, title=item.title, body=f"Bản M42625fdn có fax.\n\nXem chi tiết: {URL}")
+    with pytest.raises(BusinessError) as e:
+        content.team_approve(db, owner, item.id, manual=True)
+    assert "Đã kiểm thông số" in e.value.message and "M42625FDN" not in e.value.message
+    db.rollback()
+    product_post.save_specs(db, owner, item.id, product_post.specs_form(item), True)
+    with pytest.raises(BusinessError) as e:
+        content.team_approve(db, owner, item.id)  # không phải bấm tay: vẫn chặn
+    assert "M42625FDN" in e.value.message
+    db.rollback()
+    content.team_approve(db, owner, item.id, manual=True)
+    assert item.status == "TEAM_OK"
+    ev = [x for x in item.events if x.action == "Chủ duyệt tay, bỏ qua cảnh báo model"]
+    assert ev and "M42625FDN" in ev[0].note
 
 
 def test_doi_du_lieu_san_pham_khong_tu_sua_bai(db, owner, td, m42):

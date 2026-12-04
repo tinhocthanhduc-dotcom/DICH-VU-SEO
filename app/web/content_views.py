@@ -194,6 +194,7 @@ def _product_ctx(session, item):
                                              WebItem.wp_id == int(item.product_ref.split(":")[1])))
     found = product_post.check(session, item.client, w, item.purpose, item.channel, exclude_item_id=item.id) if w else None
     return {"web": w, "found": found, "stale": product_post.stale(session, item), "blockers": product_post.blockers(item),
+            "model_warn": product_post.model_blocker(item),
             "specs_text": product_post.specs_form(item)}
 
 
@@ -261,12 +262,12 @@ router.post("/bai/{item_id}/noi-dung")(_guard(lambda s, u, i, f: content_svc.set
     s, u, i, title=f.get("title", ""), meta=f.get("meta_description", ""), body=f.get("body", ""))))
 router.post("/bai/{item_id}/nho-may")(_guard(lambda s, u, i, f: content_svc.queue_ai(s, u, i, f.get("writer", ""))))
 router.post("/bai/{item_id}/huy-codex")(_guard(lambda s, u, i, f: content_svc.cancel_ai(s, u, i)))
-router.post("/bai/{item_id}/nhom-duyet")(_guard(lambda s, u, i, f: content_svc.team_approve(s, u, i)))
+router.post("/bai/{item_id}/nhom-duyet")(_guard(lambda s, u, i, f: content_svc.team_approve(s, u, i, manual=True)))
 router.post("/bai/{item_id}/gui-khach")(_guard(lambda s, u, i, f: content_svc.send_to_client(s, u, i)))
 router.post("/bai/{item_id}/duyet-thay")(_guard(lambda s, u, i, f: content_svc.approve_on_behalf(s, u, i, f.get("note", ""))))
 router.post("/bai/{item_id}/ve-nhap")(_guard(lambda s, u, i, f: content_svc.back_to_draft(s, u, i)))
 router.post("/bai/{item_id}/da-dang")(_guard(lambda s, u, i, f: content_svc.mark_published(s, u, i, f.get("note", ""))))
-router.post("/bai/{item_id}/duyet-dang")(_guard(lambda s, u, i, f: content_svc.approve_and_publish(s, u, i)))
+router.post("/bai/{item_id}/duyet-dang")(_guard(lambda s, u, i, f: content_svc.approve_and_publish(s, u, i, manual=True)))
 router.post("/bai/{item_id}/len-web")(_guard(lambda s, u, i, f: content_svc.push_to_web(s, u, i)))
 router.post("/bai/{item_id}/len-facebook")(_guard(lambda s, u, i, f: facebook.publish(s, u, i)))
 router.post("/bai/{item_id}/facebook-dang-lai")(_guard(lambda s, u, i, f: facebook.repost_with_photo(

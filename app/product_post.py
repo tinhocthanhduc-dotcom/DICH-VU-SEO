@@ -45,21 +45,27 @@ _VN = timezone(timedelta(hours=7))
 _TOKEN = re.compile(r"[a-z0-9]+")
 # Đơn vị hay gặp trong tên: không phải model
 _UNIT_ONLY = re.compile(r"\d+(dpi|ppm|ipm|mb|gb|tb|gsm|hz|mm|cm|kg|ml|trang)|\d{1,2}|(19|20)\d\d", re.I)
-_PREFIX_STOP = {"may", "in", "muc", "hop", "cho", "va", "the", "dong", "ban", "loai", "bo", "pro", "plus", "new"}
+_PREFIX_STOP = {"may", "in", "muc", "hop", "cho", "va", "the", "dong", "ban", "loai", "bo", "pro", "plus", "new",
+                # chữ linh kiện hay viết không dấu: "say 2361" không phải model SAY2361
+                "say", "rulo", "truc", "ong", "gat", "banh", "chip", "nap", "sua", "thay", "cuon", "dung", "voi"}
 
 
 def model_codes(text: str) -> set[str]:
     """Mã model trong một đoạn chữ, viết thường, bỏ dấu cách và gạch: "HP LaserJet M42625dn" → {"m42625dn"};
-    "Canon LBP 2900" → {"2900", "lbp2900"}. Không đoán, không gộp biến thể."""
-    toks = _TOKEN.findall(plain(text or "").replace("-", " ").replace("/", " "))
+    "Canon LBP 2900" → {"2900", "lbp2900"}. Không đoán, không gộp biến thể.
+    Chữ tiếng Việt có dấu ("sấy 2361", "trục 2701") không ghép làm tiền tố model (04/12/2026, bài 93)."""
+    toks: list[tuple[str, bool]] = []  # (chữ bỏ dấu, chữ gốc có dấu tiếng Việt)
+    for raw in re.findall(r"[^\W_]+", (text or "").lower().replace("-", " ").replace("/", " ")):
+        viet = any(ord(c) > 127 for c in raw)
+        toks += [(t, viet) for t in _TOKEN.findall(plain(raw))]
     out: set[str] = set()
-    for i, t in enumerate(toks):
+    for i, (t, _) in enumerate(toks):
         if not any(c.isdigit() for c in t) or len(t) < 3 or _UNIT_ONLY.fullmatch(t):
             continue
         if t.isdigit() or not t[0].isdigit() or len(t) >= 4:
             out.add(t)
-        prev = toks[i - 1] if i else ""
-        if prev.isalpha() and 1 <= len(prev) <= 4 and prev not in _PREFIX_STOP and t[0].isdigit():
+        prev, prev_viet = toks[i - 1] if i else ("", False)
+        if prev.isalpha() and 1 <= len(prev) <= 4 and prev not in _PREFIX_STOP and not prev_viet and t[0].isdigit():
             out.add(prev + t)
     return out
 
@@ -420,19 +426,60 @@ def _short_of(code: str, full: str) -> bool:
     return (not head or head.isalpha()) and (not tail or tail.isalpha())
 
 
+# Hậu tố đời máy chỉ khác cấu hình (in 2 mặt, mạng, wifi): linh kiện dùng chung thường hợp cả họ máy
+_FAMILY_SUFFIX = {"", "d", "dn", "dw", "dnw", "n", "w", "nw"}
+
+
+def _split(code: str) -> tuple[str, str, str]:
+    """"m2701dw" → ("m", "2701", "dw"). Không có cụm 3+ số thì phần số trống."""
+    m = re.search(r"\d{3,}", code)
+    if not m:
+        return code, "", ""
+    return code[:m.start()], m.group(0), code[m.end():]
+
+
+def allowed_models(item: ContentItem) -> set[str]:
+    """Model được phép nhắc trong bài: model / tên sản phẩm, tên bài và cả danh sách máy trong ô thông số
+    (dòng "Dùng cho ..." của linh kiện dùng chung nhiều máy)."""
+    d = item.product_data or {}
+    text = " ".join([d.get("name") or item.title, d.get("model") or ""]
+                    + [f"{v}" for v, _lb in (getattr(item, "specs", None) or [])])
+    return model_codes(text)
+
+
+def _family_ok(code: str, allowed: set[str]) -> bool:
+    """Linh kiện dùng chung (ô thông số có từ 2 dòng máy trở lên): "M2701D", "2701DW", "HLL2366DW" vẫn là
+    máy trong danh sách nếu cùng phần số, tiền tố chữ (M, L, HL...) tùy ý, hậu tố chỉ là D/DN/DW/N/W."""
+    head, num, tail = _split(code)
+    if not num or tail not in _FAMILY_SUFFIX or (head and not head.isalpha()):
+        return False
+    return any(_split(m)[1] == num and _split(m)[2] in _FAMILY_SUFFIX for m in allowed)
+
+
 def wrong_models(item: ContentItem) -> list[str]:
     """Model gần giống mà khác model sản phẩm xuất hiện trong tiêu đề / bài / chữ trên ảnh."""
-    mine = model_codes((item.product_data or {}).get("name") or item.title)
+    mine = allowed_models(item)
     if not mine:
         return []
+    shared = len({_digits(m) for m in mine if _digits(m)}) >= 2  # linh kiện dùng cho nhiều dòng máy
     out = []
     for code in sorted(_codes_in(item) - mine):
         # Cùng model viết tắt bỏ đầu / đuôi chữ ("LBP8730", "8730i" cho "LBP8730i") không phải model khác.
         if any(_short_of(code, m) for m in mine):
             continue
+        if shared and _family_ok(code, mine):
+            continue
         if any(_digits(code) == _digits(m) and not code.isdigit() for m in mine if _digits(m)):
             out.append(code.upper())
     return out
+
+
+def model_blocker(item: ContentItem) -> str:
+    bad = wrong_models(item)
+    if not bad:
+        return ""
+    return ("Bài hoặc ảnh ghi model " + ", ".join(bad) + " khác model sản phẩm "
+            + ((item.product_data or {}).get("model") or item.title) + ".")
 
 
 def blockers(item: ContentItem) -> list[str]:
@@ -448,17 +495,21 @@ def blockers(item: ContentItem) -> list[str]:
         out.append("Chưa đánh dấu \"Đã kiểm thông số\" ở mục Sản phẩm.")
     if item.purpose != "CAP_NHAT" and item.body and item.target_url and item.target_url.rstrip("/") not in item.body:
         out.append(f"Bài chưa có link về trang sản phẩm ({item.target_url}).")
-    bad = wrong_models(item)
-    if bad:
-        out.append("Bài hoặc ảnh ghi model " + ", ".join(bad) + " khác model sản phẩm "
-                   + ((item.product_data or {}).get("model") or item.title) + ".")
+    if model_blocker(item):
+        out.append(model_blocker(item))
     return out
 
 
-def require_ready(item: ContentItem) -> None:
+def require_ready(item: ContentItem, owner_manual: bool = False) -> str:
+    """Chặn gửi duyệt khi còn lỗi. Chủ bấm duyệt tay thì cảnh báo model chỉ ghi lại, không chặn (anh Tuấn
+    04/12/2026: nút duyệt tay phải ưu tiên). Trả về cảnh báo model đã bỏ qua (trống là không có)."""
     b = blockers(item)
+    skipped = model_blocker(item) if owner_manual else ""
+    if skipped:
+        b = [x for x in b if x != skipped]
     if b:
         raise BusinessError("NOT_READY", "Chưa gửi duyệt được: " + " ".join(b))
+    return skipped
 
 
 def save_specs(session: Session, user: User, item_id: int, text: str, checked: bool) -> ContentItem:
