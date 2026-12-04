@@ -7,6 +7,7 @@
   var CHUNK = +form.dataset.chunk, PHOTO_MAX = +form.dataset.photoMax, VIDEO_MAX = +form.dataset.videoMax;
   var ENDPOINT = form.dataset.endpoint, LIB = form.dataset.lib || '', DONE = form.dataset.done || '';
   var make = form.make_product, makeBox = document.getElementById('up-make'), batch = '';
+  var posts = form.update_posts, postIds = [], postsBatch = false;
   var input = document.getElementById('up-files'), list = document.getElementById('up-list');
   var bar = document.getElementById('up-bar'), go = document.getElementById('up-go'), count = document.getElementById('up-count'), sub = document.getElementById('up-sub');
   var total = form.querySelector('.up-total'), totalBar = total.querySelector('span'), done = document.getElementById('up-done');
@@ -49,6 +50,8 @@
     form.product.required = makeOn();
   }
   if (make) make.addEventListener('change', showMake);
+  /* ---- Cập nhật ảnh mô tả cho bài viết: mọi cảnh, gom mã ảnh đã tải xong của đợt ---- */
+  function postsOn() { return !!(posts && DONE && posts.checked); }
 
   /* ---- Gợi ý mã hàng ngay dưới ô (bàn phím iPhone cắt chữ gợi ý datalist): gõ không dấu, bấm là chọn ---- */
   var pick = form.product, box = document.getElementById('up-suggest'), PRODUCTS = [];
@@ -196,6 +199,7 @@
         it.sent = Math.min(it.file.size, (i + 1) * CHUNK); setProgress(it, it.sent / it.file.size); refresh();
         if (!j.done) return step(j.next);
         it.state = 'done'; it.kind = j.kind; it.li.classList.remove('busy'); it.li.classList.add('ok');
+        if (postsBatch && j.kind !== 'VID' && j.asset_id) postIds.push(j.asset_id);
         setMsg(it, j.kind === 'VID' ? 'Xong, máy chủ đang nén video' : 'Xong', 'ok');
       });
     }
@@ -207,15 +211,24 @@
 
   /* ---- Xong một đợt: gọn lại, sẵn sàng đợt mới ---- */
   function productDone() {
-    if (!batch) return Promise.resolve(null);
+    var withPosts = postsBatch && postIds.length > 0;
+    if (!batch && !withPosts) return Promise.resolve(null);
     var fd = new FormData();
     fd.append('csrf', form.csrf.value);
     if (form.client_id) fd.append('client_id', form.client_id.value);
-    fd.append('intake', batch); fd.append('product', form.product.value.trim()); fd.append('title', form.title.value);
+    if (batch) fd.append('intake', batch);
+    if (withPosts) { fd.append('posts', '1'); fd.append('asset_ids', postIds.join(',')); }
+    fd.append('product', form.product.value.trim()); fd.append('title', form.title.value);
     return fetch(DONE, { method: 'POST', body: fd, credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
-      .then(function (j) { return j.loi ? { tin: 'Chưa tạo được phiếu sản phẩm: ' + j.loi } : j; })
-      .catch(function () { return { tin: 'Mất kết nối khi báo xong đợt. Máy sẽ tự khớp mã sau 30 phút.' }; });
+      .then(function (j) {
+        if (!j.loi) return j;
+        return batch ? { tin: 'Chưa tạo được phiếu sản phẩm: ' + j.loi } : { tin_bai: 'Chưa cập nhật được bài: ' + j.loi };
+      })
+      .catch(function () {
+        return { tin: batch ? 'Mất kết nối khi báo xong đợt. Máy sẽ tự khớp mã sau 30 phút.' : '',
+                 tin_bai: withPosts ? 'Mất kết nối khi báo xong đợt nên chưa cập nhật bài. Ảnh đã vào Thư viện.' : '' };
+      });
   }
   function finishBatch(product) {
     var ok = items.filter(function (it) { return it.state === 'done'; });
@@ -236,7 +249,8 @@
     var where = LIB ? ' <a href="' + LIB + '">Xem trong Thư viện</a>' : ' Xem lại trong app ở Thư viện.';
     done.innerHTML = '<div class="up-done-head"><span class="up-done-tick">✓</span><div><b>Đã tải xong ' + parts.join(', ') + '</b>' +
       '<small>' + (videos ? 'Video đang được máy chủ nén, vài phút sau xem được.' : 'Chọn tiếp đợt mới ở trên.') + where + '</small>' +
-      (product && product.tin ? '<div class="up-product-done"><b>Sản phẩm:</b> ' + esc(product.tin) + '</div>' : '') + '</div></div>' +
+      (product && product.tin ? '<div class="up-product-done"><b>Sản phẩm:</b> ' + esc(product.tin) + '</div>' : '') +
+      (product && product.tin_bai ? '<div class="up-product-done"><b>Bài viết:</b> ' + esc(product.tin_bai) + '</div>' : '') + '</div></div>' +
       '<details><summary>Các đợt đã tải lúc này (' + batches.length + ')</summary><ul>' + batches.map(function (h) {
         return '<li><b>' + h.at + '</b> · ' + (h.photos ? h.photos + ' ảnh' : '') + (h.photos && h.videos ? ', ' : '') + (h.videos ? h.videos + ' video' : '') + '</li>';
       }).join('') + '</ul></details>';
@@ -256,13 +270,14 @@
         sub.textContent = 'Đã tick "Tạo trang sản phẩm trên web": gõ model hoặc mã TD trước khi tải lên.';
         form.product.focus(); return;
       }
-      if (!items.some(function (it) { return it.state === 'err'; })) batch = makeOn() ? hex32() : '';
+      if (!items.some(function (it) { return it.state === 'err'; })) { batch = makeOn() ? hex32() : ''; postIds = []; }
+      postsBatch = postsOn();
       busy = true; remember(); done.hidden = true; refresh();
       todo.reduce(function (p, it) { return p.then(function () { return upload(it); }); }, Promise.resolve())
         .then(function () {
           var pending = items.some(function (it) { return it.state === 'err'; });
           return (pending ? Promise.resolve(null) : productDone()).then(function (product) {
-            busy = false; if (!pending) batch = ''; finishBatch(product); refresh();
+            busy = false; if (!pending) { batch = ''; postIds = []; } finishBatch(product); refresh();
           });
         })
         .catch(oops);

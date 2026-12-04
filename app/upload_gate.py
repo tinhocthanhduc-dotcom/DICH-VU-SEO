@@ -3,7 +3,7 @@
     uvicorn app.upload_gate:app --host 0.0.0.0 --port 8000      (KHÔNG bật --proxy-headers)
 
 Chỉ có: trang nhập mã / trang tải ảnh-video (GET /), nhận mã (POST /vao), nhận từng phần 8 MB (POST /phan, dùng lại
-app/field_media.receive_chunk của trang "Tải ảnh, video chụp thật"), báo xong một đợt sản phẩm (POST /dot-xong), thoát (POST /thoat) và file CSS/logo. Mọi đường
+app/field_media.receive_chunk của trang "Tải ảnh, video chụp thật"), báo xong một đợt sản phẩm / ảnh cho bài viết (POST /dot-xong), thoát (POST /thoat) và file CSS/logo. Mọi đường
 khác trả 404. Không có route nào của app chính ở đây, nên dù lộ mã cũng không mở được trang nào khác.
 """
 from __future__ import annotations
@@ -16,7 +16,8 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
-from . import field_media, product_intake
+from . import field_media
+from .post_photos import batch_finish
 from . import lan_upload as lan
 from .db import get_session
 from .errors import BusinessError
@@ -123,7 +124,8 @@ async def chunk(request: Request, session: Session = Depends(get_session)):
 
 @app.post("/dot-xong")
 async def batch_done(request: Request, session: Session = Depends(get_session)):
-    """Xong một đợt có tick "Tạo trang sản phẩm trên web": máy khớp mã hàng (app/product_intake.py)."""
+    """Xong một đợt có tick "Tạo trang sản phẩm trên web" (app/product_intake.py) và/hoặc "Cập nhật ảnh mô tả cho
+    bài viết" (app/post_photos.py)."""
     token = request.cookies.get(lan.COOKIE)
     try:
         who = lan.from_token(session, token)
@@ -133,8 +135,7 @@ async def batch_done(request: Request, session: Session = Depends(get_session)):
         if not lan.csrf_ok(token, form.get("csrf")):
             raise BusinessError("CSRF", "Trang đã cũ, tải lại trang rồi thử lại.", status=403)
         _, user, client = who
-        out = product_intake.finish(session, user, client.id, str(form.get("intake", ""))[:40],
-                                    str(form.get("product", "")), str(form.get("title", "")))
+        out = batch_finish(session, user, client.id, form)
     except BusinessError as e:
         session.rollback()
         return JSONResponse({"loi": e.message}, status_code=e.status if e.status >= 400 else 400)

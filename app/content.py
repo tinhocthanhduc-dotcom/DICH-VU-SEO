@@ -213,7 +213,11 @@ def build_prompt(item: ContentItem) -> str:
             "- Chia mục bằng tiêu đề phụ (## ...), có danh sách gạch đầu dòng khi liệt kê, đoạn văn ngắn.",
             "- Cuối bài có lời mời liên hệ theo thông tin thương hiệu.",
         ]
+        from .post_photos import PHOTOS_HEAD
         lines += [
+            f"- Ảnh: chỉ dùng đúng các ảnh thật ở mục \"{PHOTOS_HEAD}\" trong yêu cầu thêm, mỗi ảnh một dòng riêng "
+            "![mô tả ảnh có từ khóa](thu-vien:MÃ) đúng mã đã cho. Không thêm dòng [ẢNH: ...], không tự nghĩ ra ảnh khác.",
+        ] if PHOTOS_HEAD in (item.request_note or "") else [
             "- Đánh dấu 1–2 chỗ nên có ảnh minh họa bằng một dòng riêng dạng [ẢNH: mô tả ngắn ảnh nên có], "
             "đặt ngay dưới tiêu đề phụ liên quan. Không tự chèn ảnh hay link ảnh; người duyệt sẽ chọn ảnh thật.",
         ] if not from_chat else [
@@ -406,6 +410,12 @@ def ai_submit(session: Session, item_id: int, text: str) -> ContentItem:
     if item.product_ref:  # bài giới thiệu sản phẩm: máy quên link trang sản phẩm thì thêm cuối bài
         from .product_post import ensure_link
         ensure_link(item)
+    if item.channel == "WEB" and item.request_note:
+        from .post_photos import ensure as ensure_photos, listed
+        if listed(item):  # bài thêm ảnh từ cổng tải: đủ ảnh đã giao, bỏ ảnh "Không đăng"
+            n = ensure_photos(session, item)
+            if n:
+                _event(item, "Tự động", f"Máy viết quên {n} ảnh chụp thật: app tự đặt vào chỗ hợp nhất")
     if item.channel == "WEB":
         from .inline_images import auto_fill
         n = auto_fill(session, item)

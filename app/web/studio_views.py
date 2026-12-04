@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import clients as client_svc
-from .. import field_media, product_intake
+from .. import field_media
 from .. import image_jobs as job_svc
 from .. import studio
 from .. import studio_auto
@@ -514,11 +514,12 @@ async def field_upload_chunk(request: Request, user: User = Depends(web_user), s
 @router.post("/thu-vien/tai-nhanh/dot-xong")
 async def field_upload_batch_done(request: Request, user: User = Depends(web_user),
                                   session: Session = Depends(get_session)):
-    """Xong một đợt có tick "Tạo trang sản phẩm trên web": máy khớp mã hàng (app/product_intake.py)."""
+    """Xong một đợt có tick "Tạo trang sản phẩm trên web" (app/product_intake.py) và/hoặc "Cập nhật ảnh mô tả cho
+    bài viết" (app/post_photos.py)."""
+    from ..post_photos import batch_finish
     try:
         form = await checked_form(request)
-        out = product_intake.finish(session, user, _int(form.get("client_id")) or 0, str(form.get("intake", ""))[:40],
-                                    str(form.get("product", "")), str(form.get("title", "")))
+        out = batch_finish(session, user, _int(form.get("client_id")) or 0, form)
     except BusinessError as e:
         session.rollback()
         return JSONResponse({"loi": e.message}, status_code=e.status if e.status >= 400 else 400)
