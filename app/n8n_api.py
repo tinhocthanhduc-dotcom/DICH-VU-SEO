@@ -337,6 +337,11 @@ def erp_sync(session: Session = Depends(get_session)):
         intake_photos.run(session)
     except Exception:  # noqa: BLE001
         session.rollback()
+    try:  # đi nhờ lượt mỗi giờ: AI trên Z2 tự đối chiếu + tick "Đã xác nhận" thông số (bộ ảnh, hồ sơ sản phẩm)
+        from . import spec_confirm
+        spec_confirm.sweep(session)
+    except Exception:  # noqa: BLE001
+        session.rollback()
     try:  # đi nhờ lượt mỗi giờ: gửi hộp thư ra bằng Zalo của app (khỏi cần workflow n8n "hộp thư ra")
         zalo.flush_outbox(session, get_settings().public_url.rstrip("/"))
     except Exception:  # noqa: BLE001

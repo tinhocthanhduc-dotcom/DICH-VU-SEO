@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from .. import clients as client_svc
 from .. import product_sets as sets
+from .. import spec_confirm
 from .. import studio
 from ..db import get_session
 from ..errors import BusinessError
@@ -62,13 +63,16 @@ def _page(request, session, user, sheet_id, http_status=200, **extra):
     rows = sets.overview(session, sheet)
     ok, why = sets.ready_to_download(rows)
     p4 = next((r["project"] for r in rows if r["slot"] == "04"), None)
+    p3 = next((r["project"] for r in rows if r["slot"] == "03"), None)
     return render(request, "product_set.jinja", user, http_status=http_status, sheet=sheet, rows=rows,
                   can_download=ok, download_note=why, approved=sets.approved_rows(rows), CTAS=sets.CTAS, SOURCES=sets.SOURCES,
                   MAX_ON_IMAGE=sets.MAX_ON_IMAGE, on_image=sets.confirmed(sheet),
                   choose=sets.section(sheet, "04") or sets.suggest_choose(sheet),
                   choose_suggested=not sets.section(sheet, "04"), toner=sets.section(sheet, "05"), toner_hint=sets.toner_name(sheet),
                   MAX_POINTS=sets.MAX_POINTS, MAX_TONER_ROWS=sets.MAX_TONER_ROWS, web=sets.web_state(sheet),
-                  head=(sheet.extra or {}).get("head") or {}, codex4=p4 if p4 is not None and p4.ai_task == sets.CHOOSE_TASK else None, **extra)
+                  head=(sheet.extra or {}).get("head") or {}, codex4=p4 if p4 is not None and p4.ai_task == sets.CHOOSE_TASK else None,
+                  ai3=p3 if p3 is not None and p3.ai_task == spec_confirm.TASK else None,
+                  spec_waiting=len(spec_confirm.pending(sheet)), KQ=spec_confirm.KQ, **extra)
 
 
 @router.post("/xuong-anh/bo/tao-nhieu")
@@ -107,7 +111,7 @@ router.post("/xuong-anh/bo/{sheet_id}/len-web")(_sheet_step(
     lambda s, u, i, f: sets.publish(s, u, i, drop_old=f.get("drop_old") == "1") and "Đã đưa bộ ảnh lên trang sản phẩm.",
     "#web"))
 router.post("/xuong-anh/bo/{sheet_id}/lay-thong-so")(_sheet_step(
-    lambda s, u, i, f: (lambda n: f"Đã lấy thêm {n} dòng thông số từ web. Anh đối chiếu rồi tick Đã xác nhận; "
+    lambda s, u, i, f: (lambda n: f"Đã lấy thêm {n} dòng thông số từ web. AI trên Z2 tự đối chiếu và tick Đã xác nhận; "
                                   "Codex sẽ tự soạn chữ ảnh 04." if n else
                         "Web không có thêm dòng thông số nào mới.")(sets.refill_from_web(s, u, i)),
     "#thong-so"))

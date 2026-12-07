@@ -1,8 +1,8 @@
 """Bộ ảnh sản phẩm: mỗi sản phẩm một bộ 5 ảnh vuông cùng khung, tên file chuẩn, xuất PNG + WebP + ảnh tổng hợp.
 
 Bộ = các phiếu Xưởng ảnh cùng mã lô (media_projects.batch = "BO-…"), mỗi phiếu một ô (set_slot "01".."05").
-Thông số in lên ảnh lấy từ hồ sơ sản phẩm (product_sheets): mỗi dòng có nguồn, chỉ dòng người duyệt đã tick
-"đã xác nhận" mới in. Không dựng ảnh mặt sau, không đoán mã mực: ô nào thiếu tư liệu thật thì để trống và báo.
+Thông số in lên ảnh lấy từ hồ sơ sản phẩm (product_sheets): mỗi dòng có nguồn, chỉ dòng đã tick "đã xác nhận" mới in.
+Từ 07/12/2026 AI trên Z2 tự đối chiếu với trang sản phẩm và tự tick (app/spec_confirm.py), người không phải tick tay. Không dựng ảnh mặt sau, không đoán mã mực: ô nào thiếu tư liệu thật thì để trống và báo.
 
 Ảnh 01 sản phẩm nền trắng, 03 thông số; 02 cổng kết nối, 04 chọn mua, 05 mực tương thích (app/image_set.py) lấy
 nội dung người duyệt nhập ở hồ sơ (product_sheets.extra). Ô chưa đủ tư liệu thì chưa tạo phiếu.
@@ -258,6 +258,9 @@ def create_set(session: Session, user: User, client_id: int, product: dict, http
     for slot in SLOTS:
         if slot not in current and ready(sheet, slot):
             _new_slot(session, user, sheet, slot)
+    session.flush()
+    from . import spec_confirm
+    spec_confirm.queue(session, sheet, user.full_name)  # AI trên Z2 tự đối chiếu + tick, không chờ người
     session.commit()
     return sheet
 
@@ -344,6 +347,8 @@ def refill_from_web(session: Session, user: User, sheet_id: int, http=None) -> i
         _auto_toner(session, user, sheet, http)
         if section(sheet, "05").get("photo"):
             _refresh(session, user, sheet, ("05",))
+        from . import spec_confirm
+        spec_confirm.queue(session, sheet, user.full_name)
     session.commit()
     return len(new)
 
@@ -474,6 +479,8 @@ def save_sheet(session: Session, user: User, sheet_id: int, form: dict) -> Produ
     sheet = get_sheet(session, user, sheet_id)
     labels, values, srcs = (list(form.get(k) or []) for k in ("label", "value", "source"))
     ok = {str(i) for i in form.get("ok") or []}
+    # Giữ kết quả AI đối chiếu của dòng không đổi giá trị (AI không xét lại; người bỏ tick thì AI không tick lại)
+    verdicts = {(_clean(r.get("label"), 60), r.get("value")): r["ai"] for r in sheet.rows or [] if r.get("ai")}
     rows = []
     for i, (lab, val) in enumerate(zip(labels, values)):
         lab, val = _clean(lab, 60), _clean(val, 120)
@@ -481,6 +488,8 @@ def save_sheet(session: Session, user: User, sheet_id: int, form: dict) -> Produ
             continue
         src = _clean(srcs[i] if i < len(srcs) else "", 60) or "Nhập tay"
         rows.append({"label": lab, "value": val, "source": src, "ok": str(i) in ok, "_i": str(i)})
+        if (lab, val) in verdicts:
+            rows[-1]["ai"] = verdicts[(lab, val)]
     move = str(form.get("move") or "")
     m = re.fullmatch(r"(up|down|drop):(\d+)", move)
     if m:
@@ -509,6 +518,8 @@ def save_sheet(session: Session, user: User, sheet_id: int, form: dict) -> Produ
     _log(sheet, user.full_name, f"Sửa thông số ({sum(r['ok'] for r in rows)} dòng đã xác nhận)")
     _refresh(session, user, sheet, tuple(SLOTS))  # lời mời trên nút đổi thì cả bộ đổi; phiếu lệch mẫu thì về đúng mẫu
     _auto_choose(session, user, sheet)
+    from . import spec_confirm
+    spec_confirm.queue(session, sheet, user.full_name)  # dòng mới thêm / sửa giá trị: AI đối chiếu lại
     session.commit()
     return sheet
 
@@ -539,7 +550,7 @@ def redo_slot(session: Session, user: User, sheet_id: int, slot: str) -> Product
     if slot not in SLOTS or p is None or p.status != "DONE":
         raise BusinessError("BAD_STEP", "Ô này không cần làm lại.")
     if not ready(sheet, slot) or (slot == "03" and not confirmed(sheet)):
-        raise BusinessError("NOT_READY", WAITING.get(slot, "Tick xác nhận ít nhất một thông số trước."))
+        raise BusinessError("NOT_READY", WAITING.get(slot, "Chưa có thông số nào được xác nhận (AI trên Z2 đang đối chiếu với web)."))
     _new_slot(session, user, sheet, slot)
     _log(sheet, user.full_name, f"Làm lại ảnh {slot} theo hồ sơ mới")
     session.commit()
@@ -589,7 +600,7 @@ def _queue_choose(session: Session, user, sheet: ProductSheet) -> MediaProject:
     from .studio import EDITABLE
     from .studio_auto import queue_ai
     if not confirmed(sheet):
-        raise BusinessError("NO_SPECS", "Tick xác nhận ít nhất một thông số trước, Codex chỉ soạn từ thông số đã xác nhận.")
+        raise BusinessError("NO_SPECS", "Chưa có thông số nào được xác nhận (AI trên Z2 đang đối chiếu với web), Codex chỉ soạn từ thông số đã xác nhận.")
     if not sheet.batch:
         sheet.batch = f"BO-{datetime.now():%y%m%d}-{secrets.token_hex(2)}"
     p = set_projects(session, sheet).get("04") or _new_slot(session, user, sheet, "04")
@@ -744,7 +755,7 @@ def overview(session: Session, sheet: ProductSheet) -> list[dict]:
         elif a is None and p.ai_task == CHOOSE_TASK and p.ai_status != "FAILED":
             note = "Codex trên Z2 đang soạn chữ, xong sẽ tự ghép."
         elif a is None:
-            note = ("Tick xác nhận ít nhất một thông số để ghép ảnh."
+            note = ("AI trên Z2 đang đối chiếu thông số với web, xong sẽ tự tick và ghép ảnh."
                     if template == "THONG_SO" and not p.specs else "Chưa ghép được, mở phiếu để xem lý do.")
         if p is None and sheet.batch and ready(sheet, slot):
             note = "Đã đủ tư liệu, bấm Tạo lại phiếu."
