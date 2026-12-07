@@ -94,7 +94,8 @@ def never_reason(session: Session, ref: str) -> str:
             from .spec_verify import problems
             bad = problems(session, item)
             return ("thông số chưa khớp trang sản phẩm trên web: " + "; ".join(bad)) if bad else ""
-        if item.specs or item.purpose:
+        from .product_post import PURPOSES
+        if item.specs or item.purpose in PURPOSES:  # SUA_DIEM_THAP (bài sửa điểm thấp) không phải bài sản phẩm (07/12/2026)
             return "bài giới thiệu sản phẩm (có thông số / giá)"
         return text_reason(text)
     if kind == "media":
