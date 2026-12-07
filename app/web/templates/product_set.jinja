@@ -92,7 +92,8 @@ textarea{width:100%}
 
 <section class="card" id="thong-so">
   <h2>Hồ sơ thông số</h2>
-  <p class="muted">Tick <b>Đã xác nhận</b> cho dòng đã đối chiếu với hãng hoặc anh chắc chắn. Ảnh 03 in tối đa {{ MAX_ON_IMAGE }} dòng đã xác nhận đầu tiên (đổi thứ tự bằng ▲ ▼). Không ghi giá, bảo hành, ưu đãi lên ảnh.</p>
+  <p class="muted">AI trên Z2 tự đối chiếu từng dòng với trang sản phẩm trên web và tự tick <b>Đã xác nhận</b>; dòng lệch thì tự sửa theo web hoặc bỏ (có ghi lý do, báo Zalo). Không cần tick tay, nhưng anh vẫn sửa / bỏ tick được. Ảnh 03 in tối đa {{ MAX_ON_IMAGE }} dòng đã xác nhận đầu tiên (đổi thứ tự bằng ▲ ▼). Không ghi giá, bảo hành, ưu đãi lên ảnh.</p>
+  {% if ai3 %}<p class="{{ 'error' if ai3.ai_status == 'FAILED' else 'ok' }} alert">{% if ai3.ai_status == 'RUNNING' %}AI trên Z2 đang đối chiếu {{ spec_waiting }} dòng thông số…{% else %}Đang chờ AI trên Z2 nhận việc đối chiếu {{ spec_waiting }} dòng thông số (quá 6 giờ thì máy tự đối chiếu với web).{% endif %}</p>{% elif spec_waiting %}<p class="muted">{{ spec_waiting }} dòng đang chờ AI đối chiếu (lượt quét mỗi giờ).</p>{% endif %}
   <form method="post" action="/xuong-anh/bo/{{ sheet.id }}/lay-thong-so" class="wrap">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button class="{{ 'secondary-btn' if sheet.rows }}">Lấy thông số từ trang sản phẩm trên web</button>
@@ -107,7 +108,7 @@ textarea{width:100%}
         <td><input type="text" name="label" value="{{ r.label }}" maxlength="60"></td>
         <td><input type="text" name="value" value="{{ r.value }}" maxlength="120"></td>
         <td><input type="text" name="source" value="{{ r.source }}" maxlength="60" list="nguon"></td>
-        <td class="ok"><input type="checkbox" name="ok" value="{{ loop.index0 }}" {% if r.ok %}checked{% endif %} aria-label="Đã xác nhận"></td>
+        <td class="ok"><input type="checkbox" name="ok" value="{{ loop.index0 }}" {% if r.ok %}checked{% endif %} aria-label="Đã xác nhận">{% if r.ai %}<div class="muted small" title="{{ r.ai.boi }} · {{ r.ai.luc }}">AI: {{ KQ.get(r.ai.kq, r.ai.kq) }}{% if r.ai.ly_do %}. {{ r.ai.ly_do }}{% endif %}</div>{% endif %}</td>
         <td class="bo-move"><button class="secondary-btn" name="move" value="up:{{ loop.index0 }}" title="Lên">▲</button><button class="secondary-btn" name="move" value="down:{{ loop.index0 }}" title="Xuống">▼</button><button class="secondary-btn" name="move" value="drop:{{ loop.index0 }}" title="Bỏ dòng">✕</button></td>
       </tr>
       {% endfor %}

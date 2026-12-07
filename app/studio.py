@@ -327,8 +327,8 @@ def render_preview(session: Session, p: MediaProject, actor: str) -> list[MediaA
     if not p.headline and p.template not in NO_TEXT:
         raise BusinessError("HEADLINE_REQUIRED", "Cần dòng chữ lớn.")
     if p.set_slot == "03" and not p.specs:
-        raise BusinessError("NO_SPECS", "Ảnh 03 chưa có thông số: vào trang bộ ảnh, tick \"Đã xác nhận\" các dòng thông số "
-                                        "rồi bấm lưu, máy tự ghép lại.")
+        raise BusinessError("NO_SPECS", "Ảnh 03 chưa có thông số đã xác nhận: AI trên Z2 đang đối chiếu với trang "
+                                        "sản phẩm, xong tự tick và ghép lại.")
     if p.template not in NO_TEXT:
         check_text(p, p.headline, p.subline, p.tag)
     _drop_previews(session, p)

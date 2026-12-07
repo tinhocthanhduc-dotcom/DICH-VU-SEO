@@ -238,6 +238,8 @@ def confirm_web_specs(session: Session, owner: User, sheet_id: int) -> int:
     if not n:
         return 0
     sheet.rows = rows
+    from . import spec_confirm
+    spec_confirm.queue(session, sheet)  # đã tick đủ: thôi việc AI đối chiếu đang chờ
     product_sets._log(sheet, "Máy (nháp chiến dịch)", f"Tự xác nhận {n} thông số lấy từ trang sản phẩm trên web")
     try:
         product_sets._refresh(session, owner, sheet)

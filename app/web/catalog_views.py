@@ -81,7 +81,7 @@ async def product_action(request: Request, product_id: int, action: str, user: U
             msg = f"Đã lưu hồ sơ phiên bản {b.version}."
         elif action == "lay-tu-web":
             b = svc.draft_from_web(session, user, p.id)
-            msg = f"Đã thêm thông số từ web vào hồ sơ phiên bản {b.version}. Kiểm từng dòng rồi đổi nhãn."
+            msg = f"Đã thêm thông số từ web vào hồ sơ phiên bản {b.version}. Máy tự đối chiếu với web và xác nhận ở lượt quét mỗi giờ."
         elif action in ("tin-shopee", "tin-tiktok"):
             li = listing_svc.create(session, user, p.id, action.removeprefix("tin-").upper())
             return RedirectResponse(f"/tin-san/{li.id}", status_code=303)

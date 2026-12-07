@@ -98,7 +98,7 @@ def _wp_transport(log, live=False):
 
 
 def test_vong_duyet_hai_lop_va_len_web(browser, owner, client_tiem, db):
-    item = content.create_item(db, owner, client_tiem.id, "Nạp mực Bình Tân", "WEB", "2026-12-05")
+    item = content.create_item(db, owner, client_tiem.id, "Nạp mực Bình Tân", "WEB", "2027-12-05")
     assert "Không ghi giá" in content.build_prompt(item)
     browser.login("tuan")
     page = f"/bai/{item.id}"
@@ -141,14 +141,14 @@ def test_vong_duyet_hai_lop_va_len_web(browser, owner, client_tiem, db):
     assert "abcd" not in conn.wp_password_enc
     log = []
     item = content.push_to_web(db, owner, item.id, http=_wp_transport(log))
-    # Ngày đăng 05/12/2026 còn ở phía trước: hẹn ngày, WordPress tự đăng lúc 8:00.
+    # Ngày đăng 05/12/2027 còn ở phía trước: hẹn ngày, WordPress tự đăng lúc 8:00.
     assert item.status == "ON_WEB_DRAFT" and item.wp_post_id == 77
     from app import publications
     [pub] = publications.of_content(db, item)  # lượt đăng: app đăng (mức 1), hẹn ngày
     assert (pub.status, pub.level, pub.ext_id, pub.channel) == ("LEN_LICH", 1, "77", "WEB")
     assert content.mark_live_from_web(db, client_tiem.id, {999}) == 0
     method, path, body = log[0]
-    assert (method, path, body["status"], body["date"]) == ("POST", "/wp-json/wp/v2/posts", "future", "2026-12-05T08:00:00")
+    assert (method, path, body["status"], body["date"]) == ("POST", "/wp-json/wp/v2/posts", "future", "2027-12-05T08:00:00")
     assert "<h2>Khi nào cần nạp mực</h2>" in body["content"]
     # Bấm đăng lần nữa với cùng bản đã duyệt: không gọi web lần hai (khóa nghiệp vụ đã XONG).
     with pytest.raises(BusinessError) as e:

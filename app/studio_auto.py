@@ -30,7 +30,8 @@ PRODUCT_LOCK = ("SAN_PHAM", "CHI_LOGO", "SP_NEN", "THONG_SO", "KHUNG_SP")    # �
 # Ảnh sản phẩm đi chỗ đăng nào thì dùng mẫu nào: khổ dài (banner, bìa, story, YouTube) đặt sản phẩm lên nền AI.
 PRODUCT_TEMPLATE = {"SAN_PHAM": "GIU_NGUYEN", "BANNER": "SAN_PHAM", "BIA": "SAN_PHAM", "STORY": "SAN_PHAM",
                     "YOUTUBE": "SAN_PHAM"}
-AI_TASKS = {"KE_HOACH": "soạn chữ và chọn ảnh", "SOAT": "soát ảnh", "CHON_MUA": "soạn chữ tư vấn chọn mua"}
+AI_TASKS = {"KE_HOACH": "soạn chữ và chọn ảnh", "SOAT": "soát ảnh", "CHON_MUA": "soạn chữ tư vấn chọn mua",
+            "KIEM_TS": "đối chiếu thông số"}  # KIEM_TS: app/spec_confirm.py (AI tự tick Đã xác nhận, 07/12/2026)
 # Chỗ đăng → mẫu nên dùng (khi nguồn là sản phẩm thì ưu tiên mẫu Sản phẩm cho ảnh mạng xã hội).
 PURPOSE_TEMPLATE = {"FACEBOOK": "MEO", "WEB": "MEO", "SAN_PHAM": "GIU_NGUYEN", "BANNER": "MEO", "STORY": "MEO",
                     "BIA": "MEO", "GOOGLE": "MEO", "YOUTUBE": "MEO", "TAT_CA": "MEO"}
@@ -266,6 +267,13 @@ def take(session: Session, may: str, limit: int = 2) -> list[dict]:
                 p.ai_task = p.ai_status = ""
                 continue
             job.update(anh_base64=pic, ten_file=f"soat-{p.id}.jpg", lenh=qc_prompt(p, f"soat-{p.id}.jpg"))
+        elif p.ai_task == "KIEM_TS":
+            from . import spec_confirm
+            try:
+                job["lenh"] = spec_confirm.prompt(session, p)
+            except BusinessError:
+                p.ai_task = p.ai_status = ""  # không còn dòng chờ (người đã tick, hoặc luật đã xử lý)
+                continue
         elif p.ai_task == "CHON_MUA":
             from .product_sets import choose_prompt
             try:
@@ -318,6 +326,9 @@ def submit(session: Session, project_id: int, answer: str) -> dict:
         if task == "CHON_MUA":
             from .product_sets import apply_choose
             result = apply_choose(session, p, data, actor)
+        elif task == "KIEM_TS":
+            from .spec_confirm import apply_answer
+            result = apply_answer(session, p, data, actor)
         else:
             result = apply_plan(session, p, data, actor) if task == "KE_HOACH" else apply_qc(session, p, data, actor)
     except BusinessError as e:
@@ -325,6 +336,9 @@ def submit(session: Session, project_id: int, answer: str) -> dict:
         p = session.get(MediaProject, project_id)
         p.ai_status, p.ai_error = "FAILED", f"Kết quả {actor} không dùng được: {e.message}"[:500]
         _log(p, actor, f"Không {AI_TASKS.get(task, 'làm')} được", p.ai_error)
+        if task == "KIEM_TS":  # không chờ người: máy đối chiếu thẳng với web
+            from .spec_confirm import after_fail
+            after_fail(session, p, e.message)
         session.commit()
         raise BusinessError(e.code, e.message, status=422)
     session.commit()
@@ -335,6 +349,9 @@ def fail(session: Session, project_id: int, reason: str) -> None:
     p = _running(session, project_id)
     p.ai_status, p.ai_error = "FAILED", (reason or "Máy không làm được.")[:500]
     _log(p, _actor(p), f"Không {AI_TASKS.get(p.ai_task, 'làm')} được", p.ai_error)
+    if p.ai_task == "KIEM_TS":  # không chờ người: máy đối chiếu thẳng với web
+        from .spec_confirm import after_fail
+        after_fail(session, p, p.ai_error)
     session.commit()
 
 

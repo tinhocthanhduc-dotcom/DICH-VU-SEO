@@ -22,7 +22,7 @@ def td(db, owner):
     return create_client(db, owner, ClientInput(name="Thành Đức", status="ACTIVE", package="NOI_BO", weekly_posts="1"))
 
 
-def _approved(db, owner, client, channel="WEB", date="2026-12-05"):
+def _approved(db, owner, client, channel="WEB", date="2027-12-05"):
     item = content.create_item(db, owner, client.id, "Nạp mực Bình Tân", channel, date)
     content.set_body(db, owner, item.id, pasted=AI_RESULT)
     content.team_approve(db, owner, item.id)
@@ -45,7 +45,7 @@ def test_duyet_tao_bo_va_dang_hai_lan_chi_goi_web_mot_lan(db, owner, td):
 
 def test_doi_ngay_sau_khi_duyet_thi_phai_duyet_lai(db, owner, td, browser):
     item = _approved(db, owner, td)
-    content.update_plan(db, owner, item.id, item.title, "WEB", "2026-12-20", "")
+    content.update_plan(db, owner, item.id, item.title, "WEB", "2027-12-20", "")
     content.save_connection(db, owner, td.id, "https://thanhduc.vn", "admin", "abcd efgh ijkl")
     log = []
     with pytest.raises(BusinessError) as e:

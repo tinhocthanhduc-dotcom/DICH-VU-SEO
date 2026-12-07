@@ -376,9 +376,10 @@ def _product_sets(session: Session, user: User, run: Run, n: int, today: date) -
                 session.rollback()
                 note = e.message
         if sheet.rows:
-            reason += f" Đã điền {len(sheet.rows)} dòng thông số từ web, anh đối chiếu rồi tick Đã xác nhận."
+            reason += (f" Đã điền {len(sheet.rows)} dòng thông số từ web; AI trên Z2 tự đối chiếu và tick Đã xác nhận"
+                       " (dòng lệch thì sửa theo web hoặc bỏ, có ghi lý do).")
         t = _task(session, c, run.week, "BO_ANH", f"sheet:{sheet.id}", w.title, reason,
-                  "Trang sản phẩm đủ ảnh sản phẩm + thông số; anh tick thông số đã xác nhận rồi duyệt.",
+                  "Trang sản phẩm đủ ảnh sản phẩm + thông số đã được AI đối chiếu với web.",
                   today + timedelta(days=DESIGN_DAYS), note=note)
         if t:
             run.made.append(t)
