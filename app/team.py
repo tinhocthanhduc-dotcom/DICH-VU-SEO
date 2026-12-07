@@ -377,7 +377,7 @@ def _product_sets(session: Session, user: User, run: Run, n: int, today: date) -
                 note = e.message
         if sheet.rows:
             reason += (f" Đã điền {len(sheet.rows)} dòng thông số từ web; AI trên Z2 tự đối chiếu và tick Đã xác nhận"
-                       " (dòng lệch thì sửa theo web hoặc bỏ, có ghi lý do).")
+                       " (dòng lệch thì sửa theo web hoặc bỏ, có ghi lý do), ảnh xong thì tự duyệt và đưa lên web.")
         t = _task(session, c, run.week, "BO_ANH", f"sheet:{sheet.id}", w.title, reason,
                   "Trang sản phẩm đủ ảnh sản phẩm + thông số đã được AI đối chiếu với web.",
                   today + timedelta(days=DESIGN_DAYS), note=note)

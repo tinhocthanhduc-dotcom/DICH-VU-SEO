@@ -202,6 +202,9 @@ def _apply(session: Session, sheet: ProductSheet, verdicts: dict[int, tuple[str,
         outbox.add(session, "SP_THONG_SO", {"ten": sheet.title[:120], "dong": "; ".join(report)[:600],
                                             "duong_dan": f"/xuong-anh/bo/{sheet.id}#thong-so"},
                    client_id=sheet.client_id, dedupe_key=f"sp-thong-so:{sheet.id}:{when}")
+    carrier = _carrier(session, sheet)
+    if carrier is not None and carrier.ai_task == TASK and not pending(sheet):
+        carrier.ai_task = carrier.ai_status = ""  # đã xét hết (máy đối chiếu thay): thôi việc AI còn treo
     if not sheet.batch:
         return count  # chưa mở bộ ảnh: chỉ tick, ảnh 03/04 làm khi bấm Làm bộ ảnh
     who = _Actor(actor)
@@ -344,3 +347,51 @@ def auto_confirm_brief(session: Session, brief: ProductBrief) -> ProductBrief:
                    client_id=brief.client_id, dedupe_key=f"brief-auto:{brief.id}")
     session.flush()
     return brief
+
+
+# ---------- Phiếu Bộ ảnh của Đội AI: thông số đã xong thì AI tự duyệt ảnh và đưa lên trang sản phẩm ----------
+
+OLD_REASON = "anh đối chiếu rồi tick Đã xác nhận."
+NEW_REASON = "AI trên Z2 tự đối chiếu và tick Đã xác nhận, ảnh xong thì tự duyệt và đưa lên trang sản phẩm."
+
+
+def auto_sets(session: Session, owner, http=None) -> int:
+    """Lượt mỗi giờ (anh Tuấn 07/12/2026: không duyệt tay bộ ảnh nữa): phiếu Đội AI loại BO_ANH còn mở, thông số không
+    còn dòng chờ đối chiếu → tự duyệt các ảnh đã ghép (ảnh máy còn làm thì để lượt sau) rồi đưa lên trang sản phẩm.
+    Cùng cách với nháp chiến dịch và ảnh từ cổng tải (auto_campaigns._images_part). Có commit."""
+    from .auto_campaigns import _images_part
+    from .models import TeamTask
+    from .team import FINAL
+    done = 0
+    for t in session.scalars(select(TeamTask).where(TeamTask.kind == "BO_ANH", TeamTask.status.not_in(FINAL))).all():
+        if OLD_REASON in (t.reason or ""):
+            t.reason = t.reason.replace(OLD_REASON, NEW_REASON)
+            session.commit()
+        kind, _, rid = (t.ref or "").partition(":")
+        sheet = session.get(ProductSheet, int(rid)) if kind == "sheet" and rid.isdigit() else None
+        if sheet is None or pending(sheet):
+            continue
+        try:
+            note, wait = _images_part(session, owner, {"sheet_id": sheet.id}, http)
+        except BusinessError as e:
+            if e.status == 403:
+                raise
+            session.rollback()
+            continue
+        if wait and t.created_at is not None and t.created_at < _now() - timedelta(hours=24):
+            from .intake_photos import _publish_done  # quá 24 giờ: đưa lên phần ảnh đã xong, ảnh máy chưa làm được thì bỏ
+            try:
+                note = _publish_done(session, owner, session.get(ProductSheet, sheet.id), http)
+            except BusinessError as e:
+                if e.status == 403:
+                    raise
+                session.rollback()
+                note = ""
+        if note:
+            from .product_sets import _log
+            sheet = session.get(ProductSheet, sheet.id)
+            _log(sheet, "AI (Z2) tự duyệt bộ ảnh", note)
+            audit.log(session, owner.id, "product_set.auto_approve", sheet.client_id, sheet_id=sheet.id, task_id=t.id)
+            done += 1
+        session.commit()
+    return done

@@ -86,3 +86,14 @@ def test_tu_dang_tu_danh_dau_da_kiem_va_bao_so_lech(db, owner, td, web, monkeypa
     item = db.get(type(ok), ok.id)
     assert item.specs_checked is True
     assert db.query(ContentEvent).filter(ContentEvent.action.like("Đã kiểm thông số (AI%")).count() == 1
+
+
+def test_bai_sua_diem_thap_khong_bi_coi_la_bai_san_pham(db, owner, td):  # noqa: F811
+    """07/12/2026: bài sửa điểm SEO thấp (purpose SUA_DIEM_THAP) bị chặn nhầm "bài giới thiệu sản phẩm"."""
+    item = content.create_item(db, owner, td.id, "Cách chia sẻ máy in qua mạng LAN")
+    item.body, item.purpose = "Mở Control Panel, chọn Devices and Printers rồi bật Sharing.", "SUA_DIEM_THAP"
+    db.commit()
+    assert ap.never_reason(db, f"content:{item.id}") == ""
+    item.purpose = "QUANG_BA"
+    db.commit()
+    assert ap.never_reason(db, f"content:{item.id}") == "bài giới thiệu sản phẩm (có thông số / giá)"

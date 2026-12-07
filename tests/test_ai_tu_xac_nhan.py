@@ -175,3 +175,35 @@ def test_ho_so_san_pham_tu_xac_nhan(db, owner, noi_bo, web):  # noqa: F811
     kinds = {f["text"]: f["kind"] for f in b.facts}
     assert kinds["Tốc độ in: 20 trang/phút"] == "DA_KIEM" and kinds["Dùng cho văn phòng nhỏ"] == "GIA_DINH"
     assert "Dùng cho văn phòng nhỏ" not in [f["text"] for f in psvc.verified_facts(b)]
+
+
+def test_phieu_bo_anh_doi_ai_tu_duyet_va_len_web(db, make_user):
+    """Phiếu Bộ ảnh Đội AI: thông số đã đối chiếu xong → AI tự duyệt ảnh và đưa lên trang sản phẩm, chữ phiếu cũ đổi."""
+    from datetime import date
+    from app import content, studio
+    from app.clients import ClientInput, create_client
+    from app.models import TeamTask
+    from tests.test_bo_anh import _woo
+    boss = make_user("chu", "owner")
+    c = create_client(db, boss, ClientInput(name="Thành Đức", status="ACTIVE", package="NOI_BO"))
+    content.save_connection(db, boss, c.id, "https://thanhduc.vn", "admin", "abcd efgh ijkl")
+    state = {"images": [11], "uploads": []}
+    http = _woo(state)
+    pr = studio.products(db, boss, c.id, "108w", http=http)[0]
+    sheet = product_sets.create_set(db, boss, c.id, pr, http=http)
+    t = TeamTask(client_id=c.id, week_start=date(2026, 12, 7), role="THIET_KE", kind="BO_ANH", ref=f"sheet:{sheet.id}",
+                 title=sheet.title, reason="Đã điền 8 dòng thông số từ web, " + spec_confirm.OLD_REASON, status="GIAO")
+    db.add(t)
+    db.commit()
+    assert spec_confirm.auto_sets(db, boss, http) == 0          # còn dòng chờ đối chiếu: chưa duyệt
+    assert spec_confirm.NEW_REASON in db.get(TeamTask, t.id).reason
+    spec_confirm.by_rules(db, db.get(ProductSheet, sheet.id))
+    db.commit()
+    p04 = product_sets.set_projects(db, db.get(ProductSheet, sheet.id))["04"]
+    product_sets.apply_choose(db, p04, {"phu_hop": ["Văn phòng nhỏ"]}, "Codex")  # Codex soạn xong chữ ảnh 04
+    db.commit()
+    assert spec_confirm.auto_sets(db, boss, http) == 1
+    db.expire_all()
+    sheet = db.get(ProductSheet, sheet.id)
+    assert all(p.status == "DONE" for p in product_sets.set_projects(db, sheet).values())
+    assert len(state["uploads"]) >= 3 and any("tự duyệt bộ ảnh" in h["actor"] for h in sheet.history)
