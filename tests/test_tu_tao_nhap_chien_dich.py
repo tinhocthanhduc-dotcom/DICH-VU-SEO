@@ -462,3 +462,50 @@ def test_landing_khong_trung_duong_dan_trang_san_pham(db, owner, td, data):
     c2 = campaign_templates.create_from(db, owner, td.id, {"mau": "DAY_MA_HOP_MUC"},
                                         lambda k: [str(p.id)] if k == "product_ids" else [])
     assert c2.landing["data"]["slug"] == w.slug + "-giao-tan-noi"
+
+
+# ---------- AI tick "Đã kiểm thông số" cho bài chiến dịch (08/12/2026) ----------
+
+def _ket_vi_thong_so(db, owner, td, body):
+    """Giả lập chiến dịch đã chạy trước 08/12: bài Facebook bị kẹt vì chưa tick "Đã kiểm thông số"."""
+    auto_campaigns.run_client(db, owner, td)
+    may = next(c for c in _auto(db, td) if campaigns.products_of(db, c)[0].ext_code == "TD-GOOD")
+    item = db.get(ContentItem, may.auto["content_id"])
+    item.ai_status, item.status, item.body, item.specs_checked = None, "DRAFT", body, False
+    specs = [["20 trang/phút", "Tốc độ in"], ["A4", "Khổ giấy"], ["Wi-Fi", "Kết nối"]]
+    w = db.query(WebItem).filter_by(client_id=td.id, wp_id=11).one()
+    w.specs = specs
+    from app.product_post import fingerprint
+    item.specs, item.product_data = specs, {**(item.product_data or {}), "fp": fingerprint(w)}
+    may.status = "DANG_CHAY"
+    from datetime import datetime, timezone
+    may.auto = {**may.auto, "post_done": True, "pending": False, "ran_at": datetime.now(timezone.utc).isoformat()}
+    db.commit()
+    return may, item
+
+
+def test_ai_tick_thong_so_bai_chien_dich_bi_ket(db, owner, td, data):
+    may, item = _ket_vi_thong_so(db, owner, td, "Máy in HP Laser 108w in 20 trang/phút.")
+    from app.autopublish_policy import never_reason
+    assert item.product_ref and never_reason(db, f"content:{item.id}") == ""
+    assert auto_campaigns.follow_up(db, owner) == 1
+    db.refresh(item)
+    db.refresh(may)
+    assert item.specs_checked, may.auto.get("notes")
+    # còn chặn lý do khác (ảnh, link) thì ghi đúng lý do đó, không còn "Đã kiểm thông số"
+    assert not any("Đã kiểm thông số" in n for n in may.auto["notes"])
+    assert auto_campaigns.follow_up(db, owner) == 0  # không lặp lại
+
+
+def test_bai_co_gia_van_cho_duyet_tay(db, owner, td, data):
+    may, item = _ket_vi_thong_so(db, owner, td, "Máy in HP Laser 108w in 20 trang/phút, giá 2.500.000đ.")
+    assert not auto_campaigns.ai_check_specs(db, item)
+    assert auto_campaigns.follow_up(db, owner) == 0
+    db.refresh(item)
+    assert not item.specs_checked and item.status == "DRAFT"
+
+
+def test_ghi_dung_ly_do_cho_duyet_tay(db, owner, td, data):
+    may, item = _ket_vi_thong_so(db, owner, td, "Máy in HP Laser 108w in 20 trang/phút, bảo hành 12 tháng.")
+    note, wait = auto_campaigns._post_part(db, owner, {"content_id": item.id})
+    assert not wait and "duyệt tay" in note and "Đã kiểm thông số" not in note, note
