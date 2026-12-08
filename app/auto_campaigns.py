@@ -514,6 +514,8 @@ def _post_part(session: Session, owner: User, a: dict, http=None) -> tuple[str, 
     qc = (item.qc or {}).get("status", "")
     if item.status not in ("DRAFT", "TEAM_OK") or item.ai_status is not None or qc in ("CHO", "DANG", "VIET_LAI"):
         return "", True
+    if ai_check_specs(session, item):
+        session.commit()  # giữ dấu AI dù bước duyệt sau đó bị chặn lý do khác (không lặp lại mỗi giờ)
     try:
         content.approve_and_publish(session, owner, item.id, http=http)
         return "Bài Facebook đã tự duyệt, Page đã nối thì app hẹn đăng.", False
@@ -521,7 +523,35 @@ def _post_part(session: Session, owner: User, a: dict, http=None) -> tuple[str, 
         if e.status == 403:
             raise
         session.rollback()
-        return f"Bài Facebook chờ anh duyệt tay: {e.message}", False
+        from .autopublish_policy import never_reason
+        why = never_reason(session, f"content:{item.id}")  # lý do thật (giá, bảo hành, thông số lệch web)
+        return f"Bài Facebook chờ anh duyệt tay: {('bài ' + why + '.') if why else e.message}", False
+
+
+def ai_check_specs(session: Session, item: ContentItem) -> bool:
+    """Anh chốt 07/12/2026: bỏ tick tay "Đã kiểm thông số". Bài sản phẩm của chiến dịch qua được never_reason
+    (không giá, không bảo hành, mọi thông số khớp trang sản phẩm trên web) thì AI đánh dấu thay, có ghi lịch sử.
+    Bài có giá / bảo hành / thông số lệch web vẫn để anh duyệt tay. Không commit."""
+    from .autopublish_policy import never_reason
+    from .team import ACTOR, _event
+    if not item.product_ref or item.specs_checked or never_reason(session, f"content:{item.id}"):
+        return False
+    item.specs_checked = True
+    _event(item, ACTOR, "Đã kiểm thông số (AI đối chiếu trang sản phẩm trên web)",
+           "Bài chiến dịch: mọi con số và đơn vị trong bài, ảnh khớp thông số trên web.")
+    session.flush()
+    return True
+
+
+def _stuck_on_specs(session: Session, c: Campaign) -> bool:
+    """Chiến dịch đã chạy mà bài Facebook trước đây bị kẹt vì chưa tick "Đã kiểm thông số" (trước 08/12/2026),
+    nay AI tick được thì chạy lại phần bài. Bài có giá / bảo hành không lặp lại mỗi giờ (never_reason vẫn chặn)."""
+    from .autopublish_policy import never_reason
+    a = c.auto or {}
+    item = session.get(ContentItem, a["content_id"]) if a.get("content_id") else None
+    return bool(a.get("post_done") and item is not None and item.status in ("DRAFT", "TEAM_OK")
+                and item.ai_status is None and item.product_ref and not item.specs_checked
+                and not never_reason(session, f"content:{item.id}"))
 
 
 def _images_part(session: Session, owner: User, a: dict, http=None) -> tuple[str, bool]:
@@ -601,6 +631,18 @@ def follow_up(session: Session, owner: User, http=None) -> int:
             finish_parts(session, owner, cid, http)
             done += 1
         except Exception:  # noqa: BLE001  một chiến dịch lỗi không chặn các chiến dịch khác
+            session.rollback()
+    for c in list(session.scalars(select(Campaign).where(Campaign.status == "DANG_CHAY",
+                                                        Campaign.auto["post_done"].astext == "true"))):
+        cid = c.id
+        try:
+            ran = _parse((c.auto or {}).get("ran_at"))
+            if ran is None or ran < since or not _stuck_on_specs(session, c):
+                continue
+            c.auto = {**c.auto, "post_done": False}
+            finish_parts(session, owner, cid, http)
+            done += 1
+        except Exception:  # noqa: BLE001
             session.rollback()
     return done
 
