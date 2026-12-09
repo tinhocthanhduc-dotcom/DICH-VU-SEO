@@ -65,11 +65,19 @@ def test_moi_lan_doi_la_mot_phien_ban(db, owner, td):
     ("Máy được bảo hành 12 tháng.", "có nội dung bảo hành"),
     ("Hộp mực in khoảng 2.600 trang.", "có thông số sản phẩm"),
     ("Độ phân giải 1200 dpi, tốc độ 20 ppm.", "có thông số sản phẩm"),
-    ("Xem bảng thông số bên dưới.", "có thông số sản phẩm"),
+    ("Xem tem thông số phía sau máy.", ""),          # chữ "thông số" không kèm con số: không chặn (09/12/2026)
     ("Mẹo giữ máy in bền: lau trục cuốn giấy mỗi tháng.", ""),
 ])
 def test_nhan_ra_noi_dung_khong_tu_dang(text, reason):
     assert ap.text_reason(text) == reason
+
+
+def test_bai_sua_chi_chan_so_moi_them():
+    old = "Chai mực Ricoh 1 kg dùng cho MP 4000."
+    assert ap.text_reason("Mực Ricoh MP 3590: chai 1 kg, đổ đầy hộp.", old) == ""
+    assert ap.text_reason("Chai 1kg in khoảng 30.000 trang.", old) == "có thông số sản phẩm"
+    assert ap.spec_hits("Chai 1kg in khoảng 30.000 trang.", old) == ["30.000 trang"]
+    assert ap.text_reason("Chai 1 kg giá 450.000đ.", old) == "có giá tiền"   # giá luôn chặn
 
 
 def test_bai_co_gia_hay_thong_so_khong_bao_gio_tu_dang(db, owner, td, monkeypatch):

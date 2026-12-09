@@ -29,7 +29,8 @@ MAX_TRIES = 3       # mỗi bài tối đa 3 lượt tự sửa (mọi lý do c�
 PER_RUN = 6         # mỗi giờ gửi máy viết tối đa chừng này bài, không dồn việc cho Codex
 KINDS = ("BAI_SUA", "BAI_MOI", "BAI_MXH")
 REASONS = {"SOAT_CHEO": "không đạt soát chéo", "WEB_DOI": "thông số trên web đã đổi",
-           "BAO_HANH": "có câu bảo hành"}
+           "BAO_HANH": "có câu bảo hành", "SO_LIEU": "có con số không có căn cứ"}
+_NOT_ON_WEB = re.compile(r'^"([^"]+)" không có trong thông số trên web$')
 _WARRANTY = re.compile(r"bảo\s*hành", re.I)
 _REF = re.compile(r"thu-vien:(\d+)")
 
@@ -71,7 +72,27 @@ def reasons(session: Session, item: ContentItem) -> list[str]:
         # Chỉ khi bảo hành là lý do chặn: bài có giá tiền vẫn chờ anh vì giá.
         if never_reason(session, f"content:{item.id}") == "có nội dung bảo hành":
             out.append("BAO_HANH")
+    if not out and numbers(session, item):
+        out.append("SO_LIEU")
     return out
+
+
+def numbers(session: Session, item: ContentItem) -> list[str]:
+    """Con số + đơn vị chặn tự đăng mà máy bỏ đi được (09/12/2026): bài sản phẩm có số không có trên trang sản phẩm
+    web; bài thường / bài sửa có số mới thêm (số bài cũ trên web đã có thì không tính). Giá tiền không thuộc phần này."""
+    from .autopublish_policy import never_reason, spec_hits
+    why = never_reason(session, f"content:{item.id}")
+    if item.product_ref:
+        from .spec_verify import problems
+        if not why.startswith("thông số chưa khớp"):
+            return []
+        probs = problems(session, item)
+        hits = [m.group(1) for p in probs if (m := _NOT_ON_WEB.match(p))]
+        return hits if hits and len(hits) == len(probs) else []
+    if why != "có thông số sản phẩm":
+        return []
+    text = " ".join([item.title or "", item.meta_description or "", item.body or ""])
+    return spec_hits(text, (item.update_source or "") if item.update_ref else "")
 
 
 def _owned_by_team(session: Session, item: ContentItem) -> tuple[TeamTask | None, Campaign | None]:
@@ -173,6 +194,7 @@ def fix(session: Session, owner: User, item: ContentItem, why: list[str], camp: 
     if "SOAT_CHEO" in why:
         qc["status"] = "VIET_LAI"  # cross_check.rewrite_lines gửi kèm góp ý + bản đã viết
     qc["tu_go"] = {**st, "n": int(st.get("n") or 0) + 1, "ly_do": why, "dang": True, "luc": _now().isoformat(),
+                   "so": numbers(session, item) if "SO_LIEU" in why else [],
                    "bo_anh": sorted(bad), "anh_truoc": sorted({a for a, _ in markdown.image_refs(item.body or "")})}
     item.qc = qc
     item.ai_status, item.ai_error, item.ai_changed_at = "QUEUED", "", _now()
@@ -203,6 +225,9 @@ def prompt_lines(item: ContentItem) -> list[str]:
         lines += ["- BỎ HẾT mọi câu, dòng, ô bảng, chữ gắn link nói về bảo hành (thời hạn, điều kiện, chính hãng, "
                   "\"máy cũ có bảo hành\"...). Không dùng chữ \"bảo hành\" ở bất kỳ đâu trong tiêu đề, mô tả, nội dung. "
                   "Câu bỏ chữ đó mà vô nghĩa thì bỏ cả câu; bảng còn thừa cột thì bỏ cột."]
+    if "SO_LIEU" in why:
+        lines += ["- BỎ các con số sau vì không có căn cứ (không có trên trang sản phẩm web / không có trong bài cũ): "
+                  + "; ".join(st.get("so") or []) + ". Không thay bằng số khác; câu chỉ để nêu số đó thì bỏ cả câu."]
     if "WEB_DOI" in why:
         lines += ["- Thông số sản phẩm trên web vừa đổi: viết lại theo đúng mục SẢN PHẨM CẦN GIỚI THIỆU bên dưới; con số, "
                   "mã, tên cũ không còn trong danh sách thì bỏ."]

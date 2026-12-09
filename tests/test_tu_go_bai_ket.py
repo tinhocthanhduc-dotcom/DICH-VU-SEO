@@ -171,3 +171,37 @@ def test_viet_xong_truoc_luot_cap_nhat_phieu_van_tinh_lai_24h(db, owner, td):  #
     stuck_fix.run(db, owner)
     db.refresh(t)
     assert t.ready_at > NOW and t.notified_at is None      # bản mới: báo lại Zalo, chờ đủ 24 giờ
+
+
+def test_so_lieu_khong_can_cu_thi_tu_bo(db, owner, td):  # noqa: F811
+    item, _ = _item(db, owner, td, title="Hộp mực Canon 2900 nên mua mới hay nạp", channel="FACEBOOK", kind="BAI_MXH",
+                    body="Hộp mực Canon 303 in khoảng 2.000 trang ở độ phủ 5%.")
+    assert stuck_fix.reasons(db, item) == ["SO_LIEU"]
+    assert stuck_fix.run(db, owner) == [item.id]
+    [job] = content.ai_take_jobs(db, "codex")
+    assert "BỎ các con số sau" in job["lenh"] and "2.000 trang" in job["lenh"]
+
+
+def test_bai_sua_so_da_co_tren_web_khong_chan(db, owner, td):  # noqa: F811
+    from app.autopublish_policy import never_reason
+    item, _ = _item(db, owner, td, title="Mực Ricoh MP 3590", update_ref="post:9",
+                    update_source="Chai mực Ricoh 1 kg dùng cho MP 4000.", body="Chai mực 1kg đổ được nhiều lần.")
+    assert never_reason(db, f"content:{item.id}") == "" and stuck_fix.reasons(db, item) == []
+
+
+def test_ma_kho_chua_ghi_sku_tu_ghep_theo_model(db, td):  # noqa: F811
+    from app.auto_campaigns import link_web
+    from app.models import Product
+    w = WebItem(client_id=td.id, kind="product", wp_id=10381, title="Trống từ Brother cụm drum DR-B027", slug="dr-b027",
+                link="https://thanhduc.vn/dr-b027", sku="")
+    other = WebItem(client_id=td.id, kind="product", wp_id=10382, title="Hộp mực Brother TN-B027", slug="tn-b027",
+                    link="https://thanhduc.vn/tn-b027", sku="")
+    p = Product(client_id=td.id, source="ERP", ext_code="TD-0097", name="Cụm Drum Brother DR-B027 Chính hãng - CH",
+                unit="cái", sale_price=1, stock_available=2)
+    db.add_all([w, other, p])
+    db.flush()
+    # "b027" có ở cả trang drum lẫn trang hộp mực: không chắc thì không ghép
+    assert link_web(db, p) is None
+    other.title = "Hộp mực Brother TN-2385"
+    db.flush()
+    assert link_web(db, p).id == w.id and p.web_item_id == w.id
