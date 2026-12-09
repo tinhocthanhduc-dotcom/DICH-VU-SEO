@@ -25,8 +25,8 @@ _PRICE = re.compile(r"\d[\d.,]*\s*(đ\b|đồng|vnđ|vnd|nghìn|ngàn|triệu)|(
                     re.I)
 # "giá từ / giá:" chỉ tính là giá khi ngay sau là con số: "nhận báo giá từ Thành Đức qua Zalo" không phải giá (22/11/2026).
 _WARRANTY = re.compile(r"bảo\s*hành", re.I)
-_SPEC = re.compile(r"thông\s*số|\b\d[\d.,]*\s*(trang|tờ|ppm|dpi|mah|gb|mb|inch|watt|kg|mm|ml|gram|g)\b|\bdpi\b|\bppm\b",
-                   re.I)
+# Chữ "thông số" đứng một mình (vd. "tem thông số") không còn tính là thông số: chỉ số + đơn vị đo (09/12/2026).
+_SPEC = re.compile(r"\b\d[\d.,]*\s*(trang|tờ|ppm|dpi|mah|gb|mb|inch|watt|kg|mm|ml|gram|g)\b|\bdpi\b|\bppm\b", re.I)
 
 
 def current(session: Session, client_id: int) -> AutopublishPolicy | None:
@@ -66,12 +66,27 @@ def save(session: Session, user: User | None, client: Client, enabled: bool, wai
     return p
 
 
-def text_reason(text: str) -> str:
+def _flat(s: str) -> str:
+    return re.sub(r"[\s.,]", "", (s or "").lower())
+
+
+def spec_hits(text: str, old: str = "") -> list[str]:
+    """Số + đơn vị đo trong bài. Bài sửa (old = chữ bài cũ trên web): chỉ tính số MỚI thêm vào, số bài cũ đang có trên
+    web thì không chặn nữa (anh Tuấn 09/12/2026)."""
+    seen, out = _flat(old), []
+    for m in _SPEC.finditer(text or ""):
+        s = " ".join(m.group(0).split())
+        if _flat(s) not in seen and s not in out:
+            out.append(s)
+    return out
+
+
+def text_reason(text: str, old: str = "") -> str:
     if _PRICE.search(text or ""):
         return "có giá tiền"
     if _WARRANTY.search(text or ""):
         return "có nội dung bảo hành"
-    if _SPEC.search(text or ""):
+    if spec_hits(text, old):
         return "có thông số sản phẩm"
     return ""
 
@@ -97,7 +112,7 @@ def never_reason(session: Session, ref: str) -> str:
         from .product_post import PURPOSES
         if item.specs or item.purpose in PURPOSES:  # SUA_DIEM_THAP (bài sửa điểm thấp) không phải bài sản phẩm (07/12/2026)
             return "bài giới thiệu sản phẩm (có thông số / giá)"
-        return text_reason(text)
+        return text_reason(text, (item.update_source or "") if item.update_ref else "")
     if kind == "media":
         from .models import MediaProject
         p = session.get(MediaProject, int(rid))

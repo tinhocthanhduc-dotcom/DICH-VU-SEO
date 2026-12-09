@@ -257,11 +257,27 @@ def link_web(session: Session, p: Product) -> WebItem | None:
     rows = list(session.scalars(select(WebItem).where(
         WebItem.client_id == p.client_id, WebItem.kind == "product",
         func.upper(func.trim(WebItem.sku)) == (p.ext_code or "").strip().upper())).all()) if p.ext_code else []
+    if not rows:
+        rows = by_model(session, p)
     if len(rows) != 1:
         return None
     p.web_item_id = rows[0].id
     session.flush()
     return rows[0]
+
+
+def by_model(session: Session, p: Product) -> list[WebItem]:
+    """Web chưa ghi mã kho (ô SKU trống): trang sản phẩm có SKU trống mà tên chứa đúng model của mã kho (mã có cả chữ
+    lẫn số, dài từ 4 ký tự, vd. DR-B027 → b027). Chỉ dùng khi ra đúng một trang (09/12/2026)."""
+    from .product_post import model_codes
+    codes = {c for c in model_codes(p.name or "") if len(c) >= 4 and not c.isdigit() and any(ch.isdigit() for ch in c)}
+    if not codes:
+        return []
+    best = max(codes, key=len)
+    return [w for w in session.scalars(select(WebItem).where(WebItem.client_id == p.client_id,
+                                                             WebItem.kind == "product",
+                                                             func.coalesce(func.trim(WebItem.sku), "") == ""))
+            if best in model_codes(w.title or "")]
 
 
 NO_FULL_DRAFT = "NO_FULL_DRAFT"  # không làm được nháp đủ bộ (loại đề xuất / mã chưa ghép web): nút tay tạo nháp trống
