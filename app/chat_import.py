@@ -1,8 +1,8 @@
 """Nhập bài từ cuộc trò chuyện ChatGPT (anh Tuấn duyệt 04/12/2026).
 
-Người trong công ty hỏi đáp, sửa đi sửa lại với ChatGPT tới khi ra kết quả. Dán link chia sẻ
-(chatgpt.com/share/...) vào app; Z2 đọc toàn bộ cuộc chat. Link không đọc được (ChatGPT chặn máy chủ,
-link chưa bật chia sẻ) thì dán toàn văn cuộc chat vào ô dự phòng.
+Người trong công ty hỏi đáp, sửa đi sửa lại với ChatGPT tới khi ra kết quả rồi dán toàn văn cuộc chat vào app.
+Từ 12/2026 ChatGPT chỉ trả cho máy chủ trang xem trước "Check out this chat" (không có nội dung), nên link
+chia sẻ thường không đọc được; app vẫn thử đọc link, không được thì báo rõ để anh dán toàn văn.
 
 Sau đó đi đúng luồng bài web sẵn có, không viết luồng mới:
 máy trên Z2 viết (lọc bỏ phần hỏi lại / cách sai, chỉ giữ kết luận cuối) → gắn từ khóa + quét trùng theo tiêu đề máy đặt
@@ -34,7 +34,8 @@ TIMEOUT = 25
 _SHARE = re.compile(r"^https://(?:www\.)?(?:chatgpt\.com|chat\.openai\.com)/(?:g/[\w-]+/)?share/([0-9a-fA-F-]{16,})/?(?:[?#].*)?$")
 _UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
        "Chrome/131.0.0.0 Safari/537.36")
-_PASTE = "Anh mở link, bấm Ctrl+A (điện thoại: giữ tay chọn hết), chép rồi dán vào ô \"Dán toàn văn cuộc chat\"."
+_PASTE = ("Anh mở cuộc chat trong ChatGPT, bấm Ctrl+A (điện thoại: giữ tay chọn hết), chép rồi dán vào ô "
+          "\"Dán toàn văn cuộc chat\".")
 ROLES = {"user": "NGƯỜI HỎI", "assistant": "CHATGPT"}
 
 
@@ -190,6 +191,13 @@ def parse_share_html(page: str) -> list[tuple[str, str]]:
     return out
 
 
+def is_preview_only(page: str) -> bool:
+    """Trang xem trước ChatGPT trả cho máy (khoảng 3 KB, không có script, chỉ một link "Check out this chat"):
+    không có nội dung cuộc chat để đọc, dù trang có mã 200."""
+    return "<script" not in page.lower() and ("Check out this chat" in page or "renderer=lightweight" in page
+                                              or len(page) < 10000)
+
+
 def fetch_share(url: str, http: httpx.Client | None = None) -> str:
     """Tải link chia sẻ và trả toàn văn cuộc chat. Không đọc được thì báo lỗi kèm cách dán tay."""
     share_id(url)
@@ -207,6 +215,9 @@ def fetch_share(url: str, http: httpx.Client | None = None) -> str:
     if r.status_code != 200 or "Just a moment" in r.text[:3000]:
         raise BusinessError("CHAT_FETCH", f"ChatGPT chặn không cho Z2 đọc link này (mã {r.status_code}). " + _PASTE)
     msgs = parse_share_html(r.text)
+    if not msgs and is_preview_only(r.text):
+        raise BusinessError("CHAT_FETCH", "ChatGPT chỉ cho máy chủ xem trang giới thiệu \"Check out this chat\", không cho "
+                                          "đọc nội dung cuộc chat qua link (đổi từ tháng 12/2026). " + _PASTE)
     if not msgs:
         raise BusinessError("CHAT_FETCH", "Z2 tải được trang nhưng không đọc ra cuộc chat (ChatGPT đổi cách hiển thị). "
                             + _PASTE)
