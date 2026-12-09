@@ -128,3 +128,15 @@ def test_huy_luot_tu_sua_thi_khong_gui_lai(db, owner, td):  # noqa: F811
     db.commit()
     assert stuck_fix.run(db, owner) == []
     assert db.query(TeamTask).count() == 1
+
+
+def test_tu_chen_anh_thu_vien_bo_anh_sai_hang_sai_may():
+    from app.inline_images import fits
+    from app.models import MediaAsset
+    ctx = "Máy in HP M404dn báo lỗi 10.00.10 màn hình báo lỗi hộp mực"
+    body = "Máy dùng hộp mực HP 58A (CF258A)."
+    assert not fits(ctx, MediaAsset(description="Màn hình máy in Brother MFC-L2701DW báo lỗi"), body)
+    assert not fits(ctx, MediaAsset(description="Máy in HP M255dw"), body)          # cùng hãng, khác máy
+    assert fits(ctx, MediaAsset(description="Hộp mực HP 58A chính hãng"), body)       # mã có trong bài
+    assert fits(ctx, MediaAsset(description="Kỹ thuật viên kiểm tra máy in"), body)   # ảnh chung, không hãng/mã
+    assert not fits("Lắp camera cho ngân hàng vị trí giám sát", MediaAsset(description="Máy in Canon LBP 2900"))

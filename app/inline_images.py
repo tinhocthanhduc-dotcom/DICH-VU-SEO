@@ -212,6 +212,25 @@ def match_slot(about: str, assets: list[MediaAsset]) -> MediaAsset | None:
     return best
 
 
+def _brands(text: str) -> set[str]:
+    from .image_specs import MAKERS, plain
+    low = plain(text or "")
+    return {m.lower() for m in MAKERS if re.search(rf"(?<![a-z0-9]){re.escape(plain(m))}(?![a-z0-9])", low)}
+
+
+def fits(context: str, a: MediaAsset, body: str = "") -> bool:
+    """Ảnh không nói tới hãng / model khác với bài (09/12/2026: soát chéo chê nhiều ảnh Thư viện sai hãng, sai máy,
+    vd. ảnh Brother chèn vào bài HP). Ảnh nhắc hãng không có trong tiêu đề bài / chỗ gợi ý, hoặc mã model không có cả
+    trong bài, thì không tự chèn."""
+    from .product_post import model_codes, same_model
+    tags = [t for t in (a.tags or []) if not str(t).startswith(_OWN_TAGS)]
+    text = " ".join([a.description or "", a.headline or "", *tags])
+    if _brands(text) - _brands(context):
+        return False
+    codes = model_codes(text)
+    return not codes or bool(same_model(codes, model_codes(f"{context} {body}")))
+
+
 def auto_fill(session: Session, item: ContentItem) -> int:
     """Thay các dòng [ẢNH: mô tả] bằng ảnh Thư viện khớp (mỗi ảnh dùng một lần trong bài). Không lưu, không đổi bước
     duyệt: người gọi tự ghi lịch sử và commit. Trả về số ảnh đã chèn; chỗ không có ảnh khớp thì giữ nguyên."""
@@ -227,7 +246,8 @@ def auto_fill(session: Session, item: ContentItem) -> int:
     pool = [a for a in raw_choices(session, item.client_id, limit=400) if a.id not in used]
     n = 0
     for i, about in slots:
-        a = match_slot(about, pool)
+        context = f"{item.title or ''} {about}"
+        a = match_slot(about, [x for x in pool if fits(context, x, item.body)])
         if a is None:
             continue
         alt = _clean_alt(a.description or a.headline) or _clean_alt(about)
