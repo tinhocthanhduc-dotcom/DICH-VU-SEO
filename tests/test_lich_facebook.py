@@ -57,7 +57,7 @@ def test_giao_viec_theo_thu_da_chon(db, owner, td):
     tasks = db.query(TeamTask).filter_by(client_id=td.id, kind="BAI_MXH").order_by(TeamTask.id).all()
     items = [db.get(ContentItem, int(t.ref.split(":")[1])) for t in tasks]
     assert [(i.channel, i.planned_date) for i in items] == [
-        ("FACEBOOK", MON), ("FACEBOOK", MON + timedelta(days=4)), ("GOOGLE", MON + timedelta(days=5))]
+        ("FACEBOOK", MON), ("FACEBOOK", MON + timedelta(days=4))]   # thôi soạn bài Google (09/12/2026)
 
 
 def test_hen_dang_theo_gio_da_chon(db, td):
