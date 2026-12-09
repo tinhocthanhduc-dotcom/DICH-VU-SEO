@@ -1,0 +1,199 @@
+"""Tự gỡ bài kẹt (anh Tuấn chốt 09/12/2026): Codex trên Z2 tự sửa bài đang chờ anh vì 3 lý do, rồi bài đi tiếp
+luồng tự đăng sẵn có (Zalo báo trước, chờ 24 giờ, có nút Hoãn, trần mỗi ngày không đổi).
+
+1. Bài web không đạt soát chéo (ảnh Thư viện sai hãng / sai máy, alt sai mã, lặp ý...): gửi máy viết sửa theo góp ý,
+   ảnh bị chê thì bỏ hẳn và không chèn lại; viết xong máy kia soát lại như thường.
+2. Bài sản phẩm có thông số trên web đã đổi (trước đây phải bấm "Cập nhật theo web" rồi "Viết lại"): lấy dữ liệu mới
+   trên web rồi gửi máy viết lại; AI tự đối chiếu thông số như bài khác (PR #158, #160).
+3. Bài có chữ "bảo hành": luật cũ giữ nguyên (bài có bảo hành luôn duyệt tay), nên máy viết lại BỎ hết câu bảo hành để
+   bài đi tiếp. Bài mà chủ đề chính là bảo hành (tiêu đề / từ khóa có chữ bảo hành) thì vẫn để anh duyệt tay.
+
+Chỉ đụng bài do Đội AI giao (phiếu Bài sửa / Bài mới / Facebook đang chờ duyệt, anh chưa bấm Hoãn) hoặc bài Facebook
+của chiến dịch đang chạy; khách nội bộ, bật Đội AI. Giá tiền, thông số lệch web (không phải do web đổi) vẫn chờ anh.
+Mỗi bài tự sửa tối đa MAX_TRIES lượt; quá thì để anh xem. Chạy nhờ lượt n8n mỗi giờ (/n8n/dong-bo-erp).
+"""
+from __future__ import annotations
+
+import re
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from . import audit, markdown
+from .content import _event
+from .models import Campaign, Client, ContentItem, TeamTask, User
+
+ACTOR = "Trưởng nhóm AI"
+MAX_TRIES = 2       # mỗi bài tối đa 2 lượt tự sửa (mọi lý do cộng lại), quá thì chờ anh
+PER_RUN = 6         # mỗi giờ gửi máy viết tối đa chừng này bài, không dồn việc cho Codex
+KINDS = ("BAI_SUA", "BAI_MOI", "BAI_MXH")
+REASONS = {"SOAT_CHEO": "không đạt soát chéo", "WEB_DOI": "thông số trên web đã đổi",
+           "BAO_HANH": "có câu bảo hành"}
+_WARRANTY = re.compile(r"bảo\s*hành", re.I)
+_REF = re.compile(r"thu-vien:(\d+)")
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def state(item: ContentItem) -> dict:
+    return dict((item.qc or {}).get("tu_go") or {})
+
+
+def _set(item: ContentItem, **kw) -> None:
+    item.qc = {**(item.qc or {}), "tu_go": {**state(item), **kw}}
+
+
+def banned(item: ContentItem) -> set[int]:
+    """Ảnh Thư viện soát chéo đã chê (sai hãng / sai máy) hoặc máy viết đã bỏ khi sửa: không chèn lại vào bài này."""
+    return {int(x) for x in state(item).get("bo_anh") or [] if str(x).isdigit()}
+
+
+def warranty_topic(item: ContentItem) -> bool:
+    """Bài mà chủ đề chính là bảo hành: không tự bỏ câu bảo hành, để anh duyệt tay."""
+    kw = item.keyword.keyword if item.keyword is not None else ""
+    return bool(_WARRANTY.search(f"{item.title or ''} {kw}"))
+
+
+def reasons(session: Session, item: ContentItem) -> list[str]:
+    """Các lý do kẹt mà máy tự sửa được (trống = không tự sửa)."""
+    from .autopublish_policy import never_reason
+    from .product_post import stale
+    out = []
+    if item.product_ref and stale(session, item) is not None:
+        out.append("WEB_DOI")
+    if item.channel == "WEB" and (item.qc or {}).get("status") == "KHONG_DAT":
+        out.append("SOAT_CHEO")
+    text = " ".join([item.title or "", item.meta_description or "", item.body or ""])
+    if _WARRANTY.search(text) and not warranty_topic(item):
+        # Chỉ khi bảo hành là lý do chặn: bài có giá tiền vẫn chờ anh vì giá.
+        if never_reason(session, f"content:{item.id}") == "có nội dung bảo hành":
+            out.append("BAO_HANH")
+    return out
+
+
+def _owned_by_team(session: Session, item: ContentItem) -> tuple[TeamTask | None, Campaign | None]:
+    t = session.scalar(select(TeamTask).where(TeamTask.client_id == item.client_id, TeamTask.ref == f"content:{item.id}",
+                                              TeamTask.kind.in_(KINDS), TeamTask.status == "CHO_DUYET")
+                       .order_by(TeamTask.id.desc()).limit(1))
+    if t is not None:
+        return (None, None) if t.hold else (t, None)
+    c = session.scalar(select(Campaign).where(Campaign.client_id == item.client_id, Campaign.status == "DANG_CHAY",
+                                              Campaign.auto["content_id"].astext == str(item.id)).limit(1))
+    return None, c
+
+
+def candidates(session: Session) -> list[ContentItem]:
+    ids = [c.id for c in session.scalars(select(Client).where(Client.team_on, Client.status == "ACTIVE",
+                                                             Client.package == "NOI_BO"))]
+    if not ids:
+        return []
+    return list(session.scalars(select(ContentItem).where(
+        ContentItem.client_id.in_(ids), ContentItem.status.in_(("DRAFT", "TEAM_OK")), ContentItem.ai_status.is_(None),
+        ContentItem.channel.in_(("WEB", "FACEBOOK"))).order_by(ContentItem.id)))
+
+
+def run(session: Session, owner: User, limit: int = PER_RUN) -> list[int]:
+    """Lượt mỗi giờ: gửi máy viết sửa các bài kẹt sửa được. Trả về mã bài đã gửi."""
+    sent: list[int] = []
+    for item in candidates(session):
+        if len(sent) >= limit:
+            break
+        if not item.body or (item.qc or {}).get("status") in ("CHO", "DANG", "VIET_LAI"):
+            continue
+        st = state(item)
+        if st.get("dang"):
+            continue
+        task, camp = _owned_by_team(session, item)
+        if task is None and camp is None:
+            continue
+        why = reasons(session, item)
+        if not why:
+            continue
+        n = int(st.get("n") or 0)
+        if n >= MAX_TRIES:
+            if not st.get("het"):
+                _set(item, het=True)
+                _event(item, ACTOR, f"Tự sửa {n} lượt chưa hết lỗi, chờ anh xem",
+                       "Còn: " + ", ".join(REASONS[r] for r in why))
+                session.commit()
+            continue
+        try:
+            fix(session, owner, item, why, camp)
+            sent.append(item.id)
+        except Exception:  # noqa: BLE001  một bài lỗi không chặn bài khác
+            session.rollback()
+    return sent
+
+
+def fix(session: Session, owner: User, item: ContentItem, why: list[str], camp: Campaign | None = None) -> None:
+    if "WEB_DOI" in why:
+        from .product_post import refresh_from_web
+        refresh_from_web(session, owner, item.id)  # commit; ảnh mẫu Thông số ghép lại theo số mới
+        session.refresh(item)
+    st = state(item)
+    bad = banned(item)
+    if "SOAT_CHEO" in why:
+        notes = " ".join((item.qc or {}).get("notes") or [])
+        bad |= {int(x) for x in _REF.findall(notes)}
+    qc = dict(item.qc or {})
+    if "SOAT_CHEO" in why:
+        qc["status"] = "VIET_LAI"  # cross_check.rewrite_lines gửi kèm góp ý + bản đã viết
+    qc["tu_go"] = {**st, "n": int(st.get("n") or 0) + 1, "ly_do": why, "dang": True, "luc": _now().isoformat(),
+                   "bo_anh": sorted(bad), "anh_truoc": sorted({a for a, _ in markdown.image_refs(item.body or "")})}
+    item.qc = qc
+    item.ai_status, item.ai_error, item.ai_changed_at = "QUEUED", "", _now()
+    _event(item, ACTOR, f"Tự gửi Codex sửa bài kẹt (lượt {qc['tu_go']['n']}/{MAX_TRIES})",
+           ", ".join(REASONS[r] for r in why))
+    if camp is not None:  # chiến dịch: viết xong thì lượt mỗi giờ duyệt + đăng lại phần bài Facebook
+        camp.auto = {**(camp.auto or {}), "post_done": False, "pending": True, "tu_go_at": _now().isoformat()}
+    audit.log(session, owner.id, "stuck_fix.queue", item.client_id, content_id=item.id, reasons=why,
+              campaign_id=camp.id if camp is not None else None)
+    session.commit()
+
+
+def prompt_lines(item: ContentItem) -> list[str]:
+    """Thêm vào yêu cầu gửi máy viết khi bài đang được tự sửa (content.build_prompt)."""
+    st = state(item)
+    if not st.get("dang") or not item.body:
+        return []
+    why = st.get("ly_do") or []
+    lines = ["", "ĐÂY LÀ BẢN SỬA một bài đã viết đang bị kẹt chưa đăng được. Sửa đúng các điểm dưới, giữ phần còn lại:"]
+    if "SOAT_CHEO" in why:
+        lines += ["- Ảnh mà góp ý nói sai hãng, sai máy, không liên quan bài: XÓA hẳn dòng ảnh đó (![...](thu-vien:...)),"
+                  " không chỉ sửa chữ alt. Góp ý chỉ nói chữ alt ghi sai mã thì sửa alt cho đúng máy / mã trong bài.",
+                  "- Không tự thêm ảnh Thư viện khác. Chỗ cần ảnh thì để một dòng [ẢNH: mô tả đúng máy / mã trong bài].",
+                  "- Thông tin không chắc đúng (số điện thoại, khu vực, đường đi menu...) mà góp ý nhắc: bỏ, không bịa."]
+    if "BAO_HANH" in why:
+        lines += ["- BỎ HẾT mọi câu, dòng, ô bảng, chữ gắn link nói về bảo hành (thời hạn, điều kiện, chính hãng, "
+                  "\"máy cũ có bảo hành\"...). Không dùng chữ \"bảo hành\" ở bất kỳ đâu trong tiêu đề, mô tả, nội dung. "
+                  "Câu bỏ chữ đó mà vô nghĩa thì bỏ cả câu; bảng còn thừa cột thì bỏ cột."]
+    if "WEB_DOI" in why:
+        lines += ["- Thông số sản phẩm trên web vừa đổi: viết lại theo đúng mục SẢN PHẨM CẦN GIỚI THIỆU bên dưới; con số, "
+                  "mã, tên cũ không còn trong danh sách thì bỏ."]
+    if (item.qc or {}).get("status") != "VIET_LAI":  # soát chéo đã gửi kèm bản cũ (cross_check.rewrite_lines)
+        lines += ["", "BẢN ĐÃ VIẾT:", f"TIÊU ĐỀ: {item.title}"]
+        if item.meta_description:
+            lines.append(f"MÔ TẢ: {item.meta_description}")
+        lines += [item.body, ""]
+    return lines
+
+
+def after_write(item: ContentItem) -> None:
+    """Gọi khi máy viết xong (content.ai_submit), trước khi app tự chèn ảnh Thư viện: bỏ ảnh đã bị chê, ghi nhớ ảnh máy
+    viết vừa bỏ để không chèn lại."""
+    st = state(item)
+    if not st.get("dang"):
+        return
+    now = {a for a, _ in markdown.image_refs(item.body or "")}
+    bad = banned(item) | ({int(x) for x in st.get("anh_truoc") or []} - now)
+    if bad & now:
+        lines = [x for x in (item.body or "").split("\n")
+                 if not ((m := markdown.IMG_LINE.match(x.strip())) and int(m.group(2)) in bad)]
+        item.body = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+        _event(item, ACTOR, f"Bỏ {len(bad & now)} ảnh Thư viện soát chéo đã chê")
+    st.update(dang=False, bo_anh=sorted(bad), xong=_now().isoformat())
+    st.pop("anh_truoc", None)
+    item.qc = {**(item.qc or {}), "tu_go": st}

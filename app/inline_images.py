@@ -222,7 +222,8 @@ def auto_fill(session: Session, item: ContentItem) -> int:
     if not slots:
         return 0
     from .studio import raw_choices
-    used = {aid for aid, _ in markdown.image_refs(item.body)}
+    from .stuck_fix import banned
+    used = {aid for aid, _ in markdown.image_refs(item.body)} | banned(item)  # ảnh soát chéo đã chê: không chèn lại
     pool = [a for a in raw_choices(session, item.client_id, limit=400) if a.id not in used]
     n = 0
     for i, about in slots:

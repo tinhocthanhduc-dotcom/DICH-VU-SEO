@@ -4,7 +4,8 @@ Sau khi máy viết xong một bài web của khách bật Đội AI, bài đư�
 điều thương hiệu cấm (giá, hứa thời gian...), lặp ý, nhồi từ khóa, lỗi chính tả. App chấm thêm điểm SEO dự kiến.
 - Đạt (máy soát đồng ý và đủ điểm): ghi "Đạt soát chéo", bài chờ người duyệt (hoặc tự đăng có hẹn giờ, app/team.py).
 - Chưa đạt lần đầu: tự gửi máy viết viết lại MỘT lần kèm góp ý; viết xong lại soát.
-- Vẫn chưa đạt: "Cần anh xem", không bao giờ tự đăng.
+- Vẫn chưa đạt: "Cần anh xem". Từ 09/12/2026 lượt mỗi giờ tự gửi sửa thêm tối đa 2 lượt (app/stuck_fix.py); vẫn
+  chưa đạt thì chờ anh, không bao giờ tự đăng.
 Soát chéo không đổi trạng thái duyệt của bài, không đăng gì. Lỗi máy soát thì bài vẫn chờ người duyệt như cũ.
 """
 from datetime import datetime, timedelta, timezone
@@ -45,7 +46,8 @@ def queue(item: ContentItem) -> bool:
         return False
     qc = dict(item.qc or {})
     item.qc = {"status": "CHO", "by": reviewer_of(item), "tries": int(qc.get("tries") or 0),
-               "notes": qc.get("notes") or [], "changed": _now().isoformat()}
+               "notes": qc.get("notes") or [], "changed": _now().isoformat(),
+               **({"tu_go": qc["tu_go"]} if qc.get("tu_go") else {})}  # tự gỡ bài kẹt (app/stuck_fix.py): giữ số lượt
     _event(item, "Đội AI", f"Giao {'Claude' if item.qc['by'] == 'claude' else 'Codex'} (Z2) soát chéo")
     return True
 
