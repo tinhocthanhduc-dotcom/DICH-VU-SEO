@@ -409,7 +409,7 @@ def ai_submit(session: Session, item_id: int, text: str) -> ContentItem:
         raise
     item.ai_status, item.ai_error = None, ""
     from .stuck_fix import after_write as stuck_after
-    stuck_after(item)  # bài tự sửa: bỏ ảnh soát chéo đã chê trước khi app tự chèn ảnh Thư viện
+    fixing = stuck_after(item)  # bài tự sửa: bỏ ảnh soát chéo đã chê, không tự chèn ảnh Thư viện
     if item.chat_source:  # bài nhập từ chat ChatGPT: gắn từ khóa + quét trùng theo tiêu đề máy vừa đặt
         from .chat_import import after_write
         after_write(session, item)
@@ -422,7 +422,7 @@ def ai_submit(session: Session, item_id: int, text: str) -> ContentItem:
             n = ensure_photos(session, item)
             if n:
                 _event(item, "Tự động", f"Máy viết quên {n} ảnh chụp thật: app tự đặt vào chỗ hợp nhất")
-    if item.channel == "WEB":
+    if item.channel == "WEB" and not fixing:
         from .inline_images import auto_fill
         n = auto_fill(session, item)
         if n:

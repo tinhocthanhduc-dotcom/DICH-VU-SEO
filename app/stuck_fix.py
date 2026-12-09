@@ -76,7 +76,7 @@ def reasons(session: Session, item: ContentItem) -> list[str]:
 
 def _owned_by_team(session: Session, item: ContentItem) -> tuple[TeamTask | None, Campaign | None]:
     t = session.scalar(select(TeamTask).where(TeamTask.client_id == item.client_id, TeamTask.ref == f"content:{item.id}",
-                                              TeamTask.kind.in_(KINDS), TeamTask.status == "CHO_DUYET")
+                                              TeamTask.kind.in_(KINDS), TeamTask.status.in_(("CHO_DUYET", "GIAO")))
                        .order_by(TeamTask.id.desc()).limit(1))
     if t is not None:
         return (None, None) if t.hold else (t, None)
@@ -98,7 +98,11 @@ def candidates(session: Session) -> list[ContentItem]:
 def run(session: Session, owner: User, limit: int = PER_RUN) -> list[int]:
     """Lượt mỗi giờ: gửi máy viết sửa các bài kẹt sửa được. Trả về mã bài đã gửi."""
     sent: list[int] = []
-    for item in candidates(session):
+    items = candidates(session)
+    if items:  # phiếu Đội AI theo đúng bài: bài vừa sửa xong về Chờ duyệt (tính lại 24 giờ), bài đang sửa thành Đang giao
+        from .team import refresh
+        refresh(session, sorted({i.client_id for i in items}))
+    for item in items:
         if len(sent) >= limit:
             break
         if not item.body or (item.qc or {}).get("status") in ("CHO", "DANG", "VIET_LAI"):
@@ -164,7 +168,9 @@ def prompt_lines(item: ContentItem) -> list[str]:
     if "SOAT_CHEO" in why:
         lines += ["- Ảnh mà góp ý nói sai hãng, sai máy, không liên quan bài: XÓA hẳn dòng ảnh đó (![...](thu-vien:...)),"
                   " không chỉ sửa chữ alt. Góp ý chỉ nói chữ alt ghi sai mã thì sửa alt cho đúng máy / mã trong bài.",
-                  "- Không tự thêm ảnh Thư viện khác. Chỗ cần ảnh thì để một dòng [ẢNH: mô tả đúng máy / mã trong bài].",
+                  "- Không tự thêm ảnh Thư viện khác. Chỗ cần ảnh thì để một dòng [ẢNH: mô tả đúng máy / mã trong bài] "
+                  "(app sẽ vẽ ảnh minh họa). Ảnh nào không chắc khớp đúng máy và đúng đoạn văn thì xóa luôn dòng đó.",
+                  "- Chữ alt của ảnh giữ lại: chỉ tả đúng nội dung ảnh như chữ alt cũ, không tự thêm mã máy / mã mực.",
                   "- Thông tin không chắc đúng (số điện thoại, khu vực, đường đi menu...) mà góp ý nhắc: bỏ, không bịa."]
     if "BAO_HANH" in why:
         lines += ["- BỎ HẾT mọi câu, dòng, ô bảng, chữ gắn link nói về bảo hành (thời hạn, điều kiện, chính hãng, "
@@ -181,12 +187,13 @@ def prompt_lines(item: ContentItem) -> list[str]:
     return lines
 
 
-def after_write(item: ContentItem) -> None:
+def after_write(item: ContentItem) -> bool:
     """Gọi khi máy viết xong (content.ai_submit), trước khi app tự chèn ảnh Thư viện: bỏ ảnh đã bị chê, ghi nhớ ảnh máy
-    viết vừa bỏ để không chèn lại."""
+    viết vừa bỏ để không chèn lại. True = bài vừa được tự sửa: app KHÔNG tự chèn ảnh Thư viện (chỗ [ẢNH] để Codex vẽ),
+    vì soát chéo 09/12 chê hầu hết ảnh Thư viện app tự chèn (sai máy, sai ngữ cảnh)."""
     st = state(item)
     if not st.get("dang"):
-        return
+        return False
     now = {a for a, _ in markdown.image_refs(item.body or "")}
     bad = banned(item) | ({int(x) for x in st.get("anh_truoc") or []} - now)
     if bad & now:
@@ -197,3 +204,4 @@ def after_write(item: ContentItem) -> None:
     st.update(dang=False, bo_anh=sorted(bad), xong=_now().isoformat())
     st.pop("anh_truoc", None)
     item.qc = {**(item.qc or {}), "tu_go": st}
+    return True
