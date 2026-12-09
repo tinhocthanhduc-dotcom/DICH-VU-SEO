@@ -377,9 +377,11 @@ def prompt_lines(item: ContentItem) -> list[str]:
         lines.append(f"- Model: {d['model']} (ghi đúng y như vậy, không đổi sang model khác)")
     if d.get("sku"):
         lines.append(f"- Mã sản phẩm: {d['sku']}")
-    if item.specs:
+    # Dòng bảo hành trên trang sản phẩm không đưa cho máy viết: bài có bảo hành luôn phải chờ anh duyệt tay (09/12/2026).
+    specs = [(v, lb) for v, lb in item.specs or [] if not re.search(r"bảo\s*hành", f"{v} {lb}", re.I)]
+    if specs:
         lines.append("- Thông số:")
-        lines += [f"  + {lb}: {v}" if lb else f"  + {v}" for v, lb in item.specs]
+        lines += [f"  + {lb}: {v}" if lb else f"  + {v}" for v, lb in specs]
     else:
         lines.append("- Thông số: chưa có, KHÔNG tự nêu thông số nào.")
     page = d.get("url") or item.target_url

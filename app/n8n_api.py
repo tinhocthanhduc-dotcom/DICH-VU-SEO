@@ -354,6 +354,13 @@ def erp_sync(session: Session = Depends(get_session)):
         facebook.refresh_due(session)
     except Exception:  # noqa: BLE001
         session.rollback()
+    try:  # đi nhờ lượt mỗi giờ: Codex tự sửa bài kẹt (soát chéo không đạt, thông số web đổi, câu bảo hành), 09/12/2026
+        from . import stuck_fix
+        owner = _owner(session)
+        if owner is not None:
+            stuck_fix.run(session, owner)
+    except Exception:  # noqa: BLE001
+        session.rollback()
     try:  # đi nhờ lượt mỗi giờ: nháp chiến dịch đã bấm Chạy, máy làm xong bài / bộ ảnh thì tự duyệt và đăng nốt
         from . import auto_campaigns
         owner = _owner(session)

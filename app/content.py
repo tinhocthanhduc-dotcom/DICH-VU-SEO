@@ -206,6 +206,8 @@ def build_prompt(item: ContentItem) -> str:
                   f"TIÊU ĐỀ: {item.title}", item.body, ""]
     from .cross_check import rewrite_lines
     lines += rewrite_lines(item)
+    from .stuck_fix import prompt_lines as stuck_lines
+    lines += stuck_lines(item)  # tự gỡ bài kẹt: bỏ câu bảo hành, ảnh sai máy, viết theo thông số web mới
     if item.channel == "WEB":
         lines += [
             "- Viết cho người đang tìm trên Google: trả lời đúng câu hỏi của họ ngay đoạn đầu, rồi mới giới thiệu dịch vụ.",
@@ -347,6 +349,8 @@ def cancel_ai(session: Session, user: User, item_id: int) -> ContentItem:
     item = get_item(session, user, item_id)
     if item.ai_status:
         item.ai_status, item.ai_error = None, ""
+        if (item.qc or {}).get("tu_go", {}).get("dang"):  # anh hủy lượt tự sửa: không tự gửi lại bài này nữa
+            item.qc = {**item.qc, "tu_go": {**item.qc["tu_go"], "dang": False, "het": True, "n": 99}}
         _event(item, user.full_name, "Hủy việc nhờ máy viết")
         session.commit()
     return item
@@ -404,6 +408,8 @@ def ai_submit(session: Session, item_id: int, text: str) -> ContentItem:
         session.commit()
         raise
     item.ai_status, item.ai_error = None, ""
+    from .stuck_fix import after_write as stuck_after
+    stuck_after(item)  # bài tự sửa: bỏ ảnh soát chéo đã chê trước khi app tự chèn ảnh Thư viện
     if item.chat_source:  # bài nhập từ chat ChatGPT: gắn từ khóa + quét trùng theo tiêu đề máy vừa đặt
         from .chat_import import after_write
         after_write(session, item)
@@ -437,6 +443,8 @@ def ai_fail(session: Session, item_id: int, reason: str) -> ContentItem:
     if item is None or item.ai_status != "RUNNING":
         raise BusinessError("NOT_RUNNING", "Bài này không còn chờ máy viết.", status=409)
     item.ai_status, item.ai_error = "FAILED", (reason or "Máy không viết được.")[:500]
+    if (item.qc or {}).get("tu_go", {}).get("dang"):  # tự gỡ bài kẹt: máy lỗi thì thôi lượt này, bài chờ anh như cũ
+        item.qc = {**item.qc, "tu_go": {**item.qc["tu_go"], "dang": False}}
     _event(item, _actor(writer_of(item)), "Không viết được", item.ai_error)
     session.commit()
     return item

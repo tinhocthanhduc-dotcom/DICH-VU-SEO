@@ -1,0 +1,130 @@
+"""Tự gỡ bài kẹt (09/12/2026): Codex tự sửa bài không đạt soát chéo, bài có câu bảo hành, bài sản phẩm có thông số
+web đã đổi; giới hạn số lượt; bài chủ đề bảo hành / có giá / anh đã Hoãn thì vẫn chờ anh."""
+from datetime import date, datetime, timedelta, timezone
+
+from app import content, stuck_fix
+from app.models import Campaign, ContentItem, TeamTask, WebItem
+from app.product_post import fingerprint, prompt_lines
+from tests.test_doi_ai_dot_2 import _ready, no_network, owner, td  # noqa: F401
+
+NOW = datetime.now(timezone.utc)
+BODY_ANH = "## Lỗi 10.00.10\n\n![Máy in Canon 623cdw](thu-vien:5)\n\nThay hộp mực đúng mã.\n\n![Hộp mực HP](thu-vien:6)"
+
+
+def _item(db, owner, td, title="Sửa bài HP M404dn", body=BODY_ANH, channel="WEB", kind="BAI_SUA", qc=None,  # noqa: F811
+          **kw):
+    item = content.create_item(db, owner, td.id, title, channel=channel)
+    item.body, item.ai_status, item.qc, item.status = body, None, qc or {}, "DRAFT"
+    for k, v in kw.items():
+        setattr(item, k, v)
+    db.commit()
+    t = _ready(db, td, kind, f"content:{item.id}", 30, NOW) if kind else None
+    return item, t
+
+
+def _khong_dat(note="Ảnh thu-vien:5 có alt Canon 623cdw, không khớp bài HP."):
+    return {"status": "KHONG_DAT", "tries": 1, "by": "claude", "notes": [note], "score": 94}
+
+
+def test_soat_chea_khong_dat_tu_sua_bo_anh_sai_va_soat_lai(db, owner, td):  # noqa: F811
+    item, _ = _item(db, owner, td, qc=_khong_dat())
+    assert stuck_fix.run(db, owner) == [item.id]
+    db.refresh(item)
+    assert item.ai_status == "QUEUED" and item.qc["status"] == "VIET_LAI"
+    assert item.qc["tu_go"]["n"] == 1 and item.qc["tu_go"]["bo_anh"] == [5]
+    [job] = content.ai_take_jobs(db, "codex")
+    assert "XÓA hẳn dòng ảnh" in job["lenh"] and "ĐÂY LÀ BẢN SỬA THEO GÓP Ý" in job["lenh"]
+    # Máy viết vẫn để ảnh 5 và tự bỏ ảnh 6: app bỏ ảnh 5, ghi nhớ cả hai để không chèn lại
+    content.ai_submit(db, item.id, "TIÊU ĐỀ: Máy in HP M404dn báo lỗi 10.00.10\nMÔ TẢ: x\nNỘI DUNG:\n"
+                                   "## Lỗi\n\n![Máy in Canon](thu-vien:5)\n\n[ẢNH: hộp mực HP 58A]\n\nThay hộp mực.")
+    db.refresh(item)
+    assert "thu-vien:5" not in item.body
+    assert item.qc["status"] == "CHO" and item.qc["tu_go"]["dang"] is False   # giao máy kia soát lại
+    assert set(item.qc["tu_go"]["bo_anh"]) == {5, 6} and stuck_fix.banned(item) == {5, 6}
+
+
+def test_toi_da_hai_luot_roi_cho_anh(db, owner, td):  # noqa: F811
+    item, _ = _item(db, owner, td, qc=_khong_dat())
+    for n in (1, 2):
+        assert stuck_fix.run(db, owner) == [item.id]
+        db.refresh(item)
+        item.ai_status = None
+        item.qc = {**item.qc, "status": "KHONG_DAT", "tu_go": {**item.qc["tu_go"], "dang": False}}
+        db.commit()
+    assert stuck_fix.run(db, owner) == []
+    db.refresh(item)
+    assert item.ai_status is None and item.qc["tu_go"]["het"] is True
+    assert stuck_fix.run(db, owner) == []   # không ghi lịch sử lặp lại mỗi giờ
+
+
+def test_bai_facebook_bao_hanh_tu_bo_cau_bao_hanh(db, owner, td):  # noqa: F811
+    item, _ = _item(db, owner, td, title="Mua bán máy in cũ", channel="FACEBOOK", kind="BAI_MXH",
+                    body="📞 Thành Đức có máy in cũ bảo hành, phục vụ Bình Tân.")
+    assert stuck_fix.reasons(db, item) == ["BAO_HANH"]
+    assert stuck_fix.run(db, owner) == [item.id]
+    [job] = content.ai_take_jobs(db, "codex")
+    assert "BỎ HẾT mọi câu" in job["lenh"] and "BẢN ĐÃ VIẾT:" in job["lenh"] and "máy in cũ bảo hành" in job["lenh"]
+    content.ai_submit(db, item.id, "TIÊU ĐỀ: Mua bán máy in cũ\nNỘI DUNG:\n📞 Thành Đức có máy in cũ, phục vụ Bình Tân.")
+    db.refresh(item)
+    assert stuck_fix.reasons(db, item) == [] and item.qc["tu_go"]["dang"] is False
+
+
+def test_khong_tu_sua_khi_chu_de_bao_hanh_co_gia_hoan_hoac_khong_phai_doi_ai(db, owner, td):  # noqa: F811
+    topic, _ = _item(db, owner, td, title="Chính sách bảo hành máy in cũ", channel="FACEBOOK", kind="BAI_MXH",
+                     body="Bảo hành 6 tháng.")
+    price, _ = _item(db, owner, td, title="Mực HP 12A", channel="FACEBOOK", kind="BAI_MXH",
+                     body="Giá chỉ 250.000đ, bảo hành 3 tháng.")
+    held, t = _item(db, owner, td, title="Mực HP 80A", channel="FACEBOOK", kind="BAI_MXH", body="Bảo hành chính hãng.")
+    t.hold = True
+    manual, _ = _item(db, owner, td, title="Mực HP 05A", channel="FACEBOOK", kind=None, body="Bảo hành chính hãng.")
+    db.commit()
+    assert stuck_fix.run(db, owner) == []
+    for i in (topic, price, held, manual):
+        db.refresh(i)
+        assert i.ai_status is None
+
+
+def test_cam_khong_dua_dong_bao_hanh_cho_may_viet():
+    item = ContentItem(title="HP M401dne", channel="FACEBOOK", target_url="https://thanhduc.vn/sp",
+                       product_data={"name": "HP M401dne"}, specs=[["06 tháng", "Bảo hành"], ["A4", "Khổ giấy"]])
+    text = "\n".join(prompt_lines(item))
+    assert "Khổ giấy: A4" in text and "06 tháng" not in text
+
+
+def test_chien_dich_thong_so_web_doi_lay_so_moi_roi_viet_lai(db, owner, td, monkeypatch):  # noqa: F811
+    w = WebItem(client_id=td.id, kind="product", wp_id=5081, title="Canon LBP 3900", slug="lbp-3900",
+                link="https://thanhduc.vn/lbp-3900", specs=[["A3", "Khổ giấy"], ["600 dpi", "Độ phân giải"],
+                                                             ["USB", "Kết nối"]])
+    db.add(w)
+    db.commit()
+    old_fp = fingerprint(w)
+    item, _ = _item(db, owner, td, title="Canon LBP 3900 dùng hộp mực nào?", channel="FACEBOOK", kind=None,
+                    body="Canon LBP 3900 in A3, 600 dpi.", product_ref="product:5081",
+                    product_data={"name": w.title, "fp": old_fp}, purpose="QUANG_BA")
+    c = Campaign(client_id=td.id, code="C-TEST-1", name="LBP 3900", start_date=date.today(),
+                 end_date=date.today() + timedelta(days=14), status="DANG_CHAY",
+                 auto={"content_id": item.id, "post_done": True, "pending": False,
+                       "ran_at": (NOW - timedelta(days=2)).isoformat()})
+    db.add(c)
+    w.specs = [["A3", "Khổ giấy"], ["1200 dpi", "Độ phân giải"], ["USB", "Kết nối"]]
+    db.commit()
+    monkeypatch.setattr("app.images.rerender_specs", lambda *a, **k: 0)
+    assert stuck_fix.reasons(db, item) == ["WEB_DOI"]
+    assert stuck_fix.run(db, owner) == [item.id]
+    db.refresh(item)
+    db.refresh(c)
+    assert item.product_data["fp"] == fingerprint(w) and ["1200 dpi", "Độ phân giải"] in item.specs
+    assert item.ai_status == "QUEUED" and c.auto["pending"] is True and c.auto["post_done"] is False
+    [job] = content.ai_take_jobs(db, "codex")
+    assert "Thông số sản phẩm trên web vừa đổi" in job["lenh"] and "1200 dpi" in job["lenh"]
+
+
+def test_huy_luot_tu_sua_thi_khong_gui_lai(db, owner, td):  # noqa: F811
+    item, _ = _item(db, owner, td, qc=_khong_dat())
+    stuck_fix.run(db, owner)
+    content.cancel_ai(db, owner, item.id)
+    db.refresh(item)
+    item.qc = {**item.qc, "status": "KHONG_DAT"}
+    db.commit()
+    assert stuck_fix.run(db, owner) == []
+    assert db.query(TeamTask).count() == 1

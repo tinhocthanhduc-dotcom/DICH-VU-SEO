@@ -624,7 +624,9 @@ def follow_up(session: Session, owner: User, http=None) -> int:
                                                         Campaign.auto["pending"].astext == "true"))):
         cid = c.id
         try:
-            if datetime.fromisoformat(c.auto.get("ran_at")) < since:
+            # bài Facebook vừa được tự sửa (app/stuck_fix.py) thì tính lại 7 ngày từ lúc gửi sửa
+            last = max(filter(None, [_parse(c.auto.get("ran_at")), _parse(c.auto.get("tu_go_at"))]))
+            if last < since:
                 c.auto = {**c.auto, "pending": False}
                 session.commit()
                 continue
