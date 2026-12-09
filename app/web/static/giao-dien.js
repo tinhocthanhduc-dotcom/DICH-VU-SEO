@@ -322,3 +322,34 @@
   });
   window.giaoDien.enhance = enhance;
 })();
+
+/* Trang bài trên điện thoại (thiết kế lại 09/12/2026): nút chính của "Bước tiếp theo" hiện ở thanh dính đáy khi khối đó
+   đã cuộn khỏi màn hình. Chỉ chép form có đúng một nút chính và không có ô nhập nào để form gửi đi y như bản gốc. */
+(function () {
+  var box = document.getElementById('buoc-tiep');
+  if (!box || !window.IntersectionObserver) return;
+  var main = null;
+  box.querySelectorAll('form').forEach(function (f) {
+    if (main) return;
+    var visible = f.querySelectorAll('input:not([type=hidden]), textarea, select');
+    var btns = f.querySelectorAll('button');
+    if (visible.length || btns.length !== 1) return;
+    var b = btns[0];
+    if (b.classList.contains('secondary') || b.classList.contains('secondary-btn') || b.classList.contains('link')) return;
+    main = f;
+  });
+  if (!main) return;
+  var dock = document.createElement('div');
+  dock.className = 'dock';
+  dock.setAttribute('aria-label', 'Bước tiếp theo');
+  var copy = main.cloneNode(true);
+  copy.removeAttribute('id');
+  dock.appendChild(copy);
+  var more = document.createElement('a');
+  more.href = '#buoc-tiep'; more.className = 'dock-more'; more.textContent = 'Xem thêm';
+  dock.appendChild(more);
+  (document.querySelector('main') || document.body).appendChild(dock);
+  new IntersectionObserver(function (es) {
+    es.forEach(function (e) { dock.classList.toggle('show', !e.isIntersecting); });
+  }).observe(box);
+})();

@@ -2,12 +2,22 @@
 {% block title %}{{ item.title }}{% endblock %}
 {% block content %}
 {% set client = item.client %}{% set tab = 'cal' %}{% include "_client_tabs.jinja" %}
-<div class="head">
+{# Trang bài (thiết kế lại 09/12/2026, hướng A): đầu trang có thanh tiến độ 4 bước; máy tính chia 2 cột, cột phải dính
+   "Bước tiếp theo" + Kiểm tra nhanh; điện thoại nút chính của Bước tiếp theo hiện ở thanh dính đáy (giao-dien.js). #}
+{% set STEP_NOW = {'IDEA': 0, 'DRAFT': 1, 'CHANGES': 1, 'TEAM_OK': 2, 'CLIENT_REVIEW': 2, 'APPROVED': 2, 'ON_WEB_DRAFT': 3, 'PUBLISHED': 4}[item.status] %}
+<div class="art-head">
   <h1>{{ item.title }}</h1>
-  <span class="tag st-{{ item.status | lower }}">{{ CONTENT_STATUSES[item.status] }}</span>
+  <p class="art-meta"><span class="tag st-{{ item.status | lower }}">{{ CONTENT_STATUSES[item.status] }}</span>
+    <span>{{ CHANNELS[item.channel] }}</span>{% if item.planned_date %}<span>Đăng {{ item.planned_date.strftime('%d/%m/%Y') }}</span>{% endif %}
+    {% if item.keyword %}<span>Từ khóa: {{ item.keyword.keyword }}</span>{% endif %}</p>
+  <ol class="art-steps" aria-label="Tiến độ bài">
+    {% for label in ['Ý tưởng', 'Có nháp', 'Duyệt', 'Đăng'] %}
+    <li class="{{ 'done' if loop.index0 < STEP_NOW else 'now' if loop.index0 == STEP_NOW else '' }}"{% if loop.index0 == STEP_NOW %} aria-current="step"{% endif %}>{{ label }}</li>
+    {% endfor %}
+  </ol>
 </div>
 <nav class="jump" aria-label="Các phần của bài">
-  <a href="#buoc-tiep">Bước tiếp theo</a>
+  <a href="#buoc-tiep" class="jump-next">Bước tiếp theo</a>
   {% if item.body %}<a href="#xem-truoc">Xem trước</a>{% endif %}
   {% if item.channel == 'WEB' and (item.body or inline.featured) %}<a href="#anh-trong-bai">Ảnh trong bài</a>{% endif %}
   <a href="#anh">Ảnh đăng kèm</a>
@@ -15,6 +25,8 @@
   <a href="#ke-hoach">Kế hoạch</a>
   <a href="#lich-su">Lịch sử</a>
 </nav>
+<div class="art-grid">
+<div class="art-main">
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 {% if update_bad %}<section class="card warn-box" id="thanh-bai-moi"><h2>Không đăng được bài này lên chỗ bài cũ</h2>
   <p class="error">{{ update_bad }}</p>
@@ -80,126 +92,6 @@
     <span class="muted">Đổi thông số thì ảnh mẫu Thông số tự ghép lại và bài phải duyệt lại.</span>
     {% else %}<p class="muted">Muốn sửa thông số thì bấm "Đưa về nháp để sửa".</p>{% endif %}
   </form>
-</section>
-{% endif %}
-
-<section id="buoc-tiep" class="card steps{{ ' warn-box' if blockers or (product and product.blockers and item.status in ('IDEA', 'DRAFT', 'CHANGES')) }}">
-  <h2>Bước tiếp theo</h2>
-  {% if bundle_note %}
-  <div class="blockers"><b>Phải duyệt lại</b>
-    <ul class="plain"><li>! {{ bundle_note }}</li></ul></div>
-  {% elif bundle and item.status in ('APPROVED', 'ON_WEB_DRAFT', 'PUBLISHED') %}
-  <p class="muted small">Bản đã duyệt: {{ bundle.approved_by }}, {{ bundle.approved_at|vn_time }} (mã {{ bundle.hash[:8] }}). App chỉ đăng đúng bản này.</p>
-  {% endif %}
-  {% if blockers %}
-  <div class="blockers">
-    <b>Vì sao chưa lên web được</b>
-    <ul class="plain">{% for text, url in blockers %}<li>! {{ text }} <a href="{{ url }}">{{ 'Xem cách xử lý' if '#thanh-bai-moi' in url else 'Sửa ở Kết nối web' }}</a></li>{% endfor %}</ul>
-  </div>
-  {% endif %}
-  {% if item.status == 'IDEA' %}
-    <p>{% if item.ai_status in ('QUEUED', 'RUNNING') %}Máy trên Z2 đang viết, xong sẽ hiện ở đây để anh/chị đọc và duyệt.{% else %}Chọn máy rồi bấm "Viết bài" ở mục Máy viết bên dưới.{% endif %}</p>
-  {% elif item.status in ('DRAFT', 'CHANGES') %}
-    {% if item.status == 'CHANGES' %}<p class="error">Khách yêu cầu sửa: {{ item.client_feedback }}</p>{% endif %}
-    {# Chủ bấm duyệt tay thì cảnh báo model không chặn (04/12/2026), các lỗi khác vẫn chặn #}
-    {% set hard = (product.blockers | reject('equalto', product.model_warn) | list
-                   if (product and user and user.is_owner) else (product.blockers if product else [])) %}
-    {% if hard %}
-    <div class="blockers"><b>Vì sao chưa gửi duyệt được</b>
-      <ul class="plain">{% for b in hard %}<li>! {{ b }}</li>{% endfor %}</ul></div>
-    {% elif product and product.model_warn %}
-    <div class="blockers"><b>Cảnh báo model (không chặn khi anh duyệt tay)</b>
-      <ul class="plain"><li>! {{ product.model_warn }} Anh đọc lại; vẫn đúng thì bấm duyệt, app ghi lại vào lịch sử bài.</li></ul></div>
-    {% endif %}
-    {% if not hard %}
-    {% if item.client.package == 'NOI_BO' %}
-    <p>Đọc lại bài và ảnh, sửa nếu cần.{% if can_ok %} Ổn thì bấm Duyệt và đăng: {{ publish_when }}{% elif owner_why %} Bài này chờ Chủ duyệt ({{ owner_why }}).{% else %} Người duyệt hoặc Chủ sẽ duyệt.{% endif %}</p>
-    {% if can_ok and item.status == 'DRAFT' and not update_bad %}
-    <form method="post" action="/bai/{{ item.id }}/duyet-dang"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Duyệt và đăng</button></form>
-    {% endif %}
-    {% else %}
-    <p>Đọc lại bài, sửa nếu cần.{% if can_ok %} Ổn thì bấm Nhóm duyệt.{% elif owner_why %} Bài này chờ Chủ duyệt ({{ owner_why }}).{% else %} Người duyệt hoặc Chủ sẽ duyệt.{% endif %}</p>
-    {% if can_ok and item.status == 'DRAFT' %}
-    <form method="post" action="/bai/{{ item.id }}/nhom-duyet"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Nhóm duyệt</button></form>
-    {% endif %}
-    {% endif %}
-    {% endif %}
-  {% elif item.status == 'TEAM_OK' and can_ok %}
-    <div class="actions wrap">
-      <form method="post" action="/bai/{{ item.id }}/gui-khach"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Tạo link gửi khách duyệt</button></form>
-      <form method="post" action="/bai/{{ item.id }}/duyet-thay" class="filters">
-        <input type="hidden" name="csrf" value="{{ csrf }}">
-        <input name="note" placeholder="{{ 'Khách nội bộ, có thể để trống' if item.client.package == 'NOI_BO' else 'Khách duyệt cách nào, ví dụ: qua Zalo 10/12' }}">
-        <button class="secondary-btn">Ghi nhận khách đã duyệt</button>
-      </form>
-    </div>
-  {% elif item.status == 'CLIENT_REVIEW' %}
-    <p>Gửi link này cho khách (Zalo, email). Khách mở là đọc được bài và bấm Duyệt hoặc Yêu cầu sửa, không cần tài khoản.</p>
-    <p><input readonly value="{{ review_url }}" onclick="this.select()"></p>
-    {% if can_ok %}
-    <form method="post" action="/bai/{{ item.id }}/duyet-thay" class="filters">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input name="note" placeholder="Khách đã duyệt qua kênh khác? Ghi rõ ở đây">
-      <button class="secondary-btn">Ghi nhận khách đã duyệt</button>
-    </form>
-    {% endif %}
-  {% elif item.status in ('APPROVED', 'ON_WEB_DRAFT') %}
-    {% if item.channel == 'WEB' %}
-      {% if item.status == 'ON_WEB_DRAFT' and item.wp_edit_link %}<p>Bài đã nằm trên web, {% if item.planned_date and item.planned_date > today %}hẹn tự đăng lúc 8:00 ngày {{ item.planned_date.strftime('%d/%m/%Y') }}{% else %}chưa đăng công khai{% endif %}: <a href="{{ item.wp_edit_link }}" target="_blank" rel="noopener">mở trong wp-admin</a>.</p>{% endif %}
-      {% if item.purpose == 'CAP_NHAT' and not item.update_ref %}
-      <p>Chép nội dung ở mục Xem trước vào trang sản phẩm trong wp-admin: <a href="{{ item.target_url }}" target="_blank" rel="noopener">{{ item.target_url }}</a>. App không tự ghi đè.</p>
-      {% elif has_web %}
-      <form method="post" action="/bai/{{ item.id }}/len-web"><input type="hidden" name="csrf" value="{{ csrf }}"><button>{{ 'Đăng lại lên web' if item.wp_post_id else 'Đăng lên web' }}</button></form>
-      <p class="muted">{{ publish_when | capitalize }}</p>
-      {% else %}<p class="muted">Chưa có kết nối web. <a href="/khach-hang/{{ item.client_id }}/ket-noi">Nhập kết nối</a> hoặc chép bài đăng tay.</p>{% endif %}
-    {% elif item.channel == 'FACEBOOK' and item.status == 'ON_WEB_DRAFT' %}
-      <p>Đã hẹn Facebook tự đăng (xem giờ ở Lịch sử bên dưới). Tới giờ app tự chuyển bài sang Đã đăng, không phải làm gì thêm.</p>
-      {% if fb_repost %}
-    <p class="warn">Bài này lên Facebook không kèm ảnh. Bấm để xóa bài cũ trên Page và đăng lại kèm ảnh máy chọn (ảnh bài web dẫn tới, ảnh bài web cùng từ khóa hoặc ảnh Thư viện khớp tiêu đề).</p>
-    <form method="post" action="/bai/{{ item.id }}/facebook-dang-lai" onsubmit="return confirm('Xóa bài chữ trơn trên Facebook Page rồi đăng lại kèm ảnh? Lượt thích, bình luận của bài cũ sẽ mất.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Đăng lại kèm ảnh</button></form>
-    <form method="post" action="/bai/{{ item.id }}/facebook-dang-lai" onsubmit="return confirm('Xóa bài chữ trơn trên Facebook Page, nhờ Codex vẽ ảnh, vẽ xong tự đăng lại?')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="draw" value="1"><button class="secondary-btn">Nhờ Codex vẽ ảnh rồi đăng lại</button></form>
-    {% endif %}
-
-    {% elif item.channel == 'FACEBOOK' and fb_ready and item.status == 'APPROVED' and can_ok %}
-      <p class="muted">Bài đã duyệt nhưng chưa lên Facebook (ngày đăng còn xa thì app tự hẹn khi gần ngày; lần trước lỗi thì xem Lịch sử). Muốn đăng ngay thì bấm nút.</p>
-      <form method="post" action="/bai/{{ item.id }}/len-facebook" onsubmit="return confirm('Đăng bài này lên Facebook Page ngay?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Đăng lên Facebook ngay</button></form>
-      <p class="muted">Đăng ngay lên Page, kèm {{ item.images | length }} ảnh của bài (tối đa 10; bài chưa có ảnh thì máy tự lấy ảnh hợp, không có thì chặn). App lưu link bài và mỗi ngày đọc số tương tác.</p>
-    {% else %}
-      <p>Chép bài ở mục "Bản để chép" rồi đăng lên {{ CHANNELS[item.channel] }}.{% if item.channel == 'FACEBOOK' and not fb_ready %} <a href="/khach-hang/{{ item.client_id }}/facebook">Nối Facebook Page</a> để app đăng thẳng.{% endif %}</p>
-    {% endif %}
-    <form method="post" action="/bai/{{ item.id }}/da-dang" class="filters">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input name="note" placeholder="Link bài đã đăng (nếu có)">
-      <button class="secondary-btn">Đánh dấu đã đăng</button>
-    </form>
-  {% elif item.status == 'PUBLISHED' %}
-    <p class="ok">Bài đã đăng.{% if item.wp_edit_link %} <a href="{{ item.wp_edit_link }}" target="_blank" rel="noopener">Mở trong wp-admin</a>{% endif %}</p>
-    {% if fb_repost %}
-    <p class="warn">Bài này lên Facebook không kèm ảnh. Bấm để xóa bài cũ trên Page và đăng lại kèm ảnh máy chọn (ảnh bài web dẫn tới, ảnh bài web cùng từ khóa hoặc ảnh Thư viện khớp tiêu đề).</p>
-    <form method="post" action="/bai/{{ item.id }}/facebook-dang-lai" onsubmit="return confirm('Xóa bài chữ trơn trên Facebook Page rồi đăng lại kèm ảnh? Lượt thích, bình luận của bài cũ sẽ mất.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Đăng lại kèm ảnh</button></form>
-    <form method="post" action="/bai/{{ item.id }}/facebook-dang-lai" onsubmit="return confirm('Xóa bài chữ trơn trên Facebook Page, nhờ Codex vẽ ảnh, vẽ xong tự đăng lại?')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="draw" value="1"><button class="secondary-btn">Nhờ Codex vẽ ảnh rồi đăng lại</button></form>
-    {% endif %}
-
-    {% if item.update_ref and item.update_backup.content %}
-      {% if item.update_backup.restored_at %}<p class="muted">Đã hoàn tác: bài trên web đã trả về bản cũ.</p>
-      {% elif can_ok %}<form method="post" action="/bai/{{ item.id }}/hoan-tac" onsubmit="return confirm('Trả bài trên web về đúng bản cũ trước khi thay?')">
-        <input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">Hoàn tác: trả lại bài cũ trên web</button>
-        <span class="muted">App đã lưu bản cũ lúc thay ({{ item.update_backup.at[:10] }}).</span></form>{% endif %}
-    {% endif %}
-    {% if item.update_ref and can_ok %}<form method="post" action="/bai/{{ item.id }}/ve-nhap" class="inline-block"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Đưa về nháp để sửa rồi thay lại</button></form>{% endif %}
-  {% endif %}
-  {% if item.status in ('TEAM_OK', 'CLIENT_REVIEW', 'APPROVED', 'ON_WEB_DRAFT') %}
-  <form method="post" action="/bai/{{ item.id }}/ve-nhap" class="inline-block"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Đưa về nháp để sửa</button></form>
-  {% endif %}
-</section>
-
-{% if checks %}
-<section class="card">
-  <h2>Kiểm tra nhanh{% if draft_score %} · {% if old_web and old_web.score is not none %}<span class="score score-{{ 'tot' if old_web.score >= 80 else 'kha' if old_web.score >= 50 else 'kem' }}" title="Điểm bài cũ trên web">Bài cũ {{ old_web.score }}</span> → {% endif %}<span class="score score-{{ 'tot' if draft_score[0] >= 80 else 'kha' if draft_score[0] >= 50 else 'kem' }}">Điểm SEO {{ 'bản mới' if old_web else 'dự kiến' }} {{ draft_score[0] }}/100</span>{% endif %}</h2>
-  {% if draft_score %}<details><summary>Điểm từng mục (cùng thang với trang Điểm SEO)</summary>
-    <table class="score-detail"><tbody>{% for c in draft_score[1] %}<tr class="{{ 'ok' if c.got >= c.max else 'warn' }}"><td class="muted">{{ c.group }}</td><td>{{ c.name }}</td><td class="num">{{ '%g' % c.got }}/{{ c.max }}</td><td>{{ c.note }}</td></tr>{% endfor %}</tbody></table>
-  </details>{% endif %}
-  <ul class="plain checks">{% for level, text in checks %}<li class="{{ level }}">{{ '✓' if level == 'ok' else '!' }} {{ text }}</li>{% endfor %}</ul>
 </section>
 {% endif %}
 
@@ -460,4 +352,128 @@
   {% endfor %}
   </ul>
 </details>
+</div>
+<aside class="art-side">
+<section id="buoc-tiep" class="card next-step{{ ' warn-box' if blockers or (product and product.blockers and item.status in ('IDEA', 'DRAFT', 'CHANGES')) }}">
+  <h2>Bước tiếp theo</h2>
+  {% if bundle_note %}
+  <div class="blockers"><b>Phải duyệt lại</b>
+    <ul class="plain"><li>! {{ bundle_note }}</li></ul></div>
+  {% elif bundle and item.status in ('APPROVED', 'ON_WEB_DRAFT', 'PUBLISHED') %}
+  <p class="muted small">Bản đã duyệt: {{ bundle.approved_by }}, {{ bundle.approved_at|vn_time }} (mã {{ bundle.hash[:8] }}). App chỉ đăng đúng bản này.</p>
+  {% endif %}
+  {% if blockers %}
+  <div class="blockers">
+    <b>Vì sao chưa lên web được</b>
+    <ul class="plain">{% for text, url in blockers %}<li>! {{ text }} <a href="{{ url }}">{{ 'Xem cách xử lý' if '#thanh-bai-moi' in url else 'Sửa ở Kết nối web' }}</a></li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+  {% if item.status == 'IDEA' %}
+    <p>{% if item.ai_status in ('QUEUED', 'RUNNING') %}Máy trên Z2 đang viết, xong sẽ hiện ở đây để anh/chị đọc và duyệt.{% else %}Chọn máy rồi bấm "Viết bài" ở mục Máy viết bên dưới.{% endif %}</p>
+  {% elif item.status in ('DRAFT', 'CHANGES') %}
+    {% if item.status == 'CHANGES' %}<p class="error">Khách yêu cầu sửa: {{ item.client_feedback }}</p>{% endif %}
+    {# Chủ bấm duyệt tay thì cảnh báo model không chặn (04/12/2026), các lỗi khác vẫn chặn #}
+    {% set hard = (product.blockers | reject('equalto', product.model_warn) | list
+                   if (product and user and user.is_owner) else (product.blockers if product else [])) %}
+    {% if hard %}
+    <div class="blockers"><b>Vì sao chưa gửi duyệt được</b>
+      <ul class="plain">{% for b in hard %}<li>! {{ b }}</li>{% endfor %}</ul></div>
+    {% elif product and product.model_warn %}
+    <div class="blockers"><b>Cảnh báo model (không chặn khi anh duyệt tay)</b>
+      <ul class="plain"><li>! {{ product.model_warn }} Anh đọc lại; vẫn đúng thì bấm duyệt, app ghi lại vào lịch sử bài.</li></ul></div>
+    {% endif %}
+    {% if not hard %}
+    {% if item.client.package == 'NOI_BO' %}
+    <p>Đọc lại bài và ảnh, sửa nếu cần.{% if can_ok %} Ổn thì bấm Duyệt và đăng: {{ publish_when }}{% elif owner_why %} Bài này chờ Chủ duyệt ({{ owner_why }}).{% else %} Người duyệt hoặc Chủ sẽ duyệt.{% endif %}</p>
+    {% if can_ok and item.status == 'DRAFT' and not update_bad %}
+    <form method="post" action="/bai/{{ item.id }}/duyet-dang"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Duyệt và đăng</button></form>
+    {% endif %}
+    {% else %}
+    <p>Đọc lại bài, sửa nếu cần.{% if can_ok %} Ổn thì bấm Nhóm duyệt.{% elif owner_why %} Bài này chờ Chủ duyệt ({{ owner_why }}).{% else %} Người duyệt hoặc Chủ sẽ duyệt.{% endif %}</p>
+    {% if can_ok and item.status == 'DRAFT' %}
+    <form method="post" action="/bai/{{ item.id }}/nhom-duyet"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Nhóm duyệt</button></form>
+    {% endif %}
+    {% endif %}
+    {% endif %}
+  {% elif item.status == 'TEAM_OK' and can_ok %}
+    <div class="actions wrap">
+      <form method="post" action="/bai/{{ item.id }}/gui-khach"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Tạo link gửi khách duyệt</button></form>
+      <form method="post" action="/bai/{{ item.id }}/duyet-thay" class="filters">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input name="note" placeholder="{{ 'Khách nội bộ, có thể để trống' if item.client.package == 'NOI_BO' else 'Khách duyệt cách nào, ví dụ: qua Zalo 10/12' }}">
+        <button class="secondary-btn">Ghi nhận khách đã duyệt</button>
+      </form>
+    </div>
+  {% elif item.status == 'CLIENT_REVIEW' %}
+    <p>Gửi link này cho khách (Zalo, email). Khách mở là đọc được bài và bấm Duyệt hoặc Yêu cầu sửa, không cần tài khoản.</p>
+    <p><input readonly value="{{ review_url }}" onclick="this.select()"></p>
+    {% if can_ok %}
+    <form method="post" action="/bai/{{ item.id }}/duyet-thay" class="filters">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input name="note" placeholder="Khách đã duyệt qua kênh khác? Ghi rõ ở đây">
+      <button class="secondary-btn">Ghi nhận khách đã duyệt</button>
+    </form>
+    {% endif %}
+  {% elif item.status in ('APPROVED', 'ON_WEB_DRAFT') %}
+    {% if item.channel == 'WEB' %}
+      {% if item.status == 'ON_WEB_DRAFT' and item.wp_edit_link %}<p>Bài đã nằm trên web, {% if item.planned_date and item.planned_date > today %}hẹn tự đăng lúc 8:00 ngày {{ item.planned_date.strftime('%d/%m/%Y') }}{% else %}chưa đăng công khai{% endif %}: <a href="{{ item.wp_edit_link }}" target="_blank" rel="noopener">mở trong wp-admin</a>.</p>{% endif %}
+      {% if item.purpose == 'CAP_NHAT' and not item.update_ref %}
+      <p>Chép nội dung ở mục Xem trước vào trang sản phẩm trong wp-admin: <a href="{{ item.target_url }}" target="_blank" rel="noopener">{{ item.target_url }}</a>. App không tự ghi đè.</p>
+      {% elif has_web %}
+      <form method="post" action="/bai/{{ item.id }}/len-web"><input type="hidden" name="csrf" value="{{ csrf }}"><button>{{ 'Đăng lại lên web' if item.wp_post_id else 'Đăng lên web' }}</button></form>
+      <p class="muted">{{ publish_when | capitalize }}</p>
+      {% else %}<p class="muted">Chưa có kết nối web. <a href="/khach-hang/{{ item.client_id }}/ket-noi">Nhập kết nối</a> hoặc chép bài đăng tay.</p>{% endif %}
+    {% elif item.channel == 'FACEBOOK' and item.status == 'ON_WEB_DRAFT' %}
+      <p>Đã hẹn Facebook tự đăng (xem giờ ở Lịch sử bên dưới). Tới giờ app tự chuyển bài sang Đã đăng, không phải làm gì thêm.</p>
+      {% if fb_repost %}
+    <p class="warn">Bài này lên Facebook không kèm ảnh. Bấm để xóa bài cũ trên Page và đăng lại kèm ảnh máy chọn (ảnh bài web dẫn tới, ảnh bài web cùng từ khóa hoặc ảnh Thư viện khớp tiêu đề).</p>
+    <form method="post" action="/bai/{{ item.id }}/facebook-dang-lai" onsubmit="return confirm('Xóa bài chữ trơn trên Facebook Page rồi đăng lại kèm ảnh? Lượt thích, bình luận của bài cũ sẽ mất.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Đăng lại kèm ảnh</button></form>
+    <form method="post" action="/bai/{{ item.id }}/facebook-dang-lai" onsubmit="return confirm('Xóa bài chữ trơn trên Facebook Page, nhờ Codex vẽ ảnh, vẽ xong tự đăng lại?')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="draw" value="1"><button class="secondary-btn">Nhờ Codex vẽ ảnh rồi đăng lại</button></form>
+    {% endif %}
+
+    {% elif item.channel == 'FACEBOOK' and fb_ready and item.status == 'APPROVED' and can_ok %}
+      <p class="muted">Bài đã duyệt nhưng chưa lên Facebook (ngày đăng còn xa thì app tự hẹn khi gần ngày; lần trước lỗi thì xem Lịch sử). Muốn đăng ngay thì bấm nút.</p>
+      <form method="post" action="/bai/{{ item.id }}/len-facebook" onsubmit="return confirm('Đăng bài này lên Facebook Page ngay?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Đăng lên Facebook ngay</button></form>
+      <p class="muted">Đăng ngay lên Page, kèm {{ item.images | length }} ảnh của bài (tối đa 10; bài chưa có ảnh thì máy tự lấy ảnh hợp, không có thì chặn). App lưu link bài và mỗi ngày đọc số tương tác.</p>
+    {% else %}
+      <p>Chép bài ở mục "Bản để chép" rồi đăng lên {{ CHANNELS[item.channel] }}.{% if item.channel == 'FACEBOOK' and not fb_ready %} <a href="/khach-hang/{{ item.client_id }}/facebook">Nối Facebook Page</a> để app đăng thẳng.{% endif %}</p>
+    {% endif %}
+    <form method="post" action="/bai/{{ item.id }}/da-dang" class="filters">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input name="note" placeholder="Link bài đã đăng (nếu có)">
+      <button class="secondary-btn">Đánh dấu đã đăng</button>
+    </form>
+  {% elif item.status == 'PUBLISHED' %}
+    <p class="ok">Bài đã đăng.{% if item.wp_edit_link %} <a href="{{ item.wp_edit_link }}" target="_blank" rel="noopener">Mở trong wp-admin</a>{% endif %}</p>
+    {% if fb_repost %}
+    <p class="warn">Bài này lên Facebook không kèm ảnh. Bấm để xóa bài cũ trên Page và đăng lại kèm ảnh máy chọn (ảnh bài web dẫn tới, ảnh bài web cùng từ khóa hoặc ảnh Thư viện khớp tiêu đề).</p>
+    <form method="post" action="/bai/{{ item.id }}/facebook-dang-lai" onsubmit="return confirm('Xóa bài chữ trơn trên Facebook Page rồi đăng lại kèm ảnh? Lượt thích, bình luận của bài cũ sẽ mất.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Đăng lại kèm ảnh</button></form>
+    <form method="post" action="/bai/{{ item.id }}/facebook-dang-lai" onsubmit="return confirm('Xóa bài chữ trơn trên Facebook Page, nhờ Codex vẽ ảnh, vẽ xong tự đăng lại?')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="draw" value="1"><button class="secondary-btn">Nhờ Codex vẽ ảnh rồi đăng lại</button></form>
+    {% endif %}
+
+    {% if item.update_ref and item.update_backup.content %}
+      {% if item.update_backup.restored_at %}<p class="muted">Đã hoàn tác: bài trên web đã trả về bản cũ.</p>
+      {% elif can_ok %}<form method="post" action="/bai/{{ item.id }}/hoan-tac" onsubmit="return confirm('Trả bài trên web về đúng bản cũ trước khi thay?')">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">Hoàn tác: trả lại bài cũ trên web</button>
+        <span class="muted">App đã lưu bản cũ lúc thay ({{ item.update_backup.at[:10] }}).</span></form>{% endif %}
+    {% endif %}
+    {% if item.update_ref and can_ok %}<form method="post" action="/bai/{{ item.id }}/ve-nhap" class="inline-block"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Đưa về nháp để sửa rồi thay lại</button></form>{% endif %}
+  {% endif %}
+  {% if item.status in ('TEAM_OK', 'CLIENT_REVIEW', 'APPROVED', 'ON_WEB_DRAFT') %}
+  <form method="post" action="/bai/{{ item.id }}/ve-nhap" class="inline-block"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Đưa về nháp để sửa</button></form>
+  {% endif %}
+</section>
+
+{% if checks %}
+<section class="card">
+  <h2>Kiểm tra nhanh{% if draft_score %} · {% if old_web and old_web.score is not none %}<span class="score score-{{ 'tot' if old_web.score >= 80 else 'kha' if old_web.score >= 50 else 'kem' }}" title="Điểm bài cũ trên web">Bài cũ {{ old_web.score }}</span> → {% endif %}<span class="score score-{{ 'tot' if draft_score[0] >= 80 else 'kha' if draft_score[0] >= 50 else 'kem' }}">Điểm SEO {{ 'bản mới' if old_web else 'dự kiến' }} {{ draft_score[0] }}/100</span>{% endif %}</h2>
+  {% if draft_score %}<details><summary>Điểm từng mục (cùng thang với trang Điểm SEO)</summary>
+    <table class="score-detail"><tbody>{% for c in draft_score[1] %}<tr class="{{ 'ok' if c.got >= c.max else 'warn' }}"><td class="muted">{{ c.group }}</td><td>{{ c.name }}</td><td class="num">{{ '%g' % c.got }}/{{ c.max }}</td><td>{{ c.note }}</td></tr>{% endfor %}</tbody></table>
+  </details>{% endif %}
+  <ul class="plain checks">{% for level, text in checks %}<li class="{{ level }}">{{ '✓' if level == 'ok' else '!' }} {{ text }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+</aside>
+</div>
 {% endblock %}

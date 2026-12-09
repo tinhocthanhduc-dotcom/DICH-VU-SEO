@@ -2,12 +2,14 @@
 {% block title %}Lịch nội dung · {{ client.name }}{% endblock %}
 {% block content %}
 {% set tab = 'cal' %}{% include "_client_tabs.jinja" %}
-<div class="head">
+{# Lịch (thiết kế lại 09/12/2026, hướng A Đợt 3): danh sách bài lên đầu; 3 cách thêm bài gom vào khối "+ Thêm bài" #}
+<div class="cal-head">
   <h1>Lịch tháng {{ first.strftime('%m/%Y') }}</h1>
-  <div><a class="button secondary" href="?thang={{ prev_m }}">‹ Tháng trước</a> <a class="button secondary" href="?thang={{ next_m }}">Tháng sau ›</a></div>
+  <nav class="cal-month" aria-label="Đổi tháng"><a class="button secondary" href="?thang={{ prev_m }}" aria-label="Tháng trước">‹</a><a class="button secondary" href="?thang={{ next_m }}" aria-label="Tháng sau">›</a></nav>
+  <a class="button cal-add-btn" href="#them-bai" onclick="var d=document.getElementById('them-bai');d.open=true;">+ Thêm bài</a>
 </div>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
-{% if counts %}<p class="muted">{% for k, v in CONTENT_STATUSES.items() if counts.get(k) %}{{ v }}: {{ counts[k] }}{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+{% if counts %}<p class="cal-counts">{% for k, v in CONTENT_STATUSES.items() if counts.get(k) %}<span class="tag st-{{ k | lower }}">{{ v }} {{ counts[k] }}</span>{% endfor %}</p>{% endif %}
 
 {% if warnings %}
 <section class="card warn-box">
@@ -18,7 +20,26 @@
 </section>
 {% endif %}
 
-<form method="post" action="/khach-hang/{{ client.id }}/lich/them" class="card filters">
+{% macro rows_table(items) %}
+<ul class="cal-list">
+  {% for it in items %}
+  <li class="{{ 'is-past' if it.planned_date and it.planned_date < today and it.status != 'PUBLISHED' }}">
+    <span class="cal-date">{% if it.planned_date %}<b>{{ it.planned_date.strftime('%d') }}</b><small>th{{ it.planned_date.strftime('%m') | int }}</small>{% else %}<b>—</b>{% endif %}</span>
+    <div class="cal-body">
+      <a href="/bai/{{ it.id }}" class="cal-title">{{ it.title }}</a>
+      <div class="cal-meta"><span>{{ CHANNELS[it.channel] }}</span>{% if it.keyword %}<span>Từ khóa: {{ it.keyword.keyword }}</span>{% endif %}</div>
+      {% if steps.get(it.id) %}<div class="cal-next" title="Việc tiếp theo">{{ steps.get(it.id) }}</div>{% endif %}
+    </div>
+    <span class="tag st-{{ it.status | lower }}">{{ CONTENT_STATUSES[it.status] }}</span>
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro %}
+
+<details class="card add-box" id="them-bai"{% if error or not (planned or unplanned) %} open{% endif %}>
+  <summary><h2>+ Thêm bài</h2><span class="muted">bài mới, viết lại trang có sẵn, nhập từ ChatGPT</span></summary>
+<h3>Bài mới</h3>
+<form method="post" action="/khach-hang/{{ client.id }}/lich/them" class="filters">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input name="title" placeholder="Chủ đề bài mới (để trống thì lấy từ khóa làm chủ đề)" style="flex:3 1 260px">
   <select name="keyword_id" title="Từ khóa bài nhắm tới, để app kiểm tra từ khóa có trong tiêu đề và trong bài">
@@ -29,16 +50,17 @@
   <input type="date" name="planned_date" value="{{ first.isoformat() if first > today else today.isoformat() }}">
   <button>Thêm bài</button>
 </form>
-<form method="post" action="/khach-hang/{{ client.id }}/viet-lai-trang" class="card filters" id="viet-lai-trang">
+<h3>Viết lại một trang có sẵn trên web</h3>
+<form method="post" action="/khach-hang/{{ client.id }}/viet-lai-trang" class="filters" id="viet-lai-trang">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="/khach-hang/{{ client.id }}/lich">
   <input type="url" name="url" required placeholder="Dán link trang có sẵn trên web để viết lại, vd https://thanhduc.vn/may-a3-cu/" style="flex:3 1 320px">
   <button>Viết lại trang này</button>
   <p class="muted" style="flex-basis:100%;margin:0">Bài viết, trang hoặc danh mục sản phẩm (danh mục chỉ thay phần mô tả). App tạo bài cập nhật lấy tên theo trang, máy viết dựa trên nội dung cũ; duyệt xong mới thay lên web, có Hoàn tác. Không dùng cho trang chủ, giỏ hàng.</p>
 </form>
 
-<form method="post" action="/khach-hang/{{ client.id }}/nhap-chat" class="card filters" id="nhap-chat" enctype="multipart/form-data">
+<h3>Nhập bài từ chat ChatGPT</h3>
+<form method="post" action="/khach-hang/{{ client.id }}/nhap-chat" class="filters" id="nhap-chat" enctype="multipart/form-data">
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  <strong style="flex-basis:100%">Nhập bài từ chat ChatGPT</strong>
   <input type="url" name="url" placeholder="Dán link chia sẻ ChatGPT, vd https://chatgpt.com/share/..." style="flex:3 1 320px">
   <input name="note" placeholder="Dặn thêm (không bắt buộc), vd nhấn mạnh máy Brother" style="flex:2 1 220px">
   <details style="flex-basis:100%"><summary>Link không đọc được? Dán toàn văn cuộc chat</summary>
@@ -49,8 +71,17 @@
   <p class="muted" style="flex-basis:100%;margin:0">Trong ChatGPT bấm Chia sẻ → Sao chép liên kết. Máy trên Z2 giữ toàn bộ nội dung các câu trả lời đã chốt (bảng, hình, sơ đồ), bỏ phần hỏi qua lại và cách đã thử sai, kiểm tra lại cho đúng rồi viết thành bài web chuẩn SEO (không ghi giá). Hình tải kèm được đặt đúng chỗ trong bài; hình không tải kèm và sơ đồ thì app lấy ảnh Thư viện hoặc tự vẽ lại (tối đa 6). Bài đi luồng như bài mới: quét trùng, soát chéo, ảnh, link nội bộ{% if client.team_on %}, rồi tự đăng theo cấu hình Đội AI (Zalo báo trước, có nút Hoãn; có giá, bảo hành, thông số hoặc trùng bài thì chờ duyệt tay){% else %}, rồi chờ duyệt{% endif %}.</p>
 </form>
 
+</details>
+
+{% if planned %}<div class="card cal-card">{{ rows_table(planned) }}</div>{% else %}<p class="muted card">Tháng này chưa xếp bài nào. Bấm <a href="#them-bai" onclick="document.getElementById('them-bai').open=true">+ Thêm bài</a> để thêm.</p>{% endif %}
+{% if unplanned %}
+<h2 class="cal-sub">Chưa xếp ngày</h2>
+<div class="card cal-card">{{ rows_table(unplanned) }}</div>
+{% with pg=unplanned %}{% include "_pager.jinja" %}{% endwith %}
+{% endif %}
+
 {% if user.is_owner %}
-<form method="post" action="/khach-hang/{{ client.id }}/lap-lich-tuan" class="card filters">
+<form method="post" action="/khach-hang/{{ client.id }}/lap-lich-tuan" class="filters cal-auto">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   {% if client.weekly_posts %}
   <span>Tự lập lịch: {{ client.weekly_posts }} bài web mỗi tuần, n8n chạy sáng Thứ 2 cho tuần sau.</span>
@@ -61,29 +92,4 @@
 </form>
 {% endif %}
 
-{% macro rows_table(items) %}
-<div class="table-wrap">
-<table>
-  <thead><tr><th>Ngày</th><th>Bài</th><th>Kênh</th><th>Trạng thái</th><th>Việc tiếp theo</th></tr></thead>
-  <tbody>
-  {% for it in items %}
-    <tr>
-      <td class="nowrap">{{ it.planned_date.strftime('%d/%m') if it.planned_date else '—' }}</td>
-      <td><a href="/bai/{{ it.id }}">{{ it.title }}</a>{% if it.keyword %}<div class="muted">Từ khóa: {{ it.keyword.keyword }}</div>{% endif %}</td>
-      <td>{{ CHANNELS[it.channel] }}</td>
-      <td><span class="tag st-{{ it.status | lower }}">{{ CONTENT_STATUSES[it.status] }}</span></td>
-      <td class="muted">{{ steps.get(it.id, '') }}</td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
-</div>
-{% endmacro %}
-
-{% if planned %}{{ rows_table(planned) }}{% else %}<p class="muted">Tháng này chưa xếp bài nào.</p>{% endif %}
-{% if unplanned %}
-<h2 style="margin-top:24px">Chưa xếp ngày</h2>
-{{ rows_table(unplanned) }}
-{% with pg=unplanned %}{% include "_pager.jinja" %}{% endwith %}
-{% endif %}
 {% endblock %}

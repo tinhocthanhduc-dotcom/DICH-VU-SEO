@@ -357,7 +357,7 @@ main:has(.ed) { max-width: 1440px; }
 .ov-steps .button { flex: 0 0 auto; }
 h3.ov-group { font-size: 1rem; margin: 14px 0 4px; }
 .tag.ov-who-me { background: #fef0c7; color: #93370d; }
-@media (max-width: 600px) { .ov-steps li { flex-wrap: wrap; } .ov-steps .button { margin-left: 38px; } }
+@media (max-width: 600px) { .ov-steps li { flex-wrap: wrap; align-items: flex-start; } .ov-steps li > div { flex: 1 1 0; } .ov-steps .button { margin-left: 38px; } }
 /* ---------- Ảnh của sản phẩm / bài trên web (/xuong-anh/web/…) + hộp chọn ảnh ---------- */
 main:has(.wi) { max-width: 1320px; }
 .wi-intro { margin-top: 0; }
@@ -1010,4 +1010,90 @@ details.way[open] > summary { border-bottom: 1px solid var(--line); padding-bott
   .ops-strip b { font-size: 1.2rem; }
   .queue-card:has(> .q-score) { grid-template-columns: 36px minmax(0, 1fr); gap: 0 10px; }
   .q-score { width: 36px; height: 36px; font-size: .8rem; border-width: 2px; }
+}
+
+/* Trang bài (hướng A, Đợt 2): tiến độ 4 bước, 2 cột trên máy tính, cột phải dính Bước tiếp theo + Kiểm tra nhanh */
+.art-head h1 { margin: 0 0 6px; font-size: 1.55rem; line-height: 1.3; }
+.art-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 0 0 12px; color: var(--muted); font-size: .9rem; }
+.art-steps { display: flex; gap: 4px; list-style: none; margin: 0 0 14px; padding: 0; font-size: .85rem; font-weight: 600; color: var(--muted); }
+.art-steps li { flex: 1; padding-top: 7px; border-top: 3px solid var(--line); }
+.art-steps li.done { border-color: var(--navy); color: var(--navy); }
+.art-steps li.now { border-color: var(--primary); color: var(--primary); }
+@media (prefers-color-scheme: dark) { .art-steps li.done { border-color: #7fb0ff; color: #b9d3ff; } }
+.art-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 0 20px; align-items: start; }
+.art-main { grid-column: 1; grid-row: 1; min-width: 0; }
+.art-side { grid-column: 2; grid-row: 1; min-width: 0; position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+.art-side .card { padding: 16px; }
+.art-side h2 { font-size: 1.02rem; }
+.next-step { border-top: 4px solid var(--primary); }
+.next-step.warn-box { border-top-color: #f79009; }
+.next-step p { margin: 0 0 10px; font-size: .92rem; }
+.next-step form { margin: 0 0 8px; }
+.next-step .actions.wrap { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.next-step .filters { flex-direction: column; }
+.next-step .filters input { flex: none; width: 100%; }
+.next-step form > button:not(.link), .next-step .filters button { width: 100%; min-height: 44px; }
+.next-step button.link { padding: 6px 0; }
+.art-side .checks { font-size: .9rem; }
+.art-side .score-detail { font-size: .8rem; }
+.art-side .card h2 .score { display: inline-block; margin-top: 4px; }
+.jump .jump-next { display: none; }
+.app .jump { top: 0; }
+.app > main:has(.art-grid) { max-width: 1320px; }
+/* Thanh dính đáy điện thoại: chép nút chính của Bước tiếp theo (giao-dien.js) */
+.dock { display: none; }
+@media (max-width: 999px) {
+  .art-head h1 { font-size: 1.2rem; }
+  .art-steps { font-size: .74rem; }
+  .art-grid { display: flex; flex-direction: column; align-items: stretch; }
+  .art-side { display: contents; }
+  .art-side > * { order: 2; }
+  .art-side > .next-step { order: 0; }
+  .art-main { order: 1; }
+  .dock { display: flex; gap: 8px; align-items: center; position: fixed; left: 0; right: 0; bottom: var(--tabbar-h); z-index: 35; background: var(--card);
+          border-top: 1px solid var(--line); padding: 8px 12px; box-shadow: 0 -4px 14px rgba(16, 42, 76, .08); transform: translateY(150%); transition: transform .2s; }
+  .dock.show { transform: none; }
+  .dock form { flex: 1; margin: 0; }
+  .dock button { width: 100%; min-height: 46px; }
+  .dock a.dock-more { white-space: nowrap; font-weight: 600; padding: 0 6px; }
+  .app > main:has(.dock) { padding-bottom: calc(var(--tabbar-h) + 90px); }
+}
+@media (prefers-reduced-motion: reduce) { .dock { transition: none; } }
+
+/* Lịch nội dung (hướng A, Đợt 3): danh sách bài là phần chính, thêm bài gom vào một khối gập */
+.cal-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.cal-head h1 { margin: 0; flex: 1 1 auto; }
+.cal-month { display: flex; gap: 4px; }
+.cal-month .button { min-width: 42px; min-height: 40px; padding: 6px 10px; font-size: 1.1rem; }
+.cal-add-btn { min-height: 40px; }
+.cal-counts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+.add-box > summary { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; color: var(--text); margin: 0; }
+.add-box > summary h2 { margin: 0; color: var(--primary); font-size: 1.02rem; }
+.add-box > summary .muted { font-size: .85rem; }
+.add-box h3 { font-size: .95rem; margin: 18px 0 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+.add-box h3:first-of-type { border-top: 0; padding-top: 0; margin-top: 14px; }
+.add-box form { margin: 0; }
+.cal-card { padding: 4px 18px; }
+.cal-list { list-style: none; margin: 0; padding: 0; }
+.cal-list li { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 4px 14px; align-items: start; padding: 12px 0; border-top: 1px solid var(--line); }
+.cal-list li:first-child { border-top: 0; }
+.cal-date { display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--bg); border-radius: 9px; padding: 4px 0; line-height: 1.1; }
+.cal-date b { font-size: 1.15rem; }
+.cal-date small { font-size: .72rem; color: var(--muted); }
+.cal-list li.is-past .cal-date { background: var(--error-soft); color: var(--error); }
+.cal-title { font-weight: 600; color: var(--text); }
+.cal-meta { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: .84rem; color: var(--muted); }
+.cal-next { font-size: .86rem; color: var(--navy); margin-top: 2px; }
+@media (prefers-color-scheme: dark) { .cal-next { color: #b9d3ff; } }
+.cal-list .tag { white-space: nowrap; margin-top: 2px; }
+.cal-sub { margin: 22px 0 10px; }
+.cal-auto { font-size: .9rem; margin: 16px 0; }
+@media (max-width: 999px) {
+  .cal-head h1 { flex-basis: 100%; }
+  .cal-add-btn { flex: 1; }
+  .cal-card { padding: 2px 12px; }
+  .cal-list li { grid-template-columns: 44px minmax(0, 1fr); }
+  .cal-list li .tag { grid-column: 2; justify-self: start; grid-row: 2; }
+  .cal-list li .cal-body { grid-row: 1; }
+  .cal-list li .cal-date { grid-row: 1 / span 2; }
 }
