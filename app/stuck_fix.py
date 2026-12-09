@@ -102,6 +102,7 @@ def run(session: Session, owner: User, limit: int = PER_RUN) -> list[int]:
     if items:  # phiếu Đội AI theo đúng bài: bài vừa sửa xong về Chờ duyệt (tính lại 24 giờ), bài đang sửa thành Đang giao
         from .team import refresh
         refresh(session, sorted({i.client_id for i in items}))
+        restart_wait(session, items)
     for item in items:
         if len(sent) >= limit:
             break
@@ -130,6 +131,32 @@ def run(session: Session, owner: User, limit: int = PER_RUN) -> list[int]:
         except Exception:  # noqa: BLE001  một bài lỗi không chặn bài khác
             session.rollback()
     return sent
+
+
+def restart_wait(session: Session, items: list[ContentItem]) -> int:
+    """Bài vừa tự sửa xong mà phiếu chưa từng rời "Chờ duyệt" (máy viết xong trước lượt cập nhật phiếu): tính lại giờ
+    chờ từ lúc viết xong và xóa mốc "Zalo đã báo", để bản mới được báo lại và chờ đủ 24 giờ như bài sửa khác."""
+    n = 0
+    for item in items:
+        done = _parse(state(item).get("xong"))
+        if done is None:
+            continue
+        for t in session.scalars(select(TeamTask).where(TeamTask.client_id == item.client_id,
+                                                        TeamTask.ref == f"content:{item.id}",
+                                                        TeamTask.status == "CHO_DUYET")):
+            if t.ready_at is None or t.ready_at < done:
+                t.ready_at, t.notified_at = done, None
+                n += 1
+    if n:
+        session.commit()
+    return n
+
+
+def _parse(ts) -> datetime | None:
+    try:
+        return datetime.fromisoformat(ts) if ts else None
+    except ValueError:
+        return None
 
 
 def fix(session: Session, owner: User, item: ContentItem, why: list[str], camp: Campaign | None = None) -> None:
