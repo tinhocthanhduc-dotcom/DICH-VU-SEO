@@ -25,7 +25,7 @@ from .content import _event
 from .models import Campaign, Client, ContentItem, TeamTask, User
 
 ACTOR = "Trưởng nhóm AI"
-MAX_TRIES = 2       # mỗi bài tối đa 2 lượt tự sửa (mọi lý do cộng lại), quá thì chờ anh
+MAX_TRIES = 3       # mỗi bài tối đa 3 lượt tự sửa (mọi lý do cộng lại), quá thì chờ anh (09/12: lượt đầu dính lỗi tự chèn ảnh)
 PER_RUN = 6         # mỗi giờ gửi máy viết tối đa chừng này bài, không dồn việc cho Codex
 KINDS = ("BAI_SUA", "BAI_MOI", "BAI_MXH")
 REASONS = {"SOAT_CHEO": "không đạt soát chéo", "WEB_DOI": "thông số trên web đã đổi",

@@ -45,7 +45,7 @@ def test_soat_chea_khong_dat_tu_sua_bo_anh_sai_va_soat_lai(db, owner, td):  # no
 
 def test_toi_da_hai_luot_roi_cho_anh(db, owner, td):  # noqa: F811
     item, _ = _item(db, owner, td, qc=_khong_dat())
-    for n in (1, 2):
+    for n in range(1, stuck_fix.MAX_TRIES + 1):
         assert stuck_fix.run(db, owner) == [item.id]
         db.refresh(item)
         item.ai_status = None
