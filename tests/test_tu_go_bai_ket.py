@@ -156,3 +156,18 @@ def test_phieu_dang_giao_van_tu_sua_va_ve_cho_duyet(db, owner, td):  # noqa: F81
     stuck_fix.run(db, owner)                           # lượt sau cập nhật phiếu: về Chờ duyệt, tính lại giờ chờ
     db.refresh(t)
     assert t.status == "CHO_DUYET" and t.ready_at > NOW
+
+
+def test_viet_xong_truoc_luot_cap_nhat_phieu_van_tinh_lai_24h(db, owner, td):  # noqa: F811
+    item, t = _item(db, owner, td, title="Mua bán máy in cũ", channel="FACEBOOK", kind="BAI_MXH",
+                    body="Máy in cũ có bảo hành.")
+    t.notified_at = NOW - timedelta(hours=2)
+    db.commit()
+    stuck_fix.run(db, owner)
+    content.ai_take_jobs(db, "codex")
+    content.ai_submit(db, item.id, "TIÊU ĐỀ: Mua bán máy in cũ\nNỘI DUNG:\nMáy in cũ tuyển chọn.")
+    db.refresh(t)
+    assert t.status == "CHO_DUYET" and t.ready_at < NOW   # phiếu chưa từng rời Chờ duyệt
+    stuck_fix.run(db, owner)
+    db.refresh(t)
+    assert t.ready_at > NOW and t.notified_at is None      # bản mới: báo lại Zalo, chờ đủ 24 giờ
