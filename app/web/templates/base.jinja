@@ -18,16 +18,8 @@
   {%- set m = match or url -%}
   <a href="{{ url }}" class="{{ 'on' if (path == url) or (m != '/' and path.startswith(m)) }}"{% if path == url %} aria-current="page"{% endif %}>{{ label }}</a>
 {%- endmacro %}
-{% set cur = nav_section(request.url.path, request.url.query) if request else '' %}
-<header class="top">
-  <a class="brand" href="/dieu-hanh"><img src="/static/logo.png" alt="" width="28" height="32"><span>{{ app_name }}</span></a>
-  <input type="checkbox" id="nav-open" class="nav-toggle" aria-hidden="true">
-  <label for="nav-open" class="nav-burger" aria-label="Mở menu"><span></span></label>
-  <nav class="main-nav">
-    {% for key, url, label in NAV_MENU %}<a href="{{ url }}" class="{{ 'on' if cur == key }}"{% if cur == key %} aria-current="page"{% endif %}>{{ label }}</a>
-    {% endfor %}
-    <details class="user-menu">
-      <summary><span class="avatar" aria-hidden="true">{{ (user.full_name or user.username)[:1] | upper }}</span><span class="who">{{ user.full_name }}</span></summary>
+{% macro icon(key) %}<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">{{ NAV_ICONS[key] | safe }}</svg>{% endmacro %}
+{% macro user_box() %}
       <div class="user-menu-box">
         {{ nav_link("/tai-khoan", "Tài khoản") }}
         {{ nav_link("/huong-dan", "Hướng dẫn") }}
@@ -42,13 +34,54 @@
           <button class="link">Đăng xuất</button>
         </form>
       </div>
-    </details>
+{% endmacro %}
+{% set cur = nav_section(request.url.path, request.url.query) if request else '' %}
+{# Khách đang làm: trang của khách có biến client, trang bài có item.client #}
+{% if client is defined and client and client.code is defined %}{% set ctx_client = client %}
+{% elif item is defined and item and item.client is defined and item.client and item.client.code is defined %}{% set ctx_client = item.client %}
+{% else %}{% set ctx_client = none %}{% endif %}
+<div class="app">
+<aside class="side" aria-label="Menu chính">
+  <a class="brand" href="/dieu-hanh"><img src="/static/logo.png" alt="" width="30" height="34"><span>{{ app_name }}</span></a>
+  {% if ctx_client %}
+  <div class="side-client">
+    <a class="sc-name" href="/khach-hang/{{ ctx_client.id }}"><b>{{ ctx_client.code }} {{ ctx_client.name }}</b>
+      <small>{{ ctx_client.website | replace('https://', '') | replace('http://', '') if ctx_client.website else 'Khách đang làm' }}</small></a>
+    <nav class="sc-groups" aria-label="Việc của khách">
+      {% for g in client_nav(ctx_client.id, request.url.path, request.url.query) %}<a href="{{ g.url }}" class="{{ 'on' if g.on }}"{% if g.on %} aria-current="true"{% endif %}>{{ g.label }}</a>{% endfor %}
+    </nav>
+    <a class="sc-change" href="/khach-hang">Đổi khách</a>
+  </div>
+  {% endif %}
+  <nav class="side-nav">
+    {% for key, url, label in NAV_MENU %}<a href="{{ url }}" class="{{ 'on' if cur == key }}"{% if cur == key %} aria-current="page"{% endif %}>{{ icon(key) }}<span>{{ label }}</span></a>
+    {% endfor %}
   </nav>
+  <details class="user-menu up">
+    <summary><span class="avatar" aria-hidden="true">{{ (user.full_name or user.username)[:1] | upper }}</span><span class="who">{{ user.full_name }}</span></summary>
+    {{ user_box() }}
+  </details>
+</aside>
+<header class="mtop">
+  <a class="brand" href="/dieu-hanh"><img src="/static/logo.png" alt="Về Điều hành" width="28" height="32"></a>
+  <div class="mtop-title"><b>{{ app_name }}</b>{% if ctx_client %}<small>{{ ctx_client.code }} {{ ctx_client.name }}</small>{% endif %}</div>
+  <details class="user-menu">
+    <summary aria-label="Tài khoản và cài đặt"><span class="avatar" aria-hidden="true">{{ (user.full_name or user.username)[:1] | upper }}</span></summary>
+    {{ user_box() }}
+  </details>
 </header>
-{% endif %}
 <main>
 {% block content %}{% endblock %}
 </main>
+<nav class="tabbar" aria-label="Menu chính">
+  {% for key, url, label in NAV_MENU %}<a href="{{ url }}" class="{{ 'on' if cur == key }}"{% if cur == key %} aria-current="page"{% endif %}>{{ icon(key) }}<span>{{ label }}</span></a>{% endfor %}
+</nav>
+</div>
+{% else %}
+<main>
+{{ self.content() }}
+</main>
+{% endif %}
 {% if user %}<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>{% endif %}
 <script src="/static/giao-dien.js?v={{ css_version }}" defer></script>
 </body>

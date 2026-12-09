@@ -1,10 +1,15 @@
-<p class="crumb"><a href="/khach-hang">Khách hàng</a> › <a href="/khach-hang/{{ client.id }}">{{ client.code }} {{ client.name }}</a></p>
-{# Thẻ theo nhóm (rà soát màn hình Đợt 3, 18/11/2026): hàng trên là nhóm, hàng dưới là thẻ trong nhóm đang mở. Chỉ là
-   cách bày, không phải phân quyền: quyền vẫn kiểm ở từng thao tác (app/permissions.py). Nhóm và thẻ ở app/web/nav.py. #}
+{# Thẻ của khách (thiết kế lại 09/12/2026, hướng A). Máy tính: nhóm thẻ nằm ở thanh bên, ở đây chỉ còn hàng thẻ con.
+   Điện thoại: một nút "KH… · nhóm ▾" mở danh sách nhóm, dưới là hàng thẻ con vuốt ngang. Chỉ là cách bày, quyền vẫn kiểm
+   ở từng thao tác (app/permissions.py). Nhóm và thẻ ở app/web/nav.py. #}
 {% set groups, subs = client_tabs(client.id, tab) %}
-<nav class="tabs tab-groups" aria-label="Nhóm việc của khách">
-  {% for g in groups %}<a href="{{ g.url }}" class="{{ 'on' if g.on }}"{% if g.on %} aria-current="true"{% endif %}>{{ g.label }}</a>{% endfor %}
-</nav>
+{% set g_on = (groups | selectattr('on') | first) %}
+<details class="cl-pick">
+  <summary><b>{{ client.code }} {{ client.name }}</b><span>{{ g_on.label if g_on else 'Tổng quan' }}</span></summary>
+  <nav aria-label="Nhóm việc của khách">
+    {% for g in groups %}<a href="{{ g.url }}" class="{{ 'on' if g.on }}"{% if g.on %} aria-current="true"{% endif %}>{{ g.label }}</a>{% endfor %}
+    <a href="/khach-hang" class="cl-change">Đổi khách</a>
+  </nav>
+</details>
 {% if subs %}<nav class="subtabs" aria-label="Thẻ trong nhóm">
   {% for t in subs %}<a href="{{ t.url }}" class="{{ 'on' if t.on }}"{% if t.on %} aria-current="page"{% endif %}>{{ t.label }}</a>{% endfor %}
 </nav>{% endif %}

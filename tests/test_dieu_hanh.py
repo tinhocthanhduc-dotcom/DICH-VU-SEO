@@ -131,7 +131,7 @@ def test_bai_diem_seo_thap_khong_duyet_nhanh(browser, db, owner, td, monkeypatch
     assert card.seo == 18 and not card.quick_ok
     browser.login("tuan")
     page = browser.get("/dieu-hanh").text
-    assert "SEO 18" in page and "Mở bài sửa" in page and f"/dieu-hanh/bai/{item.id}/duyet" not in page
+    assert "Điểm SEO dự kiến 18/100" in page and "Mở bài sửa" in page and f"/dieu-hanh/bai/{item.id}/duyet" not in page
     done = []
     monkeypatch.setattr("app.content.approve_and_publish", lambda s, u, i, http=None, **kw: done.append(i))
     r = browser.submit(f"/dieu-hanh/bai/{item.id}/duyet", {}, page="/dieu-hanh")
