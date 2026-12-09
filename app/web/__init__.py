@@ -37,8 +37,10 @@ def money(value: int | None) -> str:
 
 
 templates.env.filters["money"] = money
-from .nav import SECTION_TAB as _SECTION_TAB, MENU as _NAV_MENU, client_tabs as _client_tabs, section as _nav_section  # noqa: E402
-templates.env.globals.update(NAV_MENU=_NAV_MENU, nav_section=_nav_section, client_tabs=_client_tabs)
+from .nav import SECTION_TAB as _SECTION_TAB, MENU as _NAV_MENU, ICONS as _NAV_ICONS  # noqa: E402
+from .nav import client_nav as _client_nav, client_tabs as _client_tabs, section as _nav_section  # noqa: E402
+templates.env.globals.update(NAV_MENU=_NAV_MENU, NAV_ICONS=_NAV_ICONS, nav_section=_nav_section, client_tabs=_client_tabs,
+                             client_nav=_client_nav)
 _VN = ZoneInfo("Asia/Ho_Chi_Minh")
 templates.env.filters["vn_time"] = lambda dt: dt.astimezone(_VN).strftime("%d/%m %H:%M") if dt else ""
 templates.env.globals.update(WRITERS=WRITERS, STATUSES=CLIENT_STATUSES, PACKAGES=PACKAGES, ROLES=ROLES,

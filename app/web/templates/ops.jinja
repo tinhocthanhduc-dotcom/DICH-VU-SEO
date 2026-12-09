@@ -12,10 +12,12 @@
 {% endmacro %}
 {% macro card(q) %}
 {% set can = user.is_owner or (user.can_review and not q.need_owner) %}
-<div class="card queue-card{{ ' is-late' if q.late }}" id="{{ q.anchor }}">
+<div class="queue-card{{ ' is-late' if q.late }}" id="{{ q.anchor }}">
+  {% if q.seo is not none %}<span class="q-score score-{{ 'tot' if q.seo >= 80 else 'kha' if q.seo >= 50 else 'kem' }}" title="Điểm SEO dự kiến {{ q.seo }}/100">{{ q.seo }}</span>
+  {% else %}<span class="q-score q-none" aria-hidden="true"></span>{% endif %}
+  <div class="q-body">
   <div class="q-head"><b><a href="{{ q.url }}">{{ q.title }}</a></b>
     {% if q.late %}<span class="tag tag-ended">{{ 'Quá ngày đăng' if q.kind == 'BAI' else 'Cần làm ngay' }}</span>{% endif %}
-    {% if q.seo is not none %}<span class="score score-{{ 'tot' if q.seo >= 80 else 'kha' if q.seo >= 50 else 'kem' }}" title="Điểm SEO dự kiến">SEO {{ q.seo }}</span>{% endif %}
   </div>
   <div class="muted q-meta">{{ q.client.code }} · {{ KIND_LABEL[q.kind] }}{% if q.planned %} · đăng {{ q.planned.strftime('%d/%m') }}{% endif %}{% if q.since %} · từ {{ q.since | vn_time }}{% endif %}</div>
   {% if q.why %}<p class="q-why">{{ q.why }}</p>{% endif %}
@@ -57,6 +59,7 @@
         <input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">Từ chối</button></form>
     {% endif %}
   </div>
+  </div>
 </div>
 {% endmacro %}
 {% block content %}
@@ -64,13 +67,15 @@
 {% if message %}<p class="ok">{{ message }}</p>{% endif %}
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 
-<div class="stats ops-stats">
-  <div><span>Cần anh quyết</span><b>{{ o.stats.queue }}</b></div>
-  <div><span>Khách hỏi 7 ngày</span><b>{{ o.stats.leads_7d }}</b></div>
-  <div><span>Đơn 7 ngày</span><b>{{ o.stats.orders_7d }}</b></div>
-  <div><span>Bài web tuần này</span><b>{{ o.stats.posted_week }}{% if o.stats.target_week %}<small class="muted"> / {{ o.stats.target_week }}</small>{% endif %}</b></div>
+<div class="ops-strip">
+  <a href="#can-quyet" class="{{ 'hot' if o.stats.queue }}"><b>{{ o.stats.queue }}</b><span>Cần anh quyết</span></a>
+  <div><b>{{ o.stats.leads_7d }}</b><span>Khách hỏi 7 ngày</span></div>
+  <div><b>{{ o.stats.orders_7d }}</b><span>Đơn 7 ngày</span></div>
+  <div><b>{{ o.stats.posted_week }}{% if o.stats.target_week %}<small>/{{ o.stats.target_week }}</small>{% endif %}</b><span>Bài web tuần này</span></div>
 </div>
 
+<div class="ops-grid">
+<div class="ops-side">
 {# ---- Sức khỏe hệ thống: một dòng khi ổn, mở ra khi có lỗi ---- #}
 {% if o.auto_stopped and user.is_owner %}
 <div class="card warn-box">
@@ -92,15 +97,6 @@
   <span class="muted">{% for m in o.machines %}{{ m.name }}: {% if m.seen_at %}hỏi việc lúc {{ m.seen_at | vn_time }}{% else %}chưa chạy{% endif %}{% if m.queued or m.running %} ({{ m.running }} đang làm, {{ m.queued }} chờ){% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</span></p>
 {% endif %}
 
-{# ---- Cần anh quyết ---- #}
-<div class="card" id="can-quyet">
-  <h2>Cần anh quyết ({{ o.queue | length }})</h2>
-  {% if not o.queue %}<p class="ok">Không có gì chờ anh quyết.</p>
-  {% elif not user.can_review %}<p class="muted">Duyệt là bước của Người duyệt hoặc Chủ.</p>
-  {% elif not user.is_owner %}<p class="muted">Việc có giá, bảo hành, thông số sản phẩm thì chờ Chủ duyệt.</p>{% endif %}
-  {% for q in o.queue %}{{ card(q) }}{% endfor %}
-</div>
-
 {# ---- Máy tự làm ---- #}
 {% if o.auto_soon or o.auto_done or o.auto_on %}
 <div class="card" id="may-tu-lam">
@@ -121,6 +117,27 @@
   {% endfor %}</ul>
 </div>
 {% endif %}
+
+<details class="card fold">
+  <summary><h2>AI tháng {{ o.cost.period[5:] if o.cost.period }}/{{ o.cost.period[:4] if o.cost.period }}{% if o.cost %} · {{ o.cost.done }} lượt xong, {{ o.cost.failed }} lỗi{% endif %}</h2></summary>
+  {% if o.cost %}
+  <p>{{ o.cost.done }} lượt xong, {{ o.cost.failed }} lượt lỗi{% if o.cost.running %}, {{ o.cost.running }} đang chạy{% endif %}.</p>
+  {% if user.is_owner %}
+  <p>Phí gói phân bổ: <b>{{ o.cost.allocated | money }}đ</b>{% if o.cost.spent %} · chi phí API {{ o.cost.spent | money }}đ{% endif %}
+    {% if o.cost.missing_fee %}<span class="error">(chưa nhập phí gói {{ o.cost.missing_fee | join(', ') }}: chưa đủ)</span>{% endif %}
+    · <a href="/chi-phi-ai">Chi phí AI</a></p>
+  {% endif %}{% endif %}
+</details>
+</div>
+<div class="ops-main">
+{# ---- Cần anh quyết ---- #}
+<div class="card" id="can-quyet">
+  <h2>Cần anh quyết ({{ o.queue | length }})</h2>
+  {% if not o.queue %}<p class="ok">Không có gì chờ anh quyết.</p>
+  {% elif not user.can_review %}<p class="muted">Duyệt là bước của Người duyệt hoặc Chủ.</p>
+  {% elif not user.is_owner %}<p class="muted">Việc có giá, bảo hành, thông số sản phẩm thì chờ Chủ duyệt.</p>{% endif %}
+  {% for q in o.queue %}{{ card(q) }}{% endfor %}
+</div>
 
 {# ---- Các việc khác đang chờ (từ trang Việc hôm nay cũ, bỏ phần trùng hàng chờ) ---- #}
 {% if t and (t.overdue or t.changes or t.to_send or t.waiting or t.to_publish or t.dup_held or t.media_waiting or t.soon or t.reports_due or t.optimize or t.contracts) %}
@@ -188,7 +205,7 @@
   <h2>Trợ lý phân tích tuần này ({{ o.recs | length }})</h2>
   {% if not o.recs %}<p class="muted">Không có đề xuất mới. Trợ lý chạy sáng Thứ 2.</p>{% endif %}
   {% for r in o.recs %}
-  <div class="card queue-card">
+  <div class="queue-card">
     <div><b>{{ r.title }}</b> <span class="muted">· {{ r.client.code }}</span></div>
     <p class="muted">{{ r.reason }}</p>
     <div class="actions">
@@ -224,14 +241,6 @@
   </table></div>{% endif %}
 </div>
 
-<details class="card fold">
-  <summary><h2>AI tháng {{ o.cost.period[5:] if o.cost.period }}/{{ o.cost.period[:4] if o.cost.period }}{% if o.cost %} · {{ o.cost.done }} lượt xong, {{ o.cost.failed }} lỗi{% endif %}</h2></summary>
-  {% if o.cost %}
-  <p>{{ o.cost.done }} lượt xong, {{ o.cost.failed }} lượt lỗi{% if o.cost.running %}, {{ o.cost.running }} đang chạy{% endif %}.</p>
-  {% if user.is_owner %}
-  <p>Phí gói phân bổ: <b>{{ o.cost.allocated | money }}đ</b>{% if o.cost.spent %} · chi phí API {{ o.cost.spent | money }}đ{% endif %}
-    {% if o.cost.missing_fee %}<span class="error">(chưa nhập phí gói {{ o.cost.missing_fee | join(', ') }}: chưa đủ)</span>{% endif %}
-    · <a href="/chi-phi-ai">Chi phí AI</a></p>
-  {% endif %}{% endif %}
-</details>
+</div>
+</div>
 {% endblock %}

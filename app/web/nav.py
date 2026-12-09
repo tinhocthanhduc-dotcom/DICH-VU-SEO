@@ -80,3 +80,37 @@ def section(path: str, query: str = "") -> str:
 
 # Mục menu Nội dung / Bán hàng mở thẳng vào thẻ này của khách (chỉ 1 khách thì bỏ bước danh sách).
 SECTION_TAB = {"noi-dung": "/lich", "ban-hang": "/chien-dich"}
+
+
+# ---------- Khung "Bàn làm việc" (thiết kế lại giao diện 09/12/2026, hướng A) ----------
+# Máy tính: thanh bên trái (menu + khách đang làm + nhóm thẻ của khách). Điện thoại: thanh 5 mục dưới đáy.
+
+ICONS = {  # nét SVG 24×24, vẽ bằng stroke
+    "dieu-hanh": '<path d="M3 10.5 12 4l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+    "noi-dung": '<path d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
+    "ban-hang": '<path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+    "anh": '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-8 8"/>',
+    "cai-dat": '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/>'
+               '<circle cx="18" cy="18" r="2"/>',
+}
+
+
+def client_nav(client_id: int, path: str, query: str = "") -> list[dict]:
+    """Nhóm thẻ của khách cho thanh bên: nhóm nào chứa trang đang mở thì sáng."""
+    out, hit = [], False
+    for key, label, tabs in CLIENT_GROUPS:
+        on = False
+        for _, tail, _ in tabs:
+            url = tab_url(client_id, tail)
+            u_path, _, u_query = url.partition("?")
+            if tail == "":
+                on = on or path.rstrip("/") == u_path
+            elif u_query:
+                on = on or (path.startswith(u_path) and u_query.split("=")[0] + "=" in query)
+            else:
+                on = on or path == u_path or path.startswith(u_path + "/")
+        hit = hit or on
+        out.append({"key": key, "label": label, "url": tab_url(client_id, tabs[0][1]), "on": on})
+    if not hit and path.startswith("/bai/"):
+        out[1]["on"] = True  # trang bài thuộc nhóm Nội dung
+    return out
