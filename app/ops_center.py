@@ -181,12 +181,17 @@ def queue(session: Session, clients: list[Client], now: datetime, user: User | N
         due = team.due_at(session, t, client) if team.auto(client)["tu_dang"] else None
         out.append(QueueCard("PHIEU", t.id, client, t.title, _preview(t.reason or t.note), team.link(t), t.ready_at,
                              task=t, auto_due=due, never_auto=never_reason(session, t.ref)))
+    # Bài Google Business không còn chờ anh quyết (anh thôi dùng 09/12/2026, app không tự đăng Google được).
     drafts = session.scalars(select(ContentItem).where(ContentItem.client_id.in_(ids), ContentItem.status == "DRAFT",
-                                                       ContentItem.ai_status.is_(None), ContentItem.body != "")
+                                                       ContentItem.ai_status.is_(None), ContentItem.body != "",
+                                                       ContentItem.channel != "GOOGLE")
                              .order_by(ContentItem.updated_at).limit(QUEUE_LIMIT)).all()
     for i in drafts:
         out.append(_bai_card(session, i, by_id[i.client_id], task_of_content.pop(i.id, None), today))
     for cid, t in task_of_content.items():  # phiếu gắn bài không còn là nháp (vd. đã duyệt ở trang khác): vẫn hiện
+        it = session.get(ContentItem, cid)
+        if it is not None and it.channel == "GOOGLE":
+            continue
         client = by_id[t.client_id]
         out.append(QueueCard("PHIEU", t.id, client, t.title, _preview(t.reason or t.note), team.link(t), t.ready_at,
                              task=t, never_auto=never_reason(session, t.ref)))

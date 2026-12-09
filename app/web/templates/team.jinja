@@ -54,7 +54,7 @@
         {% endfor %}</p>
         <label>Giờ đăng
           <input name="fb_time" type="time" min="05:00" max="23:30" step="300" value="{{ fb_time }}" {% if not user.is_owner %}disabled{% endif %}></label>
-        <p class="muted">Mỗi thứ đã chọn 1 bài Facebook, cộng 1 bài Google Thứ 7. Với hạn mức mạng xã hội {{ quota.mxh }} bài/tuần:
+        <p class="muted">Mỗi thứ đã chọn 1 bài Facebook (đã thôi soạn bài Google Business). Với hạn mức mạng xã hội {{ quota.mxh }} bài/tuần:
           {{ fb_week }} bài Facebook/tuần.{% if fb_week < fb_days|length %} <strong>Muốn đủ {{ fb_days|length }} ngày thì nâng "Bài mạng xã hội" lên {{ fb_days|length + 1 }}.</strong>{% endif %}
           Lịch mới áp từ tuần Trưởng nhóm giao việc kế tiếp.</p></div>
       <div class="wide auto-status"><h3>Tự đăng</h3>

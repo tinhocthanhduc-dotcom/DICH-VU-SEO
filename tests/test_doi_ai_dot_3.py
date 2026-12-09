@@ -28,7 +28,18 @@ def _web(db, td):
     db.commit()
 
 
-def test_giao_bai_mxh_theo_han_muc_va_khong_trung(db, owner, td):
+def test_thoi_soan_bai_google(db, owner, td):
+    """Anh chốt 09/12/2026: không tạo bài Google Business; suất Google giữ chỗ nên số bài Facebook không đổi."""
+    td.weekly_posts = 0
+    db.commit()
+    _web(db, td)
+    team.run_client(db, owner, td.id, SAT)
+    items = [db.get(ContentItem, int(t.ref.split(":")[1])) for t in _mxh(db, td)]
+    assert [i.channel for i in items] == ["FACEBOOK", "FACEBOOK"]
+
+
+def test_giao_bai_mxh_theo_han_muc_va_khong_trung(db, owner, td, monkeypatch):
+    monkeypatch.setattr(team, "GOOGLE_POSTS", True)   # luật cũ (còn giữ trong code nếu bật lại)
     td.weekly_posts = 0
     db.commit()
     _web(db, td)

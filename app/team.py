@@ -45,6 +45,9 @@ QUOTA_MAX = {"sua": 21, "anh_dd": 10, "bo_anh": 10, "link": 30, "mxh": 14, "trun
 # kẽ) rồi 1 bài Google Thứ 7; hết nguồn này thì lấy nguồn kia. Thứ đăng Facebook anh chọn ở trang Đội AI (18/11/2026).
 FB_DAYS = (1, 3)              # mặc định Thứ 3, Thứ 5 (0 = Thứ 2 ... 6 = Chủ nhật)
 GOOGLE_DAY = 5                # bài Google Business: Thứ 7
+# Anh Tuấn chốt 09/12/2026: thôi soạn bài Google Business (app chưa tự đăng Google được, bài duyệt rồi không ai đăng).
+# Suất Google trong lịch vẫn giữ chỗ để số bài Facebook mỗi tuần không đổi, nhưng không tạo bài.
+GOOGLE_POSTS = False
 WEEKDAYS = ("Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật")
 SHARE_DAYS = 30               # chia sẻ bài web cập nhật trong 30 ngày
 PRODUCT_REPEAT_DAYS = 60      # một sản phẩm không quảng bá lại trong 60 ngày
@@ -509,6 +512,8 @@ def _social(session: Session, user: User, run: Run, n: int) -> None:
     plan = mxh_plan(c, used + n)
     for i in range(used, used + n):
         source, channel, weekday = plan[i]
+        if channel == "GOOGLE" and not GOOGLE_POSTS:
+            continue
         day = run.week + timedelta(days=weekday)
         order = [source, "product" if source == "share" else "share"]
         t = None
