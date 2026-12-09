@@ -45,7 +45,7 @@ def test_soat_chea_khong_dat_tu_sua_bo_anh_sai_va_soat_lai(db, owner, td):  # no
 
 def test_toi_da_hai_luot_roi_cho_anh(db, owner, td):  # noqa: F811
     item, _ = _item(db, owner, td, qc=_khong_dat())
-    for n in (1, 2):
+    for n in range(1, stuck_fix.MAX_TRIES + 1):
         assert stuck_fix.run(db, owner) == [item.id]
         db.refresh(item)
         item.ai_status = None
@@ -140,3 +140,19 @@ def test_tu_chen_anh_thu_vien_bo_anh_sai_hang_sai_may():
     assert fits(ctx, MediaAsset(description="Hộp mực HP 58A chính hãng"), body)       # mã có trong bài
     assert fits(ctx, MediaAsset(description="Kỹ thuật viên kiểm tra máy in"), body)   # ảnh chung, không hãng/mã
     assert not fits("Lắp camera cho ngân hàng vị trí giám sát", MediaAsset(description="Máy in Canon LBP 2900"))
+
+
+def test_phieu_dang_giao_van_tu_sua_va_ve_cho_duyet(db, owner, td):  # noqa: F811
+    item, t = _item(db, owner, td, qc=_khong_dat())
+    t.status = "GIAO"   # phiếu đứng ở "Đang viết lại" vì chưa ai mở trang
+    db.commit()
+    assert stuck_fix.run(db, owner) == [item.id]
+    content.ai_take_jobs(db, "codex")
+    content.ai_submit(db, item.id, "TIÊU ĐỀ: HP M404dn\nMÔ TẢ: x\nNỘI DUNG:\n## Lỗi\n\n[ẢNH: hộp mực HP 58A]\n\nThay mực.")
+    db.refresh(item)
+    assert "[ẢNH: hộp mực HP 58A]" in item.body       # bài tự sửa: không tự chèn ảnh Thư viện, để Codex vẽ
+    item.qc = {**item.qc, "status": "DAT", "score": 95}
+    db.commit()
+    stuck_fix.run(db, owner)                           # lượt sau cập nhật phiếu: về Chờ duyệt, tính lại giờ chờ
+    db.refresh(t)
+    assert t.status == "CHO_DUYET" and t.ready_at > NOW
