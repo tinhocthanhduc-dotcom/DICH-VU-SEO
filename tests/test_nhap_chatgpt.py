@@ -127,6 +127,19 @@ def test_tai_link_duoc_va_bi_chan():
     assert "Dán toàn văn cuộc chat" in e.value.message
 
 
+def test_trang_xem_truoc_cho_may_bao_ro():
+    """12/2026 ChatGPT trả cho máy chủ trang ~3 KB không có script, chỉ một link "Check out this chat"."""
+    page = ('<html><head><title>Check out this chat</title><meta name="robots" content="noindex,nofollow">'
+            '<meta property="og:image" content="https://ogimg.chatgpt.com/conversation/x/'
+            'response_multicolor_v1.png?renderer=lightweight"></head>'
+            f'<body><a href="{URL}">Check out this chat</a></body></html>')
+    assert chat_import.is_preview_only(page)
+    assert not chat_import.is_preview_only(_page_turbo())
+    with pytest.raises(BusinessError) as e:
+        chat_import.fetch_share(URL, _http(200, page))
+    assert "trang giới thiệu" in e.value.message and "Dán toàn văn cuộc chat" in e.value.message
+
+
 def test_chat_qua_dai_giu_dau_va_cuoi():
     text = "ĐẦU " + "x" * 100000 + " KẾT LUẬN CUỐI"
     out = chat_import.clean_text(text)
