@@ -64,6 +64,16 @@ Khóa phải ở gói trả phí (bật Billing cho project của khóa trong AI
 Đổi model: `GEMINI_IMAGE_MODEL=` trong `deploy/.env` (mặc định `gemini-3.1-flash-image`).
 Tắt: xóa `GEMINI_API_KEY` rồi khởi động lại `ai-api`.
 
+### Ảnh thật trước, bớt "kiểu AI" (10/12/2026)
+
+- Máy viết xong bài web chưa có ảnh: nếu Thư viện có **ảnh chụp thật** hợp bài (khớp tiêu đề + từ khóa, đúng hãng/model,
+  không thẻ "Không đăng") thì dùng ảnh thật làm ảnh đại diện. Gemini đang bật thì Gemini **chỉnh từ ảnh thật** (giữ nguyên
+  thiết bị, chỉ cắt khung, cân sáng, dọn nền); Gemini tắt / hết tiền / lỗi thì app ghép thẳng ảnh thật, không nhờ Codex vẽ.
+- Bài Facebook chưa có ảnh: ảnh chụp thật khớp tiêu đề đứng trước ảnh trên web.
+- Ảnh do Codex/Gemini vẽ, ảnh từ chat ChatGPT không tính là ảnh thật.
+- Đề bài vẽ (Codex và Gemini) tả ảnh chụp nhanh bằng điện thoại, ánh sáng sẵn có, bối cảnh văn phòng/cửa hàng TP.HCM đời
+  thường; tránh kiểu studio, bóng loáng, 3D. Sơ đồ SVG giữ nguyên.
+
 ## Quy tắc
 
 - Chữ trên ảnh ghi giá hoặc hứa "… phút" mà hồ sơ khách cấm thì app **không cho tạo ảnh**.

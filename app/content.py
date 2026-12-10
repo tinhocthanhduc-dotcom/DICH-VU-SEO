@@ -451,7 +451,7 @@ def ai_submit(session: Session, item_id: int, text: str) -> ContentItem:
     if item.channel == "WEB" and item.client.auto_write:
         from .image_jobs import auto_featured, auto_slots
         if not item.images:
-            auto_featured(item)
+            auto_featured(item, session)  # có ảnh chụp thật hợp bài thì dùng ảnh thật trước (10/12/2026)
         auto_slots(item)  # chỗ [ẢNH] chưa có ảnh Thư viện khớp: nhờ vẽ, tối đa 2 ảnh
     from .cross_check import queue as queue_cross_check
     queue_cross_check(item)  # Đội AI: máy kia soát chéo

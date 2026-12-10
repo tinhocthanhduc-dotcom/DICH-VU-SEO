@@ -73,4 +73,5 @@ def test_loi_dan_ve_that_sat_bai_khong_bat_buoc_nguoi(db, owner, khach):
     item.body = AI
     job = ImageJob(template="MEO", sizes=["NGANG"], headline="Nạp mực", slot="")
     lenh = image_jobs.build_prompt(item, job)
-    assert "cây kiểng nhỏ" in lenh and "Không bắt buộc có người" in lenh and "bám sát nội dung bài" in lenh
+    assert "chậu cây nhỏ" in lenh and "Không bắt buộc có người" in lenh and "bám sát nội dung bài" in lenh
+    assert "chụp nhanh bằng điện thoại" in lenh and "không ánh sáng studio" in lenh  # 10/12/2026: bớt kiểu AI

@@ -323,7 +323,8 @@ def _web_item_of(session: Session, item: ContentItem):
 def photo_source(session: Session, item: ContentItem) -> tuple[str, str] | None:
     """Ảnh sẽ đăng kèm khi bài Facebook chưa có ảnh đăng kèm (không tải gì, chỉ chọn):
     ("file", đường dẫn ảnh trên Z2) | ("url", link ảnh trên web khách); kèm câu nguồn ảnh. None = không tìm được ảnh.
-    Thứ tự: ảnh Thư viện chèn trong bài / chọn làm ảnh đại diện → ảnh sản phẩm đã tải → ảnh đại diện bài web dẫn tới
+    Thứ tự: ảnh Thư viện chèn trong bài / chọn làm ảnh đại diện → ảnh sản phẩm đã tải → ảnh chụp thật khớp tiêu đề
+    → ảnh đại diện bài web dẫn tới
     → ảnh đại diện bài web cùng từ khóa → ảnh gốc Thư viện khớp tiêu đề (không lấy ảnh thành phẩm có chữ bài khác)."""
     from .inline_images import match_slot
     from .media_tagging import postable
@@ -343,6 +344,12 @@ def photo_source(session: Session, item: ContentItem) -> tuple[str, str] | None:
     photo = (item.product_data or {}).get("photo") if isinstance(item.product_data, dict) else None
     if photo:
         return "file", str(photo), "ảnh sản phẩm trên web"
+    # Anh Tuấn 10/12/2026: ảnh vẽ "đúng kiểu AI" → ảnh chụp thật hợp tiêu đề đứng trước ảnh trên web (có thể là ảnh vẽ).
+    from .inline_images import real_photo_for
+    real = real_photo_for(session, item, item.title.split(":", 1)[-1] if item.title.lower().startswith("chia sẻ:")
+                          else item.title)
+    if asset_ok(real):
+        return "file", real.file, f"ảnh chụp thật #{real.id} trong Thư viện"
     w = _web_item_of(session, item)
     if w is not None:
         for url in [w.featured_image, *(w.gallery or []), *(w.body_images or [])]:
