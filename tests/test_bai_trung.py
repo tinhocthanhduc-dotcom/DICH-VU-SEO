@@ -103,7 +103,7 @@ def test_bo_qua_an_khoi_diem_seo(db, owner, td, pair):
     assert dup_fix.queue(db, td, 5) == []
 
 
-def test_gop_viet_lai_bai_manh_roi_cho_chu_duyet_301(db, owner, td, pair):
+def test_gop_viet_lai_bai_manh_roi_chuyen_huong_301(db, owner, td, pair):
     r = dup_fix.queue(db, td, 5, date(2026, 11, 23))[0]
     db.commit()
     _take(db)
@@ -128,7 +128,8 @@ def test_gop_viet_lai_bai_manh_roi_cho_chu_duyet_301(db, owner, td, pair):
     team.refresh(db, [td.id])
     t = db.query(TeamTask).filter_by(kind="CHUYEN_301", ref=f"dup:{r.id}").one()
     assert t.status == "CHO_DUYET" and db.get(DupFix, r.id).status == "CHO_301"
-    assert "CHUYEN_301" not in team.AUTO_KINDS and team.wait_hours(db, t, td) is None  # không bao giờ tự chạy
+    # 10/12/2026: 301 tự chạy sau giờ chờ bài sửa (bài yếu ít lượt bấm hơn, không phải trang chủ / sản phẩm).
+    assert team.wait_hours(db, t, td) == team.auto(td)["cho_sua"] and "Tự chuyển hướng" in t.note
 
     log = []
     dup_fix.approve_redirect(db, owner, r.id, http=_wp(log))
@@ -247,3 +248,97 @@ def test_the_dieu_hanh_co_nut_duyet_gop_301(db, owner, td, pair, browser, make_u
     assert [m for m, *_ in log] == ["POST", "POST"]
     db.expire_all()
     assert db.get(DupFix, r.id).status == "XONG" and db.get(TeamTask, t.id).status == "XONG"
+
+
+# ---------- 10/12/2026: 301 tự chạy sau giờ chờ, có rào an toàn; cặp bài viết ↔ danh mục chỉ Tách hướng ----------
+
+def _cho_301(db, td, pair):
+    r = dup_fix.queue(db, td, 5)[0]
+    r.action, r.status = "GOP", "CHO_301"
+    t = TeamTask(client_id=td.id, kind="CHUYEN_301", ref=f"dup:{r.id}", title="Gộp: Cho thuê máy in → Thuê máy in",
+                 status="CHO_DUYET", week_start=date(2026, 11, 16), role="SEO")
+    db.add(t)
+    db.commit()
+    return r, t
+
+
+def test_301_tu_chay_sau_gio_cho_va_tran_moi_ngay(db, owner, td, pair, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from app import autopublish_policy
+    r, t = _cho_301(db, td, pair)
+    td.team_on = True
+    autopublish_policy.save(db, None, td, True, 24, 48, 70)
+    now = datetime(2026, 12, 11, 1, 0, tzinfo=timezone.utc)
+    t.ready_at = now - timedelta(hours=30)
+    db.commit()
+    log = []
+    real = content.wordpress_for
+    monkeypatch.setattr(content, "wordpress_for", lambda s, cid, http=None: real(s, cid, _wp(log)))
+    assert team.why_not_auto(db, t, td) == ""
+    first = team.autopublish(db, owner, now)
+    assert first.published == [] and [x.id for x, _ in first.upcoming] == [t.id]   # báo trước, chưa chạy
+    res = team.autopublish(db, owner, now + timedelta(hours=8))
+    assert [x.id for x in res.published] == [t.id]
+    assert [(m, p) for m, p, *_ in log] == [("POST", "/wp-json/thanhduc-tools/v1/chuyen-huong"),
+                                            ("POST", "/wp-json/wp/v2/posts/22")]
+    db.expire_all()
+    assert db.get(DupFix, r.id).status == "XONG" and db.get(TeamTask, t.id).data["auto"] is True
+    assert team.DAILY_CAP["CHUYEN_301"] == 2
+
+
+def test_301_khong_tu_chay_khi_bai_yeu_nhieu_luot_bam_hon(db, owner, td, pair):
+    strong, weak = pair
+    r, t = _cho_301(db, td, pair)
+    weak.gsc = {**weak.gsc, "clicks": 50}
+    db.commit()
+    assert "nhiều lượt bấm" in dup_fix.redirect_block(db, r)
+    assert team.wait_hours(db, t, td) is None
+    team.refresh(db, [td.id])
+    assert "Chờ Chủ duyệt tay" in db.get(TeamTask, t.id).note
+
+
+def test_301_khong_dung_trang_chu_hay_san_pham(db, owner, td, pair):
+    strong, weak = pair
+    r, _t = _cho_301(db, td, pair)
+    db.add(WebItem(client_id=td.id, kind="product", wp_id=99, title="Máy in", slug="cho-thue-may-in",
+                   link="https://thanhduc.vn/cho-thue-may-in/", content="<p>x</p>"))
+    db.commit()
+    assert "sản phẩm" in dup_fix.redirect_block(db, r)
+    db.query(WebItem).filter_by(kind="product").delete()
+    strong.link = "https://thanhduc.vn/"
+    db.commit()
+    assert dup_fix.redirect_block(db, r)  # bài giữ lại là trang chủ: không tự chạy
+
+
+def test_cap_bai_viet_voi_danh_muc_chi_tach_huong(db, owner, td):
+    cat = WebItem(client_id=td.id, kind="product_cat", wp_id=7, title="Máy in cũ", slug="may-in-cu",
+                  link="https://thanhduc.vn/danh-muc/may-in-cu/", content="<p>Máy in cũ giá tốt.</p>", score=70,
+                  gsc={"clicks": 1, "impr": 100})
+    db.add(cat)
+    db.commit()
+    post = _post(db, td, 44, "Mua bán máy in cũ giá rẻ tại TP.HCM", "mua-ban-may-in-cu", clicks=5, impr=900,
+                 conflicts=[{"query": "máy in cũ giá rẻ", "other": "https://thanhduc.vn/danh-muc/may-in-cu/",
+                             "other_title": "Máy in cũ", "impr": 900, "pos": 21, "other_pos": 23}])
+    [r] = dup_fix.queue(db, td, 5)
+    db.commit()
+    assert dup_fix.mixed(r) and r.weak_ref == "post:44" and r.strong_ref == "product_cat:7"
+    assert "KHÔNG chọn GOP" in dup_fix.prompt(db, r)
+    with pytest.raises(BusinessError):
+        dup_fix.apply(db, owner, r, "GOP")
+    db.rollback()
+    r = db.get(DupFix, r.id)
+    dup_fix.apply(db, owner, r, "TACH", "khác nhu cầu", "Kinh nghiệm chọn máy in cũ, dẫn link sang danh mục")
+    item = db.get(ContentItem, db.get(DupFix, r.id).content_id)
+    assert item.update_ref == "post:44" and post.id
+
+
+def test_uu_tien_cap_nhieu_luot_hien(db, owner, td):
+    _post(db, td, 1, "Thuê máy in", "thue-may-in", impr=10,
+          conflicts=[{"query": "thuê máy in", "other": "https://thanhduc.vn/cho-thue-may-in/"}])
+    _post(db, td, 2, "Cho thuê máy in", "cho-thue-may-in", impr=10)
+    _post(db, td, 3, "Thu mua máy in cũ", "thu-mua-may-in-cu", impr=800,
+          conflicts=[{"query": "thu mua máy in cũ", "other": "https://thanhduc.vn/thu-mua-may-in/"}])
+    _post(db, td, 4, "Thu mua máy in", "thu-mua-may-in", impr=500)
+    first = dup_fix.candidates(db, td)[0]
+    assert {first[1].wp_id, first[2].wp_id} == {3, 4}

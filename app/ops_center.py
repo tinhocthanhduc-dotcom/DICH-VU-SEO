@@ -181,7 +181,9 @@ def queue(session: Session, clients: list[Client], now: datetime, user: User | N
         client = by_id[t.client_id]
         due = team.due_at(session, t, client) if team.auto(client)["tu_dang"] else None
         out.append(QueueCard("PHIEU", t.id, client, t.title, _preview(t.reason or t.note), team.link(t), t.ready_at,
-                             task=t, auto_due=due, never_auto=never_reason(session, t.ref)))
+                             task=t, auto_due=due, never_auto=never_reason(session, t.ref),
+                             not_auto=team.why_not_auto(session, t, client) if t.kind == "CHUYEN_301" and due is None
+                             else ""))
     # Bài Google Business không còn chờ anh quyết (anh thôi dùng 09/12/2026, app không tự đăng Google được).
     drafts = session.scalars(select(ContentItem).where(ContentItem.client_id.in_(ids), ContentItem.status == "DRAFT",
                                                        ContentItem.ai_status.is_(None), ContentItem.body != "",
@@ -197,7 +199,8 @@ def queue(session: Session, clients: list[Client], now: datetime, user: User | N
         out.append(QueueCard("PHIEU", t.id, client, t.title, _preview(t.reason or t.note), team.link(t), t.ready_at,
                              task=t, never_auto=never_reason(session, t.ref)))
     for q in out:
-        q.need_owner = q.never_auto or ("chuyển hướng 301" if q.task is not None and q.task.kind == "CHUYEN_301" else "")
+        q.need_owner = q.never_auto or ("chuyển hướng 301" if q.task is not None and q.task.kind == "CHUYEN_301"
+                                         and q.auto_due is None else "")
     for c in session.scalars(select(Campaign).where(Campaign.client_id.in_(ids), Campaign.status.in_(("NHAP", "DANG_CHAY")))):
         p = campaigns.latest_plan(session, c)
         if p is not None and p.status == "NHAP":

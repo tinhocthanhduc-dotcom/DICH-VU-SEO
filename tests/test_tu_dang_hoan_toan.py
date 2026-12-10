@@ -74,13 +74,13 @@ def test_zalo_gui_duoc_thi_moi_tinh_da_bao_va_co_link_hoan(db, owner, td, on, mo
 
 
 def test_tran_moi_ngay(db, owner, td, on, monkeypatch):  # noqa: F811
-    tasks = _fix(db, owner, td, n=4)
+    tasks = _fix(db, owner, td, n=5)
     monkeypatch.setattr("app.content.approve_and_publish", lambda s, u, i, http=None, **kw: None)
     team.autopublish(db, owner, NOW)
     r = team.autopublish(db, owner, NOW + timedelta(hours=8))
-    assert len(r.published) == team.DAILY_CAP["BAI_SUA"] == 3 and [x.id for x in r.capped] == [tasks[3].id]
+    assert len(r.published) == team.DAILY_CAP["BAI_SUA"] == 4 and [x.id for x in r.capped] == [tasks[4].id]
     r = team.autopublish(db, owner, NOW + timedelta(hours=24))       # sáng hôm sau: đăng nốt
-    assert [x.id for x in r.published] == [tasks[3].id]
+    assert [x.id for x in r.published] == [tasks[4].id]
 
 
 def test_loi_hai_lan_lien_tiep_thi_tu_dung(db, owner, td, on, monkeypatch):  # noqa: F811
