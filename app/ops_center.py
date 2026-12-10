@@ -62,6 +62,7 @@ class QueueCard:
     planned: date | None = None        # ngày đăng trong lịch
     late: bool = False                 # quá hạn (quá ngày đăng, khách hỏi quá 24 giờ)
     not_auto: str = ""                 # bài chưa tự đăng vì sao (chưa có ảnh, chưa đạt soát chéo...)
+    capped: int = 0                    # đến hạn nhưng ngày đó đã đủ trần loại việc này (số bài/ngày): chờ lượt sau
 
     @property
     def quick_ok(self) -> bool:
@@ -147,7 +148,7 @@ def _bai_card(session: Session, i: ContentItem, client: Client, t: TeamTask | No
     from .seo_score import score_draft
     due = team.due_at(session, t, client) if t is not None and team.auto(client)["tu_dang"] else None
     scored = score_draft(i)
-    stop = "" if due is not None else team.why_not_auto(session, t, client)
+    stop = "" if due is not None else team.why_not_auto(session, t, client, i)
     return QueueCard("BAI", i.id, client, i.title, _preview(i.meta_description or i.body), f"/bai/{i.id}",
                      i.updated_at, task=t, auto_due=due, never_auto=never_reason(session, f"content:{i.id}"),
                      seo=scored[0] if scored else None, planned=i.planned_date,
@@ -249,10 +250,27 @@ def queue(session: Session, clients: list[Client], now: datetime, user: User | N
     return out[:QUEUE_LIMIT]
 
 
-def split_auto(cards: list[QueueCard], now: datetime) -> tuple[list[QueueCard], list[QueueCard]]:
-    """(việc chờ anh, việc sẽ tự đăng trong 24 giờ tới nếu anh không làm gì)."""
-    soon = [q for q in cards if q.auto_due is not None and not (q.task and q.task.hold)
-            and q.auto_due <= now + timedelta(hours=AUTO_SOON_HOURS)]
+def split_auto(cards: list[QueueCard], now: datetime,
+               done_today: dict[int, dict[str, int]] | None = None) -> tuple[list[QueueCard], list[QueueCard]]:
+    """(việc chờ anh, việc sẽ tự đăng trong 24 giờ tới nếu anh không làm gì). Tính cả trần mỗi ngày theo loại việc
+    (team.DAILY_CAP, ngày giờ VN): việc đến hạn mà ngày đó đã đủ trần thì nằm lại hàng chờ, ghi "chờ lượt"."""
+    from zoneinfo import ZoneInfo
+    vn = ZoneInfo("Asia/Ho_Chi_Minh")
+    today = now.astimezone(vn).date()
+    used: dict[tuple[int, date], dict[str, int]] = {}
+    soon = []
+    for q in sorted((q for q in cards if q.auto_due is not None and not (q.task and q.task.hold)
+                     and q.auto_due <= now + timedelta(hours=AUTO_SOON_HOURS)), key=lambda q: q.auto_due):
+        kind = q.task.kind if q.task is not None else ""
+        cap = team.DAILY_CAP.get(kind)
+        if cap:
+            day = max(q.auto_due, now).astimezone(vn).date()
+            n = used.setdefault((q.client.id, day), dict((done_today or {}).get(q.client.id, {})) if day == today else {})
+            if n.get(kind, 0) >= cap:
+                q.capped = cap
+                continue
+            n[kind] = n.get(kind, 0) + 1
+        soon.append(q)
     keep = {id(q) for q in soon}
     return [q for q in cards if id(q) not in keep], soon
 
@@ -384,7 +402,8 @@ def build(session: Session, user: User, now: datetime | None = None, base_url: s
     # Phiếu đi theo bài / ảnh thật: bài đã duyệt hoặc hẹn đăng ở trang khác thì phiếu xong, không còn "Cần anh quyết".
     team.refresh(session, [c.id for c in clients])
     out.campaigns = campaign_cards(session, clients, today_vn())
-    out.queue, out.auto_soon = split_auto(queue(session, clients, now, user), now)
+    done = {c.id: team._done_today(session, c.id, now) for c in clients}
+    out.queue, out.auto_soon = split_auto(queue(session, clients, now, user), now, done)
     out.auto_done = auto_done(session, clients, now)
     out.today = dashboard.build(session, user, base_url, now=now)
     in_queue = {q.id for q in out.queue + out.auto_soon if q.kind == "BAI"}
