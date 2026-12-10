@@ -14,7 +14,10 @@
 <p class="muted">Mỗi tuần Đội AI lấy vài cặp bài trùng (cặp Google cho hiện cùng từ khóa trước), đọc 2 bài rồi chọn:
   <b>Gộp</b> (viết lại bài mạnh, gom phần hay của bài yếu), <b>Tách hướng</b> (viết lại bài yếu theo hướng riêng, đổi tiêu đề)
   hoặc <b>Bỏ qua</b> (không phải trùng). Bản viết lại đi đường tự đăng như bài sửa (Zalo báo trước, có nút Hoãn).
-  Riêng bước <b>chuyển hướng 301</b> bài yếu về bài mạnh luôn chờ anh bấm duyệt; bài yếu về nháp, không xóa, có Hoàn tác.
+  Bước <b>chuyển hướng 301</b> bài yếu về bài mạnh cũng tự chạy sau giờ chờ (Zalo báo trước, có Hoãn ở Điều hành; tối đa
+  2 cặp/ngày); không bao giờ 301 trang chủ, trang sản phẩm, hay bài yếu đang có nhiều lượt bấm hơn bài giữ lại (những cặp
+  đó chờ anh bấm). Bài yếu về nháp, không xóa, có Hoàn tác. Bài viết tranh với trang dịch vụ / danh mục sản phẩm thì chỉ
+  Tách hướng bài viết hoặc Bỏ qua.
   {% if waiting %}Còn {{ waiting }} cặp chưa giao.{% endif %}</p>
 {% if not has_conn %}<p class="warn-box card">Cần <a href="/khach-hang/{{ client.id }}/ket-noi">kết nối web</a> để xử lý bài trùng.</p>{% endif %}
 

@@ -8,6 +8,11 @@
   <a> đã chèn để hoàn tác.
 - undo(): gỡ đúng các link app đã chèn ở một bài (giữ nguyên mọi chỗ khác, kể cả chỗ người sửa sau đó).
 
+Lọc đề xuất vô nghĩa (anh Tuấn 10/12/2026: cụm "năm 2026" trỏ sang bài tử vi "Bính Ngọ"): chỉ đề xuất khi bài nguồn và
+bài đích cùng mảng (máy in - mực / máy tính - thu mua thanh lý / camera), cụm chữ đủ cụ thể (bỏ "cách xử lý", "năm 2026",
+"lấy giấy"...), cụm chữ khớp chủ đề bài đích, không dẫn sang bài chính sách / lạc ngành, không nối 2 bài cùng từ khóa
+chính (đang tranh nhau, để Bài trùng xử lý), và cụm chữ là từ khóa chính của bài khác thì chỉ dẫn về bài đó.
+
 Link do plugin web tự thêm lúc hiển thị (bài → danh mục/sản phẩm cùng mã máy) không nằm trong nội dung bài nên không
 đụng tới.
 """
@@ -33,6 +38,75 @@ APPLY_MAX = 30          # mỗi lần bấm tối đa 30 link
 _SEG = re.compile(r"(<!--.*?-->|<[^>]*>)", re.S)
 _SKIP_TAGS = {"a", "h1", "h2", "h3", "h4", "h5", "h6", "script", "style", "figcaption", "button", "code", "pre"}
 _TAG = re.compile(r"<\s*(/?)\s*([a-zA-Z0-9]+)")
+
+
+# Mảng chủ đề của Thành Đức (chữ đã bỏ dấu). Bài không thuộc mảng nào (tử vi, AI, chính sách...) không nhận/không cho link.
+TOPICS = {
+    "may_in": r"may in|muc|toner|drum|cum say|rulo|ruy bang|dau phun|ket giay|photocopy|may photo|scan|canon|brother|"
+              r"epson|ricoh|xerox|kyocera|lexmark|pantum|samsung|hp|laserjet|lbp|ban in|driver|crg|cartridge",
+    "may_tinh": r"may tinh|laptop|ram|o cung|ssd|card man hinh|man hinh|vga|cpu|mainboard|ups|quan net|phong net|"
+                r"phong may|linh kien|thanh ly|thu mua|do dien tu|pc",
+    "camera": r"camera|idmss|gdmss|dahua|kbvision|yoosee|hikvision|dau ghi|cham cong",
+}
+_TOPIC_RE = {k: re.compile(r"\b(?:" + v + r")\b") for k, v in TOPICS.items()}
+# Chữ chung chung: cụm chữ chỉ gồm những chữ này (vd "cách xử lý", "năm 2026", "lấy giấy", "mua máy in") không làm link.
+GENERIC = set("""cach xu ly khac phuc loi nam con lay giay mua ban hinh anh huong dan gi bi nao sao vi may in
+               cho nen can kiem tra cac nhung mot hai ba so tai nha noi ngay gia bao re""".split())
+_YEAR = re.compile(r"^(19|20)\d\d$")
+
+
+def _plain(text: str) -> str:
+    return " ".join(web_index._WORD.findall(_strip(text)))
+
+
+def _strip(text: str) -> str:
+    import unicodedata
+    t = unicodedata.normalize("NFD", (text or "").lower().replace("đ", "d"))
+    return "".join(c for c in t if unicodedata.category(c) != "Mn")
+
+
+def topics(w: WebItem) -> set[str]:
+    """Mảng chủ đề của bài theo tiêu đề + từ khóa chính (không theo thân bài: bài nào cũng nhắc vài chữ lạc)."""
+    t = _plain(f"{w.title} {w.main_keyword}")
+    return {k for k, r in _TOPIC_RE.items() if r.search(t)}
+
+
+def specific(anchor: str) -> list[str]:
+    """Chữ cụ thể của cụm chữ (bỏ chữ chung chung, chữ nối, năm)."""
+    return [x for x in _plain(anchor).split() if x not in GENERIC and x not in web_index.STOP and not _YEAR.match(x)]
+
+
+def why_not(src: WebItem, tgt: WebItem, anchor: str, owner: dict[str, int] | None = None) -> str:
+    """Vì sao không nên đề xuất link này; rỗng là được."""
+    st, tt = topics(src), topics(tgt)
+    if not tt:
+        return "bài đích lạc ngành hoặc trang chính sách"
+    if not st & tt:
+        return "2 bài khác mảng"
+    words = specific(anchor)
+    if len(words) < 2:
+        return "cụm chữ chung chung"
+    about = _plain(f"{tgt.title} {tgt.main_keyword} {tgt.slug}")
+    hit = [x for x in words if x in about]
+    if any(any(c.isdigit() for c in x) and x not in about for x in words) or len(hit) * 5 < len(words) * 3:
+        return "cụm chữ không khớp chủ đề bài đích"
+    sk, tk = _plain(src.main_keyword), _plain(tgt.main_keyword)
+    if sk and sk == tk:
+        return "2 bài cùng từ khóa chính (đang tranh nhau)"
+    own = (owner or {}).get(_plain(anchor))
+    if own is not None and own != tgt.id and _plain(tgt.main_keyword) != _plain(anchor):
+        return "cụm chữ là từ khóa chính của bài khác"
+    return ""
+
+
+def _owners(items: list[WebItem]) -> dict[str, int]:
+    """Từ khóa chính → bài (bài đầu tiên có từ khóa đó)."""
+    out: dict[str, int] = {}
+    for w in sorted(items, key=lambda w: w.id):
+        k = _plain(w.main_keyword)
+        if k:
+            out.setdefault(k, w.id)
+    return out
 
 
 @lru_cache(maxsize=2048)
@@ -106,6 +180,7 @@ def refresh(session: Session, client: Client) -> int:
     plain = {w.id: " ".join((w.content or "").lower().split()) for w in items}
     have = list(session.scalars(select(LinkSuggestion).where(LinkSuggestion.client_id == client.id)))
     taken = {(s.source_id, s.target_id) for s in have}  # bỏ qua / hoàn tác rồi thì không đề xuất lại
+    owner = _owners(items)
     per_target: dict[int, int] = {}
     per_source: dict[int, int] = {}
     for s in have:
@@ -113,8 +188,8 @@ def refresh(session: Session, client: Client) -> int:
             continue
         src, tgt = by_id.get(s.source_id), by_id.get(s.target_id)
         if (src is None or tgt is None or internal_links.norm(tgt.link, host) in links_to[src.id]
-                or find_anchor(src.content, s.anchor) is None):
-            session.delete(s)  # đã có link (người tự chèn) hoặc bài đã đổi chữ
+                or find_anchor(src.content, s.anchor) is None or why_not(src, tgt, s.anchor, owner)):
+            session.delete(s)  # đã có link (người tự chèn), bài đã đổi chữ, hoặc đề xuất vô nghĩa (lọc 10/12/2026)
             taken.discard((s.source_id, s.target_id))
             continue
         per_target[tgt.id] = per_target.get(tgt.id, 0) + 1
@@ -125,7 +200,7 @@ def refresh(session: Session, client: Client) -> int:
         if len(rows[t.id].inbound) >= ENOUGH_INBOUND:
             break
         anchors = anchors_for(t)
-        if not anchors:
+        if not anchors or not topics(t):
             continue
         t_url = internal_links.norm(t.link, host)
         for src in sorted(items, key=lambda w: (rows[w.id].out, w.id)):
@@ -135,6 +210,8 @@ def refresh(session: Session, client: Client) -> int:
                     or t_url in links_to[src.id]):
                 continue
             for a in anchors:
+                if why_not(src, t, a, owner):
+                    continue
                 # lọc nhanh bằng chữ thường trước, chỉ dò HTML khi bài có cụm chữ (hàng trăm bài × bài làm chậm trang)
                 if " ".join(a.lower().split()) in plain[src.id] and find_anchor(src.content, a) is not None:
                     session.add(LinkSuggestion(client_id=client.id, source_id=src.id, target_id=t.id, anchor=a,

@@ -69,6 +69,11 @@ def candidates(session: Session, client: Client) -> list[tuple[float, WebItem, W
     posts = {w.id: w for w in items if w.kind == "post" and not problem(w.kind, w.link, w.content)}
     host = internal_links.site_host(session, client)
     by_link = {internal_links.norm(w.link, host): w for w in posts.values() if w.link}
+    # 10/12/2026: bài viết tranh từ khóa với trang dịch vụ / danh mục sản phẩm (vd "Máy in cũ") cũng xử lý, nhưng chỉ
+    # Tách hướng bài viết hoặc Bỏ qua (mixed). Trang chủ, trang hệ thống, trang dựng kéo thả: không bao giờ.
+    for w in items:
+        if w.kind in ("page", "product_cat") and w.link and not problem(w.kind, w.link, w.content):
+            by_link.setdefault(internal_links.norm(w.link, host), w)
     out: dict[str, tuple[float, WebItem, WebItem, str]] = {}
     sim = {pair_key(ref_of(a), ref_of(b)): s for s, a, b in seo_score.dup_pairs(list(posts.values()))}
     for w in posts.values():
@@ -82,7 +87,18 @@ def candidates(session: Session, client: Client) -> list[tuple[float, WebItem, W
     for s, a, b in seo_score.dup_pairs(list(posts.values())):
         k = pair_key(ref_of(a), ref_of(b))
         out.setdefault(k, (s, a, b, ""))
-    return sorted(out.values(), key=lambda x: (not x[3], -x[0]))
+    # Cặp Google cho hiện cùng từ khóa trước; trong đó cặp nhiều lượt hiện nhất trước (10/12/2026: các cặp "máy in cũ",
+    # "thu mua máy in" đang tranh nhau nhiều lượt hiện nhất), rồi độ giống tiêu đề.
+    return sorted(out.values(), key=lambda x: (not x[3], -(_impr(x[1]) + _impr(x[2])), -x[0]))
+
+
+def _impr(w: WebItem) -> int:
+    return int((w.gsc or {}).get("impr") or 0)
+
+
+def mixed(r: DupFix) -> bool:
+    """Cặp bài viết ↔ trang / danh mục: chỉ Tách hướng bài viết hoặc Bỏ qua, không Gộp, không 301."""
+    return not (r.a_ref.startswith("post:") and r.b_ref.startswith("post:"))
 
 
 def hidden_keys(session: Session, client_id: int) -> set[str]:
@@ -120,7 +136,12 @@ def queue(session: Session, client: Client, n: int, week: date | None = None) ->
         k = pair_key(ra, rb)
         if k in have or ra in busy or rb in busy:
             continue
-        strong = a if strength(a) >= strength(b) else b
+        if a.kind != "post":
+            strong = a        # cặp lẫn trang / danh mục: luôn viết lại bài viết, giữ nguyên trang
+        elif b.kind != "post":
+            strong = b
+        else:
+            strong = a if strength(a) >= strength(b) else b
         r = DupFix(client_id=client.id, pair_key=k, a_ref=ra, b_ref=rb, a_title=a.title[:500], b_title=b.title[:500],
                    a_link=a.link[:1000], b_link=b.link[:1000], similarity=round(float(s), 2), query=query,
                    strong_ref=ref_of(strong), status="CHO_AI", ai_by=(client.ai_writer or "CODEX").lower(),
@@ -151,17 +172,30 @@ def _facts(w: WebItem | None) -> str:
 def prompt(session: Session, r: DupFix) -> str:
     wa, wb = _item(session, r.client_id, r.a_ref), _item(session, r.client_id, r.b_ref)
     strong = "A" if r.strong_ref == r.a_ref else "B"
+    if mixed(r):
+        weak = "B" if strong == "A" else "A"
+        options = [
+            f"Bài {strong} là trang dịch vụ / danh mục sản phẩm, giữ nguyên. Bài {weak} là bài viết. Chọn MỘT cách xử lý:",
+            f"- TACH: viết lại bài {weak} theo hướng riêng (vd. kinh nghiệm, hỏi đáp, so sánh, báo lỗi) để không tranh "
+            f"từ khóa mua/bán với trang {strong}, đổi tiêu đề, trong bài dẫn link sang trang {strong}.",
+            "- BO_QUA: hai trang phục vụ nhu cầu khác nhau rõ ràng, để nguyên.",
+            "KHÔNG chọn GOP với cặp này. Khi phân vân, chọn TACH.",
+        ]
+    else:
+        options = [
+            "Chọn MỘT cách xử lý:",
+            "- GOP: hai bài trả lời cùng một nhu cầu của người tìm (cùng dịch vụ / sản phẩm / câu hỏi, chỉ khác chữ). Bài "
+            "mạnh sẽ được viết lại gom phần hay của bài yếu, bài yếu chuyển hướng 301 về bài mạnh.",
+            "- TACH: tiêu đề giống nhưng thật ra nói hai chuyện khác (vd. một bài báo lỗi, một bài báo giá). Bài yếu sẽ "
+            "được viết lại theo hướng riêng, đổi tiêu đề để không tranh với bài kia.",
+            "- BO_QUA: không phải trùng (khác sản phẩm, khác dịch vụ, khác hãng/quận rõ ràng), để nguyên cả hai.",
+            f"Theo số liệu, bài mạnh hơn là bài {strong}. Khi phân vân giữa GOP và TACH, chọn TACH (an toàn hơn).",
+        ]
     lines = [
         f"Bạn là chuyên viên SEO của {r.client.name} (cửa hàng ở TP.HCM). Hai bài dưới đây trên web của khách bị phát hiện "
         "trùng chủ đề" + (f" (Google cho hiện cả hai cho từ khóa \"{r.query}\")" if r.query else
                           f" (tiêu đề giống {round(r.similarity * 100)}%)") + ".",
-        "Chọn MỘT cách xử lý:",
-        "- GOP: hai bài trả lời cùng một nhu cầu của người tìm (cùng dịch vụ / sản phẩm / câu hỏi, chỉ khác chữ). Bài mạnh "
-        "sẽ được viết lại gom phần hay của bài yếu, bài yếu chuyển hướng 301 về bài mạnh.",
-        "- TACH: tiêu đề giống nhưng thật ra nói hai chuyện khác (vd. một bài báo lỗi, một bài báo giá). Bài yếu sẽ được "
-        "viết lại theo hướng riêng, đổi tiêu đề để không tranh với bài kia.",
-        "- BO_QUA: không phải trùng (khác sản phẩm, khác dịch vụ, khác hãng/quận rõ ràng), để nguyên cả hai.",
-        f"Theo số liệu, bài mạnh hơn là bài {strong}. Khi phân vân giữa GOP và TACH, chọn TACH (an toàn hơn).",
+        *options,
         "",
         f"BÀI A: {r.a_title}\nLink: {r.a_link}\n{_facts(wa)}\nNội dung:\n{_text(wa)}",
         "",
@@ -273,6 +307,8 @@ def apply(session: Session, user: User, r: DupFix, action: str, reason: str = ""
     from .web_publish import today_vn
     if action not in ("GOP", "TACH", "BO_QUA"):
         raise BusinessError("BAD_ACTION", "Cách xử lý không hợp lệ.")
+    if action == "GOP" and mixed(r):
+        raise BusinessError("NO_MERGE", "Cặp bài viết với trang / danh mục sản phẩm: chỉ Tách hướng bài viết hoặc Bỏ qua.")
     if r.status in ("DANG_SUA", "CHO_301", "XONG", "DA_GO") and r.action:
         raise BusinessError("ALREADY", "Cặp này đã xử lý rồi.")
     r.action, r.reason, r.new_angle, r.decided_by, r.ai_error = action, reason, angle, by or user.full_name, ""
@@ -317,7 +353,8 @@ def apply(session: Session, user: User, r: DupFix, action: str, reason: str = ""
 
 
 def advance(session: Session, client_ids: list[int]) -> None:
-    """Bài viết lại đã thay trên web: Tách hướng thì xong; Gộp thì sinh phiếu CHUYEN_301 chờ anh duyệt tay."""
+    """Bài viết lại đã thay trên web: Tách hướng thì xong; Gộp thì sinh phiếu CHUYEN_301 (tự chạy sau giờ chờ nếu qua
+    redirect_block, không thì chờ Chủ bấm)."""
     from .team import _task
     from .web_publish import today_vn
     changed = False
@@ -346,13 +383,49 @@ def advance(session: Session, client_ids: list[int]) -> None:
         session.commit()
 
 
+def redirect_block(session: Session, r: DupFix) -> str:
+    """Vì sao KHÔNG được tự chuyển hướng 301 cặp này (anh Tuấn 10/12/2026 cho tự duyệt 301, giữ rào an toàn).
+    Trống = được tự chạy sau giờ chờ (Zalo báo trước, có Hoãn). Có chữ = chờ Chủ bấm tay."""
+    from .update_guard import path_of, problem
+    if r.status != "CHO_301":
+        return "chưa tới bước chuyển hướng"
+    weak, strong = _item(session, r.client_id, r.weak_ref), _item(session, r.client_id, r.strong_ref)
+    if weak is None or strong is None:
+        return "một trong 2 bài không còn trong Bài trên web"
+    if mixed(r):
+        return "cặp bài viết với trang / danh mục: không chuyển hướng"
+    if weak.kind != "post" or strong.kind != "post":
+        return "chỉ tự chuyển hướng bài viết sang bài viết (không đụng trang, sản phẩm)"
+    wl, sl = r.side(r.weak_ref)[1], r.side(r.strong_ref)[1]
+    if not path_of(wl) or not path_of(sl) or not path_of(weak.link) or not path_of(strong.link):
+        return "đường dẫn là trang chủ"
+    if path_of(wl) == path_of(sl):
+        return "2 bài cùng đường dẫn"
+    if problem(strong.kind, strong.link, strong.content):
+        return "bài giữ lại không còn đăng trên web"
+    if problem(weak.kind, weak.link, weak.content):
+        return "bài sẽ chuyển hướng không còn đăng trên web"
+    products = set(session.scalars(select(WebItem.link).where(WebItem.client_id == r.client_id,
+                                                              WebItem.kind == "product")))
+    if any(path_of(p) == path_of(wl) for p in products if p):
+        return "đường dẫn bài yếu trùng trang sản phẩm đang bán"
+    wc, sc = int((weak.gsc or {}).get("clicks") or 0), int((strong.gsc or {}).get("clicks") or 0)
+    if wc > sc:
+        return f"bài sẽ chuyển có nhiều lượt bấm Google hơn bài giữ lại ({wc} > {sc})"
+    return ""
+
+
 def task_state(session: Session, t: TeamTask) -> tuple[str, str]:
     """Trạng thái phiếu Đội AI gắn cặp bài (ref dup:<id>)."""
     r = session.get(DupFix, int(t.ref.split(":")[1]))
     if r is None:
         return "BO", "Cặp bài đã bị xóa."
     if t.kind == "CHUYEN_301":
-        return {"CHO_301": ("CHO_DUYET", "Chỉ anh bấm duyệt, không tự chạy."), "XONG": ("XONG", ""),
+        if r.status == "CHO_301":
+            why = redirect_block(session, r)
+            return "CHO_DUYET", (f"Chờ Chủ duyệt tay: {why}." if why else
+                                 "Tự chuyển hướng sau giờ chờ (Zalo báo trước); anh bấm Duyệt ngay, hoặc Hoãn.")
+        return {"XONG": ("XONG", ""),
                 "DA_GO": ("BO", "Đã hoàn tác chuyển hướng."), "BO_QUA": ("BO", "Đã bỏ qua cặp này.")
                 }.get(r.status, (t.status, t.note))
     if r.status in ("CHO_AI", "DANG_AI"):
@@ -363,7 +436,7 @@ def task_state(session: Session, t: TeamTask) -> tuple[str, str]:
     return "XONG", f"{DUP_ACTIONS.get(r.action, r.action)}: {r.reason}"[:300]
 
 
-# ---------- Chuyển hướng 301 (anh bấm tay) ----------
+# ---------- Chuyển hướng 301 (Đội AI tự chạy sau giờ chờ, hoặc Chủ bấm) ----------
 
 def _get(session: Session, user: User, row_id: int) -> DupFix:
     from .clients import get_client

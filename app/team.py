@@ -14,7 +14,8 @@ Luật chọn việc (đợt 1):
   "Bài web mỗi tuần" của khách.
 - Sửa bài điểm thấp (22/11/2026): ngoài suất trên, mỗi tuần thêm tối đa "sua" bài cũ điểm SEO dưới 80 cho AI viết lại,
   rải đều Thứ 2–Thứ 7. Bài dưới 50 có lượt hiện Google trước, rồi bài dưới 50, rồi bài 50–79 nhiều lượt hiện. Bài vừa
-  sửa trong 90 ngày không lấy lại. Bài sửa đi đường tự đăng sau 24h có Zalo báo + Hoãn, trần 3 bài sửa/ngày.
+  sửa trong 90 ngày không lấy lại. Bài sửa đi đường tự đăng sau 24h có Zalo báo + Hoãn, trần 4 bài sửa/ngày
+  (10/12/2026: mặc định 14 bài/tuần).
 - Thiết kế: bài trên web thiếu ảnh đại diện → AI vẽ ảnh đại diện (tối đa anh_dd/tuần); sản phẩm chưa có bộ ảnh, nhiều
   lượt hiện Google trước → làm Bộ ảnh sản phẩm (tối đa bo_anh/tuần).
 - Mạng xã hội (đợt 3): chia sẻ bài web mới lên Facebook/Zalo và Google Business, giới thiệu sản phẩm (tối đa mxh/tuần);
@@ -36,11 +37,12 @@ from .models import (OPPORTUNITY_KINDS, TEAM_KINDS, Client, ContentItem, ImageJo
 from .web_publish import today_vn
 
 ACTOR = "Trưởng nhóm AI"
-QUOTA = {"sua": 7, "anh_dd": 3, "bo_anh": 2, "link": 10, "mxh": 3, "trung": 3}   # mặc định mỗi tuần, anh sửa ở trang Đội AI
+# 10/12/2026 tăng tốc: "sua" 7 → 14 bài/tuần (46 bài dưới 50 điểm), "trung" 3 → 6 cặp/tuần.
+QUOTA = {"sua": 14, "anh_dd": 3, "bo_anh": 2, "link": 10, "mxh": 3, "trung": 6}   # mặc định mỗi tuần, anh sửa ở trang Đội AI
 QUOTA_LABELS = {"sua": "Bài điểm SEO thấp cho AI sửa thêm (ngoài số bài web mỗi tuần)", "anh_dd": "Ảnh đại diện cho bài trên web", "bo_anh": "Bộ ảnh sản phẩm", "link": "Link nội bộ chèn vào bài cũ",
                 "mxh": "Bài mạng xã hội (Facebook/Zalo, Google Business)",
                 "trung": "Cặp bài trùng chủ đề cho AI xử lý"}
-QUOTA_MAX = {"sua": 21, "anh_dd": 10, "bo_anh": 10, "link": 30, "mxh": 14, "trung": 10}
+QUOTA_MAX = {"sua": 28, "anh_dd": 10, "bo_anh": 10, "link": 30, "mxh": 14, "trung": 10}
 # Vai Mạng xã hội (đợt 3): mỗi vòng = 1 bài Facebook cho từng thứ anh chọn (chia sẻ bài web / giới thiệu sản phẩm xen
 # kẽ) rồi 1 bài Google Thứ 7; hết nguồn này thì lấy nguồn kia. Thứ đăng Facebook anh chọn ở trang Đội AI (18/11/2026).
 FB_DAYS = (1, 3)              # mặc định Thứ 3, Thứ 5 (0 = Thứ 2 ... 6 = Chủ nhật)
@@ -58,13 +60,17 @@ AUTO_LABELS = {"cho_sua": "Bài sửa, ảnh đại diện, link nội bộ: t�
                "cho_moi": "Bài web mới, bài Facebook: tự đăng sau (giờ); bài mới phải đạt soát chéo",
                "diem_moi": "Điểm SEO tối thiểu của bài mới (tự đăng luôn cần từ 75)"}
 AUTO_RANGE = {"tu_dang": (0, 1), "cho_sua": (4, 240), "cho_moi": (12, 336), "diem_moi": (40, 100)}
-AUTO_KINDS = {"BAI_SUA": "cho_sua", "ANH_DD": "cho_sua", "LINK": "cho_sua", "BAI_MOI": "cho_moi", "BAI_MXH": "cho_moi"}
+# CHUYEN_301: anh Tuấn cho tự duyệt 10/12/2026, cùng giờ chờ bài sửa; rào an toàn ở dup_fix.redirect_block.
+AUTO_KINDS = {"BAI_SUA": "cho_sua", "ANH_DD": "cho_sua", "LINK": "cho_sua", "BAI_MOI": "cho_moi", "BAI_MXH": "cho_moi",
+              "CHUYEN_301": "cho_sua"}
 KINDS_SHORT = {"BAI_SUA": "Bài sửa: ", "BAI_MOI": "Bài mới: ", "ANH_DD": "Ảnh đại diện: ", "LINK": "",
-               "BAI_MXH": "Facebook: "}
+               "BAI_MXH": "Facebook: ", "CHUYEN_301": "Chuyển hướng 301: "}
 NOTICE_HOURS = 16       # tin Zalo 8:00 / 16:00: báo trước việc sẽ đến hạn trước lần nhắn sau
 NOTICE_MIN_HOURS = 4    # Zalo báo (gửi thành công) rồi ít nhất 4 giờ mới được tự đăng (anh chốt 17/11/2026)
 # Trần tự đăng mỗi ngày (giờ VN) cho mỗi khách, theo loại việc. Quá trần thì việc đã báo nằm chờ sang ngày sau.
-DAILY_CAP = {"BAI_MOI": 1, "BAI_SUA": 3, "ANH_DD": 5, "LINK": 5, "BAI_MXH": 1, "SAN_PHAM": 1}  # SAN_PHAM: bài có thông số
+# 10/12/2026: bài sửa 3 → 4/ngày (tăng tốc bài điểm thấp + bài trùng), chuyển hướng 301 tối đa 2/ngày.
+DAILY_CAP = {"BAI_MOI": 1, "BAI_SUA": 4, "ANH_DD": 5, "LINK": 5, "BAI_MXH": 1, "SAN_PHAM": 1,  # SAN_PHAM: bài có thông số
+             "CHUYEN_301": 2}
 ADOPT_DAYS = 14         # bài sửa từ "Nên tối ưu" chưa có phiếu: chỉ nhận bài tạo trong chừng này ngày
 UNDO_DAYS = 7           # việc Đội AI tự đăng: Chủ bấm Gỡ được trong chừng này ngày
 RESCAN_HOURS = 20
@@ -261,7 +267,7 @@ def _seo(session: Session, user: User, run: Run) -> None:
 def weak_posts(session: Session, client: Client, today: date) -> list[WebItem]:
     """Bài viết trên web điểm SEO dưới 80 sửa được, theo thứ tự nên sửa trước: dưới 50 có lượt hiện Google, dưới 50,
     50–79 nhiều lượt hiện, rồi điểm thấp trước. Bỏ bài đang có bài cập nhật hoặc vừa sửa trong 90 ngày."""
-    from . import seo_score
+    from . import link_suggest, seo_score
     from .models import DupFix
     busy = content_plan._recently_updated(session, client.id, today)
     # bài đang nằm trong cặp trùng (chờ AI xem, đang gộp/tách, đã gộp) để phần Bài trùng lo, không viết lại riêng
@@ -272,6 +278,8 @@ def weak_posts(session: Session, client: Client, today: date) -> list[WebItem]:
     for w in session.scalars(select(WebItem).where(WebItem.client_id == client.id, WebItem.kind == "post",
                                                    WebItem.score.is_not(None), WebItem.score < seo_score.GOOD)):
         if f"{w.kind}:{w.wp_id}" in busy or problem(w.kind, w.link, w.content):
+            continue
+        if not link_suggest.topics(w):  # bài chính sách / lạc ngành (tử vi, AI...): không tốn lượt AI viết lại
             continue
         impr = int((w.gsc or {}).get("impr") or 0)
         rows.append(((w.score >= seo_score.FAIR, impr == 0, -impr, w.score, w.id), w))
@@ -897,7 +905,17 @@ def wait_hours(session: Session, t: TeamTask, client: Client) -> int | None:
             return None
         if block_reason(session, t, item, client):
             return None
+    if t.kind == "CHUYEN_301" and _redirect_block(session, t):
+        return None
     return auto(client)[key]
+
+
+def _redirect_block(session: Session, t: TeamTask) -> str:
+    from .dup_fix import redirect_block
+    from .models import DupFix
+    kind, _, rid = t.ref.partition(":")
+    r = session.get(DupFix, int(rid)) if kind == "dup" and rid.isdigit() else None
+    return "không thấy cặp bài" if r is None else redirect_block(session, r)
 
 
 def block_reason(session: Session, t: TeamTask, item: ContentItem, client: Client) -> str:
@@ -967,6 +985,8 @@ def why_not_auto(session: Session, t: TeamTask | None, client: Client, item: Con
         if (item.qc or {}).get("status") == "KHONG_DAT":
             return "không đạt soát chéo"
         return block_reason(session, t, item, client)
+    if t.kind == "CHUYEN_301":
+        return _redirect_block(session, t)
     return ""
 
 
@@ -1000,6 +1020,9 @@ def _publish(session: Session, owner: User, t: TeamTask, hours: int, version: in
             LinkSuggestion.id.in_((t.data or {}).get("ids") or [0]), LinkSuggestion.status == "NEW")))
         if ids:
             link_suggest.apply(session, owner, t.client_id, ids)
+    elif kind == "dup" and t.kind == "CHUYEN_301":
+        from .dup_fix import approve_redirect
+        approve_redirect(session, owner, int(rid))
     t.status, t.done_at = "XONG", now or datetime.now(timezone.utc)  # cùng mốc với trần mỗi ngày
     t.data = {**(t.data or {}), "auto": True, "policy_version": version}
     t.note = f"Đội AI tự đăng sau {hours} giờ chờ duyệt (chính sách tự đăng phiên bản {version})."

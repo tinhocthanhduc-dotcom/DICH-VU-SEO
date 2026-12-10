@@ -108,6 +108,6 @@ def test_sap_tu_dang_tinh_tran_moi_ngay(db, owner, tiem):
     db.commit()
     cards = ops_center.queue(db, [tiem], now, owner)
     queue, soon = ops_center.split_auto(cards, now, {tiem.id: {"BAI_SUA": 1}})
-    assert len(soon) == 2                                   # trần 3 bài sửa/ngày, hôm nay đã tự đăng 1
+    assert len(soon) == 3                                   # trần 4 bài sửa/ngày, hôm nay đã tự đăng 1
     capped = [q for q in queue if q.capped]
-    assert len(capped) == 3 and all(q.capped == team.DAILY_CAP["BAI_SUA"] for q in capped)
+    assert len(capped) == 2 and all(q.capped == team.DAILY_CAP["BAI_SUA"] for q in capped)

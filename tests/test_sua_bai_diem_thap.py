@@ -35,7 +35,7 @@ def td(db, owner):
 
 
 def _post(db, c, wp_id, score, impr=0):
-    db.add(WebItem(client_id=c.id, kind="post", wp_id=wp_id, title=f"Bài {wp_id}", link=f"https://thanhduc.vn/b{wp_id}/",
+    db.add(WebItem(client_id=c.id, kind="post", wp_id=wp_id, title=f"Bài máy in {wp_id}", link=f"https://thanhduc.vn/b{wp_id}/",
                    content="<p>Bài cũ về máy in.</p>", score=score, gsc={"at": "2026-11-20", "impr": impr}))
 
 
@@ -121,3 +121,13 @@ def test_bai_trong_cap_trung_khong_sua_rieng(db, owner, td):
     db.add(DupFix(client_id=td.id, pair_key="post:1|post:9", a_ref="post:1", b_ref="post:9", status="CHO_AI"))
     db.commit()
     assert [w.wp_id for w in team.weak_posts(db, td, SAT)] == [2]
+
+
+def test_bo_qua_bai_lac_nganh_va_chinh_sach(db, owner, td):
+    db.add(WebItem(client_id=td.id, kind="post", wp_id=1, title="Năm 2026 là năm con gì?", link="https://thanhduc.vn/a/",
+                   content="<p>x</p>", score=30, gsc={"impr": 500}))
+    db.add(WebItem(client_id=td.id, kind="post", wp_id=2, title="Chính sách bảo hành", link="https://thanhduc.vn/b/",
+                   content="<p>x</p>", score=20, gsc={"impr": 50}))
+    _post(db, td, 3, 40, 10)
+    db.commit()
+    assert [w.wp_id for w in team.weak_posts(db, td, SAT)] == [3]
