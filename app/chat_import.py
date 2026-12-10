@@ -288,7 +288,8 @@ def same_chat(session: Session, client_id: int, source: str, url: str = "",
               before_id: int | None = None) -> tuple[ContentItem, float] | None:
     """Bài đã nhập từ cùng cuộc chat (cùng link chia sẻ, hoặc trùng phần lớn chữ). Trả về bài giống nhất.
     before_id: chỉ so với bài nhập trước bài này (bài nhập trước giữ nguyên, bài nhập sau mới là bài trùng)."""
-    q = (select(ContentItem).where(ContentItem.client_id == client_id, ContentItem.chat_source != "")
+    q = (select(ContentItem).where(ContentItem.client_id == client_id, ContentItem.chat_source != "",
+                                   ContentItem.status != "DROPPED")
          .order_by(ContentItem.id.desc()).limit(CHAT_DUP_RECENT))
     if before_id:
         q = q.where(ContentItem.id < before_id)

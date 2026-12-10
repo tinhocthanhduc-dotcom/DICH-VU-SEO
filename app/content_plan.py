@@ -109,7 +109,7 @@ class Coverage:
     def __init__(self, session: Session, client: Client):
         self.web = list(session.scalars(select(WebItem).where(WebItem.client_id == client.id)))
         self.app = list(session.scalars(select(ContentItem).where(
-            ContentItem.client_id == client.id, ContentItem.channel == "WEB", ContentItem.status != "PUBLISHED",
+            ContentItem.client_id == client.id, ContentItem.channel == "WEB", ContentItem.status.notin_(("PUBLISHED", "DROPPED")),
             ContentItem.update_ref == "")))
         self.by_query: dict[str, tuple[float, WebItem]] = {}
         for w in self.web:

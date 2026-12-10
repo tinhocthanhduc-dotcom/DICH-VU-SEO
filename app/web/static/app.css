@@ -119,6 +119,7 @@ td input[type=checkbox], th input[type=checkbox] { width: auto; margin: 0; }
 .inline-block { display: inline-block; margin-top: 8px; }
 .st-idea { background: var(--line); }
 .st-draft, .st-changes { background: #fef0c7; color: #93370d; }
+.st-dropped { background: #eaecf0; color: #475467; text-decoration: line-through; }
 .st-team_ok, .st-client_review { background: #d1e9ff; color: #194185; }
 .st-approved, .st-on_web_draft { background: #d1fadf; color: #05603a; }
 .st-published { background: #05603a; color: #fff; }

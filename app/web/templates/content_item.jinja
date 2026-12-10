@@ -4,7 +4,7 @@
 {% set client = item.client %}{% set tab = 'cal' %}{% include "_client_tabs.jinja" %}
 {# Trang bài (thiết kế lại 09/12/2026, hướng A): đầu trang có thanh tiến độ 4 bước; máy tính chia 2 cột, cột phải dính
    "Bước tiếp theo" + Kiểm tra nhanh; điện thoại nút chính của Bước tiếp theo hiện ở thanh dính đáy (giao-dien.js). #}
-{% set STEP_NOW = {'IDEA': 0, 'DRAFT': 1, 'CHANGES': 1, 'TEAM_OK': 2, 'CLIENT_REVIEW': 2, 'APPROVED': 2, 'ON_WEB_DRAFT': 3, 'PUBLISHED': 4}[item.status] %}
+{% set STEP_NOW = {'IDEA': 0, 'DRAFT': 1, 'CHANGES': 1, 'TEAM_OK': 2, 'CLIENT_REVIEW': 2, 'APPROVED': 2, 'ON_WEB_DRAFT': 3, 'PUBLISHED': 4, 'DROPPED': 0}[item.status] %}
 <div class="art-head">
   <h1>{{ item.title }}</h1>
   <p class="art-meta"><span class="tag st-{{ item.status | lower }}">{{ CONTENT_STATUSES[item.status] }}</span>
@@ -28,6 +28,10 @@
 <div class="art-grid">
 <div class="art-main">
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if item.status == 'DROPPED' %}<section class="card warn-box" id="da-bo"><h2>Bài này đã bỏ</h2>
+  <p>Bài không hiện trên Lịch, không tự viết, soát hay đăng. Nội dung vẫn giữ nguyên.</p>
+  <form method="post" action="/bai/{{ item.id }}/lay-lai"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">Lấy lại bài</button></form>
+</section>{% endif %}
 {% if update_bad %}<section class="card warn-box" id="thanh-bai-moi"><h2>Không đăng được bài này lên chỗ bài cũ</h2>
   <p class="error">{{ update_bad }}</p>
   <p>Nội dung đã viết vẫn giữ nguyên. Bấm nút dưới để đăng thành bài viết mới (đường dẫn mới), không đụng trang cũ.</p>
@@ -461,6 +465,14 @@
   {% endif %}
   {% if item.status in ('TEAM_OK', 'CLIENT_REVIEW', 'APPROVED', 'ON_WEB_DRAFT') %}
   <form method="post" action="/bai/{{ item.id }}/ve-nhap" class="inline-block"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Đưa về nháp để sửa</button></form>
+  {% endif %}
+  {% if item.status in ('IDEA', 'DRAFT', 'TEAM_OK', 'CLIENT_REVIEW', 'CHANGES') %}
+  <details class="bo-bai" id="bo-bai"><summary>Bỏ bài này (bài trùng, không dùng nữa)</summary>
+    <form method="post" action="/bai/{{ item.id }}/bo-bai" class="filters" onsubmit="return confirm('Bỏ bài này? Bài ẩn khỏi Lịch, không tự đăng. Không xóa, bấm Lấy lại được.')">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input name="reason" placeholder="Lý do (không bắt buộc), vd trùng bài số 147" style="flex:1 1 240px">
+      <button class="danger-btn">Bỏ bài</button>
+    </form></details>
   {% endif %}
 </section>
 

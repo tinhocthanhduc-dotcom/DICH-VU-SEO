@@ -189,7 +189,8 @@ def _gsc_update(session: Session, user: User, run: Run) -> None:
     end = run.week + timedelta(days=planner.WEEK_DAYS)
     week_items = [i for i in session.scalars(select(ContentItem).where(
         ContentItem.client_id == c.id, ContentItem.channel == "WEB",
-        ContentItem.planned_date >= run.week, ContentItem.planned_date <= end)) if i.purpose != planner.FIX_PURPOSE]
+        ContentItem.planned_date >= run.week, ContentItem.planned_date <= end,
+        ContentItem.status != "DROPPED")) if i.purpose != planner.FIX_PURPOSE]
     if len(week_items) >= n or any(i.update_ref for i in week_items):
         return
     busy = {i.update_ref for i in session.scalars(select(ContentItem).where(
@@ -251,7 +252,8 @@ def _seo(session: Session, user: User, run: Run) -> None:
     end = run.week + timedelta(days=planner.WEEK_DAYS)
     for item in session.scalars(select(ContentItem).where(
             ContentItem.client_id == c.id, ContentItem.channel == "WEB",
-            ContentItem.planned_date >= run.week, ContentItem.planned_date <= end).order_by(ContentItem.planned_date)):
+            ContentItem.planned_date >= run.week, ContentItem.planned_date <= end,
+            ContentItem.status != "DROPPED").order_by(ContentItem.planned_date)):
         _content_task(session, run, item)
     session.commit()
 
@@ -653,6 +655,8 @@ def _state(session: Session, t: TeamTask) -> tuple[str, str]:
         i = session.get(ContentItem, int(rid))
         if i is None:
             return "BO", "Bài đã bị xóa."
+        if i.status == "DROPPED":
+            return "BO", "Bài đã bỏ."
         if i.status in ("APPROVED", "ON_WEB_DRAFT", "PUBLISHED"):
             return "XONG", ""
         if i.ai_status == "FAILED":

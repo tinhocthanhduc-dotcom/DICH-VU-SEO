@@ -195,7 +195,7 @@ def _setup(session: Session, client: Client) -> list[Step]:
 
 def _groups(session: Session, user: User, client: Client, today: date) -> list[Group]:
     items = list(session.scalars(select(ContentItem).where(ContentItem.client_id == client.id,
-                                                           ContentItem.status != "PUBLISHED")
+                                                           ContentItem.status.notin_(("PUBLISHED", "DROPPED")))
                                  .order_by(ContentItem.planned_date.nulls_last(), ContentItem.id)))
     sent = sent_dates(session, items)
     order = [

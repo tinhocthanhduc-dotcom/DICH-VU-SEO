@@ -88,7 +88,7 @@ def build(session: Session, user: User, base_url: str, today: date | None = None
     out.reports_due = reports.unsent_last_month(session, clients, today)
 
     items = list(session.scalars(select(ContentItem).where(ContentItem.client_id.in_(ids),
-                                                           ContentItem.status != "PUBLISHED")
+                                                           ContentItem.status.notin_(("PUBLISHED", "DROPPED")))
                                  .order_by(ContentItem.planned_date.nulls_last(), ContentItem.id)))
     sent_at = dict(session.execute(
         select(ContentEvent.content_id, func.max(ContentEvent.at))
