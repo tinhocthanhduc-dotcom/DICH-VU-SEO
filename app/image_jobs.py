@@ -27,6 +27,19 @@ STOP_ON_REFUSAL = ("Nếu image_gen từ chối hoặc báo lỗi: KHÔNG thử 
                    " lý do (bắt đầu bằng \"image_gen từ chối:\" nếu bị từ chối) vào file loi.txt rồi dừng.")
 
 
+# Anh Tuấn 10/12/2026: "ảnh tạo ra đúng kiểu AI". Đề bài tả ảnh chụp điện thoại đời thường thay vì ảnh quảng cáo
+# (thay lời dặn 17/11/2026 "văn phòng hiện đại gọn gàng"; vẫn giữ ý cây kiểng nhỏ, không phải lúc nào cũng có người).
+PHONE_PHOTO = [
+    "Ảnh phải trông như nhân viên chụp nhanh bằng điện thoại ngay tại chỗ: góc máy ngang tầm mắt hoặc hơi chúc xuống,"
+    " khung hình hơi lệch tự nhiên, ánh sáng sẵn có trong phòng (đèn trần + cửa sổ), màu trung thực, hơi có hạt"
+    " nhiễu, không chỉnh màu.",
+    "Bối cảnh thật ở TP.HCM: văn phòng công ty nhỏ, quầy cửa hàng máy in hoặc bàn kỹ thuật; đồ đời thường quanh chủ"
+    " thể (giấy, bút, dây cáp, hộp carton, chậu cây nhỏ), hơi bề bộn như một ngày làm việc bình thường.",
+    "Tránh mọi dấu hiệu ảnh AI / quảng cáo: không ánh sáng studio, không viền sáng, không xóa phông quá mức, không"
+    " bóng loáng hoàn hảo, không đối xứng, không màu rực, không kiểu 3D, tranh vẽ hay CGI, da người không mịn như sáp.",
+]
+
+
 def ratio_text(size: str) -> str:
     """Khổ ảnh nói cho Codex: vuông / ngang / dọc, ảnh rất dài (banner) thì dặn chừa khoảng hai đầu để cắt."""
     from .images import size_dims
@@ -117,18 +130,12 @@ def _prompt(client, title: str, outline: str, job: ImageJob) -> str:
         parts.append(f"Tông màu hài hòa với màu thương hiệu: {', '.join(brand.colors)}.")
     if job.note:
         parts.append(f"Yêu cầu thêm (ưu tiên hơn các ý trên): {job.note}")
-    parts += [
-        # Anh Tuấn dặn 17/11/2026: thật hơn, sát nội dung bài, cảnh tự nhiên, văn phòng hiện đại có cây kiểng nhỏ,
-        # không phải lúc nào cũng có người.
-        "Ảnh phải giống ảnh chụp thật bằng máy ảnh: ánh sáng tự nhiên từ cửa sổ, màu trung thực, độ sâu trường ảnh "
-        "nhẹ, chi tiết đời thường; không kiểu tranh vẽ, 3D, ảnh quảng cáo bóng bẩy hay quá hoàn hảo.",
+    parts += PHONE_PHOTO + [
         "Bối cảnh bám sát nội dung bài: chụp cận đúng thiết bị và tình huống bài nói tới (vd. máy in trên bàn, hộp "
         "mực, khay giấy, tờ giấy in bị lỗi), không vẽ cảnh chung chung.",
-        "Ưu tiên khung cảnh tự nhiên, thoáng: văn phòng công ty hiện đại ở TP.HCM, gọn gàng, có cây kiểng nhỏ để bàn "
-        "hoặc chậu cây xanh, ánh sáng ban ngày.",
         "Không bắt buộc có người: chỉ vẽ người khi nội dung thật sự cần (vd. thợ đang sửa máy); khi có thì là người "
-        "Việt Nam, tư thế tự nhiên, không nhìn vào ống kính.",
-        "Chủ thể nằm ở nửa trên ảnh; nửa dưới đơn giản, ít chi tiết, để đặt chữ trắng lên."
+        "Việt Nam bình thường, quần áo làm việc, tư thế tự nhiên, không nhìn vào ống kính, không tạo dáng.",
+        "Chủ thể nằm ở nửa trên ảnh; nửa dưới là mặt bàn / sàn bình thường, ít chi tiết, để đặt chữ lên."
         if job.template not in NO_TEXT else "Ảnh dùng nguyên khung (không ghép chữ), chủ thể rõ, ở giữa ảnh.",
         "Thiết bị, máy móc vẽ đúng hình dáng thực tế, không bịa chi tiết lạ.",
         "TUYỆT ĐỐI không có chữ, số, logo, tên hãng hay watermark trong ảnh.",
@@ -150,8 +157,10 @@ def _background_prompt(client, title: str, job: ImageJob, ratio: str) -> str:
         f"Doanh nghiệp: {client.name}" + (f" ({client.industry})" if client.industry else "") + ".",
         f"Sản phẩm sẽ được ghép vào sau (ảnh chụp thật): {title}",
         f"Bố cục: {spot}.",
-        "Bối cảnh hợp sản phẩm: bàn làm việc trong văn phòng công ty hiện đại ở Việt Nam, có cây kiểng nhỏ để bàn;"
-        " ánh sáng tự nhiên từ cửa sổ, chiều sâu nhẹ (hậu cảnh hơi mờ), trông như ảnh chụp thật.",
+        "Bối cảnh hợp sản phẩm: bàn làm việc trong văn phòng công ty hoặc quầy cửa hàng ở TP.HCM, có thể có chậu"
+        " cây nhỏ; trông như ảnh chụp bằng điện thoại: ánh sáng trong phòng (đèn trần + cửa sổ), màu trung thực,"
+        " hậu cảnh rõ vừa phải (không xóa phông kiểu studio), đồ vật đời thường.",
+        "Tránh kiểu ảnh quảng cáo / studio: không ánh sáng viền, không mặt bàn bóng loáng, không màu rực, không 3D.",
     ]
     if brand.colors:
         parts.append(f"Tông màu hài hòa với màu thương hiệu: {', '.join(brand.colors)}.")
@@ -184,20 +193,65 @@ def queue(session: Session, user: User, item_id: int, template: str, sizes: list
     return job
 
 
-def auto_featured(item: ContentItem) -> ImageJob | None:
-    """Máy vừa viết xong bài web chưa có ảnh: tự nhờ Codex vẽ ảnh đại diện (mẫu Mẹo, cỡ ngang) để lúc anh mở bài
-    duyệt là đã có ảnh. Chữ trên ảnh không qua kiểm tra (vd. lỡ ghi giá) thì bỏ qua, người làm ảnh tay."""
+def auto_featured(item: ContentItem, session: Session | None = None) -> ImageJob | None:
+    """Máy vừa viết xong bài web chưa có ảnh: tự làm ảnh đại diện (mẫu Mẹo, cỡ ngang) để lúc anh mở bài duyệt là đã
+    có ảnh. Chữ trên ảnh không qua kiểm tra (vd. lỡ ghi giá) thì bỏ qua, người làm ảnh tay.
+
+    Anh Tuấn 10/12/2026 (ảnh vẽ "đúng kiểu AI"): Thư viện có ảnh chụp thật hợp bài thì dùng ảnh thật trước:
+    - Gemini đang bật và còn tiền tháng: Gemini chỉnh từ ảnh thật (giữ nguyên thiết bị, chỉ cắt khung, cân sáng);
+    - không thì app ghép thẳng ảnh thật vào mẫu, không vẽ.
+    Không có ảnh thật hợp thì nhờ vẽ như cũ (Gemini / Codex)."""
     if any(j.status in ("QUEUED", "RUNNING") and not j.slot for j in item.image_jobs):
         return None
     try:
         sizes, headline, subline, tag = _validate(item, "MEO", ["NGANG"], item.title, "", TEMPLATES["MEO"][3])
     except BusinessError:
         return None
+    session = session or object_session(item)
+    real = None
+    if session is not None:
+        from .inline_images import real_photo_for
+        real = real_photo_for(session, item)
+    if real is not None:
+        from . import gemini_images
+        if not gemini_images.can_edit(session, item):
+            made = _make(item, "Tự động", "MEO", sizes, headline, subline, tag, True, real.file, "")
+            real.used_count = (real.used_count or 0) + 1
+            _event(item, "Tự động", f"Dùng ảnh chụp thật #{real.id} trong Thư viện làm ảnh đại diện ({len(made)} ảnh)")
+            return None
     job = ImageJob(template="MEO", sizes=sizes, headline=headline, subline=subline, tag=tag, show_phone=True,
-                   note="", status="QUEUED", changed_at=func.now(), created_by="Tự động")
+                   note="", status="QUEUED", changed_at=func.now(), created_by="Tự động",
+                   base_asset_id=real.id if real is not None else None)
     item.image_jobs.append(job)
-    _event(item, "Tự động", "Nhờ Codex vẽ ảnh đại diện")
+    _event(item, "Tự động", f"Nhờ Gemini chỉnh ảnh chụp thật #{real.id} làm ảnh đại diện" if real is not None
+           else "Nhờ Codex vẽ ảnh đại diện")
     return job
+
+
+def use_real_photo(session: Session, job_id: int, why: str = "") -> int:
+    """Việc có ảnh thật làm gốc mà Gemini không chỉnh được (lỗi, hết tiền, máy API không chạy): dùng thẳng ảnh thật,
+    không nhờ Codex vẽ. Ảnh gốc mất / ngừng dùng thì việc trở thành việc vẽ mới như cũ."""
+    from .images import path_of
+    from .models import MediaAsset
+    job = session.get(ImageJob, job_id)
+    a = session.get(MediaAsset, job.base_asset_id) if job is not None and job.base_asset_id else None
+    if job is None:
+        return 0
+    try:
+        data = path_of(a.file).read_bytes() if a is not None and a.status == "READY" else None
+    except (OSError, BusinessError):
+        data = None
+    if data is None:
+        job.base_asset_id, job.status, job.changed_at = None, "QUEUED", func.now()
+        session.commit()
+        return 0
+    job.status = "RUNNING"
+    session.flush()
+    item = session.get(ContentItem, job.content_id)
+    if item is not None and why:
+        _event(item, "Tự động", "Gemini không chỉnh được ảnh, dùng thẳng ảnh chụp thật", why[:300])
+    a.used_count = (a.used_count or 0) + 1
+    return submit(session, job_id, base64.b64encode(data).decode(), by="Tự động (ảnh thật)")
 
 
 MAX_SLOT_DRAWS = 2  # mỗi bài tự vẽ tối đa chừng này ảnh giữa bài (anh Tuấn chốt 17/11/2026)
@@ -345,7 +399,7 @@ def take_jobs(session: Session, limit: int = 2) -> list[dict]:
                            .order_by(ImageJob.changed_at, ImageJob.id).limit(limit * 5)
                            .with_for_update(skip_locked=True)).all()
     from . import ai_gate, gemini_images
-    out = []
+    out, real_jobs = [], []
     for job in jobs:
         if len(out) >= limit:
             break
@@ -368,6 +422,9 @@ def take_jobs(session: Session, limit: int = 2) -> list[dict]:
             continue
         if gemini_images.reserved(session, job, item):  # ảnh đại diện / ảnh FB: để Gemini vẽ (29/11/2026)
             continue
+        if job.base_asset_id:  # có ảnh thật làm gốc mà Gemini không nhận: dùng thẳng ảnh thật, Codex không vẽ
+            real_jobs.append(job.id)
+            continue
         if not ai_gate.admit(session, item.client, "VE_ANH", job.id):
             continue
         job.status, job.changed_at = "RUNNING", func.now()
@@ -376,6 +433,11 @@ def take_jobs(session: Session, limit: int = 2) -> list[dict]:
             task["kieu"] = "svg"  # Codex viết so-do.svg, máy gửi về chữ SVG, app tự vẽ ra PNG
         out.append(task)
     session.commit()
+    for jid in real_jobs:
+        try:
+            use_real_photo(session, jid, "Gemini không nhận việc (chưa bật, hết tiền tháng hoặc máy API không chạy)")
+        except BusinessError:
+            session.rollback()
     return out
 
 

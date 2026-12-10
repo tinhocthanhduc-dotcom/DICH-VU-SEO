@@ -187,9 +187,19 @@ def _asset_words(a: MediaAsset) -> set[str]:
     return _key_words(" ".join([a.description or "", a.headline or "", *tags]))
 
 
+# Ảnh do máy vẽ cũng lưu vào Thư viện dạng tư liệu gốc (GOC): nhận ra bằng người tạo / thẻ / tên ảnh.
+AI_ACTORS = ("Codex", "Gemini")
+AI_MARKS = ("AI vẽ", "Ảnh từ chat ChatGPT", "Ảnh nền Codex vẽ", "Ảnh giữa bài:")
+
+
 def is_real_photo(a: MediaAsset) -> bool:
-    """Ảnh chụp thật (tư liệu gốc chưa sửa), không phải ảnh ghép / AI vẽ."""
-    return a.kind == "GOC" and not a.parent_id and not a.project_id
+    """Ảnh chụp thật (tư liệu gốc chưa sửa), không phải ảnh ghép / AI vẽ / ảnh lấy từ chat ChatGPT."""
+    if a.kind != "GOC" or a.parent_id or a.project_id:
+        return False
+    if (a.created_by or "").startswith(AI_ACTORS):
+        return False
+    text = " ".join([a.headline or "", *[str(t) for t in a.tags or []]])
+    return not any(m in text for m in AI_MARKS)
 
 
 def match_slot(about: str, assets: list[MediaAsset]) -> MediaAsset | None:
@@ -229,6 +239,22 @@ def fits(context: str, a: MediaAsset, body: str = "") -> bool:
         return False
     codes = model_codes(text)
     return not codes or bool(same_model(codes, model_codes(f"{context} {body}")))
+
+
+def real_photo_for(session: Session, item: ContentItem, about: str = "") -> MediaAsset | None:
+    """Ảnh chụp thật trong Thư viện hợp với cả bài (ảnh đại diện bài web, ảnh bài Facebook), anh Tuấn 10/12/2026:
+    "ảnh tạo ra đúng kiểu AI" nên có ảnh thật thì dùng ảnh thật trước, chỉ vẽ khi không có.
+    So theo tiêu đề + từ khóa bài; không lấy ảnh nhắc hãng / model khác, ảnh "Không đăng", ảnh soát chéo đã chê,
+    và ảnh đã chèn trong bài (ảnh đại diện nên khác ảnh trong bài)."""
+    from .studio import raw_choices
+    from .stuck_fix import banned
+    about = about or item.title or ""
+    if item.keyword is not None and item.keyword.keyword not in about:
+        about = f"{about} {item.keyword.keyword}"
+    used = {aid for aid, _ in markdown.image_refs(item.body or "")} | banned(item)
+    pool = [a for a in raw_choices(session, item.client_id, limit=400)
+            if a.id not in used and a.file and is_real_photo(a) and fits(about, a, item.body or "")]
+    return match_slot(about, pool)
 
 
 def auto_fill(session: Session, item: ContentItem) -> int:

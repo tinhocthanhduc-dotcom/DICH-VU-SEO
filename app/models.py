@@ -356,6 +356,10 @@ class ImageJob(Base):
     note: Mapped[str] = mapped_column(String(300), default="")      # dặn thêm khi vẽ
     # Ảnh giữa bài: mô tả chỗ [ẢNH: ...] máy viết để lại; vẽ xong thì thay đúng dòng đó (trống = ảnh mẫu của bài).
     slot: Mapped[str] = mapped_column(String(300), default="")
+    # Ảnh chụp thật trong Thư viện làm gốc (10/12/2026): Gemini chỉnh từ ảnh này thay vì vẽ mới; Gemini không làm
+    # được thì app dùng thẳng ảnh thật, không nhờ Codex vẽ.
+    base_asset_id: Mapped[int | None] = mapped_column(ForeignKey("media_assets.id", ondelete="SET NULL"),
+                                                      nullable=True)
     status: Mapped[str] = mapped_column(String(10), default="QUEUED")  # QUEUED, RUNNING, FAILED
     error: Mapped[str] = mapped_column(Text, default="")
     changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
