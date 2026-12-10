@@ -112,6 +112,8 @@ def next_step(item: ContentItem, today: date, sent_at: datetime | None = None) -
             return "Có thể trùng bài cũ: anh xem rồi đổi chủ đề hoặc ghi góc viết mới"
         return "Chưa có bài: bấm Viết bài"
     if s == "DRAFT":
+        if item.dup_note:
+            return "Có thể trùng bài khác: anh mở bài so lại, chỉ giữ một bài"
         if item.client.package == "NOI_BO":
             return "Anh đọc bài, ổn thì bấm Duyệt và đăng"
         return "Anh đọc bài, ổn thì bấm Nhóm duyệt"
