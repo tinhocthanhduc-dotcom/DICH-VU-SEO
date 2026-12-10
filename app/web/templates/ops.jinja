@@ -22,7 +22,9 @@
   <div class="muted q-meta">{{ q.client.code }} · {{ KIND_LABEL[q.kind] }}{% if q.planned %} · đăng {{ q.planned.strftime('%d/%m') }}{% endif %}{% if q.since %} · từ {{ q.since | vn_time }}{% endif %}</div>
   {% if q.why %}<p class="q-why">{{ q.why }}</p>{% endif %}
   {% if q.preview %}<p class="muted q-preview">{{ q.preview }}</p>{% endif %}
-  {% if q.auto_due %}<p class="error">Sẽ tự đăng lúc {{ q.auto_due | vn_time }} nếu anh không duyệt hoặc hoãn.</p>
+  {% if q.auto_due and q.capped %}<p class="muted">Chờ lượt tự đăng: mỗi ngày tối đa {{ q.capped }} bài loại này, máy đăng dần theo thứ tự (lượt 8:00 và 16:00). Anh duyệt tay để lên ngay, hoặc Hoãn.</p>
+  {% elif q.auto_due and q.auto_due <= now %}<p class="error">Đã đến hạn: sẽ tự đăng ở lượt kế tiếp (8:00 hoặc 16:00) nếu anh không duyệt hoặc hoãn.</p>
+  {% elif q.auto_due %}<p class="error">Sẽ tự đăng lúc {{ q.auto_due | vn_time }} nếu anh không duyệt hoặc hoãn.</p>
   {% elif q.task and q.task.hold %}<p class="muted">Đã hoãn: chờ anh duyệt tay.</p>
   {% elif q.never_auto %}<p class="muted">Không tự đăng ({{ q.never_auto }}): chờ anh duyệt tay.</p>
   {% elif q.not_auto %}<p class="muted">Chưa tự đăng ({{ q.not_auto }}): anh duyệt tay hoặc chờ máy làm đủ.</p>{% endif %}

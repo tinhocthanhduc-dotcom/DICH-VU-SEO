@@ -23,7 +23,7 @@ Luật chọn việc (đợt 1):
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import audit, content_plan, opportunities, planner
@@ -65,6 +65,7 @@ NOTICE_HOURS = 16       # tin Zalo 8:00 / 16:00: báo trước việc sẽ đế
 NOTICE_MIN_HOURS = 4    # Zalo báo (gửi thành công) rồi ít nhất 4 giờ mới được tự đăng (anh chốt 17/11/2026)
 # Trần tự đăng mỗi ngày (giờ VN) cho mỗi khách, theo loại việc. Quá trần thì việc đã báo nằm chờ sang ngày sau.
 DAILY_CAP = {"BAI_MOI": 1, "BAI_SUA": 3, "ANH_DD": 5, "LINK": 5, "BAI_MXH": 1, "SAN_PHAM": 1}  # SAN_PHAM: bài có thông số
+ADOPT_DAYS = 14         # bài sửa từ "Nên tối ưu" chưa có phiếu: chỉ nhận bài tạo trong chừng này ngày
 UNDO_DAYS = 7           # việc Đội AI tự đăng: Chủ bấm Gỡ được trong chừng này ngày
 RESCAN_HOURS = 20
 FINAL = ("XONG", "BO")
@@ -704,12 +705,53 @@ def _state(session: Session, t: TeamTask) -> tuple[str, str]:
     return t.status, t.note
 
 
+def _monday(d: date) -> date:
+    return d - timedelta(days=d.weekday())
+
+
+def adopt_update(session: Session, client: Client, item: ContentItem, why: str) -> TeamTask | None:
+    """Bài sửa tạo từ gợi ý "Nên tối ưu" (người bấm "Tạo bài cập nhật") vào Đội AI như bài sửa Đội AI giao:
+    soát chéo, Zalo báo trước, tự đăng sau giờ chờ bài sửa, trần 3 bài sửa/ngày; giá / bảo hành / thông số vẫn duyệt tay."""
+    day = item.planned_date or today_vn()
+    t = _task(session, client, _monday(day), "BAI_SUA", f"content:{item.id}", item.title,
+              " ".join((why or "").split())[:300] or "Gợi ý Search Console: bài cũ nên tối ưu.",
+              "Điểm SEO bài tăng; sau 4 tuần xem lượt hiện của trang này trong Search Console.", day,
+              data={"nguon": "toi_uu"})
+    if t is not None:
+        _event(item, ACTOR, "Giao việc", f"{TEAM_KINDS['BAI_SUA'][1]} (từ gợi ý Nên tối ưu), tự đăng theo cấu hình")
+    return t
+
+
+def _adopt_orphans(session: Session, client_ids: list[int]) -> bool:
+    """Bài sửa tạo từ "Nên tối ưu" trước khi nút này tự giao Đội AI (hoặc lúc Đội AI đang tắt): nhận vào Đội AI.
+    Bỏ qua bài cùng sửa một bài cũ với bản sửa khác chưa đăng (để anh chọn một, không tự đăng cả hai)."""
+    from .models import SeoOpportunity
+    from .opportunities import advice, pending_update
+    rows = session.execute(select(ContentItem, SeoOpportunity).join(
+        SeoOpportunity, SeoOpportunity.content_id == ContentItem.id).join(Client, Client.id == ContentItem.client_id).where(
+        ContentItem.client_id.in_(client_ids), Client.team_on, ContentItem.update_ref != "",
+        ContentItem.status.in_(("IDEA", "DRAFT", "TEAM_OK")),
+        ContentItem.created_at >= datetime.now(timezone.utc) - timedelta(days=ADOPT_DAYS),
+        ~select(TeamTask.id).where(TeamTask.client_id == ContentItem.client_id,
+                                   TeamTask.ref == func.concat("content:", ContentItem.id)).exists())).all()
+    made = False
+    for item, o in rows:
+        if pending_update(session, item.client_id, item.update_ref, exclude=item.id) is not None:
+            continue
+        if adopt_update(session, session.get(Client, item.client_id), item, advice(o)) is not None:
+            made = True
+    if made:
+        session.commit()
+    return made
+
+
 def refresh(session: Session, client_ids: list[int]) -> None:
     """Cập nhật trạng thái phiếu theo bài / phiếu ảnh thật (gọi khi mở trang và khi n8n hỏi việc)."""
     if not client_ids:
         return
     from .dup_fix import advance
     advance(session, client_ids)  # bài gộp đã thay xong: sinh phiếu chuyển hướng 301 chờ anh duyệt
+    _adopt_orphans(session, client_ids)
     changed = False
     for t in session.scalars(select(TeamTask).where(TeamTask.client_id.in_(client_ids), TeamTask.status.not_in(FINAL))):
         status, note = _state(session, t)
@@ -890,14 +932,22 @@ def block_reason(session: Session, t: TeamTask, item: ContentItem, client: Clien
     return ""
 
 
-def why_not_auto(session: Session, t: TeamTask | None, client: Client) -> str:
+def why_not_auto(session: Session, t: TeamTask | None, client: Client, item: ContentItem | None = None) -> str:
     """Vì sao việc này KHÔNG tự đăng (để ghi trên thẻ Điều hành). Trống = sẽ tự đăng, hoặc lý do đã ghi chỗ khác
     (đã hoãn, giá / bảo hành / thông số)."""
     from .autopublish_policy import never_reason
     if not auto(client)["tu_dang"]:
         return "tự đăng của khách này đang tắt"
     if t is None:
-        return "bài không do Đội AI giao nên không có hẹn tự đăng"
+        if item is not None and item.update_ref:
+            from .opportunities import pending_update
+            other = pending_update(session, item.client_id, item.update_ref, exclude=item.id)
+            if other is not None:
+                return (f"trùng bản sửa khác cho cùng bài cũ trên web (bài #{other.id}): anh giữ một bài, "
+                        "xóa bài kia")
+        if not client.team_on:
+            return "Đội AI của khách này đang tắt"
+        return "bài anh tạo tay, không do Đội AI giao nên không có hẹn tự đăng"
     if t.hold or never_reason(session, t.ref):
         return ""
     if AUTO_KINDS.get(t.kind) is None:

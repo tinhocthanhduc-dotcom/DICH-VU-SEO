@@ -218,6 +218,10 @@ def create_update(session: Session, user: User, opp_id: int, http=None) -> Conte
     bad = problem(kind, w.link if w else o.page, w.content if w else "")
     if bad:
         raise BusinessError("NOT_UPDATABLE", bad)
+    other = pending_update(session, client.id, o.wp_ref)
+    if other is not None:
+        raise BusinessError("UPDATE_PENDING", f"Bài cũ này đã có bản sửa đang chờ (bài #{other.id} \"{other.title}\"). "
+                            "Mở bài đó duyệt hoặc xóa trước khi tạo bản sửa mới.")
     wp = content.wordpress_for(session, client.id, http)
     source = wp.post_text(kind, int(wp_id))
     note = advice(o) + f" Bài cũ: {o.page}"
@@ -225,9 +229,23 @@ def create_update(session: Session, user: User, opp_id: int, http=None) -> Conte
                                keyword_id=_keyword_for(session, client.id, o.query), request_note=note,
                                update_ref=o.wp_ref, update_source=source[:SOURCE_CHARS])
     o.status, o.content_id = "DONE", item.id
+    if client.team_on:  # vào Đội AI như bài sửa: soát chéo rồi tự đăng theo cấu hình (trần 3 bài sửa/ngày)
+        from . import team
+        team.adopt_update(session, client, item, advice(o))
     audit.log(session, user.id, "opportunity.update", client.id, opportunity_id=o.id, content_id=item.id)
     session.commit()
     return item
+
+
+def pending_update(session: Session, client_id: int, wp_ref: str, exclude: int | None = None) -> ContentItem | None:
+    """Bản sửa khác cho cùng bài cũ trên web chưa đăng xong (nháp, đã duyệt chờ đăng...)."""
+    if not wp_ref:
+        return None
+    q = select(ContentItem).where(ContentItem.client_id == client_id, ContentItem.update_ref == wp_ref,
+                                  ContentItem.status != "PUBLISHED")
+    if exclude is not None:
+        q = q.where(ContentItem.id != exclude)
+    return session.scalars(q.order_by(ContentItem.id).limit(1)).first()
 
 
 def skip(session: Session, user: User, opp_id: int) -> SeoOpportunity:
