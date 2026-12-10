@@ -43,7 +43,7 @@ def add(session: Session, user: User, client_id: int, author: str, stars: str, t
     return r
 
 
-def list_for(session: Session, client_id: int, limit: int = 30) -> list[ReviewReply]:
+def list_for(session: Session, client_id: int, limit: int | None = 30) -> list[ReviewReply]:
     return list(session.scalars(select(ReviewReply).where(ReviewReply.client_id == client_id)
                                 .order_by(ReviewReply.status == "DA_DANG", ReviewReply.created_at.desc()).limit(limit)))
 

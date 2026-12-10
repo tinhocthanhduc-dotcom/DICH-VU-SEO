@@ -59,3 +59,15 @@ def test_tim_moi_thang_khong_dau(browser, khach):
     assert "Gamma" in _list(page) and "Alpha" not in _list(page) and "mọi tháng" in page
     page = browser.get(f"/khach-hang/{c.id}/lich?q=nap+muc+quan+7").text  # tìm theo từ khóa, không dấu
     assert "Beta" in _list(page) and "Alpha" not in _list(page)
+
+
+def test_lich_dong_chia_trang_giu_bo_loc(browser, db, owner, khach):
+    c, a, b = khach
+    for i in range(55):
+        content.create_item(db, owner, c.id, f"Bài web số {i:02d}", "WEB", f"2026-12-{1 + i % 28:02d}")
+    db.commit()
+    browser.login("tuan")
+    html = browser.get(f"/khach-hang/{c.id}/lich?thang=2026-12&kenh=WEB").text
+    assert "1–50 / 56" in html and "kenh=WEB" in html and "trang=2" in html
+    html = browser.get(f"/khach-hang/{c.id}/lich?thang=2026-12&kenh=WEB&trang=2").text
+    assert "51–56 / 56" in html and "Beta" not in html

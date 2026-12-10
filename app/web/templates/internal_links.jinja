@@ -79,6 +79,7 @@
   {% endfor %}
   </tbody>
 </table>
+{% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
 </div>
 <p class="muted">Bài không có đề xuất tự động (không tìm được cụm chữ phù hợp): mở bài trong wp-admin, chèn link tới bài "Gợi ý nối với" ở đoạn liên quan. Sửa xong bấm Lấy bài từ web để cập nhật số.</p>
 {% endif %}

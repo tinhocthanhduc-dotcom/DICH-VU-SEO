@@ -278,7 +278,7 @@ def _need_reviewer(user: User) -> None:
         raise BusinessError("FORBIDDEN", "Chỉ Chủ hoặc Người duyệt chọn mã hàng cho ảnh sản phẩm.", status=403)
 
 
-def list_rows(session: Session, user: User, client_id: int, limit: int = 60) -> list[ProductIntake]:
+def list_rows(session: Session, user: User, client_id: int, limit: int | None = 60) -> list[ProductIntake]:
     client = get_client(session, user, client_id)
     sweep(session, client.id)
     return list(session.scalars(select(ProductIntake).where(ProductIntake.client_id == client.id)

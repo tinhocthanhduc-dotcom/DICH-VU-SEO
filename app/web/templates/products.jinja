@@ -26,6 +26,7 @@
   {% endfor %}
   </tbody>
 </table>
+{% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
 </div>
 <form method="post" action="/khach-hang/{{ client.id }}/san-pham/them" class="card grid">
   <h2 class="wide">Thêm sản phẩm nhập tay</h2>

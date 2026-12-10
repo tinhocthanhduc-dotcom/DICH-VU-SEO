@@ -110,5 +110,6 @@
     </form>
   </div>
   {% endfor %}
+{% with pg=replies %}{% include "_pager.jinja" %}{% endwith %}
 </div>
 {% endblock %}

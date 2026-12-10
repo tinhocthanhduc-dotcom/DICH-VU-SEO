@@ -12,7 +12,7 @@ from .. import products as product_svc
 from ..db import get_session
 from ..errors import BusinessError
 from ..models import LEAD_CHANNELS, LEAD_EVIDENCE, LEAD_STATUSES, User
-from . import checked_form, render, web_user
+from . import Page, checked_form, render, web_user
 
 router = APIRouter(include_in_schema=False)
 
@@ -20,7 +20,7 @@ router = APIRouter(include_in_schema=False)
 def _page(request, session, user, client_id, **extra):
     client = client_svc.get_client(session, user, client_id)
     campaigns = [c for c in campaign_svc.list_campaigns(session, user, client.id) if c.status != "NHAP"]
-    return render(request, "leads.jinja", user, client=client, rows=svc.recent(session, user, client.id),
+    return render(request, "leads.jinja", user, client=client, rows=Page(request, svc.recent(session, user, client.id, limit=None), 30),
                   products=product_svc.list_products(session, user, client.id), campaigns=campaigns,
                   LEAD_CHANNELS=LEAD_CHANNELS, LEAD_STATUSES=LEAD_STATUSES, LEAD_EVIDENCE=LEAD_EVIDENCE, **extra)
 

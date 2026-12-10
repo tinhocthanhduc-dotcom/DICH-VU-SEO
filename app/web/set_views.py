@@ -12,7 +12,7 @@ from .. import studio
 from ..db import get_session
 from ..errors import BusinessError
 from ..models import User, WebConnection
-from . import checked_form, render, web_user
+from . import Page, checked_form, render, web_user
 from .image_views import _file
 
 router = APIRouter(include_in_schema=False)
@@ -40,7 +40,8 @@ def set_list(request: Request, khach: str = "", q: str = "", bo: str = "", ok: s
     ctx = dict(clients=clients, client=client, q=q, products=None, product_error="", rows=[], has_web=False,
                notice=ok, error=loi, MANY_MAX=sets.MANY_MAX)
     if client:
-        ctx["rows"] = [(s, sets.progress(session, s)) for s in sets.sheets(session, user, client.id)]
+        ctx["rows"] = Page(request, sets.sheets(session, user, client.id), 30)
+        ctx["rows"].items = [(s, sets.progress(session, s)) for s in ctx["rows"].items]
         ctx["has_web"] = session.get(WebConnection, client.id) is not None
         if ctx["has_web"] and q.strip():
             try:

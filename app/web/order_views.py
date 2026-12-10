@@ -11,14 +11,14 @@ from .. import orders as svc
 from ..db import get_session
 from ..errors import BusinessError
 from ..models import ATTRIBUTION_LEVELS, LEAD_CHANNELS, ORDER_KINDS, ORDER_STATUSES, User
-from . import checked_form, render, web_user
+from . import Page, checked_form, render, web_user
 
 router = APIRouter(include_in_schema=False)
 
 
 def _page(request, session, user, client_id, **extra):
     client = client_svc.get_client(session, user, client_id)
-    return render(request, "orders.jinja", user, client=client, rows=svc.list_orders(session, user, client.id),
+    return render(request, "orders.jinja", user, client=client, rows=Page(request, svc.list_orders(session, user, client.id, limit=None)),
                   ORDER_KINDS=ORDER_KINDS, ORDER_STATUSES=ORDER_STATUSES, LEAD_CHANNELS=LEAD_CHANNELS,
                   ATTRIBUTION_LEVELS=ATTRIBUTION_LEVELS, CSV_COLS=svc.CSV_COLS, erp_on=erp_sync.enabled(),
                   erp_last=erp_sync.last_run(session), **extra)

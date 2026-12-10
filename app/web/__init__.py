@@ -88,22 +88,24 @@ async def form_data(request: Request) -> dict[str, str]:
 
 PER_PAGE = 50
 # Tham số chỉ dùng một lần (thông báo sau khi làm việc), không mang sang khi chuyển trang.
-_ONE_SHOT = {"ok", "loi", "them", "link", "trang"}
+_ONE_SHOT = {"ok", "loi", "them", "link"}
 
 
 class Page:
     """Một trang của danh sách dài. Giữ nguyên mọi bộ lọc trên địa chỉ (tab, tìm kiếm...) khi chuyển trang."""
 
-    def __init__(self, request: Request, rows, per_page: int = PER_PAGE):
+    def __init__(self, request: Request, rows, per_page: int = PER_PAGE, param: str = "trang"):
+        """param: tên tham số số trang trên địa chỉ; trang có hai danh sách dài thì mỗi danh sách một tên riêng."""
         rows = list(rows)
+        self.param = param
         self.total = len(rows)
         self.per_page = per_page
         self.pages = max(1, -(-self.total // per_page))
-        raw = request.query_params.get("trang", "")
+        raw = request.query_params.get(param, "")
         self.page = min(max(int(raw) if raw.isdigit() else 1, 1), self.pages)
         self.start = (self.page - 1) * per_page
         self.items = rows[self.start:self.start + per_page]
-        self._keep = [(k, v) for k, v in request.query_params.multi_items() if k not in _ONE_SHOT and v != ""]
+        self._keep = [(k, v) for k, v in request.query_params.multi_items() if k not in _ONE_SHOT and k != param and v != ""]
 
     def __iter__(self):
         return iter(self.items)
@@ -115,7 +117,7 @@ class Page:
         return self.total > 0
 
     def link(self, n: int) -> str:
-        params = self._keep + ([("trang", str(n))] if n > 1 else [])
+        params = self._keep + ([(self.param, str(n))] if n > 1 else [])
         return "?" + urlencode(params) if params else "?"
 
     def numbers(self) -> list[int | None]:

@@ -171,7 +171,8 @@ def calendar(request: Request, client_id: int, thang: str = "", loi: str = "", t
             params["sap"] = ""
         return "?" + urlencode({k: v for k, v in params.items() if v})
 
-    return render(request, "calendar.jinja", user, client=client, first=first, planned=planned, unplanned=Page(request, unplanned),
+    return render(request, "calendar.jinja", user, client=client, first=first, planned=Page(request, planned),
+                  unplanned=Page(request, unplanned, param="trang_cx"),
                   prev_m=prev_m, next_m=next_m, counts=counts, ch_counts=ch_counts, today=today, steps=steps,
                   link=link, thang=state["thang"], trang_thai=trang_thai, kenh=kenh, sap=sap, q=q, CAL_SORTS=CAL_SORTS,
                   filtered=bool(trang_thai or kenh or q),
@@ -404,7 +405,7 @@ def internal_links_page(request: Request, client_id: int, loc: str = "", ok: str
         rows = [r for r in rows if r.orphan]
     elif loc == "chua-link":
         rows = [r for r in rows if r.out == 0 and r.item.kind != "product"]
-    return render(request, "internal_links.jinja", user, client=client, host=host, rows=rows, loc=loc, total=total,
+    return render(request, "internal_links.jinja", user, client=client, host=host, rows=Page(request, rows), loc=loc, total=total,
                   no_out=no_out, orphans=orphans, pending=link_suggest.pending(session, client.id),
                   batches=link_suggest.batches(session, client.id), message=ok or None, error=loi or None,
                   has_conn=session.get(WebConnection, client.id) is not None, APPLY_MAX=link_suggest.APPLY_MAX,
@@ -512,7 +513,7 @@ def dup_page(request: Request, client_id: int, ok: str = "", loi: str = "", user
     have = {r.pair_key for r in rows}
     waiting = sum(1 for _, a, b, _ in dup_fix.candidates(session, client)
                   if dup_fix.pair_key(dup_fix.ref_of(a), dup_fix.ref_of(b)) not in have)
-    return render(request, "dup_fixes.jinja", user, client=client, rows=rows,
+    return render(request, "dup_fixes.jinja", user, client=client, rows=Page(request, rows, 30),
                   DUP_ACTIONS=DUP_ACTIONS, DUP_STATUSES=DUP_STATUSES, waiting=waiting,
                   has_conn=session.get(WebConnection, client.id) is not None, message=ok or None, error=loi or None)
 

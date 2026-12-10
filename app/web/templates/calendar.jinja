@@ -36,7 +36,7 @@
   <a class="chip{{ ' on' if not kenh }}" href="{{ link(kenh='') }}">Mọi kênh</a>
   {% for k, v in CHANNELS.items() if ch_counts.get(k) or k == kenh %}<a class="chip{{ ' on' if k == kenh }}" href="{{ link(kenh='' if k == kenh else k) }}"{% if k == kenh %} aria-current="true"{% endif %}>{{ v }} {{ ch_counts.get(k, 0) }}</a>{% endfor %}
 </div>
-{% if filtered %}<p class="cal-filtering">{% if q %}Kết quả tìm “{{ q }}” ở mọi tháng: {{ planned | length }} bài{% else %}Đang lọc tháng {{ first.strftime('%m/%Y') }}: {{ planned | length + unplanned.total }} bài{% endif %}. <a href="{{ link(trang_thai='', kenh='', q='') }}">Bỏ lọc</a></p>{% endif %}
+{% if filtered %}<p class="cal-filtering">{% if q %}Kết quả tìm “{{ q }}” ở mọi tháng: {{ planned.total }} bài{% else %}Đang lọc tháng {{ first.strftime('%m/%Y') }}: {{ planned.total + unplanned.total }} bài{% endif %}. <a href="{{ link(trang_thai='', kenh='', q='') }}">Bỏ lọc</a></p>{% endif %}
 
 {% macro rows_table(items) %}
 <ul class="cal-list">
@@ -92,7 +92,7 @@
 
 </details>
 
-{% if planned %}<div class="card cal-card">{{ rows_table(planned) }}</div>{% elif filtered %}<p class="muted card">Không có bài nào khớp. <a href="{{ link(trang_thai='', kenh='', q='') }}">Bỏ lọc</a> để xem hết.</p>{% else %}<p class="muted card">Tháng này chưa xếp bài nào. Bấm <a href="#them-bai" onclick="document.getElementById('them-bai').open=true">+ Thêm bài</a> để thêm.</p>{% endif %}
+{% if planned %}<div class="card cal-card">{{ rows_table(planned) }}</div>{% with pg=planned %}{% include "_pager.jinja" %}{% endwith %}{% elif filtered %}<p class="muted card">Không có bài nào khớp. <a href="{{ link(trang_thai='', kenh='', q='') }}">Bỏ lọc</a> để xem hết.</p>{% else %}<p class="muted card">Tháng này chưa xếp bài nào. Bấm <a href="#them-bai" onclick="document.getElementById('them-bai').open=true">+ Thêm bài</a> để thêm.</p>{% endif %}
 {% if unplanned %}
 <h2 class="cal-sub">Chưa xếp ngày</h2>
 <div class="card cal-card">{{ rows_table(unplanned) }}</div>

@@ -26,6 +26,7 @@
   {% else %}<tr><td colspan="4" class="muted">Chưa có báo giá / đơn.</td></tr>{% endfor %}
   </tbody>
 </table></div>
+{% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
 {% set f = form or {} %}
 <form method="post" action="/khach-hang/{{ client.id }}/don-hang/them" class="card grid">
   <h2 class="wide">Ghi một báo giá / đơn</h2>

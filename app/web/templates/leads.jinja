@@ -44,4 +44,5 @@
   {% else %}<tr><td colspan="4" class="muted">Chưa có khách hỏi.</td></tr>{% endfor %}
   </tbody>
 </table></div>
+{% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
 {% endblock %}
