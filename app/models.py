@@ -146,6 +146,7 @@ CONTENT_STATUSES = {
     "APPROVED": "Đã duyệt",
     "ON_WEB_DRAFT": "Đã lên web, chờ đăng",
     "PUBLISHED": "Đã đăng",
+    "DROPPED": "Đã bỏ",   # bài trùng / không dùng: ẩn khỏi Lịch, không xóa, bấm Lấy lại được (10/12/2026)
 }
 
 

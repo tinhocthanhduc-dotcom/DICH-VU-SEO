@@ -60,7 +60,8 @@ def plan_week(session: Session, user: User, client_id: int, week_start: date) ->
     # Bài Đội AI sửa thêm cho bài điểm SEO thấp (team._fix_weak) có hạn mức riêng: không chiếm suất bài mỗi tuần.
     planned = [i for i in session.scalars(select(ContentItem).where(
         ContentItem.client_id == client.id, ContentItem.channel == "WEB",
-        ContentItem.planned_date >= week_start, ContentItem.planned_date <= week_end)) if i.purpose != FIX_PURPOSE]
+        ContentItem.planned_date >= week_start, ContentItem.planned_date <= week_end,
+        ContentItem.status != "DROPPED")) if i.purpose != FIX_PURPOSE]
     need = n - len(planned)
     if need <= 0:
         return out

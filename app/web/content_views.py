@@ -144,11 +144,13 @@ def calendar(request: Request, client_id: int, thang: str = "", loi: str = "", t
     for it in (found if found is not None else planned):
         if not kenh or it.channel == kenh:
             counts[it.status] = counts.get(it.status, 0) + 1
-        if not trang_thai or it.status == trang_thai:
+        if (it.status == trang_thai) if trang_thai else (it.status != "DROPPED"):
             ch_counts[it.channel] = ch_counts.get(it.channel, 0) + 1
 
     def keep(items):
-        return [it for it in items if (not trang_thai or it.status == trang_thai) and (not kenh or it.channel == kenh)]
+        # Bài đã bỏ chỉ hiện khi lọc "Đã bỏ"
+        return [it for it in items if (it.status == trang_thai if trang_thai else it.status != "DROPPED")
+                and (not kenh or it.channel == kenh)]
 
     newest = sap == "moi"
     if found is not None:
@@ -303,6 +305,8 @@ router.post("/bai/{item_id}/huy-codex")(_guard(lambda s, u, i, f: content_svc.ca
 router.post("/bai/{item_id}/nhom-duyet")(_guard(lambda s, u, i, f: content_svc.team_approve(s, u, i, manual=True)))
 router.post("/bai/{item_id}/gui-khach")(_guard(lambda s, u, i, f: content_svc.send_to_client(s, u, i)))
 router.post("/bai/{item_id}/duyet-thay")(_guard(lambda s, u, i, f: content_svc.approve_on_behalf(s, u, i, f.get("note", ""))))
+router.post("/bai/{item_id}/bo-bai")(_guard(lambda s, u, i, f: content_svc.drop(s, u, i, f.get("reason", ""))))
+router.post("/bai/{item_id}/lay-lai")(_guard(lambda s, u, i, f: content_svc.restore(s, u, i)))
 router.post("/bai/{item_id}/ve-nhap")(_guard(lambda s, u, i, f: content_svc.back_to_draft(s, u, i)))
 router.post("/bai/{item_id}/da-dang")(_guard(lambda s, u, i, f: content_svc.mark_published(s, u, i, f.get("note", ""))))
 router.post("/bai/{item_id}/duyet-dang")(_guard(lambda s, u, i, f: content_svc.approve_and_publish(s, u, i, manual=True)))

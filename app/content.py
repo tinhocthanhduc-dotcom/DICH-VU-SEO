@@ -590,6 +590,37 @@ def back_to_draft(session: Session, user: User, item_id: int) -> ContentItem:
     return item
 
 
+DROPPABLE = ("IDEA", "DRAFT", "TEAM_OK", "CLIENT_REVIEW", "CHANGES")  # bài chưa lên web
+
+
+def drop(session: Session, user: User, item_id: int, reason: str = "") -> ContentItem:
+    """Bỏ bài chưa lên web (bài trùng, đổi ý): ẩn khỏi Lịch, không tự viết/soát/đăng nữa. Không xóa, Lấy lại được."""
+    item = get_item(session, user, item_id)
+    permissions.require_approve(session, user, f"content:{item.id}")
+    if item.status not in DROPPABLE:
+        raise BusinessError("BAD_STEP", "Chỉ bỏ được bài chưa lên web. Bài đã duyệt đăng thì đưa về nháp trước, "
+                                        "bài đã đăng thì gỡ trên web.")
+    reason = " ".join((reason or "").split())[:300]
+    item.status, item.review_token = "DROPPED", None
+    item.ai_status, item.ai_error = None, ""
+    _event(item, user.full_name, "Bỏ bài", reason)
+    audit.log(session, user.id, "content.drop", item.client_id, content_id=item.id, reason=reason)
+    session.commit()
+    return item
+
+
+def restore(session: Session, user: User, item_id: int) -> ContentItem:
+    """Lấy lại bài đã bỏ: về Có nháp (có nội dung) hoặc Ý tưởng, chờ người duyệt như thường."""
+    item = get_item(session, user, item_id)
+    permissions.require_approve(session, user, f"content:{item.id}")
+    _need(item, "DROPPED")
+    item.status = "DRAFT" if item.body else "IDEA"
+    _event(item, user.full_name, "Lấy lại bài đã bỏ")
+    audit.log(session, user.id, "content.restore", item.client_id, content_id=item.id)
+    session.commit()
+    return item
+
+
 def mark_published(session: Session, user: User, item_id: int, note: str = "") -> ContentItem:
     item = get_item(session, user, item_id)
     _need(item, "APPROVED", "ON_WEB_DRAFT")

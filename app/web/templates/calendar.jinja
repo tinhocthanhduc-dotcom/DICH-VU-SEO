@@ -27,7 +27,7 @@
   <select name="sap" aria-label="Sắp xếp" onchange="this.form.submit()">{% for k, v in CAL_SORTS.items() %}<option value="{{ k }}"{% if k == sap %} selected{% endif %}>{{ v }}</option>{% endfor %}</select>
   <button>Tìm</button>
 </form>
-{% set total = counts.values() | sum %}
+{% set total = (counts.values() | sum) - counts.get('DROPPED', 0) %}
 <div class="cal-filter{{ ' has-on' if trang_thai }}" aria-label="Lọc theo trạng thái">
   <a class="tag st-all{{ ' on' if not trang_thai }}" href="{{ link(trang_thai='') }}">Tất cả {{ total }}</a>
   {% for k, v in CONTENT_STATUSES.items() if counts.get(k) or k == trang_thai %}<a class="tag st-{{ k | lower }}{{ ' on' if k == trang_thai }}" href="{{ link(trang_thai='' if k == trang_thai else k) }}"{% if k == trang_thai %} aria-current="true"{% endif %}>{{ v }} {{ counts.get(k, 0) }}</a>{% endfor %}

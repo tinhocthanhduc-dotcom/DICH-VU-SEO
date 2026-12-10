@@ -270,7 +270,7 @@ class Corpus:
             self.rows.append((words(w.title + " " + w.slug.replace("-", " ")), f"Trên web · {WEB_KINDS[w.kind]}",
                               w.title, w.link))
         if not web_only:
-            q = select(ContentItem).where(ContentItem.client_id == client_id)
+            q = select(ContentItem).where(ContentItem.client_id == client_id, ContentItem.status != "DROPPED")
             if exclude_item_id:
                 q = q.where(ContentItem.id != exclude_item_id)
             for it in session.scalars(q):
