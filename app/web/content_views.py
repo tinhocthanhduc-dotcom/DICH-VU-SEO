@@ -1,5 +1,6 @@
 """Trang từ khóa, lịch nội dung, bài viết, kết nối web, và trang duyệt bài cho khách (không cần đăng nhập)."""
 from datetime import date, datetime, timedelta, timezone
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -123,21 +124,57 @@ async def plan_next_week(request: Request, client_id: int, user: User = Depends(
     return _back(f"/khach-hang/{client_id}/lich?thang={week:%Y-%m}")
 
 
+CAL_SORTS = {"moi": "Mới nhất trước", "cu": "Cũ nhất trước"}
+
+
 @router.get("/khach-hang/{client_id}/lich", response_class=HTMLResponse)
-def calendar(request: Request, client_id: int, thang: str = "", loi: str = "", user: User = Depends(web_user),
-             session: Session = Depends(get_session)):
+def calendar(request: Request, client_id: int, thang: str = "", loi: str = "", trang_thai: str = "", kenh: str = "",
+             sap: str = "moi", q: str = "", user: User = Depends(web_user), session: Session = Depends(get_session)):
     client = client_svc.get_client(session, user, client_id)
     first, planned, unplanned = content_svc.month_items(session, user, client_id, thang)
     prev_m = (first - timedelta(days=1)).strftime("%Y-%m")
     next_m = (first + timedelta(days=32)).replace(day=1).strftime("%Y-%m")
-    counts = {}
-    for it in planned:
-        counts[it.status] = counts.get(it.status, 0) + 1
+    trang_thai = trang_thai if trang_thai in CONTENT_STATUSES else ""
+    kenh = kenh if kenh in CHANNELS else ""
+    sap = sap if sap in CAL_SORTS else "moi"
+    q = " ".join(q.split())[:100]
+    found = content_svc.search_items(session, user, client_id, q) if q else None
+    # Nhãn đếm theo tháng, hoặc theo kết quả tìm, tính trước khi lọc để anh bấm lọc; đếm trạng thái theo kênh đang chọn và ngược lại.
+    counts, ch_counts = {}, {}
+    for it in (found if found is not None else planned):
+        if not kenh or it.channel == kenh:
+            counts[it.status] = counts.get(it.status, 0) + 1
+        if not trang_thai or it.status == trang_thai:
+            ch_counts[it.channel] = ch_counts.get(it.channel, 0) + 1
+
+    def keep(items):
+        return [it for it in items if (not trang_thai or it.status == trang_thai) and (not kenh or it.channel == kenh)]
+
+    newest = sap == "moi"
+    if found is not None:
+        found = keep(found)
+        if not newest:
+            found.reverse()
+        planned, unplanned = found, []
+    else:
+        planned = sorted(keep(planned), key=lambda it: (it.planned_date, it.id), reverse=newest)
+        unplanned = sorted(keep(unplanned), key=lambda it: it.id, reverse=newest)
     today = today_vn()
     sent = overview.sent_dates(session, list(planned) + list(unplanned))
     steps = {i.id: overview.next_step(i, today, sent.get(i.id)) for i in list(planned) + list(unplanned)}
+    state = {"thang": first.strftime("%Y-%m"), "trang_thai": trang_thai, "kenh": kenh, "sap": sap, "q": q}
+
+    def link(**change):
+        """Địa chỉ Lịch giữ các bộ lọc đang chọn, đổi những ô trong change (bấm lại nhãn đang chọn thì bỏ lọc)."""
+        params = {**state, **change}
+        if params["sap"] == "moi":
+            params["sap"] = ""
+        return "?" + urlencode({k: v for k, v in params.items() if v})
+
     return render(request, "calendar.jinja", user, client=client, first=first, planned=planned, unplanned=Page(request, unplanned),
-                  prev_m=prev_m, next_m=next_m, counts=counts, today=today, steps=steps,
+                  prev_m=prev_m, next_m=next_m, counts=counts, ch_counts=ch_counts, today=today, steps=steps,
+                  link=link, thang=state["thang"], trang_thai=trang_thai, kenh=kenh, sap=sap, q=q, CAL_SORTS=CAL_SORTS,
+                  filtered=bool(trang_thai or kenh or q),
                   warnings=overview.warnings(session, client),
                   keywords=keyword_svc.choices(session, client.id), error=loi or None)
 
