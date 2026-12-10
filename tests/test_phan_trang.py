@@ -76,3 +76,32 @@ def test_tim_bai_theo_ten(db, owner, tiem, browser):
     assert 'href="?loai=product&amp;tim=m42625"' in html
     html = browser.get(page + "?tim=nap muc").text
     assert "Nạp mực Bình Tân" in html and "M42625dn" not in html
+
+
+def test_san_pham_va_khach_hoi_chia_trang(db, owner, tiem, browser):
+    """10/12/2026: mọi danh sách dài đều chia trang (trước đây khách hỏi chỉ hiện 30 dòng mới nhất, mất dòng cũ)."""
+    from datetime import datetime, timedelta, timezone
+    from app.models import Lead, Product
+    for i in range(1, 56):
+        db.add(Product(client_id=tiem.id, source="TAY", ext_code=f"TD-{i:04d}", name=f"Hộp mực {i}"))
+    t0 = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    for i in range(1, 36):
+        db.add(Lead(client_id=tiem.id, code=f"K{i:04d}", at=t0 + timedelta(hours=i), channel="ZALO", need=f"Hỏi {i:03d}"))
+    db.commit()
+    browser.login("tuan")
+    html = browser.get(f"/khach-hang/{tiem.id}/san-pham").text
+    assert "1–50 / 55" in html and "TD-0051" not in html
+    assert "TD-0051" in browser.get(f"/khach-hang/{tiem.id}/san-pham?trang=2").text
+    html = browser.get(f"/khach-hang/{tiem.id}/khach-hoi").text
+    assert "1–30 / 35" in html and "Hỏi 035" in html and "Hỏi 001" not in html
+    assert "Hỏi 001" in browser.get(f"/khach-hang/{tiem.id}/khach-hoi?trang=2").text
+
+
+def test_hai_danh_sach_mot_trang_giu_trang_cua_nhau(browser):
+    """Trang có hai danh sách (bình luận + bài Facebook): mỗi cái một tham số, chuyển trang cái này không mất trang cái kia."""
+    from starlette.requests import Request
+    from app.web import Page
+    req = Request({"type": "http", "query_string": b"trang_bl=2&trang_bai=3", "headers": []})
+    a, b = Page(req, range(100), 20, param="trang_bl"), Page(req, range(100), 20, param="trang_bai")
+    assert a.page == 2 and b.page == 3
+    assert a.link(4) == "?trang_bai=3&trang_bl=4" and b.link(1) == "?trang_bl=2"

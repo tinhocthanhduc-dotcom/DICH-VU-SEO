@@ -9,7 +9,7 @@ from ..models import FB_COMMENT_STATUSES
 from ..db import get_session
 from ..errors import BusinessError
 from ..models import User
-from . import form_data, render, web_user
+from . import Page, form_data, render, web_user
 
 router = APIRouter(include_in_schema=False)
 
@@ -27,8 +27,8 @@ def _page(request, session, user, client_id, http_status=200, **extra):
             extra.setdefault("error", e.message)
     return render(request, "facebook.jinja", user, http_status=http_status, client=client, conn=conn,
                   ready=facebook.ready(conn), pages=pages, redirect_uri=facebook.redirect_uri(),
-                  scopes=facebook.SCOPES, posts=facebook.recent(session, client.id),
-                  comments=facebook_comments.list_for(session, client.id), FB_COMMENT_STATUSES=FB_COMMENT_STATUSES,
+                  scopes=facebook.SCOPES, posts=Page(request, facebook.recent(session, client.id, limit=None), 20, param="trang_bai"),
+                  comments=Page(request, facebook_comments.list_for(session, client.id, limit=None), 20, param="trang_bl"), FB_COMMENT_STATUSES=FB_COMMENT_STATUSES,
                   COMMENT_KINDS=facebook_comments.KINDS, max_hour=facebook_comments.MAX_PER_HOUR,
                   max_day=facebook_comments.MAX_PER_DAY, **extra)
 

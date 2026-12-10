@@ -47,5 +47,6 @@
   {% endfor %}
   </tbody>
 </table>
+{% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
 </div>
 {% endblock %}

@@ -88,6 +88,7 @@
     <td>{{ FB_COMMENT_STATUSES[c.status] }}{% if c.replied_by %}<br><span class="muted">{{ c.replied_by }}</span>{% endif %}{% if c.ai_error %}<br><span class="error">{{ c.ai_error }}</span>{% endif %}</td>
   </tr>{% endfor %}
   </tbody></table>
+{% with pg=comments %}{% include "_pager.jinja" %}{% endwith %}
   {% else %}<p class="muted">Chưa có bình luận mới nào.</p>{% endif %}
 </section>
 {% endif %}
@@ -101,6 +102,7 @@
     <td>{% if p.metrics %}{{ p.metrics.reactions or 0 }} cảm xúc · {{ p.metrics.comments or 0 }} bình luận · {{ p.metrics.shares or 0 }} chia sẻ{% if p.metrics.reach is defined %} · {{ p.metrics.reach }} người thấy{% endif %}{% if p.metrics.clicks is defined %} · {{ p.metrics.clicks }} lượt bấm{% endif %}{% elif p.level == 1 %}<span class="muted">chưa đọc số</span>{% endif %}</td>
     <td>{% if p.url %}<a href="{{ p.url }}" target="_blank" rel="noopener">mở</a>{% endif %}</td></tr>{% endfor %}
   </tbody></table>
+{% with pg=posts %}{% include "_pager.jinja" %}{% endwith %}
   <p class="muted">Số tương tác đọc lại mỗi ngày trong 30 ngày đầu (đi cùng lượt đồng bộ mỗi giờ của n8n).</p>
 </section>
 {% endif %}

@@ -15,7 +15,7 @@ from ..db import get_session
 from ..errors import BusinessError
 from ..models import (BRIEF_STATUSES, FACT_KINDS, INTAKE_STATUSES, LISTING_CHANNELS, LISTING_STATUSES, MARGIN_BANDS,
                       PRODUCT_SOURCES, User)
-from . import form_data, render, web_user
+from . import Page, form_data, render, web_user
 
 router = APIRouter(include_in_schema=False)
 CTX = dict(MARGIN_BANDS=MARGIN_BANDS, PRODUCT_SOURCES=PRODUCT_SOURCES, FACT_KINDS=FACT_KINDS,
@@ -26,7 +26,7 @@ def _list(request, session, user, client_id, **extra):
     client = client_svc.get_client(session, user, client_id)
     q = request.query_params.get("q", "")
     return render(request, "products.jinja", user, client=client, q=q,
-                  rows=svc.list_products(session, user, client.id, q), **CTX, **extra)
+                  rows=Page(request, svc.list_products(session, user, client.id, q)), **CTX, **extra)
 
 
 def _detail(request, session, user, product_id, **extra):
@@ -155,7 +155,7 @@ async def listing_action(request: Request, listing_id: int, action: str, user: U
 
 def _intakes(request, session, user, client_id, **extra):
     client = client_svc.get_client(session, user, client_id)
-    rows = intake_svc.list_rows(session, user, client.id)
+    rows = Page(request, intake_svc.list_rows(session, user, client.id, limit=None), 30)
     return render(request, "product_intakes.jinja", user, client=client, rows=rows,
                   photos={r.id: intake_svc.photos(session, r) for r in rows}, INTAKE_STATUSES=INTAKE_STATUSES,
                   sets={r.id: getattr(intake_photos.sheet_of(session, r), "id", None) for r in rows

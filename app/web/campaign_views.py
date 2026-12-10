@@ -14,7 +14,7 @@ from .. import profit as profit_svc
 from ..db import get_session
 from ..errors import BusinessError
 from ..models import CAMPAIGN_GOALS, CAMPAIGN_STATUSES, LINK_CHANNELS, PLAN_STATUSES, User
-from . import checked_form, render, web_user
+from . import Page, checked_form, render, web_user
 
 router = APIRouter(include_in_schema=False)
 CTX = dict(CAMPAIGN_GOALS=CAMPAIGN_GOALS, CAMPAIGN_STATUSES=CAMPAIGN_STATUSES, PLAN_STATUSES=PLAN_STATUSES,
@@ -24,7 +24,7 @@ CTX = dict(CAMPAIGN_GOALS=CAMPAIGN_GOALS, CAMPAIGN_STATUSES=CAMPAIGN_STATUSES, P
 def _list(request, session, user, client_id, **extra):
     client = client_svc.get_client(session, user, client_id)
     from .. import campaign_templates as tpl
-    return render(request, "campaigns.jinja", user, client=client, rows=svc.list_campaigns(session, user, client.id),
+    return render(request, "campaigns.jinja", user, client=client, rows=Page(request, svc.list_campaigns(session, user, client.id), 30),
                   products=product_svc.list_products(session, user, client.id), TEMPLATES=tpl.TEMPLATES,
                   next_monday=tpl.next_monday().isoformat(), LP_STATUSES=landing_svc.STATUSES, cach=extra.pop("cach", request.query_params.get("cach", "")), **CTX, **extra)
 

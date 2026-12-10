@@ -724,7 +724,7 @@ def refresh_due(session: Session, http: httpx.Client | None = None, now: datetim
     return done
 
 
-def recent(session: Session, client_id: int, limit: int = 20) -> list[Publication]:
+def recent(session: Session, client_id: int, limit: int | None = 20) -> list[Publication]:
     return list(session.scalars(select(Publication).where(Publication.client_id == client_id,
                                                           Publication.channel == "FACEBOOK")
                                 .order_by(Publication.id.desc()).limit(limit)))

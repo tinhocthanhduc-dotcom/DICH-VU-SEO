@@ -11,7 +11,7 @@ from .. import review_replies, reviews
 from ..db import get_session
 from ..errors import BusinessError
 from ..models import REPLY_STATUSES, User
-from . import form_data, render, web_user
+from . import Page, form_data, render, web_user
 
 router = APIRouter(include_in_schema=False)
 
@@ -23,7 +23,7 @@ def _page(request, session, user, client_id, **extra):
                   messages=reviews.messages(client) if client.review_link else [],
                   qr=reviews.qr_data_uri(client.review_link, 6) if client.review_link else "",
                   today=datetime.now(reviews.VN).date().isoformat(),
-                  replies=review_replies.list_for(session, client.id), REPLY_STATUSES=REPLY_STATUSES, **extra)
+                  replies=Page(request, review_replies.list_for(session, client.id, limit=None), 20), REPLY_STATUSES=REPLY_STATUSES, **extra)
 
 
 def _back(client_id: int, msg: str) -> RedirectResponse:

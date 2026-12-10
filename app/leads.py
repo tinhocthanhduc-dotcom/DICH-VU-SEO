@@ -29,7 +29,7 @@ def _bad(msg: str) -> BusinessError:
     return BusinessError("INVALID", msg, status=400)
 
 
-def recent(session: Session, user: User, client_id: int, limit: int = 30) -> list[Lead]:
+def recent(session: Session, user: User, client_id: int, limit: int | None = 30) -> list[Lead]:
     client = get_client(session, user, client_id)
     return list(session.scalars(select(Lead).where(Lead.client_id == client.id)
                                 .order_by(Lead.at.desc(), Lead.id.desc()).limit(limit)))

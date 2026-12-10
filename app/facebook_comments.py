@@ -271,7 +271,7 @@ def _send(session: Session, r: FacebookComment, by: str, http: httpx.Client | No
     session.commit()
 
 
-def list_for(session: Session, client_id: int, limit: int = 40) -> list[FacebookComment]:
+def list_for(session: Session, client_id: int, limit: int | None = 40) -> list[FacebookComment]:
     order = (FacebookComment.status.in_(("CHO_ANH", "CHO_DUYET"))).desc()
     return list(session.scalars(select(FacebookComment).where(FacebookComment.client_id == client_id)
                                 .order_by(order, FacebookComment.id.desc()).limit(limit)))

@@ -9,8 +9,6 @@
   <a class="button cal-add-btn" href="#them-bai" onclick="var d=document.getElementById('them-bai');d.open=true;">+ Thêm bài</a>
 </div>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
-{% if counts %}<p class="cal-counts">{% for k, v in CONTENT_STATUSES.items() if counts.get(k) %}<span class="tag st-{{ k | lower }}">{{ v }} {{ counts[k] }}</span>{% endfor %}</p>{% endif %}
-
 {% if warnings %}
 <section class="card warn-box">
   <h2>Nên sửa trước khi thêm bài</h2>
@@ -20,11 +18,31 @@
 </section>
 {% endif %}
 
+{# Tìm, lọc, sắp xếp (10/12/2026): nhãn đếm bấm được để lọc; tìm theo tiêu đề/từ khóa ở mọi tháng, không cần gõ dấu #}
+<form class="cal-tools" method="get" role="search">
+  <input type="hidden" name="thang" value="{{ thang }}">
+  {% if trang_thai %}<input type="hidden" name="trang_thai" value="{{ trang_thai }}">{% endif %}
+  {% if kenh %}<input type="hidden" name="kenh" value="{{ kenh }}">{% endif %}
+  <input type="search" name="q" value="{{ q }}" placeholder="Tìm tiêu đề hoặc từ khóa (mọi tháng)" aria-label="Tìm bài" enterkeyhint="search">
+  <select name="sap" aria-label="Sắp xếp" onchange="this.form.submit()">{% for k, v in CAL_SORTS.items() %}<option value="{{ k }}"{% if k == sap %} selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+  <button>Tìm</button>
+</form>
+{% set total = counts.values() | sum %}
+<div class="cal-filter{{ ' has-on' if trang_thai }}" aria-label="Lọc theo trạng thái">
+  <a class="tag st-all{{ ' on' if not trang_thai }}" href="{{ link(trang_thai='') }}">Tất cả {{ total }}</a>
+  {% for k, v in CONTENT_STATUSES.items() if counts.get(k) or k == trang_thai %}<a class="tag st-{{ k | lower }}{{ ' on' if k == trang_thai }}" href="{{ link(trang_thai='' if k == trang_thai else k) }}"{% if k == trang_thai %} aria-current="true"{% endif %}>{{ v }} {{ counts.get(k, 0) }}</a>{% endfor %}
+</div>
+<div class="cal-filter cal-ch" aria-label="Lọc theo kênh">
+  <a class="chip{{ ' on' if not kenh }}" href="{{ link(kenh='') }}">Mọi kênh</a>
+  {% for k, v in CHANNELS.items() if ch_counts.get(k) or k == kenh %}<a class="chip{{ ' on' if k == kenh }}" href="{{ link(kenh='' if k == kenh else k) }}"{% if k == kenh %} aria-current="true"{% endif %}>{{ v }} {{ ch_counts.get(k, 0) }}</a>{% endfor %}
+</div>
+{% if filtered %}<p class="cal-filtering">{% if q %}Kết quả tìm “{{ q }}” ở mọi tháng: {{ planned.total }} bài{% else %}Đang lọc tháng {{ first.strftime('%m/%Y') }}: {{ planned.total + unplanned.total }} bài{% endif %}. <a href="{{ link(trang_thai='', kenh='', q='') }}">Bỏ lọc</a></p>{% endif %}
+
 {% macro rows_table(items) %}
 <ul class="cal-list">
   {% for it in items %}
   <li class="{{ 'is-past' if it.planned_date and it.planned_date < today and it.status != 'PUBLISHED' }}">
-    <span class="cal-date">{% if it.planned_date %}<b>{{ it.planned_date.strftime('%d') }}</b><small>th{{ it.planned_date.strftime('%m') | int }}</small>{% else %}<b>—</b>{% endif %}</span>
+    <span class="cal-date">{% if it.planned_date %}<b>{{ it.planned_date.strftime('%d') }}</b><small>th{{ it.planned_date.strftime('%m') | int }}{% if q and it.planned_date.year != today.year %}/{{ it.planned_date.strftime('%y') }}{% endif %}</small>{% else %}<b>—</b>{% endif %}</span>
     <div class="cal-body">
       <a href="/bai/{{ it.id }}" class="cal-title">{{ it.title }}</a>
       <div class="cal-meta"><span>{{ CHANNELS[it.channel] }}</span>{% if it.keyword %}<span>Từ khóa: {{ it.keyword.keyword }}</span>{% endif %}</div>
@@ -74,7 +92,7 @@
 
 </details>
 
-{% if planned %}<div class="card cal-card">{{ rows_table(planned) }}</div>{% else %}<p class="muted card">Tháng này chưa xếp bài nào. Bấm <a href="#them-bai" onclick="document.getElementById('them-bai').open=true">+ Thêm bài</a> để thêm.</p>{% endif %}
+{% if planned %}<div class="card cal-card">{{ rows_table(planned) }}</div>{% with pg=planned %}{% include "_pager.jinja" %}{% endwith %}{% elif filtered %}<p class="muted card">Không có bài nào khớp. <a href="{{ link(trang_thai='', kenh='', q='') }}">Bỏ lọc</a> để xem hết.</p>{% else %}<p class="muted card">Tháng này chưa xếp bài nào. Bấm <a href="#them-bai" onclick="document.getElementById('them-bai').open=true">+ Thêm bài</a> để thêm.</p>{% endif %}
 {% if unplanned %}
 <h2 class="cal-sub">Chưa xếp ngày</h2>
 <div class="card cal-card">{{ rows_table(unplanned) }}</div>

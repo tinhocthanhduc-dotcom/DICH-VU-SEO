@@ -1066,7 +1066,20 @@ details.way[open] > summary { border-bottom: 1px solid var(--line); padding-bott
 .cal-month { display: flex; gap: 4px; }
 .cal-month .button { min-width: 42px; min-height: 40px; padding: 6px 10px; font-size: 1.1rem; }
 .cal-add-btn { min-height: 40px; }
-.cal-counts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+.cal-tools { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 10px; }
+.cal-tools input[type=search] { flex: 1 1 260px; min-height: 40px; }
+.cal-tools select { flex: 0 0 auto; min-height: 40px; width: auto; }
+.cal-tools button { min-height: 40px; }
+.cal-filter { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.cal-filter a.tag { text-decoration: none; padding: 5px 11px; border: 2px solid transparent; }
+.cal-filter a.tag:hover { border-color: var(--primary); }
+.cal-filter a.tag.on { border-color: var(--text); }
+.cal-filter.has-on a.tag:not(.on) { opacity: .55; }
+.cal-filter .st-all { background: var(--card); border-color: var(--line); color: var(--text); }
+.cal-filter .st-all.on { background: var(--primary); border-color: var(--primary); color: var(--primary-text); }
+.cal-filter a.chip { text-decoration: none; }
+.cal-ch { margin-bottom: 14px; }
+.cal-filtering { font-size: .9rem; color: var(--muted); margin: -4px 0 12px; }
 .add-box > summary { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; color: var(--text); margin: 0; }
 .add-box > summary h2 { margin: 0; color: var(--primary); font-size: 1.02rem; }
 .add-box > summary .muted { font-size: .85rem; }
@@ -1091,6 +1104,12 @@ details.way[open] > summary { border-bottom: 1px solid var(--line); padding-bott
 @media (max-width: 999px) {
   .cal-head h1 { flex-basis: 100%; }
   .cal-add-btn { flex: 1; }
+  .cal-tools input[type=search] { flex-basis: 100%; }
+  .cal-tools select { flex: 1 1 auto; }
+  /* Điện thoại: nhãn lọc trên một hàng, vuốt ngang, đỡ chiếm chỗ */
+  .cal-filter { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -16px; padding-right: 16px; }
+  .cal-filter::-webkit-scrollbar { display: none; }
+  .cal-filter > a { flex: 0 0 auto; white-space: nowrap; }
   .cal-card { padding: 2px 12px; }
   .cal-list li { grid-template-columns: 44px minmax(0, 1fr); }
   .cal-list li .tag { grid-column: 2; justify-self: start; grid-row: 2; }

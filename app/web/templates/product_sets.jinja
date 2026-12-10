@@ -38,7 +38,7 @@
   {% elif products is not none %}<p class="muted">Không thấy sản phẩm nào.</p>{% endif %}
 
   <section class="card">
-    <h2>Bộ ảnh đã làm <span class="muted">({{ rows | length }})</span></h2>
+    <h2>Bộ ảnh đã làm <span class="muted">({{ rows.total }})</span></h2>
     {% if rows %}
     <div class="table-wrap"><table>
       <tr><th>Sản phẩm</th><th>Tên file</th><th>Thông số đã xác nhận</th><th>Ảnh (đã duyệt / đã ghép)</th><th>Cập nhật</th></tr>
@@ -52,6 +52,7 @@
       </tr>
       {% endfor %}
     </table></div>
+{% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
     {% else %}<p class="muted">Chưa có bộ nào. Tìm sản phẩm ở ô trên rồi bấm "Làm bộ ảnh".</p>{% endif %}
   </section>
 {% endif %}

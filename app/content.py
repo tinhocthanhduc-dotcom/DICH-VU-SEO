@@ -10,7 +10,7 @@ from calendar import monthrange
 from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import func, select, update
-from sqlalchemy.orm import Session, object_session
+from sqlalchemy.orm import Session, object_session, selectinload
 
 from . import audit, bundles, internal_links, markdown, permissions, publications, web_index
 from .clients import brand_brief, get_client
@@ -105,6 +105,27 @@ def month_items(session: Session, user: User, client_id: int, month: str) -> tup
     unplanned = session.scalars(base.where(ContentItem.planned_date.is_(None))
                                 .where(ContentItem.status != "PUBLISHED").order_by(ContentItem.id)).all()
     return first, list(planned), list(unplanned)
+
+
+def _fold(text: str) -> str:
+    """Chữ thường, bỏ dấu tiếng Việt: gõ "nap muc" vẫn tìm ra "Nạp mực"."""
+    import unicodedata
+    t = unicodedata.normalize("NFD", (text or "").lower().replace("đ", "d"))
+    return " ".join("".join(ch for ch in t if unicodedata.category(ch) != "Mn").split())
+
+
+def search_items(session: Session, user: User, client_id: int, q: str, limit: int = 300) -> list[ContentItem]:
+    """Tìm bài của khách theo tiêu đề hoặc từ khóa, mọi tháng, không phân biệt dấu. Mới nhất trước."""
+    client = get_client(session, user, client_id)
+    words = _fold(q).split()
+    if not words:
+        return []
+    rows = session.scalars(select(ContentItem).where(ContentItem.client_id == client.id)
+                           .options(selectinload(ContentItem.keyword))).all()
+    found = [it for it in rows
+             if all(w in _fold(it.title + " " + (it.keyword.keyword if it.keyword else "")) for w in words)]
+    found.sort(key=lambda it: (it.planned_date or date.max, it.id), reverse=True)
+    return found[:limit]
 
 
 def update_plan(session: Session, user: User, item_id: int, title: str, channel: str, planned_date: str,

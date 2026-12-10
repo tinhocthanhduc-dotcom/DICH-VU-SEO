@@ -61,6 +61,7 @@
   {% endfor %}
   </tbody>
 </table>
+{% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
 </section>
 {% else %}
 <p class="muted card">Chưa có cặp nào được giao. Đội AI tự lấy vào sáng Thứ 2, hoặc bấm "Giao AI xem 5 cặp ngay".</p>

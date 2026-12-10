@@ -63,7 +63,7 @@ def customer_hash(client_id: int, raw: str) -> str:
     return hmac.new(get_settings().secret_key.encode(), f"{client_id}:{key}".encode(), hashlib.sha256).hexdigest()
 
 
-def list_orders(session: Session, user: User, client_id: int, limit: int = 50) -> list[ErpOrder]:
+def list_orders(session: Session, user: User, client_id: int, limit: int | None = 50) -> list[ErpOrder]:
     client = get_client(session, user, client_id)
     return list(session.scalars(select(ErpOrder).where(ErpOrder.client_id == client.id)
                                 .order_by(ErpOrder.order_date.desc(), ErpOrder.id.desc()).limit(limit)))
