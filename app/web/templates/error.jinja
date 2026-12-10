@@ -4,6 +4,7 @@
 <div class="card narrow">
   <h1>Không làm được</h1>
   <p>{{ message }}</p>
+  {% if link %}<p><a href="{{ link[0] }}">{{ link[1] }}</a></p>{% endif %}
   <p><a href="javascript:history.back()">Quay lại</a> · <a href="/khach-hang">Về danh sách khách</a></p>
 </div>
 {% endblock %}

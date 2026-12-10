@@ -86,6 +86,7 @@
   <input name="note" placeholder="Dặn thêm (không bắt buộc), vd nhấn mạnh máy Brother" style="flex:2 1 220px">
   <p class="muted" style="flex-basis:100%;margin:0">Từ tháng 12/2026 ChatGPT không cho máy chủ đọc nội dung qua link chia sẻ, nên anh dán toàn văn là chắc ăn nhất. Chỉ dán link thì app vẫn thử đọc, đọc không được sẽ báo.</p>
   <label style="flex-basis:100%">Hình trong chat (không bắt buộc, tối đa 10): <input type="file" name="photos" accept="image/*" multiple></label>
+  <label style="flex-basis:100%"><input type="checkbox" name="van_nhap" value="1"> Vẫn nhập dù trùng cuộc chat đã nhập (app tự chặn khi dán lại cùng một cuộc chat; tick khi cố ý viết thêm bài khác góc, bài đó sẽ chờ anh duyệt tay)</label>
   <button>Viết thành bài</button>
   <p class="muted" style="flex-basis:100%;margin:0">Máy trên Z2 giữ toàn bộ nội dung các câu trả lời đã chốt (bảng, hình, sơ đồ), bỏ phần hỏi qua lại và cách đã thử sai, kiểm tra lại cho đúng rồi viết thành bài web chuẩn SEO (không ghi giá). Hình tải kèm được đặt đúng chỗ trong bài; hình không tải kèm và sơ đồ thì app lấy ảnh Thư viện hoặc tự vẽ lại (tối đa 6). Bài đi luồng như bài mới: quét trùng, soát chéo, ảnh, link nội bộ{% if client.team_on %}, rồi tự đăng theo cấu hình Đội AI (Zalo báo trước, có nút Hoãn; có giá, bảo hành, thông số hoặc trùng bài thì chờ duyệt tay){% else %}, rồi chờ duyệt{% endif %}.</p>
 </form>

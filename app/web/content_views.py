@@ -208,7 +208,7 @@ async def chat_import(request: Request, client_id: int, user: User = Depends(web
             if data:
                 photos.append((f.filename, data))
     item = chat_svc.create(session, user, client_id, form.get("url", ""), form.get("text", ""), form.get("note", ""),
-                           photos=photos)
+                           photos=photos, force=form.get("van_nhap") == "1")
     return _back(f"/bai/{item.id}")
 
 

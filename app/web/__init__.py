@@ -143,7 +143,8 @@ async def web_error_page(request: Request, exc: BusinessError) -> HTMLResponse:
     session = next(session_gen)
     try:
         user = user_from_token(request.cookies.get(COOKIE), session)
-        return render(request, "error.jinja", user, http_status=exc.status, message=exc.message)
+        return render(request, "error.jinja", user, http_status=exc.status, message=exc.message,
+                      link=getattr(exc, "link", None))
     finally:
         session.close()
 

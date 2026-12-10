@@ -248,3 +248,44 @@ def test_tai_kem_hinh_dat_dung_cho_va_ve_toi_da_6(db, owner, td, browser):
     from app import markdown
     assert markdown.image_refs(it.body)[0] == (asset_id, "Nút Go máy Brother")
     assert len([j for j in it.image_jobs if j.slot]) == 6
+
+
+def test_dan_lai_cung_cuoc_chat_bi_chan(db, owner, td, browser):
+    """10/12/2026: cùng một cuộc chat dán 2 lần (lần sau thiếu đoạn đầu) ra 2 bài trùng. Nay chặn lúc dán."""
+    first = chat_import.create(db, owner, td.id, text="Thông tin SEO\nTiêu đề: ...\n\n" + LONG_TEXT)
+    with pytest.raises(BusinessError) as e:
+        chat_import.create(db, owner, td.id, text=LONG_TEXT)
+    assert e.value.code == "CHAT_DUP" and f"bài số {first.id}" in e.value.message
+    assert db.query(ContentItem).filter(ContentItem.chat_source != "").count() == 1
+
+    browser.login("tuan")
+    page = f"/khach-hang/{td.id}/lich"
+    r = browser.submit(f"/khach-hang/{td.id}/nhap-chat", {"url": "", "text": LONG_TEXT}, page=page)
+    assert r.status_code == 409 and "đã nhập rồi" in r.text and f'href="/bai/{first.id}"' in r.text
+
+    # cố ý vẫn nhập: được tạo nhưng ghi trùng, không tự đăng
+    again = chat_import.create(db, owner, td.id, text=LONG_TEXT, force=True)
+    assert "cùng cuộc chat" in again.dup_note
+    other = "\n\n".join(f"NGƯỜI HỎI:\nMáy in HP {i} kẹt giấy liên tục ở khay sau, kéo giấy ra vẫn báo lỗi, "
+                        f"phải làm gì với bánh xe lấy giấy số {i}?" for i in range(5))
+    assert chat_import.create(db, owner, td.id, text=other).dup_note == ""  # chat khác thì bình thường
+
+
+def test_cung_cuoc_chat_may_dat_tieu_de_khac_van_bao_trung(db, owner, td):
+    """Máy viết lại ra tiêu đề khác hẳn: quét theo tiêu đề không bắt được, so đoạn chat thì bắt được."""
+    first = chat_import.create(db, owner, td.id, text=LONG_TEXT)
+    second = chat_import.create(db, owner, td.id, text=LONG_TEXT, force=True)
+    second.dup_note = ""
+    db.commit()
+    other_ai = AI.replace("Cách reset drum máy in Brother khi thay xong vẫn báo lỗi", "Đèn Drum không tắt sau khi thay")
+    with TestClient(app) as api:
+        api.get("/ai/viec", headers=KEY)
+        api.post(f"/ai/viec/{first.id}/tra-loi", headers=KEY, json={"tra_loi": AI})
+        api.post(f"/ai/viec/{second.id}/tra-loi", headers=KEY, json={"tra_loi": other_ai})
+    db.expire_all()
+    assert db.get(ContentItem, first.id).dup_note == ""  # bài nhập trước giữ nguyên
+    it = db.get(ContentItem, second.id)
+    assert "cùng cuộc chat" in it.dup_note
+    from app.overview import next_step
+    from app.web_publish import today_vn
+    assert next_step(it, today_vn()).startswith("Có thể trùng bài khác")

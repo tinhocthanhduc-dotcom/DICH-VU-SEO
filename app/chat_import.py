@@ -257,6 +257,48 @@ def _week_start():
 MAX_PHOTOS = 10
 PHOTO_TAG = "Ảnh từ chat ChatGPT"
 
+# Soát trùng đoạn chat lúc dán (10/12/2026: cùng một cuộc chat dán 2 lần cách 44 phút ra 2 bài 147/148).
+SHINGLE = 8              # so theo cụm 8 chữ liền nhau: câu chữ đổi chút ít vẫn bắt được
+CHAT_DUP = 0.6           # từ 60% cụm chữ của đoạn ngắn hơn nằm trong đoạn kia: coi là cùng cuộc chat
+CHAT_DUP_RECENT = 300    # chỉ so với 300 bài nhập từ chat gần nhất của khách
+_W = re.compile(r"\w+", re.U)
+
+
+def _shingles(text: str) -> set[int]:
+    ws = _W.findall((text or "").lower())
+    if len(ws) < SHINGLE:
+        return {hash(" ".join(ws))} if ws else set()
+    return {hash(" ".join(ws[i:i + SHINGLE])) for i in range(len(ws) - SHINGLE + 1)}
+
+
+def _body_of(source: str) -> str:
+    """Bỏ phần danh sách hình tải kèm (app tự thêm), chỉ so chữ của cuộc chat."""
+    return source.split("\n\n" + PHOTOS_HEAD)[0]
+
+
+def overlap(a: str, b: str) -> float:
+    """Tỷ lệ cụm chữ của đoạn ngắn hơn có trong đoạn dài hơn (0–1)."""
+    sa, sb = _shingles(_body_of(a)), _shingles(_body_of(b))
+    if not sa or not sb:
+        return 0.0
+    return len(sa & sb) / min(len(sa), len(sb))
+
+
+def same_chat(session: Session, client_id: int, source: str, url: str = "",
+              before_id: int | None = None) -> tuple[ContentItem, float] | None:
+    """Bài đã nhập từ cùng cuộc chat (cùng link chia sẻ, hoặc trùng phần lớn chữ). Trả về bài giống nhất.
+    before_id: chỉ so với bài nhập trước bài này (bài nhập trước giữ nguyên, bài nhập sau mới là bài trùng)."""
+    q = (select(ContentItem).where(ContentItem.client_id == client_id, ContentItem.chat_source != "")
+         .order_by(ContentItem.id.desc()).limit(CHAT_DUP_RECENT))
+    if before_id:
+        q = q.where(ContentItem.id < before_id)
+    best: tuple[ContentItem, float] | None = None
+    for it in session.scalars(q):
+        s = 1.0 if url and it.chat_url == url else overlap(source, it.chat_source)
+        if s >= CHAT_DUP and (best is None or s > best[1]):
+            best = (it, s)
+    return best
+
 
 def _save_photos(session: Session, client_id: int, actor: str, photos: list[tuple[str, bytes]]) -> list[str]:
     """Hình anh tải kèm (tải từ ChatGPT về máy rồi chọn): lưu Thư viện, trả về dòng "thu-vien:<mã>: tên file"."""
@@ -274,7 +316,8 @@ def _save_photos(session: Session, client_id: int, actor: str, photos: list[tupl
 
 
 def create(session: Session, user: User, client_id: int, url: str = "", text: str = "", note: str = "",
-           http: httpx.Client | None = None, photos: list[tuple[str, bytes]] | None = None) -> ContentItem:
+           http: httpx.Client | None = None, photos: list[tuple[str, bytes]] | None = None,
+           force: bool = False) -> ContentItem:
     client = get_client(session, user, client_id)
     url, text = (url or "").strip(), (text or "").strip()
     if url:
@@ -284,6 +327,15 @@ def create(session: Session, user: User, client_id: int, url: str = "", text: st
     source = clean_text(text) if text else clean_text(fetch_share(url, http))
     if len(source) < MIN_CHARS:
         raise BusinessError("CHAT_SHORT", "Cuộc chat quá ngắn, chưa đủ ý để viết thành bài.")
+    dup = same_chat(session, client.id, source, url)
+    if dup and not force:
+        old, s = dup
+        err = BusinessError("CHAT_DUP", f"Cuộc chat này đã nhập rồi: bài số {old.id} \"{old.title}\" "
+                            f"(ngày {old.created_at:%d/%m}, trùng {round(s * 100)}% nội dung). Anh mở bài đó để sửa "
+                            "tiếp. Nếu thật sự muốn viết thêm một bài khác góc, quay lại tick \"Vẫn nhập dù trùng\" "
+                            "rồi bấm lại.", status=409)
+        err.link = (f"/bai/{old.id}", f"Mở bài số {old.id}")
+        raise err
     if photos:
         source += "\n\n" + PHOTOS_HEAD + "\n" + "\n".join(_save_photos(session, client.id, user.full_name, photos))
     item = ContentItem(client_id=client.id, title=PLACEHOLDER, channel="WEB", planned_date=today_vn(),
@@ -293,6 +345,10 @@ def create(session: Session, user: User, client_id: int, url: str = "", text: st
     item.events.append(ContentEvent(actor=user.full_name, action="Nhập từ cuộc chat ChatGPT",
                                     note=(url or "Dán toàn văn") + f" · {len(source):,} ký tự".replace(",", ".")))
     item.events.append(ContentEvent(actor=user.full_name, action=f"Gửi {WRITERS[client.ai_writer]} viết"))
+    if dup:  # anh xác nhận vẫn nhập: ghi lại, không tự đăng, chờ anh duyệt tay
+        item.dup_note = f"{dup[0].title} (Trong app · cùng cuộc chat, trùng {round(dup[1] * 100)}%)"[:2000]
+        item.events.append(ContentEvent(actor=user.full_name, action="Vẫn nhập dù trùng cuộc chat đã nhập",
+                                        note=item.dup_note))
     session.flush()
     if client.team_on:  # vào Đội AI như bài mới: soát chéo rồi tự đăng theo cấu hình
         from .team import _task
@@ -326,8 +382,14 @@ def after_write(session: Session, item: ContentItem) -> None:
             if kw.status == "NEW":
                 kw.status = "CHOSEN"
             item.events.append(ContentEvent(actor=ACTOR, action=f"Gắn từ khóa \"{kw.keyword}\" theo tiêu đề"))
-    dups = [m for m in web_index.similar(session, item.client_id, item.title, exclude_item_id=item.id) if m.is_dup]
-    item.dup_note = "\n".join(f"{m.title} ({m.where})" for m in dups)[:2000]
+    dups = [f"{m.title} ({m.where})" for m in
+            web_index.similar(session, item.client_id, item.title, exclude_item_id=item.id) if m.is_dup]
+    same = same_chat(session, item.client_id, item.chat_source, item.chat_url, before_id=item.id)
+    if same:  # cùng cuộc chat với bài khác: dù máy đặt tiêu đề khác hẳn vẫn là bài trùng
+        note = f"{same[0].title} (Trong app · cùng cuộc chat, trùng {round(same[1] * 100)}%)"
+        if not any(d.startswith(same[0].title + " (") for d in dups):
+            dups.insert(0, note)
+    item.dup_note = "\n".join(dups)[:2000]
     if dups:
         item.events.append(ContentEvent(actor="Quét trùng", action="Có thể trùng bài khác, không tự đăng",
                                         note=item.dup_note))
