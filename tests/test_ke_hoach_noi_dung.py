@@ -99,6 +99,28 @@ def test_khong_ket_noi_web_thi_chi_viet_moi(db, owner, td):
     assert [i.title for i in r.items] == ["Sửa máy in tân phú"] and r.missing == 2
 
 
+def test_y_dinh_tu_khoa():
+    it = content_plan.intent
+    assert [it(k) for k in ("máy in cũ giá rẻ", "bán máy in cũ", "hộp mực máy in brother", "nạp mực máy in quận 8",
+                            "sửa lỗi máy in canon")] == [content_plan.BUY] * 5
+    assert [it(k) for k in ("driver canon 2900", "tải driver máy in cũ", "cách reset máy in brother",
+                            "máy in báo lỗi E000")] == [content_plan.INFO] * 4
+    assert it("máy in canon 2900") == content_plan.MIXED
+
+
+def test_tu_khoa_y_mua_viet_truoc(db, owner, td):
+    """Anh Tuấn 11/12/2026: từ khóa có ý mua xếp viết trước, kể cả khi khu vực đứng sau; driver/lỗi xếp cuối."""
+    from app.models import WebConnection
+    db.delete(db.get(WebConnection, td.id))
+    db.commit()
+    _kw(db, td, "driver canon 2900 bình tân", "Bình Tân")
+    _kw(db, td, "máy in canon bình tân", "Bình Tân")
+    _kw(db, td, "máy in cũ giá rẻ quận 6", "Quận 6")
+    r = planner.plan_week(db, owner, td.id, MON)
+    assert [i.title for i in r.items] == ["Máy in cũ giá rẻ quận 6", "Máy in canon bình tân",
+                                          "Driver canon 2900 bình tân"]
+
+
 def test_trang_ke_hoach_va_tu_khoa(browser, db, owner, td):
     w = _web(db, td, 1, "Nạp mực máy in tại Bình Tân", "nap-muc-binh-tan", score=30)
     k = _kw(db, td, "nạp mực máy in bình tân", "Bình Tân")
@@ -107,7 +129,7 @@ def test_trang_ke_hoach_va_tu_khoa(browser, db, owner, td):
     page = browser.get(f"/khach-hang/{td.id}/ke-hoach").text
     assert "Sửa bài cũ (1)" in page and "Viết mới (1)" in page and "sửa máy in tân phú" in page
     kw_page = browser.get(f"/khach-hang/{td.id}/tu-khoa").text
-    assert "Sửa bài cũ" in kw_page and "Viết mới" in kw_page
+    assert "Sửa bài cũ" in kw_page and "Viết mới" in kw_page and "Ý mua" in kw_page
     # Đưa từ khóa đã có bài vào lịch → thành bài sửa bài cũ.
     r = browser.submit(f"/khach-hang/{td.id}/tu-khoa/xu-ly", {"action": "len-lich", "channel": "WEB", "ids": str(k.id)},
                        page=f"/khach-hang/{td.id}/tu-khoa")

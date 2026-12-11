@@ -46,7 +46,7 @@ def _keyword_page(request, session, user, client_id, status="", area="", **extra
     cov = content_plan.Coverage(session, client)
     covers = {k.id: cov.match(k.keyword) for k in page}  # chỉ dòng đang xem: từ khóa đã có bài trên web chưa
     return render(request, "keywords.jinja", user, client=client, rows=page, status=status, area=area, areas=areas,
-                  covers=covers, **extra)
+                  covers=covers, intent_of=content_plan.intent, **extra)
 
 
 @router.get("/khach-hang/{client_id}/tu-khoa", response_class=HTMLResponse)

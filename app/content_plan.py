@@ -178,7 +178,7 @@ def _guard(w: WebItem) -> str:
 
 def update_candidates(session: Session, client: Client, cov: Coverage, keywords: list[Keyword],
                       today: date) -> list[UpdateCandidate]:
-    """Thứ tự: bài đang giữ từ khóa đã chọn (điểm thấp trước), rồi bài điểm dưới 50 ở khu vực ưu tiên."""
+    """Thứ tự: bài đang giữ từ khóa đã chọn (ý mua trước, điểm thấp trước), rồi bài điểm dưới 50 ở khu vực ưu tiên."""
     busy = _recently_updated(session, client.id, today)
     topics = Topics.of(client)
     out: list[UpdateCandidate] = []
@@ -187,8 +187,8 @@ def update_candidates(session: Session, client: Client, cov: Coverage, keywords:
     for kw in keywords:
         c = cov.match(kw.keyword)
         if c.where == "WEB" and c.web.kind == "post" and not _guard(c.web):
-            held.append((c.web.score if c.web.score is not None else 100, kw.id, c.web, kw, c.how))
-    for _score, _kid, w, kw, how in sorted(held, key=lambda x: (x[0], x[1])):
+            held.append((intent(kw.keyword), c.web.score if c.web.score is not None else 100, kw.id, c.web, kw, c.how))
+    for _i, _score, _kid, w, kw, how in sorted(held, key=lambda x: x[:3]):
         ref = f"{w.kind}:{w.wp_id}"
         if ref not in seen:
             seen.add(ref)
@@ -268,6 +268,36 @@ def create_update_from_url(session: Session, user: User, client: Client, url: st
     return item
 
 
+# ---------- Ý định tìm kiếm (anh Tuấn 11/12/2026: ưu tiên từ khóa có ý mua) ----------
+
+# Lượt bấm chủ yếu đến từ khách tìm driver, lỗi máy in: đọc xong đi, ít ra đơn. Từ khóa có ý mua (giá, mua/bán, máy cũ,
+# nạp mực, sửa tận nơi...) xếp viết trước; từ khóa hỏi cách làm, driver, mã lỗi xếp sau cùng.
+BUY_WORDS = ("gia", "mua", "ban", "cu", "thanh ly", "nap muc", "do muc", "bom muc", "sua", "bao tri", "thay",
+             "dich vu", "cho thue", "thue may", "hop muc", "muc in", "linh kien", "drum", "tan noi", "gan day",
+             "uy tin", "re", "chinh hang", "bao gia", "dai ly", "cua hang", "o dau")
+# Chữ chắc chắn là tìm hiểu (thắng cả chữ ý mua: "tải driver máy in cũ" vẫn là tìm driver).
+HOW_WORDS = ("driver", "download", "tai driver", "cai dat", "cai driver", "reset", "la gi", "cach", "huong dan",
+             "tai sao", "vi sao", "nguyen nhan")
+# Chữ tìm hiểu yếu: thua chữ ý mua ("sửa lỗi máy in" là muốn thuê sửa).
+INFO_WORDS = ("loi", "bao loi", "ma loi", "error", "khong nhan", "khong in", "ket giay")
+BUY, MIXED, INFO = 0, 1, 2
+INTENT_LABEL = {BUY: "Ý mua", MIXED: "", INFO: "Tìm hiểu"}
+
+
+def _has(k: str, words: tuple[str, ...]) -> bool:
+    return any(f" {w} " in k for w in words)
+
+
+def intent(keyword: str) -> int:
+    """0 = có ý mua, 2 = tìm hiểu (driver, lỗi, cách làm), 1 = chưa rõ."""
+    k = " " + " ".join(re.findall(r"[a-z0-9]+", plain(keyword or ""))) + " "
+    if _has(k, HOW_WORDS):
+        return INFO
+    if _has(k, BUY_WORDS):
+        return BUY
+    return INFO if _has(k, INFO_WORDS) else MIXED
+
+
 # ---------- Tổng quan kế hoạch ----------
 
 @dataclass
@@ -287,7 +317,8 @@ def chosen_unused(session: Session, client: Client) -> list[Keyword]:
 
 
 def build(session: Session, client: Client, today: date) -> Plan:
-    """Từ khóa Đã chọn chia 3 phần: viết mới (ô trống, khu vực ưu tiên trước), sửa bài cũ, đã có trong lịch."""
+    """Từ khóa Đã chọn chia 3 phần: viết mới (ý mua trước, rồi khu vực ưu tiên, rồi ô trống), sửa bài cũ, đã có trong
+    lịch."""
     topics = Topics.of(client)
     cov = Coverage(session, client)
     plan = Plan(topics, matrix(topics, cov.web))
@@ -302,8 +333,9 @@ def build(session: Session, client: Client, today: date) -> Plan:
         elif c.where == "":
             svc = topics.service_of(kw.keyword)
             area = kw.area or topics.area_of(kw.keyword)
-            fresh.append((topics.area_rank(area), len(plan.cells.get((svc, area), [])), kw.id, kw, svc, area))
-    plan.new = [(kw, svc, area) for *_k, kw, svc, area in sorted(fresh, key=lambda x: x[:3])]
+            fresh.append((intent(kw.keyword), topics.area_rank(area), len(plan.cells.get((svc, area), [])), kw.id,
+                          kw, svc, area))
+    plan.new = [(kw, svc, area) for *_k, kw, svc, area in sorted(fresh, key=lambda x: x[:4])]
     plan.updates = update_candidates(session, client, cov, keywords, today)
     return plan
 
