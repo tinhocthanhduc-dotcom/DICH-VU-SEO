@@ -19,6 +19,7 @@ CLIENT_GROUPS = [
     ("ban-hang", "Bán hàng", [("campaigns", "/chien-dich", "Chiến dịch"), ("email", "/email", "Email"),
                               ("sales_opps", "/co-hoi-ban", "Cơ hội bán"),
                               ("leads", "/khach-hoi", "Khách hỏi"), ("orders", "/don-hang", "Đơn hàng"),
+                              ("san", "/san", "Shopee · TikTok"),
                               ("products", "/san-pham", "Sản phẩm"), ("sp_anh", "/san-pham-tu-anh", "Sản phẩm từ ảnh"),
                               ("sp", "/gioi-thieu", "Giới thiệu sản phẩm")]),
     ("uy-tin", "Uy tín", [("review", "/danh-gia", "Đánh giá Google"), ("gbp", "/google-business", "Google Business"),

@@ -1691,3 +1691,63 @@ class ShortVideo(Base):
                                                  onupdate=func.now())
 
     client: Mapped[Client] = relationship()
+
+
+# ---------- Sàn TMĐT chỉ đọc (Shopee, TikTok Shop), T6 lộ trình kênh, làm sớm 11/12/2026 ----------
+MARKETPLACES = {"SHOPEE": "Shopee", "TIKTOK": "TikTok Shop"}
+
+
+class MarketplaceConnection(Base):
+    """Nối shop Shopee / TikTok Shop của khách bằng app "nhà bán tự làm" (Shopee Seller In-house, TikTok Shop
+    Seller in-house / Custom). CHỈ ĐỌC đơn + sản phẩm: app không ghi gì lên sàn.
+
+    Secret và mã đăng nhập lưu mã hóa (app/marketplace.py), không hiện lại trên màn hình.
+    """
+    __tablename__ = "marketplace_connections"
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), primary_key=True)
+    channel: Mapped[str] = mapped_column(String(8), primary_key=True)        # MARKETPLACES
+    app_id: Mapped[str] = mapped_column(String(40), default="")             # Shopee Partner ID / TikTok App key
+    service_id: Mapped[str] = mapped_column(String(40), default="")         # TikTok: Service ID (link ủy quyền)
+    app_secret_enc: Mapped[str] = mapped_column(Text, default="")
+    shop_id: Mapped[str] = mapped_column(String(40), default="")
+    shop_name: Mapped[str] = mapped_column(String(200), default="")
+    shop_cipher: Mapped[str] = mapped_column(String(200), default="")       # TikTok: mã shop dùng khi gọi API
+    access_token_enc: Mapped[str] = mapped_column(Text, default="")
+    refresh_token_enc: Mapped[str] = mapped_column(Text, default="")
+    access_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    refresh_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    oauth_state: Mapped[str] = mapped_column(String(64), default="")
+    connected_by: Mapped[str] = mapped_column(String(120), default="")
+    connected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    orders_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # mốc đọc đơn kế
+    orders_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    products_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_summary: Mapped[str] = mapped_column(String(300), default="")
+    error: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+
+
+class MarketplaceProduct(Base):
+    """Sản phẩm đang bán trên sàn (đọc về), ghép với mã hàng ERP qua SKU để báo lệch giá / tồn. Không ghi lên sàn."""
+    __tablename__ = "marketplace_products"
+    __table_args__ = (
+        UniqueConstraint("client_id", "channel", "item_id", "sku", name="marketplace_products_key"),
+        ForeignKeyConstraint(["client_id", "product_id"], ["products.client_id", "products.id"],
+                             name="marketplace_products_product_cung_khach", ondelete="SET NULL (product_id)"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), index=True)
+    channel: Mapped[str] = mapped_column(String(8))
+    item_id: Mapped[str] = mapped_column(String(40))
+    sku: Mapped[str] = mapped_column(String(80), default="")
+    name: Mapped[str] = mapped_column(String(300), default="")
+    price: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    stock: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="")
+    product_id: Mapped[int | None] = mapped_column(Integer, nullable=True)   # sản phẩm app quản lý ghép theo SKU
+    synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    product: Mapped["Product | None"] = relationship(
+        primaryjoin="and_(MarketplaceProduct.product_id == Product.id, MarketplaceProduct.client_id == Product.client_id)",
+        foreign_keys="[MarketplaceProduct.product_id]", viewonly=True)

@@ -29,6 +29,7 @@ from .models import (COUNTED_STATUSES, LEAD_CHANNELS, ORDER_KINDS, ORDER_STATUSE
 _VN = timezone(timedelta(hours=7))
 WAIT_DAYS = 14   # hết cửa sổ rồi chờ thêm 14 ngày (đơn hủy/hoàn, dữ liệu đến muộn) mới coi là đủ
 WINDOWS = (7, 30)
+MARKET_SYSTEMS = ("SHOPEE", "TIKTOK")   # đơn đọc từ sàn (app/marketplace.py): bản sao, đơn ERP / nhập tay thắng
 COST_WORDS = re.compile(r"gia.?von|cost|cogs|von", re.I)
 CSV_COLS = ["ma", "loai", "trang_thai", "ngay", "doanh_thu", "hoan", "nguon", "ma_cd", "ma_khach_hoi", "ma_don_web",
             "thay_bao_gia", "khach"]
@@ -89,6 +90,7 @@ def _apply(session: Session, client_id: int, row: dict, by: str, source_system: 
     web_ref = (row.get("ma_don_web") or "").strip()[:60]
     o = session.scalar(select(ErpOrder).where(ErpOrder.client_id == client_id, ErpOrder.ext_id == ext))
     if web_ref:
+        drop_market_twin(session, client_id, web_ref, o)
         twin = session.scalar(select(ErpOrder).where(ErpOrder.client_id == client_id, ErpOrder.web_order_ref == web_ref))
         if twin is not None and (o is None or twin.id != o.id):
             raise _bad(f"{ext}: đơn web/sàn {web_ref} đã có ở {twin.ext_id} (một đơn chỉ tính một lần).")
@@ -106,6 +108,23 @@ def _apply(session: Session, client_id: int, row: dict, by: str, source_system: 
     session.flush()
     attribute(session, o)
     return o
+
+
+def drop_market_twin(session: Session, client_id: int, web_ref: str, keep: ErpOrder | None) -> bool:
+    """Đơn ERP / nhập tay mang mã đơn sàn mà bản sao đọc từ sàn đã có: bỏ bản sao (đơn ERP thắng, không đếm đôi)."""
+    if not web_ref:
+        return False
+    twins = session.scalars(select(ErpOrder).where(ErpOrder.client_id == client_id,
+                                                   ErpOrder.web_order_ref == re.sub(r"\s+", "", web_ref).upper(),
+                                                   ErpOrder.source_system.in_(MARKET_SYSTEMS))).all()
+    dropped = False
+    for t in twins:
+        if keep is None or t.id != keep.id:
+            session.delete(t)
+            dropped = True
+    if dropped:
+        session.flush()
+    return dropped
 
 
 def save(session: Session, user: User, client_id: int, form: dict) -> ErpOrder:

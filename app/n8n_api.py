@@ -359,6 +359,11 @@ def erp_sync(session: Session = Depends(get_session)):
         email_brevo.hourly(session)
     except Exception:  # noqa: BLE001
         session.rollback()
+    try:  # đi nhờ lượt mỗi giờ: đọc đơn + sản phẩm Shopee / TikTok Shop (chỉ đọc), 11/12/2026
+        from . import marketplace
+        marketplace.hourly(session)
+    except Exception:  # noqa: BLE001
+        session.rollback()
     try:  # đi nhờ lượt mỗi giờ: kết nối Google Business đang chờ Google duyệt quyền API thì 12 giờ kiểm lại một lần
         from . import google_business
         google_business.recheck_due(session)

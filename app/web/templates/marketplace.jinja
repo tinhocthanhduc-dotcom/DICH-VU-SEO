@@ -1,0 +1,94 @@
+{% extends "base.jinja" %}
+{% block title %}Shopee · TikTok Shop · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'san' %}{% include "_client_tabs.jinja" %}
+<h1>Đơn sàn Shopee · TikTok Shop</h1>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<p class="muted">Chỉ <b>đọc</b> đơn và sản phẩm trên sàn để biết đơn nào đến từ sàn (báo cáo nguồn khách). App không ghi gì
+  lên sàn. Không lưu tên, SĐT, địa chỉ người mua. Đơn sàn mà app quản lý đã có (ghi <b>Mã đơn sàn</b>) thì tính một lần.</p>
+
+<section class="card table-wrap">
+  <h2>30 ngày gần nhất</h2>
+  <table><thead><tr><th>Sàn</th><th>Đơn (không tính hủy)</th><th>Doanh thu</th><th>Đọc từ sàn · từ app quản lý</th><th>Kết nối</th></tr></thead>
+  <tbody>{% for s in stats %}{% set c = conns[s.channel] %}
+    <tr><td><b>{{ s.name }}</b></td><td>{{ s.orders }}</td><td>{{ s.revenue|money }}</td><td>{{ s.from_market }} · {{ s.from_erp }}</td>
+      <td>{% if ready[s.channel] %}<span class="ok">API: {{ c.shop_name or c.shop_id }}</span>{% if c.orders_synced_at %}<br><span class="muted">đọc lúc {{ c.orders_synced_at|vn_time }}</span>{% endif %}
+          {% else %}<span class="muted">chưa nối API, dùng file</span>{% endif %}
+          {% if c and c.error %}<br><span class="error">{{ c.error }}</span>{% endif %}</td></tr>
+  {% endfor %}</tbody></table>
+</section>
+
+<section class="card">
+  <h2>Tải file đơn xuất từ sàn</h2>
+  <p class="muted">Dùng ngay, không cần sàn duyệt app. Mỗi tuần (hoặc cuối tháng) tải một lần; tải lại file trùng không sao, đơn đã có chỉ được cập nhật trạng thái.</p>
+  <ul class="muted">
+    <li><b>Shopee:</b> Kênh Người Bán → Đơn hàng → Tất cả → chọn khoảng ngày → <b>Xuất</b> → chờ tạo xong → <b>Tải về</b> (file .xlsx).</li>
+    <li><b>TikTok Shop:</b> Seller Center → Đơn hàng → Quản lý đơn hàng → <b>Xuất</b> (Export) → chọn khoảng ngày, định dạng CSV hoặc Excel → tải về từ Lịch sử xuất.</li>
+  </ul>
+  {% for ch, name in MARKETPLACES.items() %}
+  <form method="post" action="/khach-hang/{{ client.id }}/san/{{ ch|lower }}/file" enctype="multipart/form-data" class="filters">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>File {{ name }} <input type="file" name="file" accept=".xlsx,.csv,.txt" required></label>
+    <button>Đọc file {{ name }}</button>
+  </form>
+  {% endfor %}
+</section>
+
+{% if products.items %}
+<section class="card table-wrap">
+  <h2>Sản phẩm đang bán trên sàn {% if n_mismatch %}<span class="error">({{ n_mismatch }} dòng cần xem)</span>{% endif %}</h2>
+  <p class="muted">Ghép với app quản lý theo SKU trên sàn = mã hàng (TD-xxxx). Giá app quản lý là giá đã gồm VAT. App không sửa sàn: lệch thì anh sửa trên sàn hoặc trong app quản lý.</p>
+  <table><thead><tr><th>Sàn · SKU</th><th>Tên trên sàn</th><th>Giá · tồn sàn</th><th>App quản lý</th><th>Lệch</th></tr></thead>
+  <tbody>{% for r in products.items %}{% set m = mismatch(r) %}
+    <tr><td>{{ MARKETPLACES[r.channel] }}<br><span class="muted">{{ r.sku or '(không SKU)' }}</span></td><td>{{ r.name }}</td>
+      <td>{{ r.price|money if r.price else '—' }} · {{ r.stock if r.stock is not none else '—' }}</td>
+      <td>{% if r.product %}<a href="/san-pham/{{ r.product.id }}">{{ r.product.ext_code }}</a><br><span class="muted">{{ r.product.sale_price|money if r.product.sale_price else '—' }} · tồn {{ r.product.stock_available if r.product.stock_available is not none else '—' }}</span>{% else %}—{% endif %}</td>
+      <td>{% if m %}<span class="error">{{ m }}</span>{% else %}<span class="ok">khớp</span>{% endif %}</td></tr>
+  {% endfor %}</tbody></table>
+  {% with pg=products %}{% include "_pager.jinja" %}{% endwith %}
+</section>
+{% endif %}
+
+{% if user.is_owner %}
+{% for ch, name in MARKETPLACES.items() %}{% set c = conns[ch] %}
+<section class="card" id="{{ ch|lower }}">
+  <h2>Nối API {{ name }} (tự đọc mỗi giờ)</h2>
+  {% if ready[ch] %}
+  <p class="ok">Đã nối shop <b>{{ c.shop_name or c.shop_id }}</b>{% if c.connected_by %} ({{ c.connected_by }}, {{ c.connected_at|vn_time }}){% endif %}.
+    {% if c.last_summary %}<br><span class="muted">Lần đọc gần nhất: {{ c.last_summary }}</span>{% endif %}
+    {% if c.refresh_expires_at %}<br><span class="muted">Ủy quyền hết hạn {{ c.refresh_expires_at|vn_time }}: trước ngày đó bấm Kết nối lại.</span>{% endif %}</p>
+  {% else %}
+  <p class="muted">Cần app "nhà bán tự làm" đã được sàn duyệt. Chưa có thì dùng ô tải file bên trên.</p>
+  {% endif %}
+  <form method="post" action="/khach-hang/{{ client.id }}/san/{{ ch|lower }}/app" class="grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if ch == 'SHOPEE' %}
+    <label>Live Partner ID <input name="app_id" value="{{ c.app_id if c else '' }}" inputmode="numeric" placeholder="dãy số"></label>
+    <label>Live Partner Key {% if c and c.app_secret_enc %}<span class="muted">(đã lưu, để trống nếu không đổi)</span>{% endif %}
+      <input type="password" name="app_secret" autocomplete="new-password"></label>
+    {% else %}
+    <label>App key <input name="app_id" value="{{ c.app_id if c else '' }}" placeholder="chữ + số"></label>
+    <label>App secret {% if c and c.app_secret_enc %}<span class="muted">(đã lưu, để trống nếu không đổi)</span>{% endif %}
+      <input type="password" name="app_secret" autocomplete="new-password"></label>
+    <label>Service ID <input name="service_id" value="{{ c.service_id if c else '' }}" inputmode="numeric" placeholder="số dưới tên app"></label>
+    {% endif %}
+    <button>Lưu</button>
+  </form>
+  <p class="muted">Link nhận ủy quyền (Redirect URL) dán bên trang nhà phát triển: <input readonly value="{{ redirect[ch] }}" onclick="this.select()"></p>
+  {% if c and c.app_secret_enc %}
+  <div class="actions">
+    <form method="post" action="/khach-hang/{{ client.id }}/san/{{ ch|lower }}/dang-nhap" class="inline-block">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><button>{{ 'Kết nối lại' if ready[ch] else 'Kết nối shop' }}</button></form>
+    {% if ready[ch] %}
+    <form method="post" action="/khach-hang/{{ client.id }}/san/{{ ch|lower }}/doc" class="inline-block">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">Đọc ngay</button></form>
+    <form method="post" action="/khach-hang/{{ client.id }}/san/{{ ch|lower }}/ngat" class="inline-block" onsubmit="return confirm('Ngắt {{ name }}? App sẽ không tự đọc đơn sàn này nữa.')">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Ngắt kết nối</button></form>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endfor %}
+{% endif %}
+{% endblock %}
