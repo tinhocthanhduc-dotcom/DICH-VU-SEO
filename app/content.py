@@ -13,7 +13,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, object_session, selectinload
 
 from . import audit, bundles, internal_links, markdown, permissions, publications, web_index
-from .clients import brand_brief, get_client
+from .clients import brand_brief, get_client, price_ok
 from .errors import BusinessError
 from .models import CHANNELS, WRITERS, Client, ContentEvent, ContentItem, Keyword, User, WebConnection, WorkerHeartbeat
 from .web_publish import WordPress, decrypt, encrypt, today_vn
@@ -170,16 +170,20 @@ _LENGTH = {"WEB": "khoảng 900–1.300 chữ", "FACEBOOK": "khoảng 120–220 
 
 
 # Bài Google Business đăng tay (11/12/2026, theo tài liệu "Mẫu đăng tay Google Business"): Google hay từ chối bài có số
-# điện thoại trong nội dung; khách gọi bằng nút "Gọi ngay" của bài. Giá được ghi (anh cho công khai giá trên Google 11/12).
+# điện thoại trong nội dung; khách gọi bằng nút "Gọi ngay" của bài. Giá được ghi (anh bỏ quy tắc giấu giá 11/12).
 GOOGLE_RULES = [
     "- Bài \"Thông tin cập nhật\" trên hồ sơ Google Maps của cửa hàng: 3–5 câu ngắn, câu đầu nêu đúng vấn đề khách gặp.",
     "- TUYỆT ĐỐI không ghi số điện thoại, không ghi link trong nội dung. Kết bằng \"Bấm Gọi ngay để ...\"",
     "  (người đăng sẽ gắn nút Gọi ngay hoặc Tìm hiểu thêm).",
     "- Không viết hoa cả câu, không biểu tượng cảm xúc, không hashtag. Thời gian thợ tới chỉ ghi \"có mặt trong ngày\".",
-    "- GIÁ (anh Tuấn cho công khai giá trên Google từ 11/12/2026): nên có 1 dòng giá. Chỉ ghi con số có sẵn trong yêu cầu",
-    "  thêm hoặc bài web được chia sẻ; không có thì viết đúng chỗ trống \"Giá: [điền giá] đ\" để người đăng điền, KHÔNG tự đoán giá.",
     "- Chỉ nêu dòng máy, khu vực, dịch vụ có trong thông tin thương hiệu hoặc bài web được chia sẻ; không bịa ưu đãi.",
 ]
+GOOGLE_PRICE = ("- GIÁ: nên có 1 dòng giá. Chỉ ghi con số có sẵn trong yêu cầu thêm hoặc bài web được chia sẻ; không có thì "
+                "viết đúng chỗ trống \"Giá: [điền giá] đ\" để người đăng điền, KHÔNG tự đoán giá.")
+
+
+def google_rules(client) -> list[str]:
+    return GOOGLE_RULES + ([GOOGLE_PRICE] if price_ok(client) else ["- Không ghi giá (thương hiệu cấm nói giá)."])
 
 
 def build_prompt(item: ContentItem) -> str:
@@ -231,7 +235,9 @@ def build_prompt(item: ContentItem) -> str:
                   "tự vẽ sơ đồ. Không dùng khối code ``` trong bài.",
                   "- Không nhắc tới ChatGPT, AI hay cuộc trò chuyện; viết như kinh nghiệm thực tế của kỹ thuật viên "
                   "công ty.",
-                  "- Không ghi giá, kể cả khi cuộc chat có nói giá. Thời gian thợ tới nơi chỉ ghi \"có mặt trong ngày\".",
+                  ("- Giá: chỉ giữ con số giá cuộc chat nói rõ, không tự đoán; " if price_ok(item.client)
+                   else "- Không ghi giá, kể cả khi cuộc chat có nói giá. ")
+                  + "Thời gian thợ tới nơi chỉ ghi \"có mặt trong ngày\".",
                   "- Cuối bài mời khách gọi thợ / nhắn Zalo theo thông tin thương hiệu.",
                   "", "=== CUỘC TRÒ CHUYỆN ===", item.chat_source, "=== HẾT CUỘC TRÒ CHUYỆN ===", ""]
     if item.status == "CHANGES" and item.client_feedback and item.body:
@@ -261,7 +267,7 @@ def build_prompt(item: ContentItem) -> str:
             "đánh dấu 1–2 chỗ [ẢNH: mô tả] dưới tiêu đề phụ liên quan.",
         ]
     elif item.channel == "GOOGLE":
-        lines += GOOGLE_RULES
+        lines += google_rules(item.client)
     else:
         lines += ["- Câu ngắn, dễ đọc trên điện thoại, 1–3 biểu tượng cảm xúc là đủ, kết bằng lời mời liên hệ."]
     if item.product_ref:
@@ -522,6 +528,8 @@ def checks(item: ContentItem) -> list[tuple[str, str]]:
     forbidden = (item.client.brand.forbidden if item.client.brand else "").lower()
     if "giá" in forbidden and _PRICE.search(text):
         out.append(("warn", f"Có vẻ có ghi giá (\"{_PRICE.search(text).group(0)}\") trong khi khách không cho ghi giá"))
+    if re.search(r"\[\s*điền giá\s*\]", text, re.I):
+        out.append(("warn", "Còn chỗ trống [điền giá]: điền giá thật trước khi đăng"))
     if "phút" in forbidden and _MINUTES.search(text):
         out.append(("warn", f"Có hứa thời gian tính bằng phút (\"{_MINUTES.search(text).group(0)}\")"))
     return out

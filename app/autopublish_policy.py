@@ -81,7 +81,12 @@ def spec_hits(text: str, old: str = "") -> list[str]:
     return out
 
 
+_PRICE_GAP = re.compile(r"\[\s*điền giá\s*\]", re.I)  # chỗ trống AI để lại khi chưa có giá thật (11/12/2026)
+
+
 def text_reason(text: str, old: str = "") -> str:
+    if _PRICE_GAP.search(text or ""):
+        return "còn chỗ trống [điền giá]"
     if _PRICE.search(text or ""):
         return "có giá tiền"
     if _WARRANTY.search(text or ""):
@@ -102,6 +107,8 @@ def never_reason(session: Session, ref: str) -> str:
         if item.product_ref:
             # Bài giới thiệu sản phẩm (anh chốt 17/11/2026): giá / bảo hành luôn duyệt tay; thông số tự qua khi AI đối
             # chiếu khớp hết với trang sản phẩm trên web (app/spec_verify.py).
+            if _PRICE_GAP.search(text):
+                return "còn chỗ trống [điền giá]"
             if _PRICE.search(text) or any(_PRICE.search(f"{v} {lb}") for v, lb in item.specs or []):
                 return "có giá tiền"
             if _WARRANTY.search(text):

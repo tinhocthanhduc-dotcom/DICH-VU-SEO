@@ -158,7 +158,7 @@ def test_nhap_chat_vao_doi_ai_roi_may_viet(db, owner, td):
         jobs = api.get("/ai/viec", headers=KEY).json()
         assert [j["id"] for j in jobs] == [item.id]
         lenh = jobs[0]["lenh"]
-        assert "GIỮ TOÀN BỘ" in lenh and "giữ nút Go 4 giây" in lenh and "Không ghi giá" in lenh
+        assert "GIỮ TOÀN BỘ" in lenh and "giữ nút Go 4 giây" in lenh and "chỉ giữ con số giá cuộc chat nói rõ" in lenh
         assert "HÌNH ĐÚNG VỊ TRÍ" in lenh and "SƠ ĐỒ KỸ THUẬT" in lenh and "bảng Markdown" in lenh
         assert "tự đặt tiêu đề" in lenh and "có mặt trong ngày" in lenh
         assert "Nhấn mạnh máy Brother" in lenh

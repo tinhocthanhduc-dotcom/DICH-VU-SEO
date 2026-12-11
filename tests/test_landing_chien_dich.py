@@ -90,9 +90,31 @@ def test_luat_cung():
     for good in ["Thợ có mặt trong ngày", "In khoảng 2.6k trang", "10 năm kinh nghiệm", "Canon 3500 trang",
                  "Bảo hành 12 tháng", "Giá báo theo số lượng"]:
         assert lp.blocked(good) == "", good
+    # 11/12/2026 anh bỏ quy tắc giấu giá: thương hiệu cho ghi giá thì chỉ còn chặn hứa phút/giờ và so sánh tuyệt đối.
+    for ok in ["Chỉ 150.000đ", "Giá từ 99k", "2 triệu/tháng"]:
+        assert lp.blocked(ok, allow_price=True) == "", ok
+    for bad in ["Có mặt sau 30 phút", "Rẻ nhất Bình Tân"]:
+        assert lp.blocked(bad, allow_price=True), bad
+
+
+def _cam_gia(db, owner, td):
+    from app.clients import save_brand
+    save_brand(db, owner, td.id, {"forbidden": "Không nêu giá"})
+    db.refresh(td)
+
+
+def test_may_soan_ghi_gia_ban_that(db, owner, camp, td):
+    lp.request_ai(db, owner, camp.id, "claude")
+    [job] = lp.take(db, "claude")
+    assert "giá bán 1.250.000 đ (đã gồm VAT)" in job["lenh"] and "giá chỉ được ghi đúng giá bán" in job["lenh"]
+    assert lp.submit(db, camp.id, ANSWER)["ok"] is True
+    db.expire_all()
+    d = lp.data_of(db.get(Campaign, camp.id))
+    assert "Chỉ 99k một hộp" in d["loi_ich"] and len(db.get(Campaign, camp.id).landing["warn"]) == 1
 
 
 def test_may_soan_bo_dong_vi_pham(db, owner, camp, td):
+    _cam_gia(db, owner, td)
     lp.request_ai(db, owner, camp.id, "claude")
     with pytest.raises(BusinessError, match="đang soạn"):
         lp.request_ai(db, owner, camp.id, "claude")
@@ -123,7 +145,9 @@ def test_tra_loi_hong_thi_bao_loi(db, owner, camp):
     assert c.landing["ai"]["status"] == "LOI" and not c.landing.get("data")
 
 
-def test_nguoi_nhap_vi_pham_thi_bao_ngay(db, owner, camp):
+def test_nguoi_nhap_vi_pham_thi_bao_ngay(db, owner, camp, td):
+    lp.save(db, owner, camp.id, {"tieu_de": "Nạp mực", "loi_ich": "Chỉ 99k\nNhanh"})  # cho ghi giá: lưu được
+    _cam_gia(db, owner, td)
     with pytest.raises(BusinessError, match="có giá tiền"):
         lp.save(db, owner, camp.id, {"tieu_de": "Nạp mực", "loi_ich": "Chỉ 99k\nNhanh"})
     with pytest.raises(BusinessError, match="dấu \\|"):
@@ -232,3 +256,17 @@ def test_bang_chien_dich_co_cot_landing(db, owner, td, camp, browser):
     html = browser.get(page).text
     assert "Đang chạy trên web" in html and 'href="https://thanhduc.vn/hop-muc-136x/"' in html
     assert f'/chien-dich/{camp.id}#landing' in html
+
+
+def test_ke_hoach_chien_dich_ghi_gia_ban_that(db, owner, camp, td):
+    from app import campaign_ai
+    text = campaign_ai.prompt(db, camp)
+    assert "giá bán 1.250.000 đ (đã gồm VAT)" in text and "giá chỉ dùng đúng giá bán ở trên" in text
+    _cam_gia(db, owner, td)
+    text = campaign_ai.prompt(db, camp)
+    assert "1.250.000" not in text and "không ghi giá" in text
+
+
+def test_cho_trong_dien_gia_khong_tu_dang():
+    from app.autopublish_policy import text_reason
+    assert text_reason("Nạp mực HP 136X. Giá: [điền giá] đ. Bấm Gọi ngay.") == "còn chỗ trống [điền giá]"

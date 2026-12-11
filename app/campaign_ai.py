@@ -3,7 +3,7 @@
 1. Soạn kế hoạch: người bấm "Nhờ Giám đốc AI soạn" → máy trên Z2 (Codex/Claude) nhận việc qua /ai/chien-dich/viec,
    trả JSON {thong_diep, lich: [{tuan, kenh, viec}], ghi_chu_kpi} → app ghi thành bản kế hoạch NHÁP mới. Máy không
    duyệt được: Chủ vẫn phải duyệt như bản người soạn. Lệnh gửi máy chỉ có tên/model sản phẩm, thông điệp và dòng
-   Đã kiểm của hồ sơ; KHÔNG có giá vốn, giá bán, SĐT.
+   Đã kiểm của hồ sơ, giá bán ERP (đã gồm VAT) nếu thương hiệu cho ghi giá; KHÔNG có giá vốn, SĐT.
 2. Giao việc hằng tuần: Trưởng nhóm (team.run_client) đọc kế hoạch ĐÃ DUYỆT của chiến dịch đang chạy, không tạm dừng,
    lấy các dòng "Tuần N" rơi vào tuần kế hoạch và ghi một phiếu VIEC_CD mỗi dòng. Khóa (khách, tuần, loại, cd:<mã>:<dòng>)
    nên chạy lại không giao trùng.
@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import audit, campaigns
+from .clients import price_ok
 from .errors import BusinessError
 from .models import CAMPAIGN_GOALS, Campaign, User
 
@@ -66,9 +67,11 @@ def prompt(session: Session, c: Campaign) -> str:
         old = campaigns.approved_plan(session, c)
         if old is not None and campaigns.schedule_text(old):
             lines.append("Lịch đang chạy (đã duyệt), giữ phần đang tốt:\n" + campaigns.schedule_text(old)[:1500])
+    show_price = price_ok(c.client)
     lines.append("Sản phẩm:")
     for p in campaigns.products_of(session, c):
-        lines.append(f"- {p.name}" + (f" (model {p.model})" if p.model else ""))
+        price = f", giá bán {p.sale_price:,} đ (đã gồm VAT)".replace(",", ".") if show_price and p.sale_price else ""
+        lines.append(f"- {p.name}" + (f" (model {p.model})" if p.model else "") + price)
         b = latest_brief(session, p)
         if b is not None and b.status == "DA_KIEM":
             if b.messages:
@@ -76,7 +79,8 @@ def prompt(session: Session, c: Campaign) -> str:
             for f in verified_facts(b)[:8]:
                 lines.append(f"  Đã kiểm: {f['text'][:200]}")
     lines += ["",
-              "Quy tắc: không ghi giá, không hứa khuyến mãi/bảo hành nếu không có ở trên, không nhắc đối thủ, "
+              ("Quy tắc: giá chỉ dùng đúng giá bán ở trên (không có thì không nêu số), " if show_price
+               else "Quy tắc: không ghi giá, ") + "không hứa khuyến mãi/bảo hành nếu không có ở trên, không nhắc đối thủ, "
               "không bịa thông số ngoài dòng Đã kiểm. Mỗi tuần 2–5 việc, mỗi việc một kênh trong danh sách.",
               f"Tối đa {campaigns.MAX_PLAN_ROWS} việc. Chỉ trả về JSON đúng mẫu, không giải thích thêm:",
               '{"thong_diep": "thông điệp chính 1–3 câu", "lich": [{"tuan": 1, "kenh": "Facebook", '

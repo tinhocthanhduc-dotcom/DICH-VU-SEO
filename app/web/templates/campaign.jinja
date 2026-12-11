@@ -99,7 +99,7 @@
 <div class="card" id="landing">
   <h2>Landing page {% if lp.status %}<span class="tag {{ 'tag-active' if lp.status in ('DA_DUYET', 'DA_DAY', 'DA_DANG') else 'tag-paused' }}">{{ LP_STATUSES[lp.status] }}</span>{% endif %}</h2>
   <p class="muted">Trang riêng trên web cho chiến dịch: gắn mã {{ c.code }}, tự hiện sản phẩm (không giá), "Thợ có mặt trong ngày",
-    nút Gọi / Zalo / Yêu cầu báo giá / Đặt hàng. Không ghi giá, không hứa số phút/giờ, không "rẻ nhất".
+    nút Gọi / Zalo / Yêu cầu báo giá / Đặt hàng. Giá chỉ lấy giá bán thật (thương hiệu cấm giá thì không ghi), không hứa số phút/giờ, không "rẻ nhất".
     App chỉ đẩy lên web dạng <b>nháp</b>; người xem trước rồi bấm Đăng trên web.</p>
   {% if lp.made_by %}<p class="muted">Bản này do {{ lp.made_by }} soạn.</p>{% endif %}
   {% set lai = lp.ai or {} %}
