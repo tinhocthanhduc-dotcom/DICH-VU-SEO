@@ -50,6 +50,11 @@ GOOGLE_DAY = 5                # bài Google Business: Thứ 7
 # Anh Tuấn chốt 09/12/2026: thôi soạn bài Google Business (app chưa tự đăng Google được, bài duyệt rồi không ai đăng).
 # Suất Google trong lịch vẫn giữ chỗ để số bài Facebook mỗi tuần không đổi, nhưng không tạo bài.
 GOOGLE_POSTS = False
+# Việc người làm theo kế hoạch chiến dịch (video, email, nhắn khách...): anh chốt 11/12/2026 thôi giao vì không có người
+# nhận, phiếu dồn không ai đóng. Bài FB + landing của chiến dịch máy vẫn làm như cũ (auto_campaigns). Phiếu VIEC_CD còn mở
+# quá hạn CAMPAIGN_JOB_GRACE ngày thì tự đóng (BO).
+CAMPAIGN_JOBS = False
+CAMPAIGN_JOB_GRACE = 7
 WEEKDAYS = ("Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật")
 SHARE_DAYS = 30               # chia sẻ bài web cập nhật trong 30 ngày
 PRODUCT_REPEAT_DAYS = 60      # một sản phẩm không quảng bá lại trong 60 ngày
@@ -574,6 +579,8 @@ def _campaign_jobs(session: Session, run: Run) -> None:
     """Mỗi dòng kế hoạch đã duyệt của tuần này thành một phiếu. Chiến dịch tạm dừng thì không giao việc mới."""
     from . import campaign_ai
     from .models import Campaign
+    if not CAMPAIGN_JOBS:
+        return
     for c in session.scalars(select(Campaign).where(Campaign.client_id == run.client.id, Campaign.status == "DANG_CHAY")
                              .order_by(Campaign.id)):
         if c.paused:
@@ -790,6 +797,18 @@ def _adopt_orphans(session: Session, client_ids: list[int]) -> bool:
     return made
 
 
+def _close_stale_jobs(session: Session, client_ids: list[int], today: date | None = None) -> bool:
+    """Phiếu việc chiến dịch (người làm) quá hạn CAMPAIGN_JOB_GRACE ngày mà không ai bấm Xong: tự đóng."""
+    limit = (today or today_vn()) - timedelta(days=CAMPAIGN_JOB_GRACE)
+    rows = session.scalars(select(TeamTask).where(TeamTask.client_id.in_(client_ids), TeamTask.kind == "VIEC_CD",
+                                                  TeamTask.status.not_in(FINAL), TeamTask.due.is_not(None),
+                                                  TeamTask.due < limit)).all()
+    for t in rows:
+        t.status, t.done_at = "BO", datetime.now(timezone.utc)
+        t.note = f"Quá hạn {CAMPAIGN_JOB_GRACE} ngày, không ai báo xong: tự đóng (anh chốt 11/12/2026)."
+    return bool(rows)
+
+
 def refresh(session: Session, client_ids: list[int]) -> None:
     """Cập nhật trạng thái phiếu theo bài / phiếu ảnh thật (gọi khi mở trang và khi n8n hỏi việc)."""
     if not client_ids:
@@ -797,7 +816,7 @@ def refresh(session: Session, client_ids: list[int]) -> None:
     from .dup_fix import advance
     advance(session, client_ids)  # bài gộp đã thay xong: sinh phiếu chuyển hướng 301 chờ anh duyệt
     _adopt_orphans(session, client_ids)
-    changed = False
+    changed = _close_stale_jobs(session, client_ids)
     for t in session.scalars(select(TeamTask).where(TeamTask.client_id.in_(client_ids), TeamTask.status.not_in(FINAL))):
         status, note = _state(session, t)
         if (status, note) != (t.status, t.note):
