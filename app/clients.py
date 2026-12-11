@@ -162,6 +162,13 @@ def save_brand(session: Session, user: User, client_id: int, form: dict[str, str
     return brand
 
 
+def price_ok(client: Client | None) -> bool:
+    """Được ghi giá trong nội dung không (11/12/2026 anh Tuấn bỏ quy tắc "không ghi giá" cho cả dự án).
+    Khách nào vẫn cấm giá thì ghi chữ "giá" vào ô "Không được nói" của Hồ sơ thương hiệu."""
+    b = client.brand if client is not None else None
+    return "giá" not in ((b.forbidden if b else "") or "").lower()
+
+
 def brand_brief(client: Client) -> str:
     """Đoạn tóm tắt thương hiệu để dán vào yêu cầu cho AI khi viết bài (dùng ở giai đoạn viết nội dung)."""
     b = client.brand or BrandProfile()

@@ -28,8 +28,9 @@ def _web(db, td):
     db.commit()
 
 
-def test_thoi_soan_bai_google(db, owner, td):
-    """Anh chốt 09/12/2026: không tạo bài Google Business; suất Google giữ chỗ nên số bài Facebook không đổi."""
+def test_tat_bai_google_thi_giu_cho(db, owner, td, monkeypatch):
+    """09/12/2026 anh tắt bài Google: suất Google giữ chỗ nên số bài Facebook không đổi (11/12 bật lại, GOOGLE_POSTS)."""
+    monkeypatch.setattr(team, "GOOGLE_POSTS", False)
     td.weekly_posts = 0
     db.commit()
     _web(db, td)
@@ -38,8 +39,21 @@ def test_thoi_soan_bai_google(db, owner, td):
     assert [i.channel for i in items] == ["FACEBOOK", "FACEBOOK"]
 
 
+def test_bat_lai_bai_google_thu_7(db, owner, td):
+    """11/12/2026 anh bật lại: 1 bài Google Business thứ 7, lời dặn không SĐT / link / giá."""
+    from app.content import build_prompt
+    td.weekly_posts = 0
+    db.commit()
+    _web(db, td)
+    team.run_client(db, owner, td.id, SAT)
+    items = [db.get(ContentItem, int(t.ref.split(":")[1])) for t in _mxh(db, td)]
+    assert [i.channel for i in items] == ["FACEBOOK", "FACEBOOK", "GOOGLE"]
+    assert items[2].planned_date == MON + timedelta(days=5)
+    prompt = build_prompt(items[2])
+    assert "không ghi số điện thoại" in prompt and "Gọi ngay" in prompt and "[điền giá]" in prompt
+
+
 def test_giao_bai_mxh_theo_han_muc_va_khong_trung(db, owner, td, monkeypatch):
-    monkeypatch.setattr(team, "GOOGLE_POSTS", True)   # luật cũ (còn giữ trong code nếu bật lại)
     td.weekly_posts = 0
     db.commit()
     _web(db, td)

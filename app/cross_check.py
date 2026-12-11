@@ -1,7 +1,7 @@
 """Đội AI đợt 2: soát chéo bài web. Máy này viết thì máy kia soát (Codex viết → Claude soát và ngược lại).
 
 Sau khi máy viết xong một bài web của khách bật Đội AI, bài được giao cho máy còn lại đọc soát: sai sự thật kỹ thuật,
-điều thương hiệu cấm (giá, hứa thời gian...), lặp ý, nhồi từ khóa, lỗi chính tả. App chấm thêm điểm SEO dự kiến.
+điều thương hiệu cấm (hứa thời gian, ưu đãi...), lặp ý, nhồi từ khóa, lỗi chính tả. App chấm thêm điểm SEO dự kiến.
 - Đạt (máy soát đồng ý và đủ điểm): ghi "Đạt soát chéo", bài chờ người duyệt (hoặc tự đăng có hẹn giờ, app/team.py).
 - Chưa đạt lần đầu: tự gửi máy viết viết lại MỘT lần kèm góp ý; viết xong lại soát.
 - Vẫn chưa đạt: "Cần anh xem". Từ 09/12/2026 lượt mỗi giờ tự gửi sửa thêm tối đa 2 lượt (app/stuck_fix.py); vẫn
@@ -71,7 +71,8 @@ def prompt(item: ContentItem) -> str:
         "",
         "Kiểm tra:",
         "- Thông tin kỹ thuật sai hoặc bịa (mã máy, mã mực, số trang, tính năng), con số không có căn cứ.",
-        "- Vi phạm điều thương hiệu cấm (ghi giá, hứa thời gian tính bằng phút, ưu đãi, nói xấu đối thủ...).",
+        "- Vi phạm điều thương hiệu cấm ở trên (nếu có), hứa thời gian tính bằng phút, ưu đãi bịa, nói xấu đối thủ.",
+        "- Giá ghi trong bài phải có căn cứ (giá thật được đưa hoặc chỗ trống [điền giá]); giá tự đoán là lỗi.",
         "- Lời khẳng định tuyệt đối không căn cứ (\"rẻ nhất\", \"tốt nhất\", \"số 1\").",
         "- Lặp ý nhiều, nhồi từ khóa, câu vô nghĩa, lỗi chính tả / sai dấu rõ ràng.",
         "- Bài không trả lời đúng điều người tìm từ khóa chính muốn biết.",

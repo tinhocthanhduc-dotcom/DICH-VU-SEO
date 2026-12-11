@@ -62,6 +62,8 @@ class QueueCard:
     planned: date | None = None        # ngày đăng trong lịch
     late: bool = False                 # quá hạn (quá ngày đăng, khách hỏi quá 24 giờ)
     not_auto: str = ""                 # bài chưa tự đăng vì sao (chưa có ảnh, chưa đạt soát chéo...)
+    text: str = ""                     # bài Google: nội dung đầy đủ để chép
+    link: str = ""                     # bài Google: link cho nút "Tìm hiểu thêm"
     capped: int = 0                    # đến hạn nhưng ngày đó đã đủ trần loại việc này (số bài/ngày): chờ lượt sau
 
     @property
@@ -155,6 +157,22 @@ def _bai_card(session: Session, i: ContentItem, client: Client, t: TeamTask | No
                      late=bool(i.planned_date and i.planned_date < today), not_auto=stop)
 
 
+GOOGLE_FRESH_DAYS = 14   # bài Google cũ hơn (soạn trước khi anh tắt 09/12) không hiện lại
+
+
+def google_cards(session: Session, ids: list[int], by_id: dict, today: date) -> list[QueueCard]:
+    """Bài Google Business máy đã viết xong, chờ người chép lên Google Maps rồi bấm Đã đăng (anh bật lại 11/12/2026)."""
+    since = today - timedelta(days=GOOGLE_FRESH_DAYS)
+    rows = session.scalars(select(ContentItem).where(
+        ContentItem.client_id.in_(ids), ContentItem.channel == "GOOGLE", ContentItem.status.in_(("DRAFT", "APPROVED")),
+        ContentItem.ai_status.is_(None), ContentItem.body != "",
+        func.coalesce(ContentItem.planned_date, func.date(ContentItem.created_at)) >= since)
+        .order_by(ContentItem.planned_date.nulls_last(), ContentItem.id).limit(QUEUE_LIMIT)).all()
+    return [QueueCard("GOOGLE", i.id, by_id[i.client_id], i.title, "", f"/bai/{i.id}", i.updated_at,
+                      planned=i.planned_date, late=bool(i.planned_date and i.planned_date < today),
+                      text=i.body.strip(), link=i.target_url or "") for i in rows]
+
+
 def _cd_due(session: Session, c: Campaign) -> datetime | None:
     from . import auto_campaigns
     st = auto_campaigns.auto_run_state(session, c)
@@ -184,13 +202,14 @@ def queue(session: Session, clients: list[Client], now: datetime, user: User | N
                              task=t, auto_due=due, never_auto=never_reason(session, t.ref),
                              not_auto=team.why_not_auto(session, t, client) if t.kind == "CHUYEN_301" and due is None
                              else ""))
-    # Bài Google Business không còn chờ anh quyết (anh thôi dùng 09/12/2026, app không tự đăng Google được).
+    # Bài Google Business: thẻ riêng "đăng tay" (chép + Đã đăng lên Google), không nằm trong hàng duyệt bài thường.
     drafts = session.scalars(select(ContentItem).where(ContentItem.client_id.in_(ids), ContentItem.status == "DRAFT",
                                                        ContentItem.ai_status.is_(None), ContentItem.body != "",
                                                        ContentItem.channel != "GOOGLE")
                              .order_by(ContentItem.updated_at).limit(QUEUE_LIMIT)).all()
     for i in drafts:
         out.append(_bai_card(session, i, by_id[i.client_id], task_of_content.pop(i.id, None), today))
+    out += google_cards(session, ids, by_id, today)
     for cid, t in task_of_content.items():  # phiếu gắn bài không còn là nháp (vd. đã duyệt ở trang khác): vẫn hiện
         it = session.get(ContentItem, cid)
         if it is not None and it.channel == "GOOGLE":

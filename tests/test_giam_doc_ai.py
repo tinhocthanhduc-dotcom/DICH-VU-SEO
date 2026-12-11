@@ -71,7 +71,7 @@ def test_giam_doc_ai_soan_ban_nhap_qua_may(db, owner, camp, api):
     assert api.get("/ai/chien-dich/viec?may=codex", headers=KEY).json() == []  # giao cho Claude
     [job] = api.get("/ai/chien-dich/viec?may=claude", headers=KEY).json()
     assert "Hộp mực HP 136X" in job["lenh"] and "2.600 trang" in job["lenh"] and "TD136X" in job["lenh"]
-    assert "1250000" not in job["lenh"] and "1.250.000" not in job["lenh"]  # không gửi giá cho máy
+    assert "giá bán 1.250.000 đ (đã gồm VAT)" in job["lenh"]  # 11/12/2026: gửi giá bán thật, máy không tự đoán
     r = api.post(f"/ai/chien-dich/viec/{camp.id}/tra-loi", headers=KEY, json={"tra_loi": "Đây:\n" + ANSWER})
     assert r.json()["ok"] is True
     db.expire_all()

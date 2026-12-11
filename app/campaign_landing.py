@@ -1,8 +1,10 @@
 """Landing page chiến dịch (Growth OS, PRD M6-7): soạn → Chủ duyệt → đẩy lên WordPress dạng NHÁP → người bấm Đăng trên web.
 
 - Nội dung nằm trong campaigns.landing (JSONB). Ghi đè cả dict mỗi lần đổi (SQLAlchemy không theo dõi sửa lồng).
-- Máy AI trên Z2 soạn qua /ai/landing/viec (loại LANDING_CD), trả JSON → thành bản NHÁP. Lệnh gửi máy KHÔNG có giá, SĐT.
-- Luật cứng (giống plugin thanhduc-tools 1.8.6.0): không giá tiền, không hứa số phút/giờ, không "rẻ nhất/tốt nhất/số 1".
+- Máy AI trên Z2 soạn qua /ai/landing/viec (loại LANDING_CD), trả JSON → thành bản NHÁP. Lệnh gửi máy KHÔNG có SĐT;
+  giá bán ERP (đã gồm VAT) chỉ gửi khi thương hiệu cho ghi giá (clients.price_ok, anh bỏ quy tắc giấu giá 11/12/2026).
+- Luật cứng (giống plugin thanhduc-tools): không hứa số phút/giờ, không "rẻ nhất/tốt nhất/số 1"; giá tiền chỉ cấm khi
+  Hồ sơ thương hiệu ghi "giá" ở ô Không được nói.
   Người nhập thì báo lỗi ngay; máy soạn thì bỏ dòng vi phạm và ghi lại để người xem.
 - Duyệt lưu dấu băm nội dung; đẩy lên web chỉ khi dấu băm còn khớp (sửa sau duyệt thì phải duyệt lại).
 - App chỉ tạo/sửa trang NHÁP. Trang đã đăng thì không ghi đè. Sau khi người bấm Đăng trên web, nút "Kiểm tra đã đăng"
@@ -20,7 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import audit, campaigns
-from .clients import plain
+from .clients import plain, price_ok
 from .errors import BusinessError
 from .models import CAMPAIGN_GOALS, Campaign, TrackingLink, User
 
@@ -50,9 +52,11 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def blocked(text: str) -> str:
+def blocked(text: str, allow_price: bool = False) -> str:
     """Lý do câu này không được lên web, '' nếu được."""
     for rx, why in _RULES:
+        if allow_price and why == "có giá tiền":
+            continue
         if rx.search(text or ""):
             return why
     return ""
@@ -66,17 +70,17 @@ def slugify(text: str) -> str:
     return re.sub(r"-{2,}", "-", re.sub(r"[^a-z0-9]+", "-", plain(text or ""))).strip("-")[:80]
 
 
-def clean(raw: dict, strict: bool) -> tuple[dict, list[str]]:
+def clean(raw: dict, strict: bool, allow_price: bool = False) -> tuple[dict, list[str]]:
     """Chuẩn hóa nội dung landing. strict=True (người nhập): dòng vi phạm thành lỗi. False (máy): bỏ dòng, ghi cảnh báo."""
     warn: list[str] = []
 
     def keep(label: str, text, n: int) -> str:
         text = _cut(text, n)
-        why = blocked(text) if text else ""
+        why = blocked(text, allow_price) if text else ""
         if why:
             msg = f'{label} {why}: "{text[:60]}"'
             if strict:
-                raise _bad(msg + ". Bỏ chỗ đó rồi lưu lại (giá báo riêng, thợ ghi \"có mặt trong ngày\").")
+                raise _bad(msg + ". Bỏ chỗ đó rồi lưu lại (thợ ghi \"có mặt trong ngày\").")
             warn.append(msg + " (đã bỏ)")
             return ""
         return text
@@ -215,7 +219,7 @@ def save(session: Session, user: User, campaign_id: int, form: dict) -> Campaign
         raise _bad("Trang đã đăng trên web. Sửa trực tiếp trong wp-admin để không ghi đè trang đang chạy.")
     if (landing(c).get("ai") or {}).get("status") in ("CHO", "DANG"):
         raise _bad("Máy đang soạn landing, chờ máy trả bài rồi sửa.")
-    d, _ = clean(from_form(form), strict=True)
+    d, _ = clean(from_form(form), strict=True, allow_price=price_ok(c.client))
     if not d["slug"]:
         d["slug"] = slugify(c.name)
     _write(c, data=d, status="NHAP", made_by=user.full_name[:120], updated_at=_now().isoformat(), warn=[],
@@ -235,7 +239,7 @@ def approve(session: Session, user: User, campaign_id: int) -> Campaign:
     if bad:
         raise _bad("Chưa duyệt được: " + " ".join(bad))
     d = data_of(c)
-    clean(d, strict=True)  # kiểm lại luật cứng lúc duyệt
+    clean(d, strict=True, allow_price=price_ok(c.client))  # kiểm lại luật cứng lúc duyệt
     _write(c, status="DA_DUYET", hash=fingerprint(session, c, d), approved_by=user.full_name[:120],
            approved_at=_now().isoformat())
     audit.log(session, user.id, "campaign.landing_approve", c.client_id, campaign_id=c.id)
@@ -350,8 +354,10 @@ def prompt(session: Session, c: Campaign) -> str:
     prods = campaigns.products_of(session, c)
     if prods:
         lines.append("Sản phẩm (trang đã tự hiện thẻ sản phẩm, đừng liệt kê lại từng mã):")
+    show_price = price_ok(c.client)
     for p in prods:
-        lines.append(f"- {p.name}" + (f" (model {p.model})" if p.model else ""))
+        price = f", giá bán {p.sale_price:,} đ (đã gồm VAT)".replace(",", ".") if show_price and p.sale_price else ""
+        lines.append(f"- {p.name}" + (f" (model {p.model})" if p.model else "") + price)
         b = latest_brief(session, p)
         if b is not None and b.status == "DA_KIEM":
             if b.messages:
@@ -360,7 +366,8 @@ def prompt(session: Session, c: Campaign) -> str:
                 lines.append(f"  Đã kiểm: {f['text'][:200]}")
     lines += ["",
               "Trang đã có sẵn: dòng \"Thợ có mặt trong ngày\", nút Gọi / Zalo / Yêu cầu báo giá / Đặt hàng. Bạn chỉ soạn chữ.",
-              "Quy tắc bắt buộc: KHÔNG ghi giá hay số tiền; KHÔNG hứa thời gian bằng phút hay giờ (chỉ được nói \"có mặt "
+              ("Quy tắc bắt buộc: giá chỉ được ghi đúng giá bán ở trên (không có thì không nêu số tiền); " if show_price
+               else "Quy tắc bắt buộc: KHÔNG ghi giá hay số tiền; ") + "KHÔNG hứa thời gian bằng phút hay giờ (chỉ được nói \"có mặt "
               "trong ngày\"); KHÔNG dùng \"rẻ nhất\", \"tốt nhất\", \"số 1\", \"hàng đầu\", \"duy nhất\"; không nhắc đối thủ; "
               "không bịa thông số, khuyến mãi, bảo hành ngoài dòng Đã kiểm ở trên.",
               "Độ dài: tiêu đề tối đa 70 ký tự, câu giới thiệu 1–2 câu, 3–5 lợi ích mỗi ý dưới 120 ký tự, 3–5 câu hỏi "
@@ -408,7 +415,7 @@ def submit(session: Session, campaign_id: int, answer: str) -> dict:
     c = _running(session, campaign_id)
     ai = landing(c)["ai"]
     try:
-        d, warn = clean(_json(answer), strict=False)
+        d, warn = clean(_json(answer), strict=False, allow_price=price_ok(c.client))
         if not d["tieu_de"] or len(d["loi_ich"]) < 2:
             raise BusinessError("BAD_ANSWER", "thiếu tiêu đề hoặc lợi ích (sau khi bỏ dòng vi phạm)")
     except BusinessError as e:

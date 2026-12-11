@@ -2,7 +2,7 @@
 {% block title %}Điều hành{% endblock %}
 {% set KIND_LABEL = {'BAI': 'Bài nháp', 'PHIEU': 'Phiếu Đội AI', 'KE_HOACH': 'Kế hoạch chiến dịch',
   'NHAP_CD': 'Nháp chiến dịch tự tạo', 'DANH_GIA': 'Trả lời đánh giá', 'BINH_LUAN': 'Bình luận Facebook',
-  'KHACH_HOI': 'Khách hỏi', 'CO_HOI': 'Cơ hội bán'} %}
+  'KHACH_HOI': 'Khách hỏi', 'CO_HOI': 'Cơ hội bán', 'GOOGLE': 'Bài Google Maps (đăng tay)'} %}
 {% macro row(i, note="") %}
 <li>
   <a href="/bai/{{ i.id }}">{{ i.title }}</a>
@@ -22,6 +22,10 @@
   <div class="muted q-meta">{{ q.client.code }} · {{ KIND_LABEL[q.kind] }}{% if q.planned %} · đăng {{ q.planned.strftime('%d/%m') }}{% endif %}{% if q.since %} · từ {{ q.since | vn_time }}{% endif %}</div>
   {% if q.why %}<p class="q-why">{{ q.why }}</p>{% endif %}
   {% if q.preview %}<p class="muted q-preview">{{ q.preview }}</p>{% endif %}
+  {% if q.kind == 'GOOGLE' %}
+  <textarea id="gg-{{ q.id }}" rows="6" readonly class="wide">{{ q.text }}</textarea>
+  <p class="muted">Mở Google Maps → Doanh nghiệp của bạn → Thêm nội dung cập nhật, dán bài, thêm 1 ảnh chụp thật, nút <b>{{ 'Tìm hiểu thêm' if q.link else 'Gọi ngay' }}</b>{% if q.link %} với link {{ q.link }}{% endif %}.</p>
+  {% endif %}
   {% if q.auto_due and q.capped %}<p class="muted">Chờ lượt tự đăng: mỗi ngày tối đa {{ q.capped }} bài loại này, máy đăng dần theo thứ tự (lượt 8:00 và 16:00). Anh duyệt tay để lên ngay, hoặc Hoãn.</p>
   {% elif q.auto_due and q.auto_due <= now %}<p class="error">Đã đến hạn: sẽ tự đăng ở lượt kế tiếp (8:00 hoặc 16:00) nếu anh không duyệt hoặc hoãn.</p>
   {% elif q.auto_due %}<p class="error">Sẽ tự đăng lúc {{ q.auto_due | vn_time }} nếu anh không duyệt hoặc hoãn.</p>
@@ -48,6 +52,11 @@
     {% elif q.kind == 'DANH_GIA' %}<a class="button" href="{{ q.url }}">Xem / duyệt</a>
     {% elif q.kind == 'BINH_LUAN' %}<a class="button" href="{{ q.url }}">Trả lời</a>
     {% elif q.kind == 'KHACH_HOI' %}<a class="button" href="{{ q.url }}">Mở khách hỏi</a>
+    {% elif q.kind == 'GOOGLE' %}
+      <button type="button" onclick="var t=document.getElementById('gg-{{ q.id }}');t.select();navigator.clipboard&&navigator.clipboard.writeText(t.value);this.textContent='Đã chép'">Chép nội dung</button>
+      {% if can %}<form method="post" action="/dieu-hanh/google/{{ q.id }}/da-dang"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="secondary">Đã đăng lên Google</button></form>{% endif %}
+      <a class="button secondary" href="{{ q.url }}">Sửa</a>
     {% elif q.kind == 'CO_HOI' %}<a class="button" href="{{ q.url }}">Xem đề xuất</a>
     {% elif q.task and q.task.kind == 'CHUYEN_301' %}
       {% if user.is_owner %}<form method="post" action="/dieu-hanh/phieu/{{ q.task.id }}/duyet-301"><input type="hidden" name="csrf" value="{{ csrf }}">

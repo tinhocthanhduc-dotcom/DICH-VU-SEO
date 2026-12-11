@@ -1,7 +1,7 @@
 """Mẫu chiến dịch: tạo nhanh chiến dịch 4 tuần có sẵn mục tiêu, kênh, kế hoạch nháp và landing nháp.
 
 Kế hoạch và landing tạo từ mẫu đều là bản NHÁP: Chủ vẫn sửa và duyệt như bản người soạn. Chữ trong mẫu theo luật cứng
-(không giá, không hứa số phút/giờ, không "rẻ nhất"); test kiểm lại mọi mẫu bằng campaign_landing.blocked.
+(không hứa số phút/giờ, không "rẻ nhất"; mẫu không ghi giá vì giá theo từng sản phẩm); test kiểm lại mọi mẫu bằng campaign_landing.blocked.
 Chỗ {sp} thay bằng tên sản phẩm đầu tiên đã chọn (không chọn thì chữ thay thế của mẫu); {kv} thay bằng khu vực.
 """
 from __future__ import annotations

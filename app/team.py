@@ -47,9 +47,9 @@ QUOTA_MAX = {"sua": 28, "anh_dd": 10, "bo_anh": 10, "link": 30, "mxh": 14, "trun
 # kẽ) rồi 1 bài Google Thứ 7; hết nguồn này thì lấy nguồn kia. Thứ đăng Facebook anh chọn ở trang Đội AI (18/11/2026).
 FB_DAYS = (1, 3)              # mặc định Thứ 3, Thứ 5 (0 = Thứ 2 ... 6 = Chủ nhật)
 GOOGLE_DAY = 5                # bài Google Business: Thứ 7
-# Anh Tuấn chốt 09/12/2026: thôi soạn bài Google Business (app chưa tự đăng Google được, bài duyệt rồi không ai đăng).
-# Suất Google trong lịch vẫn giữ chỗ để số bài Facebook mỗi tuần không đổi, nhưng không tạo bài.
-GOOGLE_POSTS = False
+# 09/12/2026 anh thôi soạn bài Google Business (bài duyệt rồi không ai đăng). 11/12/2026 anh bật lại: 1 bài thứ 7,
+# hiện ở Điều hành với nút Chép + "Đã đăng lên Google" để anh đăng tay (chưa có quyền API Google Business).
+GOOGLE_POSTS = True
 # Việc người làm theo kế hoạch chiến dịch (video, email, nhắn khách...): anh chốt 11/12/2026 thôi giao vì không có người
 # nhận, phiếu dồn không ai đóng. Bài FB + landing của chiến dịch máy vẫn làm như cũ (auto_campaigns). Phiếu VIEC_CD còn mở
 # quá hạn CAMPAIGN_JOB_GRACE ngày thì tự đóng (BO).
