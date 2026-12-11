@@ -74,7 +74,7 @@
 </div>
 {% endmacro %}
 {% block content %}
-<div class="head"><h1>Điều hành</h1><span class="muted">{{ now | vn_time }}</span><a class="button" href="/ghi-goi">Ghi cuộc gọi</a></div>
+<div class="head"><h1>Điều hành</h1><span class="muted">{{ now | vn_time }}</span>{% if not one_on %}<a class="button" href="/ghi-goi">Ghi cuộc gọi</a>{% endif %}</div>
 {% if message %}<p class="ok">{{ message }}</p>{% endif %}
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 

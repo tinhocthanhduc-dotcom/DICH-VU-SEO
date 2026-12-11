@@ -46,6 +46,12 @@ async def order_action(request: Request, client_id: int, action: str, user: User
                 msg = "Đã đọc app quản lý. " + erp_sync.run(session, user).summary()
             except BusinessError as e:
                 raise BusinessError("INVALID", e.message, status=400) from None
+            from .. import one_sync
+            if one_sync.enabled():  # cùng nút: đọc luôn khách hỏi từ ONE (11/12/2026)
+                try:
+                    msg += " " + one_sync.run(session).summary()
+                except BusinessError as e:
+                    msg += f" Chưa đọc được khách hỏi từ ONE: {e.message}"
         elif action == "dan-csv":
             msg = f"Đã nhập {svc.import_csv(session, user, client_id, form.get('csv', ''))} dòng."
         else:

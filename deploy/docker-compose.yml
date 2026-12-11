@@ -38,6 +38,8 @@ services:
       SEO_ERP_COST_API_KEY: ${ERP_COST_API_KEY:-}
       SEO_ERP_PUBLISH_API_KEY: ${ERP_PUBLISH_API_KEY:-}
       SEO_ERP_EMAIL_API_KEY: ${ERP_EMAIL_API_KEY:-}
+      # Khóa đọc khách hỏi từ ONE (INQUIRY_FEED_KEY bên ONE). Trống thì không đọc, form ghi tay vẫn dùng.
+      SEO_ONE_FEED_KEY: ${ONE_FEED_KEY:-}
       # Ảnh tải lên, logo khách, ảnh đã ghép.
       SEO_MEDIA_DIR: /data/media
       # Địa chỉ cổng tải lên trong cửa hàng (dịch vụ tai-len bên dưới), chỉ để hiện ở Cài đặt › Cổng tải lên cửa hàng.

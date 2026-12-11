@@ -67,6 +67,9 @@ def _next_code(session: Session, client_id: int, at: datetime) -> str:
 
 def record(session: Session, user: User, client_id: int, form: dict, now: datetime | None = None) -> Lead:
     client = get_client(session, user, client_id)
+    from . import one_sync
+    if one_sync.manual_off(client):  # anh chốt 11/12/2026: nhân viên chỉ ghi khách hỏi ở ONE, app đọc về mỗi giờ
+        raise _bad("Khách hỏi của khách này ghi ở ONE (app tự đọc về mỗi giờ). Không ghi ở đây để khỏi đếm đôi.")
     channel = (form.get("channel") or "").strip()
     if channel not in LEAD_CHANNELS:
         raise _bad("Chọn khách hỏi qua kênh nào.")

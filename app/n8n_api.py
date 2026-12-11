@@ -398,6 +398,12 @@ def erp_sync(session: Session = Depends(get_session)):
         lai = profit.refresh_due(session)
     except BusinessError as e:  # lỗi tính lãi không làm hỏng lượt đồng bộ
         note = f" Chưa tính được lãi: {e.message}"
+    from . import one_sync
+    if one_sync.enabled():  # sau đơn ERP: khách hỏi từ ONE gắn được đơn đầu vừa đồng bộ (11/12/2026)
+        try:
+            one_sync.run(session)
+        except BusinessError as e:  # lỗi đọc ONE không làm hỏng lượt đồng bộ ERP
+            note += f" Chưa đọc được khách hỏi từ ONE: {e.message}"
     from . import zalo
     return zalo.deliver(session, {"ok": True, "co_tin": bool(note),
                                   "tin": (f"Dịch vụ SEO:{note}" if note else res.summary()),

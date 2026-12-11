@@ -2,10 +2,17 @@
 {% block title %}Khách hỏi · {{ client.name }}{% endblock %}
 {% block content %}
 {% set tab = 'leads' %}{% include "_client_tabs.jinja" %}
-<div class="head"><h1>Khách hỏi</h1><a class="button" href="/khach-hang/{{ client.id }}/ghi-goi">Ghi cuộc gọi (3 chạm)</a></div>
+<div class="head"><h1>Khách hỏi</h1>{% if not one_on %}<a class="button" href="/khach-hang/{{ client.id }}/ghi-goi">Ghi cuộc gọi (3 chạm)</a>{% endif %}</div>
 {% if message %}<p class="ok">{{ message }}</p>{% endif %}
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 {% set f = form or {} %}
+{% if one_on %}
+<div class="card">
+  <p><b>Khách hỏi ghi ở ONE.</b> Nhân viên ghi khách hỏi (kèm mã khách đọc nếu có) trên ONE; app tự đọc về mỗi giờ cùng lượt
+  đọc app quản lý, tự gắn chiến dịch theo mã và gắn đơn đầu ONE tìm được. Không ghi ở đây để khỏi đếm đôi.</p>
+  {% if one_last.at %}<p class="muted">Lần đọc gần nhất: {{ one_last.at }} · {{ one_last.summary }}</p>{% endif %}
+</div>
+{% else %}
 <form method="post" action="/khach-hang/{{ client.id }}/khach-hoi/them" class="card grid">
   <h2 class="wide">Ghi khách hỏi mới</h2>
   <p class="wide muted">Ghi khi có một nhu cầu mua thật. <b>Không ghi số điện thoại hay tên khách.</b> Nếu khách đọc mã giới thiệu (VD: TD136X) thì gõ vào ô mã, app tự gắn chiến dịch.</p>
@@ -28,6 +35,7 @@
     <textarea name="need" rows="2" maxlength="500" placeholder="VD: hỏi giá hộp mực 136X, cần 2 hộp">{{ f.need or '' }}</textarea></label>
   <div class="wide actions"><button>Ghi khách hỏi</button></div>
 </form>
+{% endif %}
 <div class="card table-wrap"><table>
   <thead><tr><th>Mã · Lúc</th><th>Kênh · Nhu cầu</th><th>Chiến dịch</th><th>Trạng thái</th></tr></thead>
   <tbody>
