@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from .. import campaigns as campaign_svc
 from .. import clients as client_svc
 from .. import leads as svc
+from .. import one_sync
 from .. import products as product_svc
 from ..db import get_session
 from ..errors import BusinessError
@@ -20,7 +21,8 @@ router = APIRouter(include_in_schema=False)
 def _page(request, session, user, client_id, **extra):
     client = client_svc.get_client(session, user, client_id)
     campaigns = [c for c in campaign_svc.list_campaigns(session, user, client.id) if c.status != "NHAP"]
-    return render(request, "leads.jinja", user, client=client, rows=Page(request, svc.recent(session, user, client.id, limit=None), 30),
+    return render(request, "leads.jinja", user, client=client, one_on=one_sync.manual_off(client),
+                  one_last=one_sync.last_run(session) if one_sync.manual_off(client) else {}, rows=Page(request, svc.recent(session, user, client.id, limit=None), 30),
                   products=product_svc.list_products(session, user, client.id), campaigns=campaigns,
                   LEAD_CHANNELS=LEAD_CHANNELS, LEAD_STATUSES=LEAD_STATUSES, LEAD_EVIDENCE=LEAD_EVIDENCE, **extra)
 
@@ -76,6 +78,8 @@ def call_home(user: User = Depends(web_user), session: Session = Depends(get_ses
 @router.get("/khach-hang/{client_id}/ghi-goi", response_class=HTMLResponse)
 def call_form(request: Request, client_id: int, ok: str = "", user: User = Depends(web_user),
               session: Session = Depends(get_session)):
+    if one_sync.manual_off(client_svc.get_client(session, user, client_id)):  # ghi ở ONE (11/12/2026)
+        return RedirectResponse(f"/khach-hang/{client_id}/khach-hoi", status_code=303)
     return _call_page(request, session, user, client_id, message=ok)
 
 

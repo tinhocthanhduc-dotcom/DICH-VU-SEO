@@ -23,7 +23,8 @@ def page(request: Request, ok: str = "", loi: str = "", user: User = Depends(web
     from datetime import timedelta
     now = datetime.now(timezone.utc)
     o = ops_center.build(session, user, now=now, base_url=str(request.base_url).rstrip("/"))
-    return render(request, "ops.jinja", user, o=o, t=o.today, now=now,
+    from .. import one_sync
+    return render(request, "ops.jinja", user, o=o, t=o.today, now=now, one_on=one_sync.enabled(),
                   CAMPAIGN_STATUSES=CAMPAIGN_STATUSES, PLAN_STATUSES=PLAN_STATUSES, message=ok, error=loi,
                   CONTENT_STATUSES=CONTENT_STATUSES, CHANNELS=CHANNELS, MEDIA_STATUSES=MEDIA_STATUSES,
                   remind_after=REMIND_AFTER_DAYS, quick_min=ops_center.QUICK_MIN_SEO,

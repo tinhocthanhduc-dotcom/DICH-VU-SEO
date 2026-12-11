@@ -1,0 +1,218 @@
+"""Đọc khách hỏi từ ONE (Office AI ONE) qua cổng chỉ đọc /feeds/inquiries (anh Tuấn chốt 11/12/2026).
+
+- Nhân viên Thành Đức chỉ ghi khách hỏi ở ONE (có SĐT/MST để ONE tự tìm đơn đầu). App này đọc lại mỗi giờ, cùng lượt
+  n8n đọc app quản lý, rồi ghi vào bảng leads (source_system = "ONE", ext_id = id bên ONE).
+- ONE chỉ gửi: lúc hỏi, nguồn, mã khách đọc, giai đoạn, id đơn đầu bên app quản lý. Không có tên, SĐT, MST, nhu cầu,
+  số tiền: app này vẫn không lưu thông tin cá nhân của khách.
+- Mã khách đọc khớp chiến dịch thì gắn chiến dịch (bằng chứng "khách đọc mã", mức A). Đơn đầu ONE tìm được thì ghi
+  số đơn vào khách hỏi để đơn đó quy về chiến dịch; đơn chưa đồng bộ về thì giữ "DON:<id>" và lượt sau gắn tiếp.
+- Khi đã nối ONE, form ghi khách hỏi tay trong app tắt (tránh đếm đôi). Khóa đọc nằm trong deploy/.env (ONE_FEED_KEY),
+  không lưu vào database. App không ghi gì sang ONE.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+import httpx
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from . import audit, leads, orders
+from .config import get_settings
+from .errors import BusinessError
+from .models import Client, ErpOrder, Lead, SyncState
+
+CHANNELS = {"phone_call": "DIEN_THOAI", "zalo": "ZALO", "facebook": "FACEBOOK", "website": "WEB",
+            "google_maps": "MAPS", "google_ads": "ADS", "referral": "GIOI_THIEU", "walk_in": "KHAC",
+            "field_visit": "KHAC", "new_business": "KHAC", "other": "KHAC"}
+STATUSES = {"new": "MOI", "replied": "MOI", "quoted": "DA_BAO_GIA", "won": "DA_MUA", "lost": "KHONG_MUA"}
+ERP_KINDS = ("postgres_ro",)  # nguồn đơn bên ONE là app quản lý (đọc PostgreSQL chỉ đọc)
+PENDING = "DON:"              # đơn đầu chưa đồng bộ về app này: giữ id ERP, lượt sau đổi thành số đơn
+MAX_PAGES = 20
+PAGE = 500
+STATE = "one:inquiries"
+LOCK = 0x4F4E4531  # khóa tư vấn Postgres: mỗi lúc chỉ một lượt đọc ONE (n8n mỗi giờ và nút bấm tay, review #183 L1)
+ERRORS = {401: "Khóa đọc ONE sai hoặc đã đổi. Lấy lại INQUIRY_FEED_KEY bên ONE, dán vào deploy/.env (ONE_FEED_KEY).",
+          404: "Cổng khách hỏi bên ONE đang tắt (thiếu INQUIRY_FEED_ORG_ID / INQUIRY_FEED_KEY trong .env của ONE).",
+          429: "ONE báo gọi quá nhiều lần, lượt sau đọc tiếp."}
+
+
+@dataclass
+class SyncResult:
+    new: int = 0
+    updated: int = 0
+    linked: int = 0
+
+    def summary(self) -> str:
+        return f"Khách hỏi từ ONE: mới {self.new}, cập nhật {self.updated}, gắn đơn đầu {self.linked}."
+
+
+def enabled() -> bool:
+    s = get_settings()
+    return bool(s.one_feed_key) and not s.is_staging
+
+
+def manual_off(client: Client) -> bool:
+    """Khách nhận khách hỏi từ ONE thì không ghi tay trong app nữa (một chỗ ghi, không đếm đôi)."""
+    return enabled() and client.code == get_settings().erp_client_code
+
+
+def _client() -> httpx.Client:
+    s = get_settings()
+    return httpx.Client(base_url=s.one_feed_url.rstrip("/"), timeout=30,
+                        headers={"Authorization": f"Bearer {s.one_feed_key}"})
+
+
+def _get(http: httpx.Client, params: dict) -> dict:
+    try:
+        r = http.get("/feeds/inquiries", params={k: v for k, v in params.items() if v not in (None, "")})
+    except httpx.HTTPError as e:
+        raise BusinessError("ONE_DOWN", f"Không gọi được ONE ({type(e).__name__}).", status=502) from None
+    if r.status_code in ERRORS:
+        raise BusinessError("ONE_REFUSED", ERRORS[r.status_code], status=502)
+    if r.status_code != 200:
+        raise BusinessError("ONE_ERROR", f"ONE trả lỗi {r.status_code}.", status=502)
+    try:
+        data = r.json()
+    except ValueError:
+        data = None
+    if not isinstance(data, dict) or not isinstance(data.get("inquiries"), list) or \
+            not isinstance(data.get("next") or {}, dict):
+        raise _broken()
+    return data
+
+
+def _broken() -> BusinessError:
+    return BusinessError("ONE_ERROR", "ONE trả dữ liệu không đọc được, lượt sau đọc lại.", status=502)
+
+
+def _state(session: Session) -> SyncState:
+    st = session.get(SyncState, STATE)
+    if st is None:
+        st = SyncState(key=STATE, value={})
+        session.add(st)
+    return st
+
+
+def _order_number(session: Session, client_id: int, first: dict | None) -> str:
+    """Số đơn (ext_id) của đơn đầu, hoặc "DON:<id ERP>" khi đơn chưa đồng bộ về; "" khi không phải đơn ERP."""
+    if not isinstance(first, dict) or first.get("source_kind") not in ERP_KINDS or not first.get("external_id"):
+        return ""
+    key = PENDING + str(first["external_id"])[:30]
+    o = session.scalar(select(ErpOrder).where(ErpOrder.client_id == client_id, ErpOrder.erp_key == key))
+    return o.ext_id if o is not None else key
+
+
+def _apply(session: Session, client: Client, item: dict, res: SyncResult) -> list[str]:
+    if not isinstance(item, dict) or not item.get("id"):
+        raise _broken()
+    ext = str(item.get("id") or "")[:60]
+    channel = CHANNELS.get(str(item.get("source") or ""), "KHAC")
+    try:
+        at = datetime.fromisoformat(str(item.get("received_at")))
+    except ValueError:
+        raise _broken() from None
+    if at.tzinfo is None:
+        raise _broken()
+    lead = session.scalar(select(Lead).where(Lead.client_id == client.id, Lead.source_system == "ONE",
+                                             Lead.ext_id == ext))
+    if lead is None:
+        heard = "".join(ch for ch in str(item.get("campaign_code") or "").upper() if ch.isalnum() or ch == "-")[:24]
+        campaign, evidence = leads.match_campaign(session, client.id, heard, at)
+        for _ in range(3):
+            lead = Lead(client_id=client.id, code=leads._next_code(session, client.id, at), at=at, channel=channel,
+                        campaign_id=campaign.id if campaign else None, evidence=evidence, code_heard=heard,
+                        need="", source_system="ONE", ext_id=ext, taken_by="ONE")
+            session.add(lead)
+            try:
+                with session.begin_nested():
+                    session.flush()
+                break
+            except IntegrityError:  # trùng số khách hỏi với người đang ghi: thử số kế tiếp
+                session.expunge(lead)
+        else:
+            raise BusinessError("BUSY", "Chưa ghi được khách hỏi từ ONE, lượt sau ghi tiếp.")
+        res.new += 1
+    else:
+        res.updated += 1
+    lead.channel = channel
+    lead.status = STATUSES.get(str(item.get("stage") or ""), lead.status)
+    number = _order_number(session, client.id, item.get("first_order"))
+    touched = []
+    if number and number != lead.erp_order_id:
+        touched = [lead.erp_order_id, number]
+        lead.erp_order_id = number
+        if not number.startswith(PENDING):
+            res.linked += 1
+    session.flush()
+    return touched
+
+
+def _resolve_pending(session: Session, client: Client, res: SyncResult) -> list[str]:
+    """Đơn đầu ONE đã báo nhưng lúc đó chưa đồng bộ về: giờ có thì đổi sang số đơn."""
+    out = []
+    for lead in session.scalars(select(Lead).where(Lead.client_id == client.id, Lead.source_system == "ONE",
+                                                   Lead.erp_order_id.like(PENDING + "%"))):
+        o = session.scalar(select(ErpOrder).where(ErpOrder.client_id == client.id,
+                                                  ErpOrder.erp_key == lead.erp_order_id))
+        if o is not None:
+            lead.erp_order_id = o.ext_id
+            out.append(o.ext_id)
+            res.linked += 1
+    session.flush()
+    return out
+
+
+def run(session: Session, http: httpx.Client | None = None) -> SyncResult:
+    """Một lượt đọc. Lỗi giữa chừng thì không ghi gì (giữ mốc cũ, lượt sau đọc lại)."""
+    if not get_settings().one_feed_key:
+        raise BusinessError("DISABLED", "Chưa nối ONE: thiếu ONE_FEED_KEY trong deploy/.env.", status=400)
+    if get_settings().is_staging:
+        raise BusinessError("DISABLED", "Bản thử không đọc ONE.", status=400)
+    client = session.scalar(select(Client).where(Client.code == get_settings().erp_client_code))
+    if client is None:
+        raise BusinessError("NOT_FOUND", f"Không có khách {get_settings().erp_client_code} để nhận khách hỏi.",
+                            status=400)
+    if not session.scalar(text("SELECT pg_try_advisory_xact_lock(:k)"), {"k": LOCK}):
+        session.rollback()
+        raise BusinessError("BUSY", "Đang có một lượt đọc khách hỏi từ ONE khác, chờ chút rồi bấm lại.", status=409)
+    own = http is None
+    http = http or _client()
+    res = SyncResult()
+    try:
+        st = _state(session)
+        cursor = {"since": st.value.get("since"), "after": st.value.get("after")}
+        touched: list[str] = []
+        for _ in range(MAX_PAGES):
+            data = _get(http, {**cursor, "limit": PAGE})
+            for item in data.get("inquiries") or []:
+                touched += _apply(session, client, item, res)
+            if data.get("next"):
+                cursor = {"since": data["next"].get("since"), "after": data["next"].get("after")}
+            if not data.get("more"):
+                break
+        touched += _resolve_pending(session, client, res)
+        st.value = {**st.value, **cursor, "at": datetime.now(timezone.utc).isoformat(), "summary": res.summary()}
+        orders.reattribute(session, client.id, [x for x in touched if x and not x.startswith(PENDING)])
+    except BusinessError:
+        session.rollback()
+        raise
+    except (TypeError, ValueError, KeyError, AttributeError):  # dữ liệu ONE sai kiểu: báo lỗi gọn, không 500
+        session.rollback()
+        raise _broken() from None
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        if own:
+            http.close()
+    audit.log(session, None, "one.inquiries", client.id, new=res.new, updated=res.updated, linked=res.linked)
+    session.commit()
+    return res
+
+
+def last_run(session: Session) -> dict:
+    st = session.get(SyncState, STATE)
+    return dict(st.value) if st is not None else {}

@@ -33,6 +33,10 @@ FILES="-f $COMPOSE"
 if [ "$WHERE" = "that" ] && docker network inspect deploy_default >/dev/null 2>&1; then
   FILES="$FILES -f deploy/docker-compose.erp.yml"
 fi
+# Bản thật: có ONE trên Z2 thì nối vào mạng của nó để đọc khách hỏi /feeds/inquiries (docs/NOI-ONE.md).
+if [ "$WHERE" = "that" ] && docker network inspect one_inquiry_feed >/dev/null 2>&1; then
+  FILES="$FILES -f deploy/docker-compose.one.yml"
+fi
 # shellcheck disable=SC2086
 GIT_COMMIT="$SHORT" docker compose $FILES --env-file "$ENVFILE" up -d --build
 i=0

@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     erp_email_api_key: str = ""
     erp_client_code: str = "KH001"   # khách nhận dữ liệu ERP (Thành Đức)
     erp_web_url: str = "https://quanlythanhduc.com"  # địa chỉ app quản lý mở trên trình duyệt (link Nhắc mực)
+    # Đọc khách hỏi từ ONE (Office AI ONE) qua cổng chỉ đọc /feeds/inquiries (app/one_sync.py, 11/12/2026). Khóa là
+    # INQUIRY_FEED_KEY bên ONE, anh tự dán vào deploy/.env (ONE_FEED_KEY). Trống thì tắt, form ghi khách hỏi tay vẫn dùng.
+    one_feed_url: str = "http://one-api:8000"
+    one_feed_key: str = ""
 
     # Cổng tải lên trong mạng cửa hàng (app/lan_upload.py, cổng 8025 trên Z2). lan_upload_url là địa chỉ điện thoại mở
     # khi đang dùng Wi-Fi cửa hàng (ví dụ http://192.168.1.10:8025), chỉ để hiện ở trang Cài đặt.
