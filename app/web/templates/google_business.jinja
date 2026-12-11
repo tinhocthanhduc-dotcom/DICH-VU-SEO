@@ -35,7 +35,7 @@
     <li>Cùng dự án đó, mở APIs &amp; Services → <b>OAuth consent screen</b>: chọn External, tên app tùy ý, email hỗ trợ là email của anh.</li>
     <li>Ở mục Audience bấm <b>Publish app</b> (chuyển sang In production). Để chế độ Testing thì Google cắt đăng nhập sau 7 ngày.</li>
     <li>APIs &amp; Services → <b>Credentials</b> → Create credentials → OAuth client ID → loại <b>Web application</b>.</li>
-    <li>Ở ô <b>Authorized redirect URIs</b> dán đúng link này: <code>{{ redirect_uri }}</code></li>
+    <li>Ở ô <b>Authorized redirect URIs</b> dán đúng link này: <code style="word-break: break-all">{{ redirect_uri }}</code></li>
     <li>Bấm Create, chép Client ID và Client Secret dán vào đây.</li>
   </ol>
   <form method="post" action="/khach-hang/{{ client.id }}/google-business/app" class="grid">
