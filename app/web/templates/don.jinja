@@ -1,0 +1,77 @@
+{% extends "base.jinja" %}
+{% block title %}Dọn 15 phút{% endblock %}
+{% from "_queue_card.jinja" import card with context %}
+{% block content %}
+<div class="head"><h1>Dọn 15 phút</h1><a class="button secondary" href="/dieu-hanh">Về Điều hành</a></div>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+{% set left = d.total %}
+{% set pct = ((d.done_week * 100) // (d.done_week + left)) if (d.done_week + left) else 100 %}
+<div class="don-top card">
+  {% if left %}
+  <p class="don-big"><b>{{ left }}</b> việc chờ anh <span class="muted">· khoảng {{ d.minutes }} phút</span></p>
+  {% else %}
+  <p class="don-big ok-text"><b>Đã dọn xong</b> <span class="muted">· không còn việc nào chờ anh</span></p>
+  {% endif %}
+  <div class="don-bar" role="progressbar" aria-valuenow="{{ pct }}" aria-valuemin="0" aria-valuemax="100"
+       aria-label="Đã dọn tuần này"><span style="width: {{ pct }}%"></span></div>
+  <p class="muted don-sub">Tuần này đã dọn {{ d.done_week }} việc. Làm từ trên xuống: mỗi việc bấm một nút là xong, việc nào
+    chưa quyết được thì để tuần sau.</p>
+  {% if left %}
+  <nav class="don-jump" aria-label="Nhảy tới nhóm việc">
+    {% if d.soon %}<a class="chip" href="#sap-tu-dang">Sắp tự đăng · {{ d.soon | length }}</a>{% endif %}
+    {% if d.queue %}<a class="chip" href="#can-quyet">Cần anh quyết · {{ d.queue | length }}</a>{% endif %}
+    {% for g in d.groups %}<a class="chip" href="#{{ g.key }}">{{ g.title }} · {{ g.total }}</a>{% endfor %}
+  </nav>
+  {% endif %}
+</div>
+
+{% if not user.can_review %}
+<p class="muted">Dọn hàng chờ là việc của Người duyệt hoặc Chủ: anh/chị chỉ xem được.</p>
+{% endif %}
+
+{% if d.soon %}
+<div class="card" id="sap-tu-dang">
+  <h2>Sẽ tự đăng trong 24 giờ ({{ d.soon | length }})</h2>
+  <p class="muted">Không làm gì thì máy tự đăng. Muốn xem lại thì bấm Hoãn.</p>
+  {% for q in d.soon %}{{ card(q) }}{% endfor %}
+</div>
+{% endif %}
+
+{% if d.queue %}
+<div class="card" id="can-quyet">
+  <h2>Cần anh quyết ({{ d.queue | length }})</h2>
+  {% for q in d.queue %}{{ card(q) }}{% endfor %}
+</div>
+{% endif %}
+
+{% for g in d.groups %}
+<div class="card don-group" id="{{ g.key }}">
+  <div class="head"><h2>{{ g.title }} ({{ g.total }})</h2>
+    {% if g.bulk and user.is_owner %}
+    <form method="post" action="/dieu-hanh/don/nhom/{{ g.key }}/bo"
+          onsubmit="return confirm('{{ g.bulk }}: {{ g.bulk_n }} việc. Bỏ rồi vẫn lấy lại được. Làm luôn?')">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">{{ g.bulk }} ({{ g.bulk_n }})</button></form>
+    {% endif %}
+  </div>
+  <p class="muted">{{ g.hint }}</p>
+  {% for i in g.items %}
+  <div class="don-item" id="{{ i.anchor }}">
+    <div class="don-text">
+      <a href="{{ i.url }}"><b>{{ i.title }}</b></a>
+      <div class="muted">{{ i.client.code }}{% if i.why %} · {{ i.why }}{% endif %}</div>
+    </div>
+    <div class="actions">
+      {% for b in i.buttons %}
+        {% if b.url %}<a class="button{{ ' secondary' if b.secondary }}" href="{{ b.url }}">{{ b.label }}</a>
+        {% elif user.can_review %}<form method="post" action="/dieu-hanh/don/{{ i.kind }}/{{ i.id }}/{{ b.action }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><button{% if b.secondary %} class="secondary"{% endif %}>{{ b.label }}</button></form>{% endif %}
+      {% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+  {% if g.more %}<p class="muted">Còn {{ g.more }} việc nữa: xử lý xong mấy việc trên, tải lại trang sẽ hiện tiếp.</p>{% endif %}
+</div>
+{% endfor %}
+{% endblock %}

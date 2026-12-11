@@ -23,8 +23,10 @@ def page(request: Request, ok: str = "", loi: str = "", user: User = Depends(web
     from datetime import timedelta
     now = datetime.now(timezone.utc)
     o = ops_center.build(session, user, now=now, base_url=str(request.base_url).rstrip("/"))
-    from .. import one_sync
-    return render(request, "ops.jinja", user, o=o, t=o.today, now=now, one_on=one_sync.enabled(),
+    from .. import don_dep, one_sync
+    don_n = o.decide_count + sum(g.total for g in don_dep.groups(session, don_dep._clients(session, user), now))
+    return render(request, "ops.jinja", user, o=o, t=o.today, now=now, one_on=one_sync.enabled(), don_n=don_n,
+                  monday=now.astimezone(don_dep.VN).weekday() == 0,
                   CAMPAIGN_STATUSES=CAMPAIGN_STATUSES, PLAN_STATUSES=PLAN_STATUSES, message=ok, error=loi,
                   CONTENT_STATUSES=CONTENT_STATUSES, CHANNELS=CHANNELS, MEDIA_STATUSES=MEDIA_STATUSES,
                   remind_after=REMIND_AFTER_DAYS, quick_min=ops_center.QUICK_MIN_SEO,
@@ -78,9 +80,55 @@ async def act(kind: str, item_id: int, action: str, request: Request, user: User
         if e.status not in (400, 403, 409):
             raise
         session.rollback()
-        return RedirectResponse("/dieu-hanh?loi=" + quote(e.message), status_code=303)
-    del form
-    return RedirectResponse("/dieu-hanh?ok=" + quote(msg), status_code=303)
+        return RedirectResponse(_back(form) + "?loi=" + quote(e.message), status_code=303)
+    return RedirectResponse(_back(form) + "?ok=" + quote(msg), status_code=303)
+
+
+def _back(form: dict) -> str:
+    """Thẻ bấm từ màn Dọn 15 phút thì quay về đó, còn lại về Điều hành."""
+    from .. import don_dep
+    return don_dep.URL if form.get("ve") == "don" else "/dieu-hanh"
+
+
+# ---------- Dọn 15 phút (anh chốt 11/12/2026): một màn gom mọi việc chờ anh, sáng Thứ 2 Zalo nhắc ----------
+
+@router.get("/dieu-hanh/don-15-phut", response_class=HTMLResponse)
+def don_page(request: Request, ok: str = "", loi: str = "", user: User = Depends(web_user),
+             session: Session = Depends(get_session)):
+    from .. import don_dep
+    now = datetime.now(timezone.utc)
+    d = don_dep.build(session, user, now=now)
+    return render(request, "don.jinja", user, d=d, now=now, message=ok, error=loi, ve="don",
+                  quick_min=ops_center.QUICK_MIN_SEO)
+
+
+@router.post("/dieu-hanh/don/nhom/{key}/bo")
+async def don_bulk(key: str, request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    from .. import don_dep
+    await form_data(request)
+    try:
+        msg = don_dep.bulk(session, user, key)
+    except BusinessError as e:
+        if e.status not in (400, 409):  # 403 (không đủ quyền) về trang lỗi, như mọi đường khác
+            raise
+        session.rollback()
+        return RedirectResponse(don_dep.URL + "?loi=" + quote(e.message), status_code=303)
+    return RedirectResponse(don_dep.URL + "?ok=" + quote(msg), status_code=303)
+
+
+@router.post("/dieu-hanh/don/{kind}/{item_id}/{action}")
+async def don_act(kind: str, item_id: int, action: str, request: Request, user: User = Depends(web_user),
+                  session: Session = Depends(get_session)):
+    from .. import don_dep
+    await form_data(request)
+    try:
+        msg = don_dep.act(session, user, kind, item_id, action)
+    except BusinessError as e:
+        if e.status not in (400, 409):  # 403 (không đủ quyền) về trang lỗi, như mọi đường khác
+            raise
+        session.rollback()
+        return RedirectResponse(don_dep.URL + "?loi=" + quote(e.message) + f"#d-{kind}-{item_id}", status_code=303)
+    return RedirectResponse(don_dep.URL + "?ok=" + quote(msg), status_code=303)
 
 
 def _google_posted(session, user, item_id: int) -> str:

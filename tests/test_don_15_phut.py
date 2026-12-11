@@ -1,0 +1,159 @@
+"""Dọn 15 phút (11/12/2026): một màn gom mọi việc chờ anh, mỗi việc 1–2 chạm, sáng Thứ 2 Zalo nhắc."""
+from datetime import date, datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import select
+
+from app import content, don_dep, n8n_api
+from app.clients import ClientInput, create_client
+from app.models import AuditLog, ContentItem, LinkSuggestion, Recommendation, TeamTask
+from tests.test_doi_ai_dot_2 import AI, MON
+
+NOW = datetime(2026, 12, 14, 1, 0, tzinfo=timezone.utc)   # Thứ 2 14/12/2026, 8:00 giờ VN
+OLD = datetime.now(timezone.utc) - timedelta(days=40)
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    monkeypatch.setattr("app.web_index.sync_if_stale", lambda *a, **k: None)
+    monkeypatch.setattr("app.opportunities.scan", lambda *a, **k: 0)
+
+
+@pytest.fixture
+def owner(make_user):
+    return make_user("tuan", "owner")
+
+
+@pytest.fixture
+def td(db, owner):
+    c = create_client(db, owner, ClientInput(name="Thành Đức", status="ACTIVE", package="NOI_BO", weekly_posts="1"))
+    c.team_on, c.auto_write = True, False
+    db.commit()
+    return c
+
+
+def _item(db, owner, client, title, channel="WEB", status="DRAFT", **kw):
+    i = content.create_item(db, owner, client.id, title, channel=channel)
+    content.set_body(db, owner, i.id, pasted=AI)
+    i = db.get(ContentItem, i.id)
+    i.ai_status, i.status = None, status
+    for k, v in kw.items():
+        setattr(i, k, v)
+    db.commit()
+    return i
+
+
+@pytest.fixture
+def ton(db, owner, td):
+    """Mỗi nhóm hàng tồn một việc."""
+    approved = _item(db, owner, td, "Bài nạp mực đã duyệt", channel="FACEBOOK", status="APPROVED", updated_at=OLD)
+    google = _item(db, owner, td, "Bài Google cũ", channel="GOOGLE", status="DRAFT",
+                   planned_date=date.today() - timedelta(days=30))
+    dup = content.create_item(db, owner, td.id, "Nạp mực Bình Tân giá rẻ")
+    dup = db.get(ContentItem, dup.id)
+    dup.status, dup.ai_status, dup.dup_note = "IDEA", None, "Nạp mực Bình Tân (Trên web)"
+    task = TeamTask(client_id=td.id, week_start=MON, role="THIET_KE", kind="BO_ANH", ref="", title="Bộ ảnh HP 108w",
+                    status="GIAO", created_at=OLD)
+    rec = Recommendation(client_id=td.id, kind="CHO_DUYET", key="k1", week=MON, title="Có việc chờ duyệt lâu",
+                         reason="3 bài chờ quá 7 ngày", action="MO", link="/dieu-hanh")
+    link = LinkSuggestion(client_id=td.id, anchor="nạp mực", target_link="https://thanhduc.vn/nap-muc", created_at=OLD)
+    db.add_all([task, rec, link])
+    db.commit()
+    return {"approved": approved, "google": google, "dup": dup, "task": task, "rec": rec, "link": link}
+
+
+def test_gom_du_cac_nhom_hang_ton(db, owner, ton):
+    d = don_dep.build(db, owner)
+    keys = {g.key: g for g in d.groups}
+    assert set(keys) == {"da-duyet", "google-cu", "nghi-trung", "phieu-ket", "tro-ly", "link"}
+    assert keys["da-duyet"].items[0].id == ton["approved"].id
+    # Bài Facebook đã duyệt: nút Đã đăng tay, Bỏ; không có "Đưa lên web"
+    assert [b.label for b in keys["da-duyet"].items[0].buttons] == ["Đã đăng tay", "Mở bài", "Bỏ"]
+    assert keys["link"].bulk_n == 1 and keys["google-cu"].bulk_n == 1
+    assert d.total == d.stale + len(d.queue) + len(d.soon) and d.minutes >= 1
+
+
+def test_mot_cham_bo_y_tuong_trung_va_dem_da_don(db, owner, ton):
+    msg = don_dep.act(db, owner, "bai", ton["dup"].id, "bo")
+    assert "Đã bỏ" in msg
+    assert db.get(ContentItem, ton["dup"].id).status == "DROPPED"
+    don_dep.act(db, owner, "bai", ton["approved"].id, "bo")  # đã duyệt: về nháp rồi Bỏ
+    assert db.get(ContentItem, ton["approved"].id).status == "DROPPED"
+    don_dep.act(db, owner, "phieu", ton["task"].id, "bo")
+    assert db.get(TeamTask, ton["task"].id).status == "BO"
+    don_dep.act(db, owner, "tro-ly", ton["rec"].id, "da-lam")
+    assert db.get(Recommendation, ton["rec"].id).status == "DA_LAM"
+    don_dep.act(db, owner, "bai", ton["google"].id, "da-dang-google")
+    assert db.get(ContentItem, ton["google"].id).status == "PUBLISHED"
+    d = don_dep.build(db, owner)
+    assert d.done_week == 5
+    assert {g.key for g in d.groups} == {"link"}
+
+
+def test_bo_ca_nhom_chi_chu(db, owner, make_user, td, ton):
+    lan = make_user("lan", "approver")
+    from app.clients import assign_member
+    assign_member(db, owner, td.id, lan.id, True)
+    from app.errors import BusinessError
+    with pytest.raises(BusinessError):
+        don_dep.bulk(db, lan, "google-cu")
+    assert "Đã bỏ 1 bài Google cũ" in don_dep.bulk(db, owner, "google-cu")
+    assert "Đã bỏ qua 1 đề xuất link" in don_dep.bulk(db, owner, "link")
+    assert db.get(LinkSuggestion, ton["link"].id).status == "SKIPPED"
+    assert db.get(ContentItem, ton["google"].id).status == "DROPPED"
+
+
+def test_nhan_vien_khong_don_duoc(db, owner, make_user, td, ton):
+    minh = make_user("minh", "editor")
+    from app.clients import assign_member
+    from app.errors import BusinessError
+    assign_member(db, owner, td.id, minh.id, True)
+    with pytest.raises(BusinessError):
+        don_dep.act(db, minh, "bai", ton["dup"].id, "bo")
+
+
+def test_zalo_sang_thu_hai(db, owner, ton):
+    line = don_dep.monday_line(db, owner, "https://app", NOW)
+    assert line.startswith("Thứ 2 dọn 15 phút:") and line.endswith("https://app/dieu-hanh/don-15-phut")
+    assert don_dep.monday_line(db, owner, "https://app", NOW + timedelta(hours=8)) == ""   # 16:00 không nhắc lại
+    assert don_dep.monday_line(db, owner, "https://app", NOW + timedelta(days=1)) == ""    # Thứ 3
+    out = n8n_api.summary(db, "https://app", now=NOW, allow_auto=False)
+    assert out["co_tin"] and out["tin"].startswith("Thứ 2 dọn 15 phút:")
+
+
+def test_zalo_thu_hai_van_gui_khi_chi_con_hang_ton(db, owner, td):
+    t = TeamTask(client_id=td.id, week_start=MON, role="THIET_KE", kind="BO_ANH", ref="", title="Bộ ảnh",
+                 status="GIAO", created_at=OLD)
+    db.add(t)
+    db.commit()
+    assert n8n_api.summary(db, "https://app", now=NOW + timedelta(days=1), allow_auto=False)["co_tin"] is False
+    out = n8n_api.summary(db, "https://app", now=NOW, allow_auto=False)
+    assert out["co_tin"] and "don-15-phut" in out["tin"]
+
+
+def test_trang_don_va_nut_tren_trang(db, owner, ton, browser):
+    browser.login("tuan")
+    r = browser.get("/dieu-hanh/don-15-phut")
+    assert r.status_code == 200
+    for text in ("Dọn 15 phút", "Đã duyệt nhưng chưa lên web", "Ý tưởng nghi trùng", "Phiếu Đội AI kẹt lâu",
+                 "Bỏ hết bài Google cũ", "Bộ ảnh HP 108w"):
+        assert text in r.text
+    r = browser.submit(f"/dieu-hanh/don/bai/{ton['dup'].id}/bo", {}, page="/dieu-hanh/don-15-phut")
+    assert r.status_code == 303 and r.headers["location"].startswith("/dieu-hanh/don-15-phut?ok=")
+    assert db.scalar(select(AuditLog).where(AuditLog.action == "don.bai.bo")) is not None
+    r = browser.submit("/dieu-hanh/don/nhom/nghi-trung/bo", {}, page="/dieu-hanh/don-15-phut")
+    assert r.status_code == 303
+    # Điều hành có lối vào Dọn 15 phút
+    assert "/dieu-hanh/don-15-phut" in browser.get("/dieu-hanh").text
+
+
+def test_the_can_quyet_bam_tu_man_don_quay_ve_don(db, owner, td, browser):
+    i = _item(db, owner, td, "Bài nháp chờ duyệt")
+    browser.login("tuan")
+    page = browser.get("/dieu-hanh/don-15-phut").text
+    assert "Cần anh quyết" in page and i.title in page
+    assert 'name="ve" value="don"' in page
+    r = browser.submit(f"/dieu-hanh/bai/{i.id}/duyet", {"ve": "don"}, page="/dieu-hanh/don-15-phut")
+    assert r.status_code == 303 and r.headers["location"].startswith("/dieu-hanh/don-15-phut?")
+    r = browser.submit(f"/dieu-hanh/bai/{i.id}/duyet", {}, page="/dieu-hanh/don-15-phut")
+    assert r.headers["location"].startswith("/dieu-hanh?")
