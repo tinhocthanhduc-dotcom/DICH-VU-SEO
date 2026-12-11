@@ -12,7 +12,8 @@ import re
 # riêng của khách (/khach-hang/{id}/...); bắt đầu bằng "?" là trang chung lọc theo khách.
 CLIENT_GROUPS = [
     ("tong-quan", "Tổng quan", [("info", "", "Tổng quan")]),
-    ("noi-dung", "Nội dung", [("cal", "/lich", "Lịch nội dung"), ("kw", "/tu-khoa", "Từ khóa"),
+    ("noi-dung", "Nội dung", [("cal", "/lich", "Lịch nội dung"), ("cal_all", "/lich-da-kenh", "Lịch đa kênh"),
+                              ("kw", "/tu-khoa", "Từ khóa"),
                               ("plan", "/ke-hoach", "Kế hoạch"), ("web", "/tren-web", "Bài trên web"),
                               ("diem", "/diem-seo", "Điểm SEO"), ("links", "/lien-ket", "Liên kết nội bộ"),
                               ("team", "/doi-ai?khach=", "Đội AI")]),

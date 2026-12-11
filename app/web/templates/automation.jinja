@@ -94,6 +94,7 @@
     </div>
   </div>
   {% endfor %}
+  {% if ca.levels %}{% with rows=ca.levels %}{% include "_levels.jinja" %}{% endwith %}{% endif %}
 </div>
 {% endfor %}
 {% if not o.clients %}<div class="card"><p class="muted">Chưa có khách nào.</p></div>{% endif %}

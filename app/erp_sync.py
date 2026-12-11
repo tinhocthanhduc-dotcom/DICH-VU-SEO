@@ -24,7 +24,8 @@ from .errors import BusinessError
 from .models import (CampaignProduct, Client, ErpOrder, Product, ProductBrief, SyncState, User)
 
 SOURCE_MAP = {"WEB": "WEB", "GOOGLE_MAPS": "MAPS", "FACEBOOK": "FACEBOOK", "ZALO": "ZALO", "SHOPEE": "SHOPEE",
-              "TIKTOK_SHOP": "TIKTOK", "KHACH_CU": "KHACH_CU", "GIOI_THIEU": "GIOI_THIEU", "KHAC": "KHAC"}
+              "TIKTOK_SHOP": "TIKTOK", "KHACH_CU": "KHACH_CU", "GIOI_THIEU": "GIOI_THIEU",
+              "GOOGLE_ADS": "ADS", "ADS": "ADS", "KHAC": "KHAC"}
 QUOTE_DEAD = ("DA_HUY", "TU_CHOI")
 LOOKBACK = timedelta(minutes=5)   # ERP dặn: đọc lại lùi 5 phút vì giao dịch dài có thể ghi giờ sớm hơn
 MAX_PAGES = 50

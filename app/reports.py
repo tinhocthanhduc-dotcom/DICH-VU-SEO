@@ -214,7 +214,11 @@ def _pct(now: float, before: float) -> int | None:
 
 def highlights(data: dict) -> list[str]:
     """Vài câu tóm tắt tự động (không dùng AI) để khách đọc nhanh."""
+    from .kenh import highlight
     out = []
+    src = highlight(data.get("kenh"))
+    if src:
+        out.append(src)
     gsc = data.get("gsc") or {}
     if "cur" in gsc:
         c, p = gsc["cur"], gsc["prev"]
@@ -282,6 +286,8 @@ def fetch(session: Session, user: User, client_id: int, month: date, google: Goo
     rv = month_summary(session, client.id, cur[0], cur[1])
     if rv:
         data["reviews"] = rv
+    from . import kenh
+    data["kenh"] = kenh.month(session, client, cur, prev, data)
     data["highlights"] = highlights(data)
 
     report = session.scalar(select(MonthlyReport).where(MonthlyReport.client_id == client.id,

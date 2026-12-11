@@ -37,6 +37,7 @@ class ClientAuto:
     auto: dict = field(default_factory=dict)        # chính sách tự đăng đang áp (để điền form)
     nhap_cd: dict = field(default_factory=dict)     # {on, per_week}
     fb_time: str = "19:30"                          # giờ đăng bài Facebook (chọn ở trang Đội AI)
+    levels: list = field(default_factory=list)      # mức tự động từng kênh M0–M4 (app/kenh.py)
 
 
 @dataclass
@@ -126,6 +127,8 @@ def for_client(session: Session, c: Client) -> ClientAuto:
         "doi_ai", "Đội AI giao việc hằng tuần",
         "Sáng Thứ 2, 6:00 Trưởng nhóm AI đọc số liệu rồi giao việc tuần cho từng vai (theo hạn mức ở trang Đội AI).",
         bool(c.team_on), "", f"Giao việc gần nhất {_vn(lt)}" if lt else "Chưa giao việc lần nào"))
+    from . import kenh
+    out.levels = kenh.levels(session, c)
     return out
 
 
