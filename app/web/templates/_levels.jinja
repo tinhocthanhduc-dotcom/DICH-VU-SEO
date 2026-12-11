@@ -1,0 +1,9 @@
+{# Bảng mức tự động từng kênh (thang M0–M4 lộ trình kênh anh duyệt 09/12/2026). Cần: rows (kenh.levels), LEVELS. #}
+<details class="lv-box"{% if open_levels %} open{% endif %}>
+  <summary><b>Mức tự động từng kênh</b> <span class="muted">M0 tay hoàn toàn → M4 app tự làm, báo cáo sau</span></summary>
+  <ul class="lv-list">{% for lv in rows %}<li id="muc-{{ lv.key | lower }}">
+    <div class="lv-top"><b>{{ lv.kenh }}</b><span class="lv lv-{{ lv.muc }}" title="Hiện tại: {{ LEVELS[lv.muc] }}">{{ lv.muc }}</span><small class="muted" title="{{ LEVELS[lv.tran] }}">trần {{ lv.tran }}</small></div>
+    <p>{{ lv.viec }}{% if lv.nang %} <span class="muted">{{ lv.nang }}</span>{% endif %}</p></li>{% endfor %}</ul>
+  <ul class="muted plain">{% for k, v in LEVELS.items() %}<li><b>{{ k }}</b> {{ v }}</li>{% endfor %}</ul>
+  <p class="muted">Giá, bảo hành, thông số và tin gửi khách trần M2: luôn có người duyệt.</p>
+</details>

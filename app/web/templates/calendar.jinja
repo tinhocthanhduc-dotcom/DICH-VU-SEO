@@ -6,6 +6,7 @@
 <div class="cal-head">
   <h1>Lịch tháng {{ first.strftime('%m/%Y') }}</h1>
   <nav class="cal-month" aria-label="Đổi tháng"><a class="button secondary" href="?thang={{ prev_m }}" aria-label="Tháng trước">‹</a><a class="button secondary" href="?thang={{ next_m }}" aria-label="Tháng sau">›</a></nav>
+  <a class="button secondary" href="/khach-hang/{{ client.id }}/lich-da-kenh?thang={{ first.strftime('%Y-%m') }}">Xem đa kênh</a>
   <a class="button cal-add-btn" href="#them-bai" onclick="var d=document.getElementById('them-bai');d.open=true;">+ Thêm bài</a>
 </div>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}

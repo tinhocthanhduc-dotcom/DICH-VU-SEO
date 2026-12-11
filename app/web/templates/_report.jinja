@@ -26,6 +26,44 @@ so với {{ d.prev_range[0] | dmy }} – {{ d.prev_range[1] | dmy }}. Lấy lúc
 </div>
 {% endif %}
 
+{# Theo kênh (báo cáo hợp nhất, 11/12/2026): đơn biết nguồn đứng đầu vì là trọng tâm; kênh chưa nối vẫn hiện. #}
+{% if d.kenh %}{% set k = d.kenh %}{% set o = k.don %}
+<div class="card kenh-nguon{{ ' warn-box' if o.tong and (o.ty_le or 0) < o.muc_tieu }}" id="nguon-don">
+  <h2>Đơn biết khách đến từ đâu</h2>
+  {% if o.tong %}
+  <p class="kn-big"><b>{{ o.co_nguon | n }}/{{ o.tong | n }}</b> đơn <span class="kn-pct">{{ o.ty_le }}%</span>
+    {% if o.prev_ty_le is not none %}<small class="muted">tháng trước {{ o.prev_ty_le }}% ({{ o.prev_co_nguon }}/{{ o.prev_tong }})</small>{% endif %}</p>
+  <div class="kn-bar" role="img" aria-label="{{ o.ty_le }}% đơn biết nguồn, mục tiêu {{ o.muc_tieu }}%"><span style="width:{{ [o.ty_le, 100] | min }}%"></span><i style="left:{{ o.muc_tieu }}%" title="Mục tiêu {{ o.muc_tieu }}%"></i></div>
+  <p class="muted">Mục tiêu {{ o.muc_tieu }}%: cứ 10 đơn thì 8 đơn ghi được khách biết mình qua đâu (Google, Maps, Facebook, khách cũ...). Không biết nguồn thì không biết kênh nào ra tiền.</p>
+  {% if user and (o.ty_le or 0) < o.muc_tieu %}<p><b>Cách tăng:</b> khi lên đơn ở app quản lý, chọn ô "Nguồn khách"; khách gọi hotline thì bấm <a href="/ghi-goi">Ghi cuộc gọi</a> (3 chạm). Đơn đã có thì sửa nguồn ở <a href="/khach-hang/{{ client.id }}/don-hang">Đơn hàng</a>.</p>{% endif %}
+  <ul class="kn-src">{% for r in o.theo_nguon %}<li{% if r.key == 'CHUA_RO' %} class="muted"{% endif %}><span>{{ r.kenh }}</span><b>{{ r.don | n }} đơn</b><small>{{ r.doanh_thu | n }} đ</small></li>{% endfor %}</ul>
+  {% else %}<p class="muted">Tháng này chưa có đơn nào trong app (đơn đọc từ app quản lý mỗi giờ, hoặc nhập ở Đơn hàng).</p>{% endif %}
+</div>
+
+<div class="card" id="theo-kenh">
+  <h2>Theo kênh</h2>
+  {% set l = k.lien_he %}
+  <div class="stats">
+    <div><b>{{ l.tong | n }}</b><span>khách hỏi đã ghi</span>{{ delta(l.tong, l.prev_tong) }}</div>
+    <div><b>{{ l.goi | n }}</b><span>cuộc gọi hotline đã ghi</span></div>
+  </div>
+  {% if l.theo_kenh %}<p class="muted">Khách hỏi theo nơi biết mình: {% for r in l.theo_kenh %}{{ r.kenh }} {{ r.n }}{{ ', ' if not loop.last }}{% endfor %}.</p>{% endif %}
+  <ul class="kn-list">
+  {% for c in k.kenh %}
+    <li class="kn-{{ c.trang_thai | lower }}">
+      <div class="kn-head"><b>{{ c.ten }}</b>
+        {% if c.trang_thai == 'NOI' %}<span class="tag tag-active">Đã nối</span>{% elif c.trang_thai == 'TAY' %}<span class="tag">Làm tay, có ghi số</span>{% else %}<span class="tag tag-paused">Chưa nối</span>{% endif %}
+        {% if levels is defined and levels.get(c.key) %}<span class="tag" title="Mức tự động">{{ levels.get(c.key) }}</span>{% endif %}</div>
+      {% if c.so %}<div class="kn-nums">{% for label, v in c.so %}<span><b>{{ v | n if v is number and v == v | int else v }}</b> {{ label }}</span>{% endfor %}</div>{% endif %}
+      {% if c.ghi_chu %}<p class="muted">{{ c.ghi_chu }}</p>{% endif %}
+    </li>
+  {% endfor %}
+  </ul>
+</div>
+{% elif user %}
+<p class="muted card">Báo cáo này lấy trước khi có phần đơn theo nguồn và bảng kênh. Bấm "Lấy lại số liệu" để có.</p>
+{% endif %}
+
 {% if d.gsc and d.gsc.error %}<p class="error">Search Console: {{ d.gsc.error }}</p>
 {% elif d.gsc %}{% set g = d.gsc %}
 <div class="card">

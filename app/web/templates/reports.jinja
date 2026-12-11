@@ -71,6 +71,9 @@ Anh/chị xem giúp em, có gì cần trao đổi anh/chị nhắn lại nhé. C
   {% endif %}
 </details>
 
+<div class="card" id="muc-tu-dong">{% with rows=level_rows %}{% include "_levels.jinja" %}{% endwith %}
+  <p class="muted">Bật, tắt ở trang <a href="/tu-dong#khach-{{ client.id }}">Tự động</a>. Bảng này không có trong link khách xem.</p></div>
+
 {% if profit_rank %}
 <div class="card">
   <h2>Chiến dịch theo lãi đóng góp <span class="muted">(30 ngày, chỉ tài khoản Chủ thấy)</span></h2>

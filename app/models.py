@@ -1173,7 +1173,7 @@ class TrackingLink(Base):
 # ---------- Growth OS Đợt 3: khách hỏi + lượt đăng ----------
 LEAD_CHANNELS = {"WEB": "Web / báo giá web", "MAPS": "Google Maps", "FACEBOOK": "Facebook", "ZALO": "Zalo",
                  "DIEN_THOAI": "Gọi điện", "SHOPEE": "Shopee", "TIKTOK": "TikTok Shop", "KHACH_CU": "Khách cũ",
-                 "GIOI_THIEU": "Được giới thiệu", "KHAC": "Khác"}
+                 "GIOI_THIEU": "Được giới thiệu", "ADS": "Google Ads", "KHAC": "Khác"}
 LEAD_STATUSES = {"MOI": "Mới", "DA_BAO_GIA": "Đã báo giá", "DA_MUA": "Đã mua", "KHONG_MUA": "Không mua"}
 LEAD_EVIDENCE = {"MA_CD": "Khách đọc mã chiến dịch", "MA_GIOI_THIEU": "Khách đọc mã giới thiệu", "UTM": "Link có UTM",
                  "NHAN_VIEN": "Nhân viên xác định"}

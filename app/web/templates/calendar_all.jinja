@@ -1,0 +1,30 @@
+{% extends "base.jinja" %}
+{% block title %}Lịch đa kênh · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'cal_all' %}{% include "_client_tabs.jinja" %}
+{# Lịch đa kênh (11/12/2026): chỉ đọc lại bài web/Facebook/Google, video ngắn, thư email, tin sàn, chiến dịch đã có.
+   Thêm, sửa bài vẫn ở Lịch nội dung và từng trang kênh. #}
+<div class="cal-head">
+  <h1>Lịch đa kênh {{ first.strftime('%m/%Y') }}</h1>
+  <nav class="cal-month" aria-label="Đổi tháng"><a class="button secondary" href="?thang={{ prev_m }}{{ '&kenh_loc=' ~ kenh_loc if kenh_loc }}" aria-label="Tháng trước">‹</a><a class="button secondary" href="?thang={{ next_m }}{{ '&kenh_loc=' ~ kenh_loc if kenh_loc }}" aria-label="Tháng sau">›</a></nav>
+  <a class="button secondary" href="/khach-hang/{{ client.id }}/lich?thang={{ first.strftime('%Y-%m') }}">+ Thêm bài</a>
+</div>
+<p class="muted">Mọi thứ lên kênh trong tháng theo ngày: bài đã đăng tính ngày đăng, bài chưa đăng tính ngày dự kiến. Thêm, sửa bài ở <a href="/khach-hang/{{ client.id }}/lich?thang={{ first.strftime('%Y-%m') }}">Lịch nội dung</a>.</p>
+<div class="cal-filter cal-ch" aria-label="Lọc theo kênh">
+  <a class="chip{{ ' on' if not kenh_loc }}" href="?thang={{ first.strftime('%Y-%m') }}">Mọi kênh {{ counts.values() | sum }}</a>
+  {% for k, v in CAL_KINDS.items() %}<a class="chip{{ ' on' if k == kenh_loc }}" href="?thang={{ first.strftime('%Y-%m') }}{{ '' if k == kenh_loc else '&kenh_loc=' ~ k }}"{% if k == kenh_loc %} aria-current="true"{% endif %}>{{ v }} {{ counts.get(k, 0) }}</a>{% endfor %}
+</div>
+{% if days %}
+{% set WD = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'] %}
+{% for d in days %}
+<section class="mc-day{{ ' is-today' if d.day == today }}">
+  <h3>{{ WD[d.day.weekday()] }} {{ d.day.strftime('%d/%m') }}{% if d.day == today %} <small>hôm nay</small>{% endif %} <small class="muted">{{ d.items | length }} việc</small></h3>
+  <ul class="mc-items">
+    {% for it in d.items %}<li class="{{ 'done' if it.done }}"><span class="mc-k k-{{ it.kind | lower }}">{{ CAL_KINDS[it.kind] }}</span><a href="{{ it.url }}">{{ it.title }}</a><span class="mc-st">{{ it.state }}</span></li>{% endfor %}
+  </ul>
+</section>
+{% endfor %}
+{% else %}
+<p class="muted card">Tháng này chưa có gì lên kênh{{ ' ' ~ CAL_KINDS[kenh_loc] if kenh_loc }}.</p>
+{% endif %}
+{% endblock %}
