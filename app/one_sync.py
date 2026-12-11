@@ -34,7 +34,8 @@ MAX_PAGES = 20
 PAGE = 500
 STATE = "one:inquiries"
 LOCK = 0x4F4E4531  # khóa tư vấn Postgres: mỗi lúc chỉ một lượt đọc ONE (n8n mỗi giờ và nút bấm tay, review #183 L1)
-ERRORS = {401: "Khóa đọc ONE sai hoặc đã đổi. Lấy lại INQUIRY_FEED_KEY bên ONE, dán vào deploy/.env (ONE_FEED_KEY).",
+ERRORS = {401: "Khóa ONE sai, đã ngắt hoặc thiếu quyền đọc khách hỏi. Tạo khóa ở ONE › Thiết lập › App kết nối "
+               "(hoặc lấy INQUIRY_FEED_KEY trong .env của ONE), dán vào deploy/.env (ONE_FEED_KEY).",
           404: "Cổng khách hỏi bên ONE đang tắt (thiếu INQUIRY_FEED_ORG_ID / INQUIRY_FEED_KEY trong .env của ONE).",
           429: "ONE báo gọi quá nhiều lần, lượt sau đọc tiếp."}
 
