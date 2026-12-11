@@ -169,6 +169,19 @@ _LENGTH = {"WEB": "khoảng 900–1.300 chữ", "FACEBOOK": "khoảng 120–220 
            "GOOGLE": "khoảng 80–150 chữ (Google Business giới hạn 1.500 ký tự)"}
 
 
+# Bài Google Business đăng tay (11/12/2026, theo tài liệu "Mẫu đăng tay Google Business"): Google hay từ chối bài có số
+# điện thoại trong nội dung; khách gọi bằng nút "Gọi ngay" của bài. Giá được ghi (anh cho công khai giá trên Google 11/12).
+GOOGLE_RULES = [
+    "- Bài \"Thông tin cập nhật\" trên hồ sơ Google Maps của cửa hàng: 3–5 câu ngắn, câu đầu nêu đúng vấn đề khách gặp.",
+    "- TUYỆT ĐỐI không ghi số điện thoại, không ghi link trong nội dung. Kết bằng \"Bấm Gọi ngay để ...\"",
+    "  (người đăng sẽ gắn nút Gọi ngay hoặc Tìm hiểu thêm).",
+    "- Không viết hoa cả câu, không biểu tượng cảm xúc, không hashtag. Thời gian thợ tới chỉ ghi \"có mặt trong ngày\".",
+    "- GIÁ (anh Tuấn cho công khai giá trên Google từ 11/12/2026): nên có 1 dòng giá. Chỉ ghi con số có sẵn trong yêu cầu",
+    "  thêm hoặc bài web được chia sẻ; không có thì viết đúng chỗ trống \"Giá: [điền giá] đ\" để người đăng điền, KHÔNG tự đoán giá.",
+    "- Chỉ nêu dòng máy, khu vực, dịch vụ có trong thông tin thương hiệu hoặc bài web được chia sẻ; không bịa ưu đãi.",
+]
+
+
 def build_prompt(item: ContentItem) -> str:
     """Yêu cầu gửi cho máy viết trên Z2 (Codex hoặc Claude, gói có sẵn, không tốn API). Kèm hồ sơ thương hiệu để AI viết đúng giọng."""
     from .chat_import import PLACEHOLDER, topic
@@ -247,6 +260,8 @@ def build_prompt(item: ContentItem) -> str:
             "- Ảnh và sơ đồ: làm đúng mục HÌNH ĐÚNG VỊ TRÍ và SƠ ĐỒ KỸ THUẬT ở trên. Cuộc chat không có hình nào thì "
             "đánh dấu 1–2 chỗ [ẢNH: mô tả] dưới tiêu đề phụ liên quan.",
         ]
+    elif item.channel == "GOOGLE":
+        lines += GOOGLE_RULES
     else:
         lines += ["- Câu ngắn, dễ đọc trên điện thoại, 1–3 biểu tượng cảm xúc là đủ, kết bằng lời mời liên hệ."]
     if item.product_ref:

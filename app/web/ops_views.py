@@ -49,6 +49,8 @@ async def act(kind: str, item_id: int, action: str, request: Request, user: User
             else:
                 content.team_approve(session, user, item_id, manual=True)
                 msg = f"Nhóm đã duyệt \"{item.title}\", chờ gửi khách."
+        elif kind == "google" and action == "da-dang":
+            msg = _google_posted(session, user, item_id)
         elif kind == "phieu" and action in ("hoan", "bo-hoan"):
             team.set_hold(session, user, item_id, action == "hoan")
             msg = "Đã hoãn: việc này không tự đăng." if action == "hoan" else "Đã bỏ hoãn: Zalo sẽ báo lại trước khi tự đăng."
@@ -78,6 +80,19 @@ async def act(kind: str, item_id: int, action: str, request: Request, user: User
         return RedirectResponse("/dieu-hanh?loi=" + quote(e.message), status_code=303)
     del form
     return RedirectResponse("/dieu-hanh?ok=" + quote(msg), status_code=303)
+
+
+def _google_posted(session, user, item_id: int) -> str:
+    """Bài Google Business anh đã chép lên Google Maps: duyệt (nếu còn nháp) rồi ghi Đã đăng tay."""
+    item = content.get_item(session, user, item_id)
+    if item.channel != "GOOGLE":
+        raise BusinessError("NOT_FOUND", "Không phải bài Google Business.", status=404)
+    if item.status == "DRAFT":
+        if item.client.package != "NOI_BO":
+            raise BusinessError("NOT_INTERNAL", "Bài của khách ngoài: duyệt ở trang bài (Nhóm duyệt rồi khách duyệt).")
+        content.approve_and_publish(session, user, item_id, post_social=False, manual=True)
+    content.mark_published(session, user, item_id, "Đăng tay lên Google Business")
+    return f"Đã ghi đã đăng \"{item.title}\" lên Google."
 
 
 # ---------- Tự đăng hoàn toàn, Đợt 1: công tắc Dừng + link Hoãn từ tin Zalo ----------

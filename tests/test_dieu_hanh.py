@@ -202,3 +202,28 @@ def test_the_bai_ghi_vi_sao_chua_tu_dang(browser, db, owner, td):
     assert card.auto_due is None and "không do Đội AI giao" in card.not_auto
     browser.login("tuan")
     assert "Chưa tự đăng (" in browser.get("/dieu-hanh").text
+
+
+def test_bai_google_dang_tay_o_dieu_hanh(db, owner, td, browser):
+    """11/12/2026: bài Google Business máy viết xong hiện thẻ riêng ở Điều hành: chép nội dung, bấm Đã đăng lên Google."""
+    from app.web_publish import today_vn
+    i = content.create_item(db, owner, td.id, "Nạp mực tận nơi", channel="GOOGLE",
+                            planned_date=today_vn().isoformat())
+    content.set_body(db, owner, i.id, pasted="Máy in báo hết mực? Thợ có mặt trong ngày. Bấm Gọi ngay để hẹn giờ.")
+    i = db.get(ContentItem, i.id)
+    i.ai_status = None
+    old = content.create_item(db, owner, td.id, "Bài Google cũ", channel="GOOGLE",
+                              planned_date=(today_vn() - timedelta(days=30)).isoformat())
+    content.set_body(db, owner, old.id, pasted="Bài cũ trước khi tắt.")
+    db.get(ContentItem, old.id).ai_status = None
+    db.commit()
+    cards = [q for q in ops_center.queue(db, [td], datetime.now(timezone.utc)) if q.kind == "GOOGLE"]
+    assert [q.id for q in cards] == [i.id] and "Thợ có mặt trong ngày" in cards[0].text
+    browser.login("tuan")
+    page = browser.get("/dieu-hanh")
+    assert "Bài Google Maps (đăng tay)" in page.text and "Chép nội dung" in page.text
+    r = browser.submit(f"/dieu-hanh/google/{i.id}/da-dang", {}, page="/dieu-hanh")
+    assert r.status_code == 303 and "loi=" not in r.headers["location"], r.headers["location"]
+    db.expire_all()
+    assert db.get(ContentItem, i.id).status == "PUBLISHED"
+    assert not [q for q in ops_center.queue(db, [td], datetime.now(timezone.utc)) if q.kind == "GOOGLE"]
