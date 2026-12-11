@@ -69,7 +69,7 @@ def plan_week(session: Session, user: User, client_id: int, week_start: date) ->
 
     loose = list(session.scalars(select(ContentItem).where(
         ContentItem.client_id == client.id, ContentItem.channel == "WEB", ContentItem.planned_date.is_(None),
-        ContentItem.status != "PUBLISHED").order_by(ContentItem.id)))
+        ContentItem.status.not_in(("PUBLISHED", "DROPPED"))).order_by(ContentItem.id)))
     for item, day in zip(loose, list(slots)):
         item.planned_date = day
         _event(item, "Tự lập lịch", f"Xếp vào ngày {day:%d/%m/%Y}")

@@ -50,6 +50,11 @@ GOOGLE_DAY = 5                # bài Google Business: Thứ 7
 # Anh Tuấn chốt 09/12/2026: thôi soạn bài Google Business (app chưa tự đăng Google được, bài duyệt rồi không ai đăng).
 # Suất Google trong lịch vẫn giữ chỗ để số bài Facebook mỗi tuần không đổi, nhưng không tạo bài.
 GOOGLE_POSTS = False
+# Việc người làm theo kế hoạch chiến dịch (video, email, nhắn khách...): anh chốt 11/12/2026 thôi giao vì không có người
+# nhận, phiếu dồn không ai đóng. Bài FB + landing của chiến dịch máy vẫn làm như cũ (auto_campaigns). Phiếu VIEC_CD còn mở
+# quá hạn CAMPAIGN_JOB_GRACE ngày thì tự đóng (BO).
+CAMPAIGN_JOBS = False
+CAMPAIGN_JOB_GRACE = 7
 WEEKDAYS = ("Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật")
 SHARE_DAYS = 30               # chia sẻ bài web cập nhật trong 30 ngày
 PRODUCT_REPEAT_DAYS = 60      # một sản phẩm không quảng bá lại trong 60 ngày
@@ -574,6 +579,8 @@ def _campaign_jobs(session: Session, run: Run) -> None:
     """Mỗi dòng kế hoạch đã duyệt của tuần này thành một phiếu. Chiến dịch tạm dừng thì không giao việc mới."""
     from . import campaign_ai
     from .models import Campaign
+    if not CAMPAIGN_JOBS:
+        return
     for c in session.scalars(select(Campaign).where(Campaign.client_id == run.client.id, Campaign.status == "DANG_CHAY")
                              .order_by(Campaign.id)):
         if c.paused:
@@ -734,27 +741,72 @@ def adopt_update(session: Session, client: Client, item: ContentItem, why: str) 
     return t
 
 
+def adopt_manual(session: Session, client: Client, item: ContentItem) -> TeamTask | None:
+    """Bài web người tạo tay (Lịch → Thêm bài, Từ khóa → Lên lịch, Kế hoạch, Điểm SEO, dán link trang, Sản phẩm) vào
+    Đội AI như bài Đội AI giao: soát chéo, Zalo báo trước, tự đăng theo cấu hình và trần mỗi ngày.
+    Giá / bảo hành / thông số vẫn duyệt tay (never_reason), bài mới vẫn qua rào block_reason."""
+    day = item.planned_date or today_vn()
+    note = " ".join((item.request_note or "").split())[:300]
+    if item.update_ref:
+        kind = "BAI_SUA"
+        reason = note or "Bài cũ trên web anh đưa vào sửa."
+        expected = "Điểm SEO bài tăng; sau 4 tuần xem lượt hiện của trang này trong Search Console."
+    else:
+        kind = "BAI_MOI"
+        kw = item.keyword
+        if kw is not None:
+            reason = f"Anh tạo bài cho từ khóa \"{kw.keyword}\"" + (f" ({kw.area})" if kw.area else "") + "."
+            expected = f"Có trang cho \"{kw.keyword}\"; sau 4–8 tuần xem lượt hiện trong Search Console."
+        else:
+            reason, expected = note or "Bài anh tạo trong app.", "Đăng đúng lịch."
+    t = _task(session, client, _monday(day), kind, f"content:{item.id}", item.title, reason, expected,
+              item.planned_date, data={"nguon": "tay"})
+    if t is not None:
+        _event(item, ACTOR, "Giao việc", f"{TEAM_KINDS[kind][1]} (bài tạo tay), tự đăng theo cấu hình")
+    return t
+
+
 def _adopt_orphans(session: Session, client_ids: list[int]) -> bool:
-    """Bài sửa tạo từ "Nên tối ưu" trước khi nút này tự giao Đội AI (hoặc lúc Đội AI đang tắt): nhận vào Đội AI.
-    Bỏ qua bài cùng sửa một bài cũ với bản sửa khác chưa đăng (để anh chọn một, không tự đăng cả hai)."""
+    """Bài web chưa có phiếu Đội AI (tạo tay, hoặc tạo lúc Đội AI đang tắt): nhận vào Đội AI để không bài nào nằm
+    ngoài luồng. Bài sửa từ "Nên tối ưu" giữ lý do Search Console. Bỏ qua: bài có thể trùng (anh chọn giữ/bỏ), bản sửa
+    thứ hai cho cùng bài cũ (anh chọn một), đề xuất cập nhật trang sản phẩm (chép tay wp-admin), bài cũ hơn ADOPT_DAYS."""
     from .models import SeoOpportunity
     from .opportunities import advice, pending_update
-    rows = session.execute(select(ContentItem, SeoOpportunity).join(
+    from .product_post import is_proposal_only
+    rows = session.execute(select(ContentItem, SeoOpportunity).outerjoin(
         SeoOpportunity, SeoOpportunity.content_id == ContentItem.id).join(Client, Client.id == ContentItem.client_id).where(
-        ContentItem.client_id.in_(client_ids), Client.team_on, ContentItem.update_ref != "",
-        ContentItem.status.in_(("IDEA", "DRAFT", "TEAM_OK")),
+        ContentItem.client_id.in_(client_ids), Client.team_on, ContentItem.channel == "WEB",
+        ContentItem.status.in_(("IDEA", "DRAFT", "TEAM_OK")), ContentItem.dup_note == "",
         ContentItem.created_at >= datetime.now(timezone.utc) - timedelta(days=ADOPT_DAYS),
         ~select(TeamTask.id).where(TeamTask.client_id == ContentItem.client_id,
-                                   TeamTask.ref == func.concat("content:", ContentItem.id)).exists())).all()
-    made = False
+                                   TeamTask.ref == func.concat("content:", ContentItem.id)).exists())
+        .order_by(ContentItem.id)).all()
+    made, seen = False, set()
     for item, o in rows:
-        if pending_update(session, item.client_id, item.update_ref, exclude=item.id) is not None:
+        if item.id in seen or is_proposal_only(item):
             continue
-        if adopt_update(session, session.get(Client, item.client_id), item, advice(o)) is not None:
-            made = True
+        seen.add(item.id)
+        if item.update_ref and pending_update(session, item.client_id, item.update_ref, exclude=item.id) is not None:
+            continue
+        client = session.get(Client, item.client_id)
+        t = adopt_update(session, client, item, advice(o)) if o is not None and item.update_ref else \
+            adopt_manual(session, client, item)
+        made = made or t is not None
     if made:
         session.commit()
     return made
+
+
+def _close_stale_jobs(session: Session, client_ids: list[int], today: date | None = None) -> bool:
+    """Phiếu việc chiến dịch (người làm) quá hạn CAMPAIGN_JOB_GRACE ngày mà không ai bấm Xong: tự đóng."""
+    limit = (today or today_vn()) - timedelta(days=CAMPAIGN_JOB_GRACE)
+    rows = session.scalars(select(TeamTask).where(TeamTask.client_id.in_(client_ids), TeamTask.kind == "VIEC_CD",
+                                                  TeamTask.status.not_in(FINAL), TeamTask.due.is_not(None),
+                                                  TeamTask.due < limit)).all()
+    for t in rows:
+        t.status, t.done_at = "BO", datetime.now(timezone.utc)
+        t.note = f"Quá hạn {CAMPAIGN_JOB_GRACE} ngày, không ai báo xong: tự đóng (anh chốt 11/12/2026)."
+    return bool(rows)
 
 
 def refresh(session: Session, client_ids: list[int]) -> None:
@@ -764,7 +816,7 @@ def refresh(session: Session, client_ids: list[int]) -> None:
     from .dup_fix import advance
     advance(session, client_ids)  # bài gộp đã thay xong: sinh phiếu chuyển hướng 301 chờ anh duyệt
     _adopt_orphans(session, client_ids)
-    changed = False
+    changed = _close_stale_jobs(session, client_ids)
     for t in session.scalars(select(TeamTask).where(TeamTask.client_id.in_(client_ids), TeamTask.status.not_in(FINAL))):
         status, note = _state(session, t)
         if (status, note) != (t.status, t.note):
@@ -954,6 +1006,24 @@ def block_reason(session: Session, t: TeamTask, item: ContentItem, client: Clien
     return ""
 
 
+def _orphan_why(item: ContentItem | None) -> str:
+    """Vì sao bài không có phiếu Đội AI (xem _adopt_orphans)."""
+    head = "bài anh tạo tay, không do Đội AI giao"
+    if item is None:
+        return head + " nên không có hẹn tự đăng"
+    from .product_post import is_proposal_only
+    if item.dup_note:
+        return head + ": có thể trùng bài khác, anh giữ thì duyệt tay, không thì bấm Bỏ bài"
+    if is_proposal_only(item):
+        return head + ": đề xuất trang sản phẩm, duyệt xong chép tay trong wp-admin"
+    if item.channel != "WEB":
+        return head + ": bài mạng xã hội tạo tay, anh duyệt tay"
+    created = item.created_at or datetime.now(timezone.utc)
+    if created < datetime.now(timezone.utc) - timedelta(days=ADOPT_DAYS):
+        return head + f": tạo quá {ADOPT_DAYS} ngày nên không tự nhận, anh duyệt tay hoặc bấm Bỏ bài"
+    return head + ", sẽ vào Đội AI ở lượt kiểm tới (mỗi giờ)"
+
+
 def why_not_auto(session: Session, t: TeamTask | None, client: Client, item: ContentItem | None = None) -> str:
     """Vì sao việc này KHÔNG tự đăng (để ghi trên thẻ Điều hành). Trống = sẽ tự đăng, hoặc lý do đã ghi chỗ khác
     (đã hoãn, giá / bảo hành / thông số)."""
@@ -969,7 +1039,7 @@ def why_not_auto(session: Session, t: TeamTask | None, client: Client, item: Con
                         "xóa bài kia")
         if not client.team_on:
             return "Đội AI của khách này đang tắt"
-        return "bài anh tạo tay, không do Đội AI giao nên không có hẹn tự đăng"
+        return _orphan_why(item)
     if t.hold or never_reason(session, t.ref):
         return ""
     if AUTO_KINDS.get(t.kind) is None:

@@ -91,7 +91,8 @@ def test_tra_loi_sai_thi_bao_loi(db, owner, camp):
     assert c.ai["status"] == "LOI" and "Myspace" in c.ai["error"] and campaigns.latest_plan(db, c) is None
 
 
-def test_truong_nhom_giao_viec_theo_ke_hoach_da_duyet(db, owner, td, camp):
+def test_truong_nhom_giao_viec_theo_ke_hoach_da_duyet(db, owner, td, camp, monkeypatch):
+    monkeypatch.setattr(team, "CAMPAIGN_JOBS", True)  # 11/12/2026 tắt mặc định; bật lại thì chạy như cũ
     campaign_ai.request(db, owner, camp.id, "codex")
     campaign_ai.take(db, "codex")
     campaign_ai.submit(db, camp.id, ANSWER)
@@ -119,3 +120,22 @@ def test_nut_nho_giam_doc_ai(db, owner, camp, browser):
     assert "Nhờ Giám đốc AI soạn" in browser.get(page).text
     assert browser.submit(f"{page}/nho-ai", {"may": "codex"}, page=page).status_code == 303
     assert "Giám đốc AI (codex) sẽ soạn" in browser.get(page).text
+
+
+def test_mac_dinh_khong_giao_viec_chien_dich_va_tu_dong_phieu_qua_han(db, owner, td, camp):
+    """11/12/2026 anh chốt: thôi giao việc người làm theo kế hoạch chiến dịch; phiếu cũ quá hạn 7 ngày tự đóng."""
+    campaign_ai.request(db, owner, camp.id, "codex")
+    campaign_ai.take(db, "codex")
+    campaign_ai.submit(db, camp.id, ANSWER)
+    campaigns.approve_plan(db, owner, camp.id)
+    sun = date(2027, 1, 10)
+    assert not [t for t in team.run_client(db, owner, td.id, sun).made if t.kind == "VIEC_CD"]
+    old = TeamTask(client_id=td.id, week_start=date(2026, 11, 23), role="GIAM_DOC", kind="VIEC_CD", ref=f"cd:{camp.id}:0",
+                   title="Quay video", status="GIAO", due=date(2026, 11, 29))
+    fresh = TeamTask(client_id=td.id, week_start=date(2026, 12, 7), role="GIAM_DOC", kind="VIEC_CD",
+                     ref=f"cd:{camp.id}:1", title="Gửi email", status="GIAO", due=date(2026, 12, 13))
+    db.add_all([old, fresh])
+    db.commit()
+    assert team._close_stale_jobs(db, [td.id], today=date(2026, 12, 11))
+    db.commit()
+    assert old.status == "BO" and "tự đóng" in old.note and fresh.status == "GIAO"
