@@ -1,0 +1,36 @@
+{% extends "base.jinja" %}
+{% block title %}Email · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'email' %}{% include "_client_tabs.jinja" %}
+<div class="head"><h1>Email</h1><a class="button" href="/khach-hang/{{ client.id }}/email/thu/moi">Soạn thư mới</a></div>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+<section class="card">
+  {% if ready %}
+  <p class="ok">Brevo sẵn sàng: gửi từ <b>{{ conn.sender_name }} &lt;{{ conn.sender_email }}&gt;</b>, tối đa {{ conn.daily_limit }} thư/ngày.</p>
+  {% elif conn %}
+  <p class="error">Brevo chưa sẵn sàng. {{ conn.error }} <a href="/khach-hang/{{ client.id }}/email/ket-noi">Xem Kết nối Brevo</a></p>
+  {% else %}
+  <p>Chưa nối Brevo. {% if user.is_owner %}<a href="/khach-hang/{{ client.id }}/email/ket-noi">Nối Brevo</a> (dán khóa API).{% else %}Nhờ Chủ nối Brevo.{% endif %}</p>
+  {% endif %}
+  <p>Danh bạ: <b>{{ counts.get('DONG_Y', 0) }}</b> người đồng ý nhận tin · {{ counts.get('CHUA_HOI', 0) }} chưa hỏi ·
+    {{ counts.get('TU_CHOI', 0) + counts.get('HUY_NHAN', 0) }} từ chối · {{ counts.get('LOI', 0) }} email lỗi.
+    Thư tiếp theo sẽ tới <b>{{ waiting }}</b> người. <a href="/khach-hang/{{ client.id }}/email/danh-ba">Mở danh bạ</a>
+    {% if counts.get('CHUA_HOI', 0) %} · <a href="/khach-hang/{{ client.id }}/email/danh-ba?tt=CHUA_HOI">Hỏi khách chưa hỏi</a>{% endif %}</p>
+  <p class="muted">Chỉ gửi cho người <b>đã đồng ý</b>. Tiêu đề tự thêm "[QC]", cuối thư tự có thông tin công ty và link từ chối nhận (NĐ 91/2020). Mỗi người tối đa 1 thư/24 giờ. Thư chỉ đi khi Chủ bấm Duyệt và gửi.</p>
+</section>
+
+<div class="card table-wrap"><table>
+  <thead><tr><th>Thư</th><th>Trạng thái</th><th>Gửi</th><th>Mở · Bấm</th></tr></thead>
+  <tbody>
+  {% for c in rows %}{% set r = rates(c) %}
+  <tr><td><a href="/khach-hang/{{ client.id }}/email/thu/{{ c.id }}"><b>{{ c.title }}</b></a><br><span class="muted">{{ c.subject }}</span></td>
+    <td>{{ EMAIL_CAMPAIGN_STATUSES[c.status] }}{% if c.note and c.status in ('NHAP', 'LOI') %}<br><span class="muted">{{ c.note[:120] }}</span>{% endif %}</td>
+    <td>{% if c.sent_at %}{{ (c.scheduled_at or c.sent_at)|vn_time }}<br><span class="muted">{{ c.recipients }} người</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+    <td>{% if c.stats %}{{ r.mo if r.mo is not none else '—' }}% · {{ r.bam if r.bam is not none else '—' }}%<br><span class="muted">{{ c.stats.get('unsubscriptions', 0) }} từ chối</span>{% else %}<span class="muted">—</span>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="4" class="muted">Chưa có thư nào.</td></tr>{% endfor %}
+  </tbody>
+</table></div>
+{% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
+{% endblock %}

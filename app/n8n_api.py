@@ -354,6 +354,11 @@ def erp_sync(session: Session = Depends(get_session)):
         facebook.refresh_due(session)
     except Exception:  # noqa: BLE001
         session.rollback()
+    try:  # đi nhờ lượt mỗi giờ: kênh Email Brevo (email khách từ app quản lý, danh sách chặn, số mở/bấm), 11/12/2026
+        from . import email_brevo
+        email_brevo.hourly(session)
+    except Exception:  # noqa: BLE001
+        session.rollback()
     try:  # đi nhờ lượt mỗi giờ: kết nối Google Business đang chờ Google duyệt quyền API thì 12 giờ kiểm lại một lần
         from . import google_business
         google_business.recheck_due(session)

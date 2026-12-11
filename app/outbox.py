@@ -22,7 +22,8 @@ TOPICS = {"AI_LOI": "Máy AI cần người xem", "AI_CHO": "Việc AI đang n�
           "SP_CHON_MA": "Ảnh sản phẩm từ cổng tải cần anh chọn mã hàng",
           "SP_CAN_XEM": "Sản phẩm từ ảnh không tự đăng được, cần anh xem ở Đăng web",
           "SP_BO_ANH": "Bộ ảnh sản phẩm từ ảnh chụp đã lên trang web",
-          "SP_THONG_SO": "AI tự đối chiếu thông số: có dòng bị sửa theo web hoặc bị bỏ"}
+          "SP_THONG_SO": "AI tự đối chiếu thông số: có dòng bị sửa theo web hoặc bị bỏ",
+          "EMAIL": "Kênh Email: thư chờ Chủ duyệt, khách từ chối nhận, lỗi gửi"}
 MAX_ATTEMPTS = 12  # n8n lấy 12 lần (~2 giờ) mà không báo đã gửi thì bỏ, tránh nhắn mãi một tin hỏng
 
 
@@ -57,7 +58,7 @@ def _line(e: OutboxEvent, code: str, base: str = "") -> str:
         return f"- {code}Bình luận Facebook ({p.get('loai', '')}): \"{p.get('trich', '')[:140]}\" → trả lời ở tab Facebook"
     if e.topic == "SEO_KT":
         return f"- {p.get('loi', '')[:1500]}"
-    if e.topic in ("AI_CHO", "HE_THONG"):
+    if e.topic in ("AI_CHO", "HE_THONG", "EMAIL"):
         return f"- {code}{p.get('loi', '')[:200]}"
     return f"- {code}{TOPICS.get(e.topic, e.topic)}"
 
@@ -83,6 +84,7 @@ def take(session: Session, base: str = "", limit: int = 20) -> dict:
             else "Dịch vụ SEO: bộ ảnh sản phẩm đã lên web" if all(r.topic == "SP_BO_ANH" for r in rows)
             else "Dịch vụ SEO: AI đã tự đối chiếu thông số (có dòng sửa / bỏ)" if all(r.topic == "SP_THONG_SO" for r in rows)
             else "Dịch vụ SEO: kết quả quét SEO kỹ thuật tuần này" if all(r.topic == "SEO_KT" for r in rows)
+            else "Dịch vụ SEO: kênh Email" if all(r.topic == "EMAIL" for r in rows)
             else "Dịch vụ SEO: máy AI cần anh xem")
     tail = [f"Mở app: {base}/"] if base else []
     return {"co_tin": True, "tin": "\n".join([head] + lines + tail)[:1900], "ma": [r.id for r in rows]}

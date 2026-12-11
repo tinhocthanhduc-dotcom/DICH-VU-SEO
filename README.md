@@ -72,6 +72,12 @@ Tab **Giới thiệu sản phẩm**: chọn sản phẩm đang có trên web →
 Zalo kèm ảnh mẫu Thông số từ cùng dữ liệu sản phẩm, dẫn link về trang sản phẩm cũ, không tạo bài web mới → duyệt
 (phải tick "Đã kiểm thông số") → lịch. Hướng dẫn: `docs/GIOI-THIEU-SAN-PHAM.md`.
 
+## Kênh Email (Brevo)
+
+Thẻ **Bán hàng › Email**: nối tài khoản Brevo (gói miễn phí 300 thư/ngày), danh bạ email lấy từ app quản lý + thêm tay,
+ghi khách đồng ý / từ chối, soạn thư → Chủ duyệt → gửi, số mở/bấm. Chỉ gửi người đã đồng ý; tiêu đề tự có [QC], cuối thư có
+thông tin công ty + link từ chối (NĐ 91/2020). Hướng dẫn: `docs/EMAIL-BREVO.md`.
+
 ## Menu và thẻ khách
 
 Menu trên có 5 mục theo việc: **Điều hành · Nội dung · Bán hàng · Ảnh · Cài đặt**. Nội dung mở Lịch nội dung, Bán hàng

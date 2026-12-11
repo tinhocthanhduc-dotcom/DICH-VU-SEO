@@ -1,0 +1,61 @@
+{% extends "base.jinja" %}
+{% block title %}Danh bạ email · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'email' %}{% include "_client_tabs.jinja" %}
+<div class="head"><h1>Danh bạ email</h1><a class="button secondary" href="/khach-hang/{{ client.id }}/email">‹ Email</a></div>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+<section class="card">
+  <p class="muted">Email lấy từ app quản lý là email liên hệ / hóa đơn, <b>chưa phải đồng ý nhận quảng cáo</b>. Hỏi khách (gọi, Zalo, tại cửa hàng) rồi bấm <b>Đồng ý</b> và chọn cách hỏi. Khách đã bấm từ chối trong thư thì app không cho ghi đồng ý lại.</p>
+  {% if conn and conn.erp_synced_at %}<p class="muted">Lấy từ app quản lý lúc {{ conn.erp_synced_at|vn_time }} (tự lấy mỗi giờ).</p>{% endif %}
+  {% if conn and conn.erp_error %}<p class="error">Lấy từ app quản lý lỗi: {{ conn.erp_error }}</p>{% endif %}
+  {% if user.is_owner and erp_on %}
+  <form method="post" action="/khach-hang/{{ client.id }}/email/danh-ba/lay-tu-app"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="secondary">Lấy email khách từ app quản lý ngay</button></form>
+  {% elif user.is_owner %}<p class="muted">Chưa lấy từ app quản lý: cần khóa ERP_EMAIL_API_KEY trên Z2 (docs/EMAIL-BREVO.md).</p>{% endif %}
+</section>
+
+<div class="cal-filter" aria-label="Lọc theo trạng thái">
+  <a class="chip{{ ' on' if not tt }}" href="?">Tất cả</a>
+  {% for k, v in EMAIL_CONSENTS.items() %}<a class="chip{{ ' on' if tt == k }}" href="?tt={{ k }}">{{ v }} {{ counts.get(k, 0) }}</a>{% endfor %}
+  <a class="chip{{ ' on' if tt == 'NGUNG' }}" href="?tt=NGUNG">Ngừng dùng {{ counts.get('NGUNG', 0) }}</a>
+</div>
+<form method="get" class="filters"><input type="hidden" name="tt" value="{{ tt }}">
+  <input name="q" value="{{ q }}" placeholder="Tìm tên, email, mã KTD"><button class="small">Tìm</button></form>
+
+<div class="card table-wrap"><table>
+  <thead><tr><th>Khách</th><th>Trạng thái</th><th>Ghi đồng ý / từ chối</th></tr></thead>
+  <tbody>
+  {% for c in rows %}
+  <tr><td><b>{{ c.name or c.email }}</b><br>{{ c.email }}<br><span class="muted">{{ c.ext_code or 'Thêm tay' }}{% if not c.active %} · ngừng dùng{% endif %}</span></td>
+    <td>{{ EMAIL_CONSENTS[c.consent] }}{% if c.consent_at %}<br><span class="muted">{{ c.consent_at|vn_time }} · {{ c.consent_by }}{% if c.consent_way %} · {{ EMAIL_CONSENT_WAYS.get(c.consent_way, '') }}{% endif %}</span>{% endif %}
+      {% if c.consent_note %}<br><span class="muted">{{ c.consent_note }}</span>{% endif %}
+      {% if c.last_sent_at %}<br><span class="muted">Thư gần nhất {{ c.last_sent_at|vn_time }}</span>{% endif %}</td>
+    <td>{% if c.active and c.consent not in ('HUY_NHAN', 'LOI') %}
+      {% if c.consent != 'DONG_Y' %}
+      <form method="post" action="/khach-hang/{{ client.id }}/email/danh-ba/{{ c.id }}/dong-y" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <select name="way" required><option value="">Hỏi bằng…</option>{% for k, v in EMAIL_CONSENT_WAYS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+        <input name="note" placeholder="Ghi chú (tùy chọn)" maxlength="300" size="14">
+        <button class="small">Đồng ý</button></form>{% endif %}
+      {% if c.consent != 'TU_CHOI' %}
+      <form method="post" action="/khach-hang/{{ client.id }}/email/danh-ba/{{ c.id }}/tu-choi" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><button class="small secondary">Không muốn nhận</button></form>{% endif %}
+    {% else %}<span class="muted">—</span>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="3" class="muted">Chưa có email nào.</td></tr>{% endfor %}
+  </tbody>
+</table></div>
+{% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
+
+<form method="post" action="/khach-hang/{{ client.id }}/email/danh-ba/them" class="card grid">
+  <h2 class="wide">Thêm email tay</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Email <input name="email" type="email" required autocapitalize="off" spellcheck="false"></label>
+  <label>Tên <input name="name" maxlength="300"></label>
+  <label>Khách đã đồng ý nhận tin qua
+    <select name="consent_way"><option value="">Chưa hỏi</option>{% for k, v in EMAIL_CONSENT_WAYS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+  <label>Ghi chú <input name="consent_note" maxlength="300"></label>
+  <div class="wide actions"><button>Thêm</button></div>
+</form>
+{% endblock %}

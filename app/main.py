@@ -29,6 +29,8 @@ from .web import lead_views  # noqa: E402
 app.include_router(lead_views.router)
 from .web import google_business_views  # noqa: E402
 app.include_router(google_business_views.router)
+from .web import email_views  # noqa: E402
+app.include_router(email_views.router)
 from .web import order_views  # noqa: E402
 app.include_router(order_views.router)
 from .web import sales_opp_views  # noqa: E402
