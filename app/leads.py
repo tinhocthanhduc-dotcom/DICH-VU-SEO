@@ -102,6 +102,38 @@ def record(session: Session, user: User, client_id: int, form: dict, now: dateti
     return lead
 
 
+# ---------- Ghi cuộc gọi hotline: 3 chạm (lộ trình kênh 2027, T1 Google Business) ----------
+# Chạm 1 mở màn, chạm 2 chọn khách biết mình qua đâu, chạm 3 chọn khách cần gì là ghi xong. Kênh của khách hỏi là nơi
+# khách biết mình (để báo cáo tính đúng nguồn), còn "gọi hotline" ghi ở đầu nhu cầu. Không hỏi SĐT, không hỏi tên.
+CALL_SOURCES = {"MAPS": "Google Maps", "WEB": "Web / Google", "FACEBOOK": "Facebook", "KHACH_CU": "Khách cũ",
+                "GIOI_THIEU": "Được giới thiệu", "DIEN_THOAI": "Không rõ / không hỏi"}
+CALL_NEEDS = {"MUC": "Mực, vật tư", "SUA": "Sửa máy, bảo trì", "MAY": "Mua máy in", "KHAC": "Việc khác"}
+CALL_PREFIX = "Gọi hotline"
+
+
+def record_call(session: Session, user: User, client_id: int, form: dict, now: datetime | None = None) -> Lead:
+    source = (form.get("source") or "").strip()
+    if source not in CALL_SOURCES:
+        raise _bad("Chọn khách biết mình qua đâu (bấm một ô ở bước 1).")
+    kind = (form.get("kind") or "").strip()
+    if kind not in CALL_NEEDS:
+        raise _bad("Chọn khách cần gì.")
+    extra = " ".join((form.get("need") or "").split())
+    need = f"{CALL_PREFIX} · {CALL_NEEDS[kind]}" + (f" · {extra}" if extra else "")
+    return record(session, user, client_id, {"channel": source, "need": need,
+                                             "code_heard": form.get("code_heard") or ""}, now=now)
+
+
+def home_client_id(session: Session, user: User) -> int | None:
+    """Khách mặc định cho nút "Ghi cuộc gọi" ở Điều hành: khách nội bộ (Thành Đức), không có thì khách duy nhất."""
+    from .clients import list_clients
+    rows = [c for c in list_clients(session, user) if c.status != "ENDED"]
+    inner = [c for c in rows if c.package == "NOI_BO"]
+    if inner:
+        return inner[0].id
+    return rows[0].id if len(rows) == 1 else None
+
+
 def set_status(session: Session, user: User, lead_id: int, status: str, quote: str = "", order: str = "") -> Lead:
     lead = get_lead(session, user, lead_id)
     if status not in LEAD_STATUSES:

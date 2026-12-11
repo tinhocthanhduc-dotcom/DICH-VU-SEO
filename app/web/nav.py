@@ -61,7 +61,7 @@ def section(path: str, query: str = "") -> str:
         return "dieu-hanh"
     if path.startswith(("/xuong-anh", "/thu-vien")):
         return "anh"
-    if path.startswith(("/ban-hang", "/chien-dich", "/san-pham")):
+    if path.startswith(("/ban-hang", "/chien-dich", "/san-pham", "/ghi-goi")) or path.endswith("/ghi-goi"):
         return "ban-hang"
     if path.startswith(("/noi-dung", "/bai/")):
         return "noi-dung"
