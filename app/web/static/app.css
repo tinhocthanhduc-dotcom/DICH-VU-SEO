@@ -1177,3 +1177,30 @@ details.way[open] > summary { border-bottom: 1px solid var(--line); padding-bott
 .lv-top { display: flex; gap: 8px; align-items: center; }
 .lv-top b { flex: 1; }
 .lv-list p { margin: 2px 0 0; font-size: .92rem; }
+
+/* Dọn 15 phút (11/12/2026): một màn gom mọi việc chờ anh, mỗi việc 1–2 chạm */
+.don-top { padding: 16px 20px; }
+.don-big { margin: 0 0 10px; font-size: 1.05rem; }
+.don-big b { font-size: 1.6rem; color: var(--primary); margin-right: 4px; }
+.don-big.ok-text b { color: var(--ok); font-size: 1.3rem; }
+.don-bar { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.don-bar span { display: block; height: 100%; background: var(--ok); border-radius: 99px; }
+.don-sub { margin: 8px 0 0; font-size: .9rem; }
+.don-jump { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.don-jump .chip:hover { text-decoration: none; }
+.don-group .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.don-group .head h2 { margin: 0; }
+.don-group .head form { margin: 0; }
+.don-item { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--line); }
+.don-item .don-text { flex: 1 1 320px; min-width: 0; }
+.don-item .don-text .muted { font-size: .88rem; overflow-wrap: anywhere; }
+.don-item .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.don-item .actions form { margin: 0; }
+.don-item:target { background: var(--warn-soft); }
+.ops-strip .don-link b { color: var(--navy); }
+@media (prefers-color-scheme: dark) { .ops-strip .don-link b { color: #b9d3ff; } }
+@media (max-width: 720px) {
+  .don-item .actions { width: 100%; }
+  .don-item .actions .button, .don-item .actions button { min-height: 44px; }
+}
+.don-hint { background: var(--warn-soft); border-radius: var(--radius); padding: 10px 14px; }

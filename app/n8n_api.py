@@ -197,10 +197,14 @@ def summary(session: Session, base: str, now: datetime | None = None, handed: di
     if extra:
         blocks.append(["Việc khác:"] + extra)
     blocks = [b for b in blocks if b]
-    if not blocks:
+    from . import don_dep
+    monday = don_dep.monday_line(session, owner, base, now)  # sáng Thứ 2: mời anh mở màn Dọn 15 phút (11/12/2026)
+    if not blocks and not monday:
         return {"so_viec": 0, "co_tin": False, "tin": ""}
     total = t.total + len(images_waiting(session, owner)) + (len(ar.upcoming) if ar else 0)
     head = f"Dịch vụ SEO: {total} việc đang chờ"
+    if monday:
+        head = monday + ("\n\n" + head if blocks else "")
     text = "\n\n".join([head] + ["\n".join(b) for b in blocks] + [f"Mở app: {base}/"])
     return {"so_viec": total, "co_tin": True, "tin": text[:1900], "_moi_bao": ar.newly_notified if ar else []}
 

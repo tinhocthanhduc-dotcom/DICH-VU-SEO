@@ -1,0 +1,67 @@
+{# Thẻ một việc "Cần anh quyết": dùng chung cho trang Điều hành và màn Dọn 15 phút (import ... with context). #}
+{% macro card(q) %}
+{% set KIND_LABEL = {'BAI': 'Bài nháp', 'PHIEU': 'Phiếu Đội AI', 'KE_HOACH': 'Kế hoạch chiến dịch',
+  'NHAP_CD': 'Nháp chiến dịch tự tạo', 'DANH_GIA': 'Trả lời đánh giá', 'BINH_LUAN': 'Bình luận Facebook',
+  'KHACH_HOI': 'Khách hỏi', 'CO_HOI': 'Cơ hội bán', 'GOOGLE': 'Bài Google Maps (đăng tay)'} %}
+{% set can = user.is_owner or (user.can_review and not q.need_owner) %}
+<div class="queue-card{{ ' is-late' if q.late }}" id="{{ q.anchor }}">
+  {% if q.seo is not none %}<span class="q-score score-{{ 'tot' if q.seo >= 80 else 'kha' if q.seo >= 50 else 'kem' }}" title="Điểm SEO dự kiến {{ q.seo }}/100">{{ q.seo }}</span>
+  {% else %}<span class="q-score q-none" aria-hidden="true"></span>{% endif %}
+  <div class="q-body">
+  <div class="q-head"><b><a href="{{ q.url }}">{{ q.title }}</a></b>
+    {% if q.late %}<span class="tag tag-ended">{{ 'Quá ngày đăng' if q.kind == 'BAI' else 'Cần làm ngay' }}</span>{% endif %}
+  </div>
+  <div class="muted q-meta">{{ q.client.code }} · {{ KIND_LABEL[q.kind] }}{% if q.planned %} · đăng {{ q.planned.strftime('%d/%m') }}{% endif %}{% if q.since %} · từ {{ q.since | vn_time }}{% endif %}</div>
+  {% if q.why %}<p class="q-why">{{ q.why }}</p>{% endif %}
+  {% if q.preview %}<p class="muted q-preview">{{ q.preview }}</p>{% endif %}
+  {% if q.kind == 'GOOGLE' %}
+  <textarea id="gg-{{ q.id }}" rows="6" readonly class="wide">{{ q.text }}</textarea>
+  <p class="muted">Mở Google Maps → Doanh nghiệp của bạn → Thêm nội dung cập nhật, dán bài, thêm 1 ảnh chụp thật, nút <b>{{ 'Tìm hiểu thêm' if q.link else 'Gọi ngay' }}</b>{% if q.link %} với link {{ q.link }}{% endif %}.</p>
+  {% endif %}
+  {% if q.auto_due and q.capped %}<p class="muted">Chờ lượt tự đăng: mỗi ngày tối đa {{ q.capped }} bài loại này, máy đăng dần theo thứ tự (lượt 8:00 và 16:00). Anh duyệt tay để lên ngay, hoặc Hoãn.</p>
+  {% elif q.auto_due and q.auto_due <= now %}<p class="error">Đã đến hạn: sẽ tự đăng ở lượt kế tiếp (8:00 hoặc 16:00) nếu anh không duyệt hoặc hoãn.</p>
+  {% elif q.auto_due %}<p class="error">Sẽ tự đăng lúc {{ q.auto_due | vn_time }} nếu anh không duyệt hoặc hoãn.</p>
+  {% elif q.task and q.task.hold %}<p class="muted">Đã hoãn: chờ anh duyệt tay.</p>
+  {% elif q.never_auto %}<p class="muted">Không tự đăng ({{ q.never_auto }}): chờ anh duyệt tay.</p>
+  {% elif q.not_auto %}<p class="muted">Chưa tự đăng ({{ q.not_auto }}): anh duyệt tay hoặc chờ máy làm đủ.</p>{% endif %}
+  {% if q.need_owner and not user.is_owner %}<p class="muted">Chờ Chủ duyệt ({{ q.need_owner }}).</p>{% endif %}
+  {% if q.kind == 'BAI' and not q.quick_ok %}<p class="error">Điểm SEO dưới {{ quick_min }}: mở bài sửa trước khi duyệt.</p>{% endif %}
+  <div class="actions">
+    {% if q.kind == 'BAI' %}
+      {% if can and q.quick_ok %}
+      <form method="post" action="/dieu-hanh/bai/{{ q.id }}/duyet"><input type="hidden" name="csrf" value="{{ csrf }}">{% if ve %}<input type="hidden" name="ve" value="{{ ve }}">{% endif %}
+        <button>{{ 'Duyệt & đăng' if q.client.package == 'NOI_BO' else 'Nhóm duyệt' }}</button></form>
+      <a class="button secondary" href="{{ q.url }}">Xem / sửa</a>
+      {% else %}<a class="button" href="{{ q.url }}">Mở bài sửa</a>{% endif %}
+    {% elif q.kind == 'KE_HOACH' %}
+      {% if can %}<form method="post" action="/dieu-hanh/ke-hoach/{{ q.id }}/duyet"><input type="hidden" name="csrf" value="{{ csrf }}">{% if ve %}<input type="hidden" name="ve" value="{{ ve }}">{% endif %}
+        <button>Duyệt kế hoạch</button></form>{% endif %}
+      <a class="button secondary" href="{{ q.url }}">Xem / sửa</a>
+    {% elif q.kind == 'NHAP_CD' %}
+      {% if user.is_owner %}<form method="post" action="/dieu-hanh/nhap-cd/{{ q.id }}/chay"><input type="hidden" name="csrf" value="{{ csrf }}">{% if ve %}<input type="hidden" name="ve" value="{{ ve }}">{% endif %}
+        <button>Chạy</button></form>{% endif %}
+      <a class="button secondary" href="{{ q.url }}">Xem nháp / Bỏ</a>
+    {% elif q.kind == 'DANH_GIA' %}<a class="button" href="{{ q.url }}">Xem / duyệt</a>
+    {% elif q.kind == 'BINH_LUAN' %}<a class="button" href="{{ q.url }}">Trả lời</a>
+    {% elif q.kind == 'KHACH_HOI' %}<a class="button" href="{{ q.url }}">Mở khách hỏi</a>
+    {% elif q.kind == 'GOOGLE' %}
+      <button type="button" onclick="var t=document.getElementById('gg-{{ q.id }}');t.select();navigator.clipboard&&navigator.clipboard.writeText(t.value);this.textContent='Đã chép'">Chép nội dung</button>
+      {% if can %}<form method="post" action="/dieu-hanh/google/{{ q.id }}/da-dang"><input type="hidden" name="csrf" value="{{ csrf }}">{% if ve %}<input type="hidden" name="ve" value="{{ ve }}">{% endif %}
+        <button class="secondary">Đã đăng lên Google</button></form>{% endif %}
+      <a class="button secondary" href="{{ q.url }}">Sửa</a>
+    {% elif q.kind == 'CO_HOI' %}<a class="button" href="{{ q.url }}">Xem đề xuất</a>
+    {% elif q.task and q.task.kind == 'CHUYEN_301' %}
+      {% if user.is_owner %}<form method="post" action="/dieu-hanh/phieu/{{ q.task.id }}/duyet-301"><input type="hidden" name="csrf" value="{{ csrf }}">{% if ve %}<input type="hidden" name="ve" value="{{ ve }}">{% endif %}
+        <button>Duyệt gộp (301)</button></form>{% endif %}
+      <a class="button secondary" href="{{ q.url }}">Xem 2 bài</a>
+    {% else %}<a class="button secondary" href="{{ q.url }}">Xem / sửa</a>{% endif %}
+    {% if q.task %}
+      <form method="post" action="/dieu-hanh/phieu/{{ q.task.id }}/{{ 'bo-hoan' if q.task.hold else 'hoan' }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">{% if ve %}<input type="hidden" name="ve" value="{{ ve }}">{% endif %}<button class="secondary">{{ 'Bỏ hoãn' if q.task.hold else 'Hoãn' }}</button></form>
+      <form method="post" action="/dieu-hanh/phieu/{{ q.task.id }}/tu-choi">
+        <input type="hidden" name="csrf" value="{{ csrf }}">{% if ve %}<input type="hidden" name="ve" value="{{ ve }}">{% endif %}<button class="secondary">Từ chối</button></form>
+    {% endif %}
+  </div>
+  </div>
+</div>
+{% endmacro %}
