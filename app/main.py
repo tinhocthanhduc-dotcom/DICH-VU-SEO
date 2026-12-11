@@ -33,6 +33,8 @@ from .web import email_views  # noqa: E402
 app.include_router(email_views.router)
 from .web import order_views  # noqa: E402
 app.include_router(order_views.router)
+from .web import marketplace_views  # noqa: E402
+app.include_router(marketplace_views.router)
 from .web import sales_opp_views  # noqa: E402
 app.include_router(sales_opp_views.router)
 from .web import analyst_views  # noqa: E402

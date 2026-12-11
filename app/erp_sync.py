@@ -260,6 +260,7 @@ def _order_row(session: Session, client: Client, item: dict) -> ErpOrder | None:
     o.lead_code = str(item.get("lead_ref") or "").strip().upper()[:16]
     web_ref = str(item.get("web_order_ref") or "").strip()[:60]
     if web_ref:
+        orders.drop_market_twin(session, client.id, web_ref, o)  # bản sao đọc từ sàn: đơn ERP thắng
         twin = session.scalar(select(ErpOrder).where(ErpOrder.client_id == client.id, ErpOrder.web_order_ref == web_ref))
         if twin is not None and twin is not o:
             web_ref = ""  # đã có đơn khác mang mã này: không đếm đôi, giữ đơn cũ

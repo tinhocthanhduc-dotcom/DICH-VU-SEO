@@ -74,7 +74,7 @@ def _objects(db, client, wp):
                          code_hash=f"{client.id:064d}").id,
         "contact_id": _make(db, models.EmailContact, client_id=client.id, email=f"k{client.id}@example.com").id,
         "video_id": _make(db, models.ShortVideo, client_id=client.id, title="Video", clips=[], posts=[]).id,
-        "wp_id": wp, "slot": "01", "kind": "post", "maker": "hp", "action": "x", "key": "tu-viet",
+        "wp_id": wp, "slot": "01", "kind": "post", "maker": "hp", "action": "x", "key": "tu-viet", "channel": "shopee",
     }
     db.commit()
     return ids
