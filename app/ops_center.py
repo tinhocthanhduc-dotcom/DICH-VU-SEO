@@ -179,7 +179,8 @@ def _cd_due(session: Session, c: Campaign) -> datetime | None:
     return st.get("run_at") if st["state"] == "HEN" else None
 
 
-def queue(session: Session, clients: list[Client], now: datetime, user: User | None = None) -> list[QueueCard]:
+def queue(session: Session, clients: list[Client], now: datetime, user: User | None = None,
+          limit: int = QUEUE_LIMIT) -> list[QueueCard]:
     """Mọi việc đang chờ một quyết định của người: mỗi việc đúng một thẻ."""
     from .autopublish_policy import never_reason
     from . import auto_campaigns, sales_opps
@@ -206,7 +207,7 @@ def queue(session: Session, clients: list[Client], now: datetime, user: User | N
     drafts = session.scalars(select(ContentItem).where(ContentItem.client_id.in_(ids), ContentItem.status == "DRAFT",
                                                        ContentItem.ai_status.is_(None), ContentItem.body != "",
                                                        ContentItem.channel != "GOOGLE")
-                             .order_by(ContentItem.updated_at).limit(QUEUE_LIMIT)).all()
+                             .order_by(ContentItem.updated_at).limit(limit)).all()
     for i in drafts:
         out.append(_bai_card(session, i, by_id[i.client_id], task_of_content.pop(i.id, None), today))
     out += google_cards(session, ids, by_id, today)
@@ -236,13 +237,13 @@ def queue(session: Session, clients: list[Client], now: datetime, user: User | N
                                      _preview(msg), f"/chien-dich/{c.id}", p.created_at,
                                      need_owner="kế hoạch và ngân sách chiến dịch"))
     for r in session.scalars(select(ReviewReply).where(ReviewReply.client_id.in_(ids), ReviewReply.status == "CHO_DUYET")
-                             .order_by(ReviewReply.id).limit(QUEUE_LIMIT)):
+                             .order_by(ReviewReply.id).limit(limit)):
         out.append(QueueCard("DANH_GIA", r.id, by_id[r.client_id], f"Trả lời đánh giá {r.stars} sao",
                              _preview(r.reply), f"/khach-hang/{r.client_id}/danh-gia", r.ai_changed_at))
     # Bình luận Facebook máy không tự trả lời (hỏi giá, khiếu nại, quá giới hạn / đã tắt tự trả lời).
     for r in session.scalars(select(FacebookComment).where(FacebookComment.client_id.in_(ids),
                                                           FacebookComment.status.in_(("CHO_ANH", "CHO_DUYET")))
-                             .order_by(FacebookComment.id).limit(QUEUE_LIMIT)):
+                             .order_by(FacebookComment.id).limit(limit)):
         kind = FB_KINDS.get(r.kind, "") if r.kind else ""
         why = (f"{kind}: máy không tự trả lời" if r.status == "CHO_ANH" and kind
                else r.reason or ("Máy đã soạn, chờ anh bấm Gửi" if r.reply else "Chờ người trả lời"))
@@ -252,7 +253,7 @@ def queue(session: Session, clients: list[Client], now: datetime, user: User | N
     # Khách hỏi chưa báo giá: việc ra tiền, để lâu là mất khách.
     since = now - timedelta(days=LEAD_DAYS)
     for ld in session.scalars(select(Lead).where(Lead.client_id.in_(ids), Lead.status == "MOI", Lead.at >= since)
-                              .order_by(Lead.at).limit(QUEUE_LIMIT)):
+                              .order_by(Lead.at).limit(limit)):
         late = ld.at < now - timedelta(hours=LEAD_LATE_HOURS)
         out.append(QueueCard("KHACH_HOI", ld.id, by_id[ld.client_id], f"Khách hỏi {ld.code}", _preview(ld.need),
                              f"/khach-hang/{ld.client_id}/khach-hoi", ld.at,
@@ -260,7 +261,7 @@ def queue(session: Session, clients: list[Client], now: datetime, user: User | N
     # Đề xuất Cơ hội bán còn mới (đề xuất Biên tốt chỉ Chủ thấy).
     for o in session.scalars(select(SalesOpportunity).where(SalesOpportunity.client_id.in_(ids),
                                                            SalesOpportunity.status == "MOI")
-                             .order_by(SalesOpportunity.score.desc()).limit(QUEUE_LIMIT)):
+                             .order_by(SalesOpportunity.score.desc()).limit(limit)):
         if user is not None and not sales_opps.visible(user, o):
             continue
         out.append(QueueCard("CO_HOI", o.id, by_id[o.client_id], o.title or "Cơ hội bán", _preview(o.reason),
@@ -269,7 +270,7 @@ def queue(session: Session, clients: list[Client], now: datetime, user: User | N
     far = datetime.max.replace(tzinfo=timezone.utc)
     # Việc sắp tự đăng lên trước (anh cần biết để Hoãn), rồi việc quá hạn, rồi việc chờ lâu nhất.
     out.sort(key=lambda q: (q.auto_due or far, not q.late, q.since or far))
-    return out[:QUEUE_LIMIT]
+    return out[:limit]
 
 
 def split_auto(cards: list[QueueCard], now: datetime,

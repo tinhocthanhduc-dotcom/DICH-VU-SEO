@@ -1,4 +1,4 @@
-# Nối app Marketing với ONE (khách hỏi)
+# Nối app Marketing với ONE (khách hỏi, việc chờ)
 
 Anh chốt 11/12/2026: nhân viên Thành Đức **chỉ ghi khách hỏi ở ONE** (Office AI ONE). ONE có SĐT/MST nên tự tìm được đơn đầu
 của khách trong app quản lý. App Marketing đọc lại khách hỏi từ ONE qua cổng chỉ đọc `GET /feeds/inquiries` rồi gắn chiến dịch
@@ -7,7 +7,7 @@ và đơn. Code: `app/one_sync.py`.
 ## ONE gửi gì
 
 Chỉ: lúc hỏi, nguồn, mã khách đọc (mã chiến dịch), giai đoạn, id đơn đầu bên app quản lý. **Không** có tên, SĐT, MST, nhu cầu,
-số tiền. App Marketing vẫn không lưu thông tin cá nhân của khách. App không ghi gì sang ONE.
+số tiền. App Marketing vẫn không lưu thông tin cá nhân của khách.
 
 | Bên ONE | Vào app Marketing |
 |---|---|
@@ -22,12 +22,26 @@ số tiền. App Marketing vẫn không lưu thông tin cá nhân của khách. 
 - Đọc mỗi giờ cùng lượt n8n `dong-bo-erp`, hoặc bấm **Đồng bộ app quản lý ngay** ở tab Đơn hàng. Lỗi đọc ONE không làm hỏng
   lượt đọc app quản lý, n8n nhắn Zalo một dòng.
 
+## Việc chờ thành Việc trong ONE (code `app/one_tasks.py`)
+
+Anh chốt 11/12/2026: ONE là bộ não (mục tiêu, Việc, KPI, tiền), app phòng ban thực thi. Mỗi 10 phút (đi nhờ lượt n8n
+`hop-thu`), mỗi giờ (lượt `dong-bo-erp`, lỗi thì nhắn Zalo) và khi bấm **Đồng bộ app quản lý ngay**, app gửi sang ONE
+**toàn bộ** hàng "Cần anh quyết" của khách nối ONE (trừ khách hỏi, đã ghi ở ONE).
+
+- Mỗi việc gửi: mã (`BAI:12`, `PHIEU:5`…), loại, tiêu đề, đường dẫn trong app, hạn, có cần chủ không. **Không** gửi nội dung
+  bài, bình luận, đánh giá.
+- Hạn: lúc việc sẽ tự đăng; bài có ngày trong lịch thì 17:00 hôm đó; còn lại ONE đặt 24 giờ.
+- Cần chủ: kế hoạch/nháp chiến dịch, Cơ hội bán, việc "phải chờ Chủ" (VD chuyển hướng 301). ONE giao chủ; việc khác ONE giao
+  nhân viên marketing ít việc nhất.
+- Làm trong app như cũ. Việc không còn chờ trong app thì lượt sau ONE tự đóng Việc.
+
 ## Cài một lần (anh làm trên Z2)
 
-1. **ONE**: tạo khóa `openssl rand -hex 32`. Trong `~/ONE_AI_COMPANY/.env` thêm `INQUIRY_FEED_ORG_ID=<id tổ chức Thành Đức>`
-   và `INQUIRY_FEED_KEY=<khóa>` (anh tự mở file, không gửi khóa qua chat). Cập nhật ONE (`git pull`, `docker compose up -d --build`):
-   compose tạo mạng riêng `one_inquiry_feed` chỉ có api của ONE.
-2. **App Marketing**: `~/DICH-VU-SEO/deploy/.env` thêm `ONE_FEED_KEY=<cùng khóa>`.
+1. **ONE**: cập nhật ONE (`git pull`, `docker compose up -d --build`): compose tạo mạng riêng `one_inquiry_feed` chỉ có api của
+   ONE. Vào ONE › Thiết lập › **App kết nối**, kết nối "App marketing" (phòng Marketing, địa chỉ `https://marketing.quanlythanhduc.com`,
+   chọn cả 2 quyền). ONE hiện khóa `one_app_…` **một lần** (anh tự chép, không gửi qua chat).
+   (Cách cũ vẫn chạy cho riêng khách hỏi: `INQUIRY_FEED_ORG_ID` + `INQUIRY_FEED_KEY` trong `.env` của ONE.)
+2. **App Marketing**: `~/DICH-VU-SEO/deploy/.env` đặt `ONE_FEED_KEY=<khóa one_app_…>`.
 3. **Cập nhật**: `cd ~/DICH-VU-SEO && git fetch && scripts/len-z2.sh <commit> that`. Script thấy mạng `one_inquiry_feed` thì tự nối
    (file `deploy/docker-compose.one.yml`). Mạng này không có database hay dịch vụ nào khác của ONE.
 4. **Thử**: tab Đơn hàng › **Đồng bộ app quản lý ngay**. Dòng thông báo có "Khách hỏi từ ONE: mới …".
@@ -36,6 +50,7 @@ số tiền. App Marketing vẫn không lưu thông tin cá nhân của khách. 
 
 | Thông báo | Làm gì |
 |---|---|
-| Khóa đọc ONE sai hoặc đã đổi | Dán lại đúng khóa `INQUIRY_FEED_KEY` của ONE vào `ONE_FEED_KEY`, chạy lại `len-z2.sh` |
+| Khóa ONE sai, đã ngắt hoặc thiếu quyền | Tạo lại khóa ở ONE › App kết nối (đủ 2 quyền), dán vào `ONE_FEED_KEY`, chạy lại `len-z2.sh` |
+| Chưa gửi được việc chờ sang ONE | Khóa cũ trong `.env` chỉ đọc được khách hỏi: tạo khóa app ở ONE › App kết nối |
 | Cổng khách hỏi bên ONE đang tắt | Thiếu `INQUIRY_FEED_ORG_ID` / `INQUIRY_FEED_KEY` trong `.env` của ONE, hoặc ONE chưa cập nhật |
 | Không gọi được ONE | ONE đang tắt hoặc app chưa nối mạng `one_inquiry_feed`: chạy lại `len-z2.sh` sau khi ONE đã chạy |

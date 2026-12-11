@@ -198,8 +198,11 @@ def test_cong_n8n_doc_ca_one(db, owner, td, camp, browser, monkeypatch):
     monkeypatch.setattr(one_sync, "_client",
                         lambda: _http(FakeOne([([item(campaign_code="TD136X", stage="won", first_order=first)], False)])))
     monkeypatch.setattr(get_settings(), "n8n_key", "khoa-n8n")
+    from app import one_tasks
+    sent = []
+    monkeypatch.setattr(one_tasks, "run", lambda session: sent.append(1) or {})  # gửi việc chờ: tests/test_viec_gui_one.py
     out = browser.post("/n8n/dong-bo-erp", headers={"Authorization": "Bearer khoa-n8n"}).json()
-    assert out["ok"] is True and out["co_tin"] is False
+    assert out["ok"] is True and out["co_tin"] is False and sent == [1]
     db.expire_all()
     o = db.query(ErpOrder).filter_by(client_id=td.id, ext_id="DB-0041").one()
     assert o.attribution.campaign_id == camp.id
@@ -212,10 +215,14 @@ def test_cong_n8n_doc_ca_one(db, owner, td, camp, browser, monkeypatch):
 def test_nut_dong_bo_doc_ca_one(db, owner, td, browser, monkeypatch):
     monkeypatch.setattr(erp_sync, "_client", lambda: _erp_http(FakeErp([])))
     monkeypatch.setattr(one_sync, "_client", lambda: _http(FakeOne([([item()], False)])))
+    from app import one_tasks
+    tasks = lambda request: httpx.Response(200, json={"opened": 2, "kept": 0, "closed": 0, "open": 2})  # noqa: E731
+    monkeypatch.setattr(one_tasks, "_client", lambda: _http(tasks))
     browser.login("tuan")
     page = f"/khach-hang/{td.id}/don-hang"
     r = browser.submit(f"{page}/dong-bo", {}, page=page)
-    assert r.status_code == 303 and "Khách hỏi từ ONE: mới 1" in browser.get(r.headers["location"]).text
+    text = browser.get(r.headers["location"]).text
+    assert r.status_code == 303 and "Khách hỏi từ ONE: mới 1" in text and "Việc gửi ONE: đang mở 2" in text
 
 
 def test_hai_luot_cung_luc_khong_ghi_trung(db, engine, td):

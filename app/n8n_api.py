@@ -404,6 +404,11 @@ def erp_sync(session: Session = Depends(get_session)):
             one_sync.run(session)
         except BusinessError as e:  # lỗi đọc ONE không làm hỏng lượt đồng bộ ERP
             note += f" Chưa đọc được khách hỏi từ ONE: {e.message}"
+        from . import one_tasks
+        try:  # hàng việc chờ thành Việc bên ONE; lượt 10 phút ở hộp thư im lặng, lượt mỗi giờ này báo lỗi qua Zalo
+            one_tasks.run(session)
+        except BusinessError as e:  # one_tasks không ghi gì trước khi ONE trả lời: không cần rollback
+            note += f" Chưa gửi được việc chờ sang ONE: {e.message}"
     from . import zalo
     return zalo.deliver(session, {"ok": True, "co_tin": bool(note),
                                   "tin": (f"Dịch vụ SEO:{note}" if note else res.summary()),
@@ -419,7 +424,11 @@ class OutboxAck(BaseModel):
 @router.get("/hop-thu", dependencies=[Depends(n8n_key)])
 def outbox_take(session: Session = Depends(get_session)):
     """n8n hỏi mỗi 10 phút: các tin đang chờ gửi, gộp sẵn thành một tin Zalo, kèm danh sách mã để báo đã gửi."""
-    from . import outbox, zalo
+    from . import one_tasks, outbox, zalo
+    try:  # đi nhờ lượt 10 phút: gửi hàng việc chờ sang ONE (11/12/2026). Lỗi im lặng ở đây, lượt mỗi giờ báo Zalo.
+        one_tasks.run(session)
+    except BusinessError:
+        pass
     res = zalo.deliver(session, outbox.take(session, get_settings().public_url.rstrip("/")))
     if res.get("app_da_nhan"):  # app đã nhắn Chủ: tự ghi đã gửi, n8n không còn gì để báo lại
         outbox.ack(session, res.get("ma", []))
