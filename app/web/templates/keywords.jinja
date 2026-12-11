@@ -50,7 +50,7 @@
     {% for k in rows %}
       <tr class="{{ 'muted' if k.status == 'SKIPPED' }}">
         <td><input type="checkbox" name="ids" value="{{ k.id }}"></td>
-        <td>{{ k.keyword }}</td><td>{{ k.area }}</td><td>{{ KEYWORD_SOURCES[k.source] }}</td>
+        <td>{{ k.keyword }}{% set it = intent_of(k.keyword) %}{% if it == 0 %} <span class="tag tag-active" title="Khách tìm từ này thường muốn mua/thuê: máy viết trước">Ý mua</span>{% elif it == 2 %} <span class="tag" title="Khách tìm driver, lỗi, cách làm: ít ra đơn, máy viết sau">Tìm hiểu</span>{% endif %}</td><td>{{ k.area }}</td><td>{{ KEYWORD_SOURCES[k.source] }}</td>
         <td>{{ KEYWORD_STATUSES[k.status] }}</td>
         <td>{% set c = covers[k.id] %}{% if c.where == 'WEB' %}<span class="tag tag-paused" title="{{ c.how }}">{{ c.action }}</span>
             <a href="{{ c.web.link }}" target="_blank" rel="noopener" title="{{ c.how }}">{{ c.web.title | truncate(50) }}</a>{% if c.web.score is not none %} <span class="score score-{{ 'tot' if c.web.score >= 80 else 'kha' if c.web.score >= 50 else 'kem' }}">{{ c.web.score }}</span>{% endif %}
