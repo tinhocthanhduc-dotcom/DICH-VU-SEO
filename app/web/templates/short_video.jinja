@@ -1,0 +1,148 @@
+{% extends "base.jinja" %}
+{% block title %}{{ v.title }} · Video ngắn{% endblock %}
+{% block content %}
+{% set locked = v.status not in sv.EDITABLE %}
+{% set busy = v.render in ('CHO', 'DANG') or v.ai in ('CHO', 'DANG') %}
+<p class="muted small"><a href="/video-ngan?khach={{ client.id }}">← Video ngắn {{ client.code }}</a></p>
+<div class="page-head"><h1>{{ v.title }}</h1><span class="pill">{{ SHORT_VIDEO_STATUSES[v.status] }}</span></div>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if v.note and v.status == 'NHAP' %}<p class="error">Góp ý khi trả về: {{ v.note }}</p>{% endif %}
+{% if v.ai in ('CHO', 'DANG') %}<p class="muted">🤖 Máy AI trên Z2 đang xem các clip và soạn chữ, caption (thường vài phút). Xong sẽ tự dựng video. <a href="">Tải lại trang</a></p>
+{% elif v.ai == 'LOI' %}<p class="error">Máy AI không soạn được chữ ({{ v.ai_error }}). Tự gõ chữ bên dưới rồi bấm Lưu và dựng, hoặc bấm Nhờ AI soạn lại.</p>{% endif %}
+{% if v.render in ('CHO', 'DANG') %}<p class="muted">🎬 Z2 đang dựng video (khoảng 1–3 phút). <a href="">Tải lại trang</a></p>
+{% elif v.render == 'LOI' %}<p class="error">Dựng lỗi: {{ v.render_note }}</p>{% endif %}
+
+<div class="sv-layout">
+<section class="card sv-preview">
+  {% if v.file and v.render not in ('CHO', 'DANG') %}
+  <video src="/video-ngan/{{ v.id }}/xem" controls playsinline preload="metadata" poster="/video-ngan/{{ v.id }}/bia"></video>
+  <p class="muted small">{{ v.duration }} giây · {{ (v.nbytes / 1048576) | round(1) }} MB · 1080×1920{% if v.dirty %} · <b class="error">đã sửa sau lần dựng này, bấm Dựng lại</b>{% endif %}</p>
+  {% else %}
+  <div class="sv-empty">{% if busy %}Đang chuẩn bị…{% else %}Chưa dựng video.{% endif %}</div>
+  {% endif %}
+
+  {% if v.status == 'CHO_DUYET' and not v.dirty and not v.render %}
+    {% if user.role in ('owner', 'approver') %}
+    <form method="post" action="/video-ngan/{{ v.id }}/duyet"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button>✔ Duyệt video + caption</button>{% if price %} <span class="muted small">Có ghi giá: chỉ Chủ duyệt.</span>{% endif %}</form>
+    <details><summary class="small">Trả về để sửa</summary>
+      <form method="post" action="/video-ngan/{{ v.id }}/tra-ve"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <textarea name="note" rows="2" placeholder="Cần sửa gì?"></textarea><button class="secondary-btn small">Trả về</button></form></details>
+    {% else %}<p class="muted small">Chờ Người duyệt hoặc Chủ duyệt.</p>{% endif %}
+  {% endif %}
+  {% if sv.can_download(v) %}
+  <p><a class="button" href="/video-ngan/{{ v.id }}/tai">⬇ Tải video về</a> <button type="button" class="secondary-btn" data-copy="sv-post">Chép caption + hashtag</button></p>
+  <textarea id="sv-post" rows="5" readonly class="sv-copy">{{ v.caption }}
+
+{{ v.hashtags }}</textarea>
+  <p class="muted small">Đăng tay: mở TikTok / Facebook (Reels) / YouTube (Shorts) trên điện thoại → chọn video vừa tải → dán caption. TikTok có thể thêm nhạc đang thịnh hành ngay trong app.</p>
+  {% endif %}
+</section>
+
+<section class="card sv-form">
+{% if locked %}
+  <p><b>Tiêu đề:</b> {{ v.hook }}</p>
+  <ol>{% for c in v.clips %}<li>{{ c.text }}</li>{% endfor %}</ol>
+  <p><b>Khung cuối:</b> {{ v.cta }}</p>
+  <p style="white-space:pre-line"><b>Caption:</b> {{ v.caption }}</p><p>{{ v.hashtags }}</p>
+{% else %}
+<form method="post" action="/video-ngan/{{ v.id }}/luu">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ v.version }}">
+  <input type="hidden" name="has_sound" value="1">
+  <label>Tên video (nội bộ) <input name="title" maxlength="200" value="{{ v.title }}"></label>
+  <label>Tiêu đề to 3 giây đầu (≤ 8 chữ) <input name="hook" maxlength="120" value="{{ v.hook }}" placeholder="Ví dụ: Máy in kẹt giấy hoài?"></label>
+  <h3 class="small">Clip ({{ v.clips | length }}, tổng {{ total | round(0) | int }} giây gồm {{ sv.END_CARD }} giây khung cuối)</h3>
+  {% for c in v.clips %}{% set a = assets.get(c.asset) %}
+  <fieldset class="sv-row">
+    <legend>Clip {{ loop.index }}{% if a %} · #{{ a.id }} {{ (a.headline or a.description)[:60] }} ({{ a.duration or '?' }} giây){% else %} · <span class="error">#{{ c.asset }} không còn trong Thư viện</span>{% endif %}</legend>
+    {% if a %}<img src="/media/{{ a.id }}/nho" alt="" class="sv-thumb">{% endif %}
+    <div class="sv-fields">
+      <label>Chữ trên hình (≤ 12 chữ) <input name="text_{{ loop.index0 }}" maxlength="120" value="{{ c.text }}"></label>
+      <span class="sv-nums">
+        <label>Thứ tự <input name="thu_tu_{{ loop.index0 }}" value="{{ loop.index }}" inputmode="numeric" size="2"></label>
+        <label>Từ giây <input name="start_{{ loop.index0 }}" value="{{ c.start }}" inputmode="decimal" size="4"></label>
+        <label>Lấy (giây) <input name="len_{{ loop.index0 }}" value="{{ c.len }}" inputmode="decimal" size="4"></label>
+        {% if v.clips | length > 1 %}<label class="check"><input type="checkbox" name="bo_{{ loop.index0 }}" value="1"> Bỏ clip</label>{% endif %}
+      </span>
+    </div>
+  </fieldset>
+  {% endfor %}
+  <label>Câu kêu gọi ở khung cuối (số điện thoại {{ client.phone or "của khách" }} tự in to bên dưới) <input name="cta" maxlength="120" value="{{ v.cta }}"></label>
+  <span class="sv-nums">
+    <label>Nhạc nền <select name="music"><option value="">Không nhạc</option>{% for m in music %}<option value="{{ m }}" {% if m == v.music %}selected{% endif %}>{{ m }}</option>{% endfor %}</select></label>
+    <label class="check"><input type="checkbox" name="keep_sound" value="1" {% if v.keep_sound %}checked{% endif %}> Giữ tiếng gốc của clip</label>
+  </span>
+  <label>Caption đăng kèm <textarea name="caption" rows="5" maxlength="2200">{{ v.caption }}</textarea></label>
+  <label>Hashtag <input name="hashtags" maxlength="500" value="{{ v.hashtags }}"></label>
+  <label>Ý chính (cho máy AI; có giá thì ghi ở đây) <textarea name="brief" rows="2" maxlength="2000">{{ v.brief }}</textarea></label>
+  <p class="sv-btns">
+    <button name="dung" value="1" {% if v.render in ('CHO', 'DANG') %}disabled{% endif %}>Lưu và dựng lại</button>
+    <button class="secondary-btn">Chỉ lưu</button>
+  </p>
+</form>
+<p class="sv-btns">
+  <form method="post" action="/video-ngan/{{ v.id }}/ai" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn small" {% if v.ai in ('CHO', 'DANG') %}disabled{% endif %} onclick="return confirm(\'Xóa chữ hiện tại và nhờ máy AI soạn lại?\')">🤖 Nhờ AI soạn lại chữ</button></form>
+  <form method="post" action="/video-ngan/{{ v.id }}/bo" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link small-link" onclick="return confirm(\'Bỏ video này?\')">Bỏ video</button></form>
+</p>
+{% if more and v.clips | length < sv.MAX_CLIPS %}
+<details><summary class="small">Thêm clip</summary>
+  <form method="post" action="/video-ngan/{{ v.id }}/them-clip"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="lib-grid sv-pick">{% for a in more[:24] %}<label class="lib-card sv-clip"><span class="lib-tick"><input type="checkbox" name="ids" value="{{ a.id }}"></span><img src="/media/{{ a.id }}/nho" alt="{{ a.description }}" loading="lazy"><figcaption class="small">#{{ a.id }} {{ (a.headline or a.description)[:50] }}</figcaption></label>{% endfor %}</div>
+    <button class="secondary-btn small">Thêm clip đã chọn</button>
+  </form>
+</details>
+{% endif %}
+{% endif %}
+</section>
+</div>
+
+{% if v.status in ('DA_DUYET', 'DA_DANG') %}
+<section class="card">
+  <h2>Đã đăng ở đâu</h2>
+  {% if v.posts %}
+  <div class="table-wrap"><table><thead><tr><th>Kênh</th><th>Link</th><th>Lượt xem</th></tr></thead><tbody>
+  {% for p in v.posts %}<tr><td>{{ sv.channel_label(p.kenh) }}<br><span class="muted small">{{ p.by }}</span></td>
+    <td><a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.url[:60] }}</a></td>
+    <td><form method="post" action="/video-ngan/{{ v.id }}/luot-xem" class="filters"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="i" value="{{ loop.index0 }}">
+      <input name="views" value="{{ p.views or '' }}" inputmode="numeric" size="7" aria-label="Lượt xem"><button class="secondary-btn small">Ghi</button></form></td></tr>
+  {% endfor %}</tbody></table></div>
+  <p class="muted small">Tổng lượt xem: <b>{{ '{:,}'.format(sv.views_total(v)).replace(',', '.') }}</b>. Sau 3 và 7 ngày mở bài trên app, xem số lượt xem rồi ghi vào đây để biết loại video nào hiệu quả.</p>
+  {% endif %}
+  <form method="post" action="/video-ngan/{{ v.id }}/da-dang" class="filters">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <select name="kenh" aria-label="Kênh">{% for k, lb in SHORT_VIDEO_CHANNELS.items() %}<option value="{{ k }}">{{ lb }}</option>{% endfor %}</select>
+    <input name="url" placeholder="Dán link bài đã đăng (https://…)" required>
+    <input name="views" placeholder="Lượt xem (nếu có)" inputmode="numeric" size="10">
+    <button>Đã đăng</button>
+  </form>
+</section>
+{% endif %}
+
+<style>
+.sv-layout { display: grid; grid-template-columns: minmax(240px, 360px) 1fr; gap: 16px; align-items: start; }
+@media (max-width: 760px) { .sv-layout { grid-template-columns: 1fr; } }
+.sv-preview video { width: 100%; aspect-ratio: 9 / 16; background: #000; border-radius: 10px; }
+.sv-empty { aspect-ratio: 9 / 16; background: var(--line); border-radius: 10px; display: grid; place-items: center; color: var(--muted); }
+.sv-copy { width: 100%; font-size: .85rem; }
+.sv-row { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin: 0 0 10px; display: flex; gap: 10px; }
+.sv-row legend { font-size: .82rem; padding: 0 4px; }
+.sv-thumb { width: 72px; height: 72px; object-fit: cover; border-radius: 6px; flex: none; }
+.sv-fields { flex: 1; min-width: 0; }
+.sv-nums { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: end; }
+.sv-nums input { width: 5.5em; }
+.sv-btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+form.inline { display: inline; }
+.sv-clip { position: relative; cursor: pointer; }
+.sv-clip img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+</style>
+<script>
+document.querySelectorAll('[data-copy]').forEach(function (b) {
+  b.addEventListener('click', function () {
+    var t = document.getElementById(b.dataset.copy); t.select();
+    (navigator.clipboard ? navigator.clipboard.writeText(t.value) : Promise.reject()).then(function () { b.textContent = 'Đã chép ✓'; },
+      function () { document.execCommand('copy'); b.textContent = 'Đã chép ✓'; });
+  });
+});
+</script>
+{% endblock %}

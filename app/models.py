@@ -1639,3 +1639,55 @@ class EmailCampaign(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now())
+
+
+# ---------- Video ngắn (Reels, TikTok, Shorts), T4 lộ trình kênh, làm sớm 11/12/2026 ----------
+
+SHORT_VIDEO_STATUSES = {"NHAP": "Nháp", "CHO_DUYET": "Chờ duyệt", "DA_DUYET": "Đã duyệt, chờ đăng",
+                        "DA_DANG": "Đã đăng", "BO": "Đã bỏ"}
+SHORT_VIDEO_CHANNELS = {"TIKTOK": "TikTok", "REELS": "Facebook Reels", "IG": "Instagram Reels",
+                        "SHORTS": "YouTube Shorts", "ZALO": "Zalo Video"}
+
+
+class ShortVideo(Base):
+    """Video dọc 9:16 dựng từ clip quay thật trong Thư viện (app/short_video.py): máy AI soạn chữ + caption, Z2 dựng
+    bằng ffmpeg, người duyệt rồi tải về đăng tay, ghi link đã đăng để đo."""
+    __tablename__ = "short_videos"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200))                     # tên nội bộ
+    brief: Mapped[str] = mapped_column(Text, default="")                # ý chính người tạo muốn nói (có thể có giá)
+    # [{"asset": id, "start": giây, "len": giây, "text": chữ trên hình}] theo thứ tự phát
+    clips: Mapped[list] = mapped_column(JSONB, default=list)
+    hook: Mapped[str] = mapped_column(String(120), default="")          # tiêu đề to 3 giây đầu
+    cta: Mapped[str] = mapped_column(String(120), default="")           # câu kêu gọi ở khung cuối
+    music: Mapped[str] = mapped_column(String(200), default="")         # file trong media/_nhac, trống: không nhạc
+    keep_sound: Mapped[bool] = mapped_column(Boolean, default=True)     # giữ tiếng gốc của clip
+    status: Mapped[str] = mapped_column(String(12), default="NHAP")     # SHORT_VIDEO_STATUSES
+    # Dựng trên Z2: "" xong / chưa dựng, CHO chờ dựng, DANG đang dựng, LOI lỗi
+    render: Mapped[str] = mapped_column(String(6), default="")
+    render_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    render_note: Mapped[str] = mapped_column(String(300), default="")
+    file: Mapped[str] = mapped_column(String(200), default="")          # MP4 đã dựng (trong thư mục ảnh)
+    dirty: Mapped[bool] = mapped_column(Boolean, default=True)          # đã sửa sau lần dựng cuối
+    duration: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    nbytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    # Máy AI soạn chữ: "" / CHO / DANG / XONG / LOI
+    ai: Mapped[str] = mapped_column(String(6), default="")
+    ai_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ai_tries: Mapped[int] = mapped_column(Integer, default=0)
+    ai_error: Mapped[str] = mapped_column(String(300), default="")
+    caption: Mapped[str] = mapped_column(Text, default="")              # chữ đăng kèm video
+    hashtags: Mapped[str] = mapped_column(String(500), default="")
+    note: Mapped[str] = mapped_column(Text, default="")                 # góp ý khi trả về
+    # [{"kenh": SHORT_VIDEO_CHANNELS, "url", "at", "by", "views"}]
+    posts: Mapped[list] = mapped_column(JSONB, default=list)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    approved_by: Mapped[str] = mapped_column(String(120), default="")
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+
+    client: Mapped[Client] = relationship()

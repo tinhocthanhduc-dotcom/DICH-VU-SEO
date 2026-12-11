@@ -61,7 +61,7 @@ def section(path: str, query: str = "") -> str:
     """Mục menu trên đang sáng cho một đường dẫn."""
     if path.startswith("/dieu-hanh"):
         return "dieu-hanh"
-    if path.startswith(("/xuong-anh", "/thu-vien")):
+    if path.startswith(("/xuong-anh", "/thu-vien", "/video-ngan")):
         return "anh"
     if path.startswith(("/ban-hang", "/chien-dich", "/san-pham", "/ghi-goi")) or path.endswith("/ghi-goi"):
         return "ban-hang"

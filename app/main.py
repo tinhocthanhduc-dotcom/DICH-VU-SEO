@@ -64,6 +64,8 @@ app.include_router(ops_views.router)
 from .web import lan_upload_views  # noqa: E402
 
 app.include_router(lan_upload_views.router)
+from .web import short_video_views  # noqa: E402
+app.include_router(short_video_views.router)
 from . import image_ai_api  # noqa: E402
 app.include_router(image_ai_api.router)
 from . import alt_api  # noqa: E402
@@ -72,6 +74,7 @@ from . import dup_api  # noqa: E402
 app.include_router(dup_api.router)
 from . import tag_api  # noqa: E402
 app.include_router(tag_api.router)
+app.include_router(tag_api.video_router)
 from . import review_api  # noqa: E402
 app.include_router(review_api.router)
 app.include_router(review_api.fb_router)
