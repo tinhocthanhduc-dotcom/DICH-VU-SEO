@@ -1,0 +1,51 @@
+{% extends "base.jinja" %}
+{% block title %}Kết nối Brevo · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'email' %}{% include "_client_tabs.jinja" %}
+<div class="head"><h1>Kết nối Brevo</h1><a class="button secondary" href="/khach-hang/{{ client.id }}/email">‹ Email</a></div>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+<section class="card">
+  {% if not conn %}<p>Chưa nối Brevo.</p>
+  {% else %}
+  <p>Trạng thái: <b>{{ {'SAN_SANG': 'Sẵn sàng gửi', 'THIEU': 'Còn thiếu bước', 'LOI': 'Lỗi', 'CHUA_NOI': 'Chưa nối'}.get(conn.status, conn.status) }}</b>
+    {% if conn.checked_at %}<span class="muted">· kiểm lúc {{ conn.checked_at|vn_time }}</span>{% endif %}</p>
+  {% if conn.error %}<p class="error">{{ conn.error }}</p>{% endif %}
+  <ul>
+    <li>Tài khoản Brevo: {{ conn.account_email or '—' }}{% if conn.plan %} · gói {{ conn.plan }}{% endif %}</li>
+    <li>Tên miền người gửi đã xác thực (DKIM/DMARC): <b>{{ 'Có' if conn.domain_ok else 'Chưa' }}</b></li>
+    <li>Người gửi {{ conn.sender_email }} đã kích hoạt: <b>{{ 'Có' if conn.sender_ok else 'Chưa' }}</b></li>
+    <li>Brevo báo về app khi khách từ chối / email lỗi: <b>{{ 'Đã đặt' if conn.webhook_id else 'Chưa (lượt mỗi giờ vẫn đối chiếu)' }}</b></li>
+  </ul>
+  {% endif %}
+</section>
+
+{% if user.is_owner %}
+<section class="card">
+  <h2>Các bước ở Brevo (một lần)</h2>
+  <ol>
+    <li>Đăng ký <a href="https://www.brevo.com" target="_blank" rel="noopener">brevo.com</a> gói Free, xác nhận email, điền hồ sơ công ty.</li>
+    <li>Settings › <b>Senders, Domains, IPs</b> › Domains › Add a domain › Authenticate › "Authenticate the domain yourself": thêm bản ghi brevo-code (TXT), DKIM, DMARC (TXT) vào DNS tên miền. DNS ở Cloudflare thì để <b>DNS only</b> (đám mây xám).</li>
+    <li>Senders › Add sender: email người gửi ghi ở dưới, nhập mã Brevo gửi về hộp thư đó.</li>
+    <li>Settings › <b>SMTP &amp; API</b> › API Keys › Generate a new API key, dán vào ô dưới (chỉ hiện một lần).</li>
+  </ol>
+  <form method="post" action="/khach-hang/{{ client.id }}/email/ket-noi" class="grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="wide">Khóa API Brevo {% if conn and conn.api_key_enc %}<span class="muted">(đã lưu, để trống nếu không đổi)</span>{% endif %}
+      <input type="password" name="api_key" autocomplete="new-password" placeholder="xkeysib-..." spellcheck="false"></label>
+    <label>Tên người gửi <input name="sender_name" value="{{ conn.sender_name if conn else client.name }}" maxlength="120"></label>
+    <label>Email người gửi <input name="sender_email" type="email" value="{{ conn.sender_email if conn else client.email }}" required autocapitalize="off"></label>
+    <label>Email nhận trả lời (tùy chọn) <input name="reply_to" type="email" value="{{ conn.reply_to if conn else '' }}" autocapitalize="off"></label>
+    <label>Tối đa thư mỗi ngày <input name="daily_limit" inputmode="numeric" value="{{ conn.daily_limit if conn else 300 }}"></label>
+    <div class="wide actions"><button>Lưu và kiểm tra</button></div>
+  </form>
+  {% if conn %}
+  <form method="post" action="/khach-hang/{{ client.id }}/email/ket-noi/kiem-tra"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="secondary">Kiểm tra lại</button></form>
+  <p class="muted">Khóa được mã hóa khi lưu, không hiện lại. Nếu Brevo gửi email hỏi cho phép địa chỉ IP lạ (là của Z2), bấm cho phép rồi Kiểm tra lại.</p>
+  {% if hook %}<p class="muted">Link Brevo báo về (app tự đặt): <code style="word-break: break-all">{{ hook }}</code></p>{% endif %}
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

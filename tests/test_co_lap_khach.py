@@ -13,8 +13,9 @@ from app.main import app
 
 # Đường không thuộc phạm vi test này: cổng máy AI (/ai, khóa máy riêng), link khách duyệt/xem báo cáo (mã bí mật
 # riêng từng bài, test ở dưới), font dùng chung, đổi trạng thái tài khoản (chỉ Chủ), link Hoãn tự đăng trong tin Zalo
-# (ký bằng SECRET_KEY, chỉ hoãn được, test ở test_tu_dang_hoan_toan.py).
-SKIP = re.compile(r"^/(ai/|duyet/|duyet-anh/|xem-bao-cao/|font/|tai-khoan/|r/|hoan/)")
+# (ký bằng SECRET_KEY, chỉ hoãn được, test ở test_tu_dang_hoan_toan.py), webhook Brevo (mã bí mật riêng từng kết nối,
+# test ở test_email_brevo.py).
+SKIP = re.compile(r"^/(ai/|duyet/|duyet-anh/|xem-bao-cao/|font/|tai-khoan/|r/|hoan/|email/brevo/)")
 
 
 def _dummy(col):
@@ -71,6 +72,7 @@ def _objects(db, client, wp):
                            asset_ids=[1], status="CAN_CHON").id,
         "code_id": _make(db, LanUploadCode, client_id=client.id, user_id=db.scalar(sa.select(models.User.id).limit(1)),
                          code_hash=f"{client.id:064d}").id,
+        "contact_id": _make(db, models.EmailContact, client_id=client.id, email=f"k{client.id}@example.com").id,
         "wp_id": wp, "slot": "01", "kind": "post", "maker": "hp", "action": "x", "key": "tu-viet",
     }
     db.commit()

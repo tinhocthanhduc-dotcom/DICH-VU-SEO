@@ -1550,3 +1550,92 @@ class ProductIntake(Base):
     web_item: Mapped[WebItem | None] = relationship(
         primaryjoin="and_(ProductIntake.web_item_id == WebItem.id, ProductIntake.client_id == WebItem.client_id)",
         foreign_keys="[ProductIntake.web_item_id]", viewonly=True)
+
+
+# ---------- Kênh Email Brevo (T2 lộ trình kênh 2027, anh Tuấn cho làm sớm 11/12/2026, app/email_brevo.py) ----------
+
+EMAIL_CONSENTS = {"CHUA_HOI": "Chưa hỏi", "DONG_Y": "Đồng ý nhận tin", "TU_CHOI": "Không muốn nhận",
+                  "HUY_NHAN": "Đã bấm từ chối trong thư", "LOI": "Email lỗi / bị chặn"}
+EMAIL_CONSENT_WAYS = {"GOI": "Gọi điện", "ZALO": "Nhắn Zalo", "QUAY": "Tại cửa hàng", "DANG_KY": "Khách tự đăng ký",
+                      "KHAC": "Cách khác"}
+EMAIL_CAMPAIGN_STATUSES = {"NHAP": "Nháp", "CHO_DUYET": "Chờ Chủ duyệt", "DA_LEN_LICH": "Đã hẹn gửi",
+                           "DA_GUI": "Đã gửi", "LOI": "Gửi lỗi", "HUY": "Đã hủy"}
+
+
+class EmailConnection(Base):
+    """Tài khoản Brevo của khách (gói miễn phí 300 thư/ngày). Khóa API lưu mã hóa, không hiện lại trên màn hình."""
+    __tablename__ = "email_connections"
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), primary_key=True)
+    api_key_enc: Mapped[str] = mapped_column(Text, default="")
+    sender_name: Mapped[str] = mapped_column(String(120), default="")
+    sender_email: Mapped[str] = mapped_column(String(200), default="")
+    reply_to: Mapped[str] = mapped_column(String(200), default="")
+    account_email: Mapped[str] = mapped_column(String(200), default="")
+    plan: Mapped[str] = mapped_column(String(120), default="")          # "free · 300 thư/ngày"
+    domain_ok: Mapped[bool] = mapped_column(Boolean, default=False)     # tên miền người gửi đã xác thực (DKIM)
+    sender_ok: Mapped[bool] = mapped_column(Boolean, default=False)     # người gửi đã kích hoạt ở Brevo
+    folder_id: Mapped[int | None] = mapped_column(Integer, nullable=True)   # thư mục danh sách "DVSEO" bên Brevo
+    webhook_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    webhook_secret: Mapped[str] = mapped_column(String(64), default="")
+    daily_limit: Mapped[int] = mapped_column(Integer, default=300)
+    status: Mapped[str] = mapped_column(String(12), default="CHUA_NOI")  # CHUA_NOI / SAN_SANG / LOI
+    error: Mapped[str] = mapped_column(Text, default="")
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    erp_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    erp_error: Mapped[str] = mapped_column(Text, default="")
+    blocklist_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+
+
+class EmailContact(Base):
+    """Danh bạ email của khách. Email lấy từ app quản lý là để liên hệ / hóa đơn, KHÔNG phải đồng ý nhận quảng cáo:
+    chỉ gửi thư quảng cáo cho người có consent = DONG_Y (NĐ 91/2020). Đổi email thì phải hỏi lại."""
+    __tablename__ = "email_contacts"
+    __table_args__ = (UniqueConstraint("client_id", "email", name="uq_email_contacts_email"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), index=True)
+    email: Mapped[str] = mapped_column(String(200))                     # chữ thường
+    name: Mapped[str] = mapped_column(String(300), default="")
+    kind: Mapped[str] = mapped_column(String(10), default="")           # CA_NHAN / CONG_TY (theo app quản lý)
+    source: Mapped[str] = mapped_column(String(6), default="TAY")       # ERP / TAY
+    ext_code: Mapped[str] = mapped_column(String(20), default="")       # mã khách KTD-… bên app quản lý
+    active: Mapped[bool] = mapped_column(Boolean, default=True)         # bên app quản lý còn dùng email này
+    consent: Mapped[str] = mapped_column(String(10), default="CHUA_HOI")  # EMAIL_CONSENTS
+    consent_way: Mapped[str] = mapped_column(String(10), default="")    # EMAIL_CONSENT_WAYS
+    consent_note: Mapped[str] = mapped_column(String(300), default="")
+    consent_by: Mapped[str] = mapped_column(String(120), default="")
+    consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    opt_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    confirm_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+
+
+class EmailCampaign(Base):
+    """Một thư gửi cho danh bạ đã đồng ý. Soạn → gửi duyệt → Chủ duyệt mới gửi (tin gửi khách luôn duyệt tay)."""
+    __tablename__ = "email_campaigns"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200))                     # tên nội bộ
+    subject: Mapped[str] = mapped_column(String(200), default="")       # không gồm "[QC] ", app tự thêm khi gửi
+    preheader: Mapped[str] = mapped_column(String(200), default="")
+    body_md: Mapped[str] = mapped_column(Text, default="")
+    button_text: Mapped[str] = mapped_column(String(60), default="")
+    button_url: Mapped[str] = mapped_column(String(500), default="")
+    status: Mapped[str] = mapped_column(String(12), default="NHAP")     # EMAIL_CAMPAIGN_STATUSES
+    note: Mapped[str] = mapped_column(Text, default="")                 # góp ý khi trả về / lỗi gửi
+    recipients: Mapped[int] = mapped_column(Integer, default=0)
+    brevo_list_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    brevo_campaign_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    stats: Mapped[dict] = mapped_column(JSONB, default=dict)            # globalStats của Brevo
+    stats_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    approved_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())

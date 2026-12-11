@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     # Khóa thứ ba "Growth OS · Gửi ảnh sản phẩm lên Đăng web" (phạm vi marketing_post): Sản phẩm từ ảnh gửi ảnh + mã TD
     # sang màn Đăng web để máy tự đăng (không giá). Trống thì phiếu dừng ở "Chờ tạo trang trên web".
     erp_publish_api_key: str = ""
+    # Khóa thứ tư "Growth OS · Danh sách email khách (Email Brevo)" (phạm vi marketing_email): lấy tên + email khách
+    # cho kênh Email (app/email_brevo.py). Trống thì không lấy, danh bạ email vẫn thêm tay được.
+    erp_email_api_key: str = ""
     erp_client_code: str = "KH001"   # khách nhận dữ liệu ERP (Thành Đức)
     erp_web_url: str = "https://quanlythanhduc.com"  # địa chỉ app quản lý mở trên trình duyệt (link Nhắc mực)
 

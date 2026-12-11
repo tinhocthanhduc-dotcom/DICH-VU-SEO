@@ -1,0 +1,64 @@
+{% extends "base.jinja" %}
+{% block title %}{{ c.title if c else 'Soạn thư' }} · Email · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'email' %}{% include "_client_tabs.jinja" %}
+<div class="head"><h1>{{ c.title if c else 'Soạn thư mới' }}</h1><a class="button secondary" href="/khach-hang/{{ client.id }}/email">‹ Email</a></div>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% set f = form or {} %}
+{% set editable = not c or c.status in ('NHAP', 'CHO_DUYET') %}
+
+{% if c %}
+<section class="card">
+  <p>Trạng thái: <b>{{ EMAIL_CAMPAIGN_STATUSES[c.status] }}</b>{% if c.created_by %} · soạn: {{ c.created_by }}{% endif %}{% if c.approved_by %} · duyệt: {{ c.approved_by }}{% endif %}</p>
+  {% if c.note %}<p class="{{ 'error' if c.status in ('LOI', 'CHO_DUYET') else 'muted' }}">{{ c.note }}</p>{% endif %}
+  {% if c.sent_at %}{% set r = rates(c) %}
+  <p>{{ 'Hẹn gửi' if c.status == 'DA_LEN_LICH' else 'Đã gửi' }} {{ (c.scheduled_at or c.sent_at)|vn_time }} cho <b>{{ c.recipients }}</b> người.
+    {% if c.stats %}Đã tới {{ c.stats.get('delivered', 0) }} · mở {{ c.stats.get('uniqueViews', 0) }} ({{ r.mo if r.mo is not none else '—' }}%) · bấm {{ c.stats.get('uniqueClicks', 0) }} ({{ r.bam if r.bam is not none else '—' }}%) · từ chối {{ c.stats.get('unsubscriptions', 0) }} · lỗi {{ c.stats.get('hardBounces', 0) }}
+    <span class="muted">(cập nhật {{ c.stats_at|vn_time }})</span>{% endif %}</p>
+  {% endif %}
+  <div class="actions">
+    {% if c.status == 'NHAP' %}
+    <form method="post" action="/khach-hang/{{ client.id }}/email/thu/{{ c.id }}/gui-duyet"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Gửi duyệt</button></form>
+    {% endif %}
+    {% if c.status == 'CHO_DUYET' and user.is_owner %}
+    <form method="post" action="/khach-hang/{{ client.id }}/email/thu/{{ c.id }}/duyet-gui"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button {{ 'disabled' if not ready or not waiting }}>Duyệt và gửi cho {{ waiting }} người</button></form>
+    <form method="post" action="/khach-hang/{{ client.id }}/email/thu/{{ c.id }}/tra-ve" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <input name="note" placeholder="Cần sửa gì" maxlength="1000"><button class="secondary">Trả về</button></form>
+    {% elif c.status == 'CHO_DUYET' %}<p class="muted">Đang chờ Chủ duyệt.</p>{% endif %}
+    {% if c.status in ('NHAP', 'CHO_DUYET', 'LOI') %}
+    <form method="post" action="/khach-hang/{{ client.id }}/email/thu/{{ c.id }}/huy"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">Hủy thư</button></form>
+    {% endif %}
+  </div>
+  {% if c.status == 'CHO_DUYET' and user.is_owner %}
+  <p class="muted">{% if not ready %}Brevo chưa sẵn sàng, xem <a href="/khach-hang/{{ client.id }}/email/ket-noi">Kết nối Brevo</a>. {% endif %}
+    Hôm nay còn {{ left }} lượt. Gửi 8:00–20:00; ngoài giờ thì hẹn 8:00 sáng.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if editable %}
+<form method="post" action="/khach-hang/{{ client.id }}/email/thu{{ '/' ~ c.id if c else '' }}" class="card grid">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label class="wide">Tên thư (nội bộ) <input name="title" value="{{ c.title if c else f.title or '' }}" maxlength="200" placeholder="VD: Nhắc nạp mực tháng 1"></label>
+  <label class="wide">Tiêu đề <span class="muted">(app tự thêm "{{ QC }}" ở đầu)</span>
+    <input name="subject" value="{{ c.subject if c else f.subject or '' }}" maxlength="190" required></label>
+  <label class="wide">Dòng xem trước (tùy chọn) <input name="preheader" value="{{ c.preheader if c else f.preheader or '' }}" maxlength="200"></label>
+  <label class="wide">Nội dung <span class="muted">(**đậm**, - gạch đầu dòng, [chữ](https://link))</span>
+    <textarea name="body_md" rows="12" required>{{ c.body_md if c else f.body_md or '' }}</textarea></label>
+  <label>Chữ trên nút (tùy chọn) <input name="button_text" value="{{ c.button_text if c else f.button_text or '' }}" maxlength="60" placeholder="VD: Xem bảng giá nạp mực"></label>
+  <label>Link nút <input name="button_url" value="{{ c.button_url if c else f.button_url or '' }}" maxlength="500" placeholder="https://thanhduc.vn/..."></label>
+  <p class="wide muted">Không ghi giá hay hứa thời gian nếu hồ sơ thương hiệu cấm. Sửa thư đang chờ duyệt thì thư về nháp, phải gửi duyệt lại.</p>
+  <div class="wide actions"><button>{{ 'Lưu' if c else 'Lưu nháp' }}</button></div>
+</form>
+{% endif %}
+
+{% if c %}
+<section class="card">
+  <h2>Xem trước</h2>
+  <p class="muted">Tiêu đề: <b>{{ QC }}{{ c.subject }}</b></p>
+  <iframe srcdoc="{{ preview }}" style="width:100%;min-height:560px;border:1px solid #ddd;border-radius:6px" sandbox title="Xem trước thư"></iframe>
+</section>
+{% endif %}
+{% endblock %}
