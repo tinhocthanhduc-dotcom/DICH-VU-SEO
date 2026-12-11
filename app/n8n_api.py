@@ -354,6 +354,11 @@ def erp_sync(session: Session = Depends(get_session)):
         facebook.refresh_due(session)
     except Exception:  # noqa: BLE001
         session.rollback()
+    try:  # đi nhờ lượt mỗi giờ: kết nối Google Business đang chờ Google duyệt quyền API thì 12 giờ kiểm lại một lần
+        from . import google_business
+        google_business.recheck_due(session)
+    except Exception:  # noqa: BLE001
+        session.rollback()
     try:  # đi nhờ lượt mỗi giờ: Codex tự sửa bài kẹt (soát chéo không đạt, thông số web đổi, câu bảo hành), 09/12/2026
         from . import stuck_fix
         owner = _owner(session)

@@ -1,0 +1,37 @@
+{% extends "base.jinja" %}
+{% block title %}Ghi cuộc gọi · {{ client.name }}{% endblock %}
+{% block content %}
+<div class="head"><h1>Ghi cuộc gọi</h1><a href="/khach-hang/{{ client.id }}/khach-hoi">Danh sách khách hỏi</a></div>
+{% if message %}<p class="ok">{{ message }} Có cuộc gọi khác thì ghi tiếp bên dưới.</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% set f = form or {} %}
+<form method="post" action="/khach-hang/{{ client.id }}/ghi-goi" class="card call-log">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <p class="muted">Vừa nghe máy hotline có khách hỏi mua hoặc gọi thợ thì bấm 2 ô dưới đây là xong. Không cần ghi số điện thoại hay tên khách.</p>
+  <fieldset>
+    <legend><b>1. Khách biết mình qua đâu?</b> <span class="muted">(hỏi: "Anh/chị tìm thấy số bên em ở đâu ạ?")</span></legend>
+    <div class="call-grid">
+    {% for k, v in SOURCES.items() %}
+      <label class="call-pick"><input type="radio" name="source" value="{{ k }}" {{ 'checked' if f.source == k }} required><span>{{ v }}</span></label>
+    {% endfor %}
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend><b>2. Khách cần gì?</b> <span class="muted">Bấm là ghi luôn.</span></legend>
+    <div class="call-grid">
+    {% for k, v in NEEDS.items() %}<button name="kind" value="{{ k }}" class="call-need">{{ v }}</button>{% endfor %}
+    </div>
+  </fieldset>
+  <details>
+    <summary>Ghi thêm (không bắt buộc)</summary>
+    <label>Khách đọc mã (nếu có)<input name="code_heard" value="{{ f.code_heard or '' }}" maxlength="24" autocapitalize="characters" placeholder="VD: TD136X"></label>
+    <label>Chi tiết<input name="need" value="{{ f.need or '' }}" maxlength="400" placeholder="VD: mực 12A, 2 hộp"></label>
+    <p class="muted">Điền xong vẫn bấm một ô ở bước 2 để ghi.</p>
+  </details>
+</form>
+{% if recent %}
+<div class="card"><h2>Cuộc gọi vừa ghi</h2><ul>
+  {% for l in recent %}<li><b>{{ l.code }}</b> · {{ l.at|vn_time }} · {{ LEAD_CHANNELS[l.channel] }} · {{ l.need[(l.need.find('·') + 2):] }} <span class="muted">· {{ l.taken_by }}</span></li>{% endfor %}
+</ul><p class="muted">Ghi sai thì đổi trạng thái thành "Không mua" ở <a href="/khach-hang/{{ client.id }}/khach-hoi">Khách hỏi</a>.</p></div>
+{% endif %}
+{% endblock %}

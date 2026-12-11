@@ -1117,3 +1117,16 @@ details.way[open] > summary { border-bottom: 1px solid var(--line); padding-bott
   .cal-list li .cal-body { grid-row: 1; }
   .cal-list li .cal-date { grid-row: 1 / span 2; }
 }
+
+/* Ghi cuộc gọi hotline: ô to cho ngón tay */
+.call-log fieldset { border: 0; padding: 0; margin: 0 0 1rem; }
+.call-log legend { margin-bottom: .5rem; }
+.call-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: .5rem; }
+.call-pick { display: flex; margin: 0; width: 100%; }
+.call-pick span { flex: 1; box-sizing: border-box; }
+.call-pick input { position: absolute; opacity: 0; pointer-events: none; }
+.call-pick span { display: flex; align-items: center; justify-content: center; min-height: 56px; padding: .5rem;
+  border: 2px solid var(--field-line); border-radius: 10px; text-align: center; font-weight: 600; cursor: pointer; }
+.call-pick input:checked + span { border-color: var(--primary); background: var(--primary-soft); }
+.call-pick input:focus-visible + span { outline: 3px solid var(--primary); outline-offset: 2px; }
+.call-need { min-height: 56px; font-size: 1rem; }

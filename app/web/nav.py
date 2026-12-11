@@ -20,7 +20,8 @@ CLIENT_GROUPS = [
                               ("leads", "/khach-hoi", "Khách hỏi"), ("orders", "/don-hang", "Đơn hàng"),
                               ("products", "/san-pham", "Sản phẩm"), ("sp_anh", "/san-pham-tu-anh", "Sản phẩm từ ảnh"),
                               ("sp", "/gioi-thieu", "Giới thiệu sản phẩm")]),
-    ("uy-tin", "Uy tín", [("review", "/danh-gia", "Đánh giá Google"), ("facebook", "/facebook", "Facebook")]),
+    ("uy-tin", "Uy tín", [("review", "/danh-gia", "Đánh giá Google"), ("gbp", "/google-business", "Google Business"),
+                          ("facebook", "/facebook", "Facebook")]),
     ("so-lieu", "Số liệu", [("report", "/bao-cao", "Báo cáo"), ("analyst", "/tro-ly", "Trợ lý phân tích")]),
     ("cai-dat", "Cài đặt", [("edit", "/sua", "Thông tin"), ("brand", "/thuong-hieu", "Hồ sơ thương hiệu"),
                             ("conn", "/ket-noi", "Kết nối web")]),
@@ -61,7 +62,7 @@ def section(path: str, query: str = "") -> str:
         return "dieu-hanh"
     if path.startswith(("/xuong-anh", "/thu-vien")):
         return "anh"
-    if path.startswith(("/ban-hang", "/chien-dich", "/san-pham")):
+    if path.startswith(("/ban-hang", "/chien-dich", "/san-pham", "/ghi-goi")) or path.endswith("/ghi-goi"):
         return "ban-hang"
     if path.startswith(("/noi-dung", "/bai/")):
         return "noi-dung"

@@ -56,3 +56,39 @@ async def lead_status(request: Request, lead_id: int, user: User = Depends(web_u
                    str(form.get("erp_order_id") or ""))
     return RedirectResponse(f"/khach-hang/{lead.client_id}/khach-hoi?ok=" + quote(f"Đã cập nhật {lead.code}."),
                             status_code=303)
+
+
+# ---------- Ghi cuộc gọi hotline (3 chạm) ----------
+
+def _call_page(request, session, user, client_id, **extra):
+    client = client_svc.get_client(session, user, client_id)
+    today = [r for r in svc.recent(session, user, client.id, limit=10) if r.need.startswith(svc.CALL_PREFIX)][:5]
+    return render(request, "call_log.jinja", user, client=client, SOURCES=svc.CALL_SOURCES, NEEDS=svc.CALL_NEEDS,
+                  recent=today, LEAD_CHANNELS=LEAD_CHANNELS, **extra)
+
+
+@router.get("/ghi-goi")
+def call_home(user: User = Depends(web_user), session: Session = Depends(get_session)):
+    cid = svc.home_client_id(session, user)
+    return RedirectResponse(f"/khach-hang/{cid}/ghi-goi" if cid else "/khach-hang?nhom=ban-hang", status_code=303)
+
+
+@router.get("/khach-hang/{client_id}/ghi-goi", response_class=HTMLResponse)
+def call_form(request: Request, client_id: int, ok: str = "", user: User = Depends(web_user),
+              session: Session = Depends(get_session)):
+    return _call_page(request, session, user, client_id, message=ok)
+
+
+@router.post("/khach-hang/{client_id}/ghi-goi")
+async def call_add(request: Request, client_id: int, user: User = Depends(web_user),
+                   session: Session = Depends(get_session)):
+    form = {k: v for k, v in (await checked_form(request)).items() if isinstance(v, str)}
+    try:
+        lead = svc.record_call(session, user, client_id, form)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _call_page(request, session, user, client_id, error=e.message, form=form, http_status=400)
+    msg = f"Đã ghi cuộc gọi {lead.code} ({svc.CALL_SOURCES[lead.channel]})."
+    return RedirectResponse(f"/khach-hang/{client_id}/ghi-goi?ok=" + quote(msg), status_code=303)
