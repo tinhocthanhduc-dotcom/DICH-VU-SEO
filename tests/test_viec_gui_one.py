@@ -62,7 +62,9 @@ def test_danh_sach_gui_one(db, td, monkeypatch):
         seen.update(clients=[c.id for c in clients], user=user, limit=limit)
         return cards
     monkeypatch.setattr(ops_center, "queue", fake_queue)
-    got = {i["id"]: i for i in one_tasks.items(db, td, NOW)}
+    listed, complete = one_tasks.items(db, td, NOW)
+    assert complete is True
+    got = {i["id"]: i for i in listed}
     assert seen == {"clients": [td.id], "user": None, "limit": one_tasks.MAX_ITEMS + 1}
     assert "KHACH_HOI:5" not in got  # khách hỏi ghi ở ONE rồi
     assert got["BAI:1"]["due_at"] == "2027-01-13T10:00:00+00:00"  # 17:00 giờ VN ngày đăng
@@ -146,6 +148,28 @@ def test_qua_300_viec_bao_one_chua_du(db, td, monkeypatch):
     fake = FakeOne()
     one_tasks.run(db, _http(fake), NOW)
     assert len(fake.sent[0]["items"]) == one_tasks.MAX_ITEMS and fake.sent[0]["complete"] is False
+
+
+def test_khach_hoi_bi_bo_van_tinh_vao_co_danh_sach_du(db, td, monkeypatch):
+    """Review #184 lần 2: 5 khách hỏi + 300 bài → hàng chờ chạm 301, gửi 296 bài nhưng báo chưa đủ."""
+    def fake_queue(*a, **k):
+        return ([card(td, "KHACH_HOI", n) for n in range(5)] + [card(td, "BAI", n) for n in range(300)])[:k["limit"]]
+    monkeypatch.setattr(ops_center, "queue", fake_queue)
+    fake = FakeOne()
+    one_tasks.run(db, _http(fake), NOW)
+    assert len(fake.sent[0]["items"]) == 296 and fake.sent[0]["complete"] is False
+    # Đúng 300 việc (kể cả khách hỏi) thì đủ.
+    monkeypatch.setattr(ops_center, "queue", lambda *a, **k: [card(td, "KHACH_HOI", 1)] +
+                        [card(td, "BAI", n) for n in range(299)])
+    one_tasks.run(db, _http(fake), NOW)
+    assert len(fake.sent[1]["items"]) == 299 and fake.sent[1]["complete"] is True
+
+
+def test_google_theo_cung_muc_lay(db, td, monkeypatch):
+    seen = []
+    monkeypatch.setattr(ops_center, "google_cards", lambda *a: seen.append(a[-1]) or [])
+    ops_center.queue(db, [td], NOW, None, limit=301)
+    assert seen == [301]
 
 
 def test_app_loi_khi_lap_danh_sach(db, td, monkeypatch):

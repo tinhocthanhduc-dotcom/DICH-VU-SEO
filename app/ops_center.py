@@ -160,14 +160,15 @@ def _bai_card(session: Session, i: ContentItem, client: Client, t: TeamTask | No
 GOOGLE_FRESH_DAYS = 14   # bài Google cũ hơn (soạn trước khi anh tắt 09/12) không hiện lại
 
 
-def google_cards(session: Session, ids: list[int], by_id: dict, today: date) -> list[QueueCard]:
+def google_cards(session: Session, ids: list[int], by_id: dict, today: date,
+                 limit: int = QUEUE_LIMIT) -> list[QueueCard]:
     """Bài Google Business máy đã viết xong, chờ người chép lên Google Maps rồi bấm Đã đăng (anh bật lại 11/12/2026)."""
     since = today - timedelta(days=GOOGLE_FRESH_DAYS)
     rows = session.scalars(select(ContentItem).where(
         ContentItem.client_id.in_(ids), ContentItem.channel == "GOOGLE", ContentItem.status.in_(("DRAFT", "APPROVED")),
         ContentItem.ai_status.is_(None), ContentItem.body != "",
         func.coalesce(ContentItem.planned_date, func.date(ContentItem.created_at)) >= since)
-        .order_by(ContentItem.planned_date.nulls_last(), ContentItem.id).limit(QUEUE_LIMIT)).all()
+        .order_by(ContentItem.planned_date.nulls_last(), ContentItem.id).limit(limit)).all()
     return [QueueCard("GOOGLE", i.id, by_id[i.client_id], i.title, "", f"/bai/{i.id}", i.updated_at,
                       planned=i.planned_date, late=bool(i.planned_date and i.planned_date < today),
                       text=i.body.strip(), link=i.target_url or "") for i in rows]
@@ -210,7 +211,7 @@ def queue(session: Session, clients: list[Client], now: datetime, user: User | N
                              .order_by(ContentItem.updated_at).limit(limit)).all()
     for i in drafts:
         out.append(_bai_card(session, i, by_id[i.client_id], task_of_content.pop(i.id, None), today))
-    out += google_cards(session, ids, by_id, today)
+    out += google_cards(session, ids, by_id, today, limit)
     for cid, t in task_of_content.items():  # phiếu gắn bài không còn là nháp (vd. đã duyệt ở trang khác): vẫn hiện
         it = session.get(ContentItem, cid)
         if it is not None and it.channel == "GOOGLE":

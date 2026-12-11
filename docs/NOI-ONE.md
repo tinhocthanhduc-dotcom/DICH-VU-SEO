@@ -34,7 +34,7 @@ Anh chốt 11/12/2026: ONE là bộ não (mục tiêu, Việc, KPI, tiền), app
 - Cần chủ: kế hoạch/nháp chiến dịch, Cơ hội bán, việc "phải chờ Chủ" (VD chuyển hướng 301). ONE giao chủ; việc khác ONE giao
   nhân viên marketing ít việc nhất.
 - Làm trong app như cũ. Việc không còn chờ trong app thì lượt sau ONE tự đóng Việc.
-- Quá 300 việc: gửi 300 việc đầu kèm `complete: false`, ONE không đóng Việc nào lượt đó (cần ONE từ ONE-115).
+- Hàng chờ quá 300 việc (tính cả khách hỏi trước khi bỏ): gửi tối đa 300 việc kèm `complete: false`, ONE không đóng Việc nào lượt đó (cần ONE từ ONE-117, PR #252).
 - App lỗi khi lập danh sách: lượt 10 phút bỏ qua, lượt mỗi giờ nhắn Zalo một dòng.
 
 ## Cài một lần (anh làm trên Z2)
