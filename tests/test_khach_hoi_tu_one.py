@@ -216,3 +216,50 @@ def test_nut_dong_bo_doc_ca_one(db, owner, td, browser, monkeypatch):
     page = f"/khach-hang/{td.id}/don-hang"
     r = browser.submit(f"{page}/dong-bo", {}, page=page)
     assert r.status_code == 303 and "Khách hỏi từ ONE: mới 1" in browser.get(r.headers["location"]).text
+
+
+def test_hai_luot_cung_luc_khong_ghi_trung(db, engine, td):
+    """Review #183 L1: lượt n8n và nút bấm tay chạy cùng lúc: lượt sau dừng, không ghi trùng."""
+    from sqlalchemy import text
+    with engine.connect() as other:
+        with other.begin():
+            assert other.scalar(text("SELECT pg_try_advisory_xact_lock(:k)"), {"k": one_sync.LOCK})
+            with pytest.raises(BusinessError) as e:
+                one_sync.run(db, http=_http(FakeOne([([item()], False)])))
+            assert e.value.code == "BUSY"
+    assert db.query(Lead).count() == 0
+    assert one_sync.run(db, http=_http(FakeOne([([item()], False)]))).new == 1
+    assert one_sync.run(db, http=_http(FakeOne([([item()], False)]))).new == 0  # đọc lại: cập nhật, không thêm
+
+
+@pytest.mark.parametrize("reply", [
+    httpx.Response(200, text="<html>"),
+    httpx.Response(200, json=[]),
+    httpx.Response(200, json={"inquiries": "x"}),
+    httpx.Response(200, json={"inquiries": [], "next": "x", "more": False}),
+    httpx.Response(200, json={"inquiries": [1], "next": None, "more": False}),
+    httpx.Response(200, json={"inquiries": [{"source": "zalo"}], "next": None, "more": False}),
+    httpx.Response(200, json={"inquiries": [item(received_at="hôm qua")], "next": None, "more": False}),
+    httpx.Response(200, json={"inquiries": [item(received_at="2027-01-12T09:00:00")], "next": None, "more": False}),
+])
+def test_du_lieu_hong_bao_loi_gon(db, td, reply):
+    """Review #183 L2: ONE trả dữ liệu hỏng thì báo lỗi gọn (không 500), không ghi gì."""
+    with pytest.raises(BusinessError) as e:
+        one_sync.run(db, http=_http(lambda request: reply))
+    assert e.value.code == "ONE_ERROR"
+    assert db.query(Lead).count() == 0 and db.get(SyncState, "one:inquiries") is None
+
+
+def test_don_dau_sai_kieu_bo_qua(db, td):
+    one_sync.run(db, http=_http(FakeOne([([item(stage="won", first_order="41")], False)])))
+    assert db.query(Lead).one().erp_order_id == ""
+
+
+def test_n8n_van_nhan_tin_khi_one_tra_du_lieu_hong(db, owner, td, browser, monkeypatch):
+    monkeypatch.setattr(erp_sync, "_client", lambda: _erp_http(FakeErp([])))
+    monkeypatch.setattr(one_sync, "_client", lambda: _http(lambda request: httpx.Response(200, text="<html>")))
+    monkeypatch.setattr(get_settings(), "n8n_key", "khoa-n8n")
+    r = browser.post("/n8n/dong-bo-erp", headers={"Authorization": "Bearer khoa-n8n"})
+    assert r.status_code == 200
+    out = r.json()
+    assert out["ok"] is True and out["co_tin"] is True and "không đọc được" in out["tin"]

@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -33,6 +33,7 @@ PENDING = "DON:"              # đơn đầu chưa đồng bộ về app này: g
 MAX_PAGES = 20
 PAGE = 500
 STATE = "one:inquiries"
+LOCK = 0x4F4E4531  # khóa tư vấn Postgres: mỗi lúc chỉ một lượt đọc ONE (n8n mỗi giờ và nút bấm tay, review #183 L1)
 ERRORS = {401: "Khóa đọc ONE sai hoặc đã đổi. Lấy lại INQUIRY_FEED_KEY bên ONE, dán vào deploy/.env (ONE_FEED_KEY).",
           404: "Cổng khách hỏi bên ONE đang tắt (thiếu INQUIRY_FEED_ORG_ID / INQUIRY_FEED_KEY trong .env của ONE).",
           429: "ONE báo gọi quá nhiều lần, lượt sau đọc tiếp."}
@@ -73,7 +74,18 @@ def _get(http: httpx.Client, params: dict) -> dict:
         raise BusinessError("ONE_REFUSED", ERRORS[r.status_code], status=502)
     if r.status_code != 200:
         raise BusinessError("ONE_ERROR", f"ONE trả lỗi {r.status_code}.", status=502)
-    return r.json()
+    try:
+        data = r.json()
+    except ValueError:
+        data = None
+    if not isinstance(data, dict) or not isinstance(data.get("inquiries"), list) or \
+            not isinstance(data.get("next") or {}, dict):
+        raise _broken()
+    return data
+
+
+def _broken() -> BusinessError:
+    return BusinessError("ONE_ERROR", "ONE trả dữ liệu không đọc được, lượt sau đọc lại.", status=502)
 
 
 def _state(session: Session) -> SyncState:
@@ -86,7 +98,7 @@ def _state(session: Session) -> SyncState:
 
 def _order_number(session: Session, client_id: int, first: dict | None) -> str:
     """Số đơn (ext_id) của đơn đầu, hoặc "DON:<id ERP>" khi đơn chưa đồng bộ về; "" khi không phải đơn ERP."""
-    if not first or first.get("source_kind") not in ERP_KINDS or not first.get("external_id"):
+    if not isinstance(first, dict) or first.get("source_kind") not in ERP_KINDS or not first.get("external_id"):
         return ""
     key = PENDING + str(first["external_id"])[:30]
     o = session.scalar(select(ErpOrder).where(ErpOrder.client_id == client_id, ErpOrder.erp_key == key))
@@ -94,12 +106,16 @@ def _order_number(session: Session, client_id: int, first: dict | None) -> str:
 
 
 def _apply(session: Session, client: Client, item: dict, res: SyncResult) -> list[str]:
+    if not isinstance(item, dict) or not item.get("id"):
+        raise _broken()
     ext = str(item.get("id") or "")[:60]
     channel = CHANNELS.get(str(item.get("source") or ""), "KHAC")
     try:
         at = datetime.fromisoformat(str(item.get("received_at")))
     except ValueError:
-        return []
+        raise _broken() from None
+    if at.tzinfo is None:
+        raise _broken()
     lead = session.scalar(select(Lead).where(Lead.client_id == client.id, Lead.source_system == "ONE",
                                              Lead.ext_id == ext))
     if lead is None:
@@ -159,6 +175,9 @@ def run(session: Session, http: httpx.Client | None = None) -> SyncResult:
     if client is None:
         raise BusinessError("NOT_FOUND", f"Không có khách {get_settings().erp_client_code} để nhận khách hỏi.",
                             status=400)
+    if not session.scalar(text("SELECT pg_try_advisory_xact_lock(:k)"), {"k": LOCK}):
+        session.rollback()
+        raise BusinessError("BUSY", "Đang có một lượt đọc khách hỏi từ ONE khác, chờ chút rồi bấm lại.", status=409)
     own = http is None
     http = http or _client()
     res = SyncResult()
@@ -177,6 +196,12 @@ def run(session: Session, http: httpx.Client | None = None) -> SyncResult:
         touched += _resolve_pending(session, client, res)
         st.value = {**st.value, **cursor, "at": datetime.now(timezone.utc).isoformat(), "summary": res.summary()}
         orders.reattribute(session, client.id, [x for x in touched if x and not x.startswith(PENDING)])
+    except BusinessError:
+        session.rollback()
+        raise
+    except (TypeError, ValueError, KeyError, AttributeError):  # dữ liệu ONE sai kiểu: báo lỗi gọn, không 500
+        session.rollback()
+        raise _broken() from None
     except Exception:
         session.rollback()
         raise
