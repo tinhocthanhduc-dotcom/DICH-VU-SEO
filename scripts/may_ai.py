@@ -314,6 +314,11 @@ def viec_gan_the(may: str = "codex") -> int:
     return _viec_co_anh("/ai/tu-lieu/viec", may, "gắn thẻ")
 
 
+def viec_video_ngan(may: str = "codex") -> int:
+    """Video ngắn Reels/TikTok/Shorts: xem khung hình các clip, soạn tiêu đề, chữ trên hình, caption + hashtag."""
+    return _viec_co_anh("/ai/video-ngan/viec", may, "video ngắn")
+
+
 def viec_danh_gia(may: str = "codex") -> int:
     """Soạn câu trả lời đánh giá Google (bản nháp, người duyệt rồi tự chép lên Google)."""
     return _viec_co_anh("/ai/danh-gia/viec", may, "đánh giá")
@@ -361,6 +366,7 @@ def main(argv=None) -> int:
             viec_chu_anh(may)
             viec_alt(may)
             viec_gan_the(may)
+            viec_video_ngan(may)
             viec_danh_gia(may)
             viec_facebook(may)
             viec_soat(may)

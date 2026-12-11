@@ -1,0 +1,104 @@
+{% extends "base.jinja" %}
+{% block title %}Video ngắn{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Video ngắn Reels, TikTok, Shorts</h1>
+  {% if client %}<a class="button secondary" href="/thu-vien/tai-nhanh?khach={{ client.id }}">📷 Tải clip quay thật</a>{% endif %}</div>
+<form method="get" class="filters">
+  <select name="khach" aria-label="Khách" onchange="this.form.submit()">{% for c in clients %}<option value="{{ c.id }}" {% if client and c.id == client.id %}selected{% endif %}>{{ c.code }} {{ c.name }}</option>{% endfor %}</select>
+</form>
+<p class="muted">Chọn 1–{{ sv.MAX_CLIPS }} clip quay thật → máy AI soạn tiêu đề, chữ trên hình, caption + hashtag → Z2 tự dựng video dọc 9:16 (chữ tiếng Việt, logo, khung cuối có số điện thoại) → duyệt → tải về đăng tay lên TikTok, Facebook Reels, YouTube Shorts → dán link đã đăng để đo lượt xem.</p>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+{% if client %}
+<details class="card" {% if not rows or error %}open{% endif %}>
+  <summary><b>Làm video mới</b></summary>
+  {% if clips %}
+  <form method="post" action="/video-ngan/tao">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="client_id" value="{{ client.id }}">
+    <input type="hidden" name="order" id="sv-order" value="">
+    <p class="muted small">Bấm chọn clip theo đúng thứ tự muốn phát (đổi thứ tự sau cũng được). Mỗi clip mặc định lấy 5 giây đầu, chỉnh ở bước sau.</p>
+    <div class="lib-grid sv-pick">{% for a in clips %}
+      <label class="lib-card sv-clip">
+        <span class="lib-tick"><input type="checkbox" name="ids" value="{{ a.id }}" {% if picked and a.id in picked %}checked{% endif %}></span>
+        <img src="/media/{{ a.id }}/nho" alt="{{ a.description }}" loading="lazy">
+        <span class="sv-order" aria-hidden="true"></span>
+        <figcaption><span class="lib-title">{{ a.headline or a.description or 'Clip #' ~ a.id }}</span>
+          <span class="muted">#{{ a.id }}{% if a.duration %} · {{ a.duration // 60 }}:{{ '%02d' % (a.duration % 60) }}{% endif %}</span></figcaption>
+      </label>{% endfor %}</div>
+    <label>Tên video (nội bộ) <input name="title" maxlength="200" value="{{ form.title if form else '' }}" placeholder="Ví dụ: Sửa máy in kẹt giấy tại văn phòng Bình Tân"></label>
+    <label>Ý chính muốn nói (không bắt buộc) <textarea name="brief" rows="3" maxlength="2000" placeholder="Ví dụ: Thợ tới trong ngày, sửa tại chỗ, nạp mực 2900 giá 120k. Có giá thì ghi ở đây, máy không tự đoán giá.">{{ form.brief if form else '' }}</textarea></label>
+    <button>Tạo video</button>
+  </form>
+  {% else %}
+  <p>Chưa có clip quay thật nào đã nén xong. <a href="/thu-vien/tai-nhanh?khach={{ client.id }}">Tải clip từ điện thoại</a> (hoặc qua cổng Wi-Fi cửa hàng), đợi Z2 nén xong vài phút rồi quay lại.</p>
+  {% endif %}
+</details>
+
+<div class="card table-wrap"><table>
+  <thead><tr><th></th><th>Video</th><th>Trạng thái</th><th>Đã đăng · lượt xem</th></tr></thead>
+  <tbody>
+  {% for v in rows %}
+  <tr><td style="width:64px">{% if v.file %}<img src="/video-ngan/{{ v.id }}/bia" alt="" style="width:54px;border-radius:6px" loading="lazy">{% endif %}</td>
+    <td><a href="/video-ngan/{{ v.id }}"><b>{{ v.title }}</b></a><br><span class="muted small">#{{ v.id }} · {{ v.clips | length }} clip · {{ sv.total_seconds(v) | round(0) | int }} giây · {{ v.created_by }} {{ v.created_at | vn_time }}</span></td>
+    <td>{{ SHORT_VIDEO_STATUSES[v.status] }}
+      {% if v.ai in ('CHO', 'DANG') %}<br><span class="pill">AI đang soạn chữ</span>{% elif v.ai == 'LOI' %}<br><span class="pill warn" title="{{ v.ai_error }}">AI không soạn được</span>{% endif %}
+      {% if v.render in ('CHO', 'DANG') %}<br><span class="pill">Z2 đang dựng</span>{% elif v.render == 'LOI' %}<br><span class="pill warn" title="{{ v.render_note }}">Dựng lỗi</span>{% endif %}</td>
+    <td>{% for p in v.posts %}<a href="{{ p.url }}" target="_blank" rel="noopener">{{ sv.channel_label(p.kenh) }}</a> {{ '{:,}'.format(p.views or 0).replace(',', '.') }}{% if not loop.last %}<br>{% endif %}{% else %}<span class="muted">—</span>{% endfor %}</td></tr>
+  {% else %}<tr><td colspan="4" class="muted">Chưa có video ngắn nào.</td></tr>{% endfor %}
+  </tbody>
+</table></div>
+{% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
+
+<details class="card">
+  <summary><b>Nhạc nền</b> ({{ music | length }} bản trên Z2)</summary>
+  {% if music %}<ul>{% for m in music %}<li>{{ m }}</li>{% endfor %}</ul>{% endif %}
+  <p class="muted small">Chỉ dùng nhạc miễn phí bản quyền: YouTube Audio Library (studio.youtube.com › Thư viện âm thanh, chọn bài không cần ghi nguồn) hoặc Pixabay Music. Đăng TikTok thì nên chọn "Không nhạc" ở đây rồi thêm nhạc đang thịnh hành ngay trong app TikTok, video dễ lên xu hướng hơn.</p>
+  {% if user.is_owner %}
+  <form method="post" action="/video-ngan/nhac" enctype="multipart/form-data" class="filters">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="client_id" value="{{ client.id }}">
+    <input type="file" name="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg" class="file-inline">
+    <button class="secondary-btn">Thêm nhạc (tối đa 20 MB)</button>
+  </form>
+  {% endif %}
+</details>
+
+<details class="card">
+  <summary><b>Cách quay clip để video đẹp</b></summary>
+  <ul>
+    <li>Cầm điện thoại <b>dọc</b>, quay ở chế độ video thường 1080p (không cần 4K). Lau ống kính trước khi quay.</li>
+    <li>Mỗi cảnh quay <b>5–10 giây</b>, giữ tay yên, đứng gần (máy in chiếm gần hết khung). Quay nhiều cảnh ngắn tốt hơn một cảnh dài.</li>
+    <li>Nên có: cảnh lỗi trước khi sửa (kẹt giấy, bản in mờ), tay thợ đang làm, bản in đẹp sau khi sửa, cảnh giao máy / lắp đặt, cửa hàng.</li>
+    <li>Đủ sáng (gần cửa sổ, bật đèn), tránh quay ngược sáng. Không quay mặt khách, hóa đơn, màn hình có thông tin khách.</li>
+    <li>Quay xong tải lên ngay bằng cổng Wi-Fi cửa hàng hoặc nút Tải clip quay thật ở trên, ghi một dòng mô tả.</li>
+  </ul>
+</details>
+{% endif %}
+<style>
+.sv-clip { position: relative; cursor: pointer; }
+.sv-clip img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+.sv-order { position: absolute; top: 6px; right: 6px; min-width: 30px; height: 30px; border-radius: 99px; background: var(--primary); color: #fff; font-weight: 700; display: grid; place-items: center; }
+.sv-order:empty { display: none; }
+</style>
+<script>
+(function () {
+  var boxes = Array.prototype.slice.call(document.querySelectorAll('.sv-pick input[name=ids]')), order = [];
+  boxes.forEach(function (b) { if (b.checked) order.push(b); });
+  function draw() {
+    boxes.forEach(function (b) {
+      var i = order.indexOf(b), tag = b.closest('.sv-clip').querySelector('.sv-order');
+      tag.textContent = i >= 0 ? (i + 1) : ''; b.closest('.sv-clip').classList.toggle('picked', i >= 0);
+    });
+  }
+  boxes.forEach(function (b) {
+    b.addEventListener('change', function () {
+      order = order.filter(function (x) { return x !== b; });
+      if (b.checked) order.push(b);
+      document.getElementById('sv-order').value = order.map(function (x) { return x.value; }).join(',');
+      draw();
+    });
+  });
+  draw();
+})();
+</script>
+{% endblock %}
