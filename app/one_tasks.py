@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import logging
 from datetime import datetime, time, timezone
 from zoneinfo import ZoneInfo
 
@@ -23,6 +24,7 @@ from .config import get_settings
 from .errors import BusinessError
 from .models import Client
 
+log = logging.getLogger(__name__)
 VN = ZoneInfo("Asia/Ho_Chi_Minh")
 MAX_ITEMS = 300          # ONE nhận tối đa 300 việc một lượt
 OWNER_KINDS = {"KE_HOACH", "NHAP_CD", "CO_HOI"}  # kế hoạch, ngân sách, mở chiến dịch: chủ quyết
@@ -50,8 +52,9 @@ def _due(q: ops_center.QueueCard, now: datetime) -> datetime | None:
 
 
 def items(session: Session, client: Client, now: datetime) -> list[dict]:
+    """Việc chờ gửi ONE, lấy dư một việc (MAX_ITEMS + 1) để biết danh sách có bị cắt không."""
     out = []
-    for q in ops_center.queue(session, [client], now, None, limit=MAX_ITEMS):
+    for q in ops_center.queue(session, [client], now, None, limit=MAX_ITEMS + 1):
         if q.kind in SKIP_KINDS:
             continue
         path = (q.url or "").strip()
@@ -61,7 +64,7 @@ def items(session: Session, client: Client, now: datetime) -> list[dict]:
         out.append({"id": f"{q.kind}:{q.id}", "kind": q.kind, "title": (q.title or q.kind)[:500], "path": path[:300],
                     "due_at": due.astimezone(timezone.utc).isoformat() if due else None,
                     "owner_needed": bool(q.need_owner) or q.kind in OWNER_KINDS})
-    return out[:MAX_ITEMS]
+    return out
 
 
 def _client() -> httpx.Client:
@@ -79,7 +82,15 @@ def run(session: Session, http: httpx.Client | None = None, now: datetime | None
     if client is None:
         return {}
     now = now or datetime.now(timezone.utc)
-    payload = {"items": items(session, client, now)}
+    try:  # review #184 L1: lỗi của chính app khi lập danh sách không làm hỏng lượt hộp thư Zalo / đồng bộ ERP
+        with session.begin_nested():
+            listed = items(session, client, now)
+    except Exception as e:  # noqa: BLE001
+        log.exception("one_tasks: lập danh sách việc chờ lỗi")
+        raise BusinessError("ONE_TASKS_ERROR", f"App lỗi khi lập danh sách việc chờ ({type(e).__name__}).",
+                            status=500) from None
+    # Review #184 L2: quá 300 việc thì gửi 300 việc đầu, báo ONE danh sách chưa đủ để ONE không đóng nhầm Việc.
+    payload = {"items": listed[:MAX_ITEMS], "complete": len(listed) <= MAX_ITEMS}
     own = http is None
     http = http or _client()
     try:

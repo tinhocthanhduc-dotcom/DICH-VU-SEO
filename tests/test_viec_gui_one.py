@@ -63,7 +63,7 @@ def test_danh_sach_gui_one(db, td, monkeypatch):
         return cards
     monkeypatch.setattr(ops_center, "queue", fake_queue)
     got = {i["id"]: i for i in one_tasks.items(db, td, NOW)}
-    assert seen == {"clients": [td.id], "user": None, "limit": one_tasks.MAX_ITEMS}
+    assert seen == {"clients": [td.id], "user": None, "limit": one_tasks.MAX_ITEMS + 1}
     assert "KHACH_HOI:5" not in got  # khách hỏi ghi ở ONE rồi
     assert got["BAI:1"]["due_at"] == "2027-01-13T10:00:00+00:00"  # 17:00 giờ VN ngày đăng
     assert got["PHIEU:2"]["due_at"] == auto.isoformat() and got["PHIEU:2"]["path"] == "/xuong-anh/2"
@@ -80,7 +80,7 @@ def test_gui_va_ghi_so_dem(db, td, monkeypatch):
     monkeypatch.setattr(ops_center, "queue", lambda *a, **k: [card(td, "BAI", 1)])
     fake = FakeOne()
     assert one_tasks.run(db, _http(fake), NOW) == {"opened": 1, "kept": 0, "closed": 0, "open": 1}
-    assert [i["id"] for i in fake.sent[0]["items"]] == ["BAI:1"]
+    assert [i["id"] for i in fake.sent[0]["items"]] == ["BAI:1"] and fake.sent[0]["complete"] is True
     assert one_tasks.summary({"opened": 1, "kept": 0, "closed": 0, "open": 1}).startswith("Việc gửi ONE: đang mở 1")
 
 
@@ -88,7 +88,7 @@ def test_danh_sach_rong_van_gui_de_one_dong_viec(db, td, monkeypatch):
     monkeypatch.setattr(ops_center, "queue", lambda *a, **k: [])
     fake = FakeOne(body={"opened": 0, "kept": 0, "closed": 3, "open": 0})
     assert one_tasks.run(db, _http(fake), NOW)["closed"] == 3
-    assert fake.sent == [{"items": []}]
+    assert fake.sent == [{"items": [], "complete": True}]
 
 
 @pytest.mark.parametrize("status,body", [(401, {}), (422, {}), (429, {}), (500, {}), (200, {"opened": "x"}),
@@ -135,5 +135,51 @@ def test_hop_thu_10_phut_khong_hong_khi_one_loi(db, monkeypatch):
             r = api.get("/n8n/hop-thu", headers={"Authorization": "Bearer khoa-n8n-test"})
     finally:
         monkeypatch.delenv("SEO_N8N_KEY")
+        get_settings.cache_clear()
+    assert r.status_code == 200 and calls == [1]
+
+
+def test_qua_300_viec_bao_one_chua_du(db, td, monkeypatch):
+    """Review #184 L2: phần dư không gửi, ONE được báo danh sách chưa đủ nên không đóng Việc nào."""
+    monkeypatch.setattr(ops_center, "queue",
+                        lambda *a, **k: [card(td, "BAI", n) for n in range(k["limit"])])
+    fake = FakeOne()
+    one_tasks.run(db, _http(fake), NOW)
+    assert len(fake.sent[0]["items"]) == one_tasks.MAX_ITEMS and fake.sent[0]["complete"] is False
+
+
+def test_app_loi_khi_lap_danh_sach(db, td, monkeypatch):
+    """Review #184 L1: lỗi bất ngờ của app thành BusinessError gọn, phiên DB vẫn dùng tiếp được."""
+    def broken(*a, **k):
+        raise ZeroDivisionError
+    monkeypatch.setattr(ops_center, "queue", broken)
+    fake = FakeOne()
+    with pytest.raises(BusinessError) as e:
+        one_tasks.run(db, _http(fake), NOW)
+    assert e.value.code == "ONE_TASKS_ERROR" and fake.sent == []
+    from sqlalchemy import text
+    assert db.scalar(text("SELECT 1")) == 1
+
+
+def test_hop_thu_van_tra_tin_khi_app_loi(db, td, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    calls = []
+
+    def broken(*a, **k):
+        calls.append(1)
+        raise ZeroDivisionError
+    monkeypatch.setattr(ops_center, "queue", broken)
+    env = {"SEO_N8N_KEY": "khoa-n8n-test", "SEO_ONE_FEED_KEY": KEY, "SEO_ERP_CLIENT_CODE": td.code}
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    get_settings.cache_clear()
+    try:
+        with TestClient(app) as api:
+            r = api.get("/n8n/hop-thu", headers={"Authorization": "Bearer khoa-n8n-test"})
+    finally:
+        for k in env:
+            monkeypatch.delenv(k)
         get_settings.cache_clear()
     assert r.status_code == 200 and calls == [1]
