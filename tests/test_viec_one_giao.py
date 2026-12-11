@@ -1,0 +1,165 @@
+"""Nhận việc ONE giao thành chiến dịch nháp, gửi kết quả tháng về ONE (12/12/2026)."""
+import json
+from datetime import date, datetime, timezone
+
+import httpx
+import pytest
+
+from app import campaign_ai, one_work
+from app.clients import ClientInput, create_client
+from app.config import get_settings
+from app.errors import BusinessError
+from app.models import Attribution, Campaign, ErpOrder, Lead, Publication
+
+KEY = "one_app_" + "k" * 43
+TODAY = date(2027, 1, 12)
+BRIEF = "11111111-2222-4333-8444-555555555555"
+
+
+@pytest.fixture
+def owner(make_user):
+    return make_user("tuan", "owner")
+
+
+@pytest.fixture
+def td(db, owner, monkeypatch):
+    monkeypatch.setattr(get_settings(), "one_feed_key", KEY)
+    c = create_client(db, owner, ClientInput(name="Thành Đức", status="ACTIVE", package="NOI_BO", weekly_posts="1"))
+    monkeypatch.setattr(get_settings(), "erp_client_code", c.code)
+    return c
+
+
+def brief(**kw):
+    return {"id": BRIEF, "kind": "campaign", "title": "Đẩy bán mực HP 12A", "products": "Mực HP 12A",
+            "note": "Khách quanh Bình Tân", "goal_inquiries": 20, "goal_orders": 5, "budget_minor": 500000,
+            "start_on": "2027-01-10", "due_on": "2027-01-31", "status": "sent", "app_ref": None} | kw
+
+
+class FakeOne:
+    def __init__(self, briefs=None, accept=200, results=200):
+        self.briefs, self.accept, self.results = briefs or [], accept, results
+        self.calls = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        assert request.headers["Authorization"] == f"Bearer {KEY}"
+        body = json.loads(request.content) if request.content else None
+        self.calls.append((request.method, request.url.path, body))
+        if request.url.path == "/ext/v1/briefs":
+            return httpx.Response(200, json={"briefs": self.briefs})
+        if request.url.path.endswith("/accept"):
+            return httpx.Response(self.accept, json={"status": "accepted"})
+        if request.url.path == "/ext/v1/results":
+            return httpx.Response(self.results, json={"months": body["months"], "items": len(body["items"])})
+        return httpx.Response(404)
+
+
+def _http(fake):
+    return httpx.Client(base_url="http://one-api:8000", transport=httpx.MockTransport(fake),
+                        headers={"Authorization": f"Bearer {KEY}"})
+
+
+@pytest.fixture
+def no_ai(monkeypatch):
+    asked = []
+    monkeypatch.setattr(campaign_ai, "request", lambda session, user, cid, **k: asked.append(cid))
+    return asked
+
+
+def test_viec_giao_thanh_chien_dich_nhap(db, td, owner, no_ai):
+    fake = FakeOne([brief(), brief(id="22222222-2222-4333-8444-555555555555", status="accepted", app_ref="C-1")])
+    out = one_work.run(db, owner, _http(fake), TODAY)
+    assert out["moi"] == 1 and out["da_nhan"] == 2
+    c = db.query(Campaign).one()
+    assert c.status == "NHAP" and c.auto["one_brief"] == BRIEF and c.kpi == {"khach_hoi": 20, "don": 5}
+    assert c.start_date == TODAY and c.end_date == date(2027, 1, 31)  # không bắt đầu trong quá khứ
+    assert "Mực HP 12A" in c.note and "500.000đ" in c.note and no_ai == [c.id]
+    accepts = [x for x in fake.calls if x[1].endswith("/accept")]
+    assert accepts == [("POST", f"/ext/v1/briefs/{BRIEF}/accept", {"app_ref": c.code})]
+    # Lượt sau ONE vẫn ghi "sent" (vd. báo nhận lỗi): không tạo chiến dịch thứ hai, chỉ báo lại mã.
+    fake.calls.clear()
+    assert one_work.run(db, owner, _http(fake), TODAY)["moi"] == 0
+    assert db.query(Campaign).count() == 1
+    assert [x[2] for x in fake.calls if x[1].endswith("/accept")] == [{"app_ref": c.code}]
+
+
+def test_chien_dich_nhap_khong_tu_chay(db, td, owner, no_ai):
+    from app import auto_campaigns
+    one_work.run(db, owner, _http(FakeOne([brief()])), TODAY)
+    c = db.query(Campaign).one()
+    assert not auto_campaigns.is_auto(c)  # không vào lượt tự chạy 24 giờ: anh duyệt kế hoạch trong app
+
+
+def test_han_dai_cat_con_4_thang_va_du_lieu_hong_bo_qua(db, td, owner, no_ai):
+    briefs = [brief(due_on="2027-12-31"), brief(id="33333333-2222-4333-8444-555555555555", start_on="hôm nay"),
+              {"id": "../x", "status": "sent"}, "x"]
+    out = one_work.run(db, owner, _http(FakeOne(briefs)), TODAY)
+    assert out["moi"] == 1
+    c = db.query(Campaign).one()
+    assert (c.end_date - c.start_date).days == one_work.MAX_CAMPAIGN_DAYS
+
+
+def test_ket_qua_theo_thang(db, td, owner, no_ai):
+    c = Campaign(client_id=td.id, code="C-2701-MUC", name="Mực HP 12A", start_date=date(2026, 12, 20),
+                 end_date=date(2027, 1, 31), auto={"one_brief": BRIEF})
+    db.add(c)
+    db.flush()
+    db.add_all([
+        Lead(client_id=td.id, code="L1", at=datetime(2027, 1, 5, 3, tzinfo=timezone.utc), channel="ZALO",
+             campaign_id=c.id),
+        Lead(client_id=td.id, code="L2", at=datetime(2026, 12, 25, 3, tzinfo=timezone.utc), channel="WEB",
+             campaign_id=c.id),
+        Publication(client_id=td.id, channel="WEB", status="DA_DANG", at=datetime(2027, 1, 3, tzinfo=timezone.utc)),
+        Publication(client_id=td.id, channel="FACEBOOK", status="DA_DANG", at=datetime(2027, 1, 4, tzinfo=timezone.utc)),
+        Publication(client_id=td.id, channel="FACEBOOK", status="LOI_DANG", at=datetime(2027, 1, 4, tzinfo=timezone.utc)),
+    ])
+    for n, (level, status, day) in enumerate([("A_TRUC_TIEP", "XAC_NHAN", 6), ("B_QUY_TAC", "XAC_NHAN", 7),
+                                              ("C_KENH", "XAC_NHAN", 8), ("A_TRUC_TIEP", "HUY", 9)]):
+        o = ErpOrder(client_id=td.id, ext_id=f"DB-{n}", kind="DON", status=status, order_date=date(2027, 1, day),
+                     net_revenue=1_000_000)
+        db.add(o)
+        db.flush()
+        db.add(Attribution(order_id=o.id, campaign_id=None if level == "C_KENH" else c.id, level=level))
+    db.commit()
+    fake = FakeOne()
+    assert one_work.run(db, owner, _http(fake), TODAY)["ket_qua"] == 4
+    sent = [x[2] for x in fake.calls if x[1] == "/ext/v1/results"][0]
+    assert sent["months"] == ["2026-12", "2027-01"]
+    rows = {(r["id"], r["month"]): r for r in sent["items"]}
+    assert rows[("BAI-DANG", "2027-01")]["metrics"] == {"posts": 2, "posts_web": 1, "posts_facebook": 1}
+    jan = rows[("C-2701-MUC", "2027-01")]
+    assert jan["metrics"] == {"inquiries": 1, "orders": 2, "revenue_minor": 2_000_000} and jan["brief_id"] == BRIEF
+    assert rows[("C-2701-MUC", "2026-12")]["metrics"]["inquiries"] == 1
+    assert "0912" not in json.dumps(sent)  # chỉ số, không có dữ liệu khách
+
+
+def test_loi_mot_chieu_khong_chan_chieu_kia(db, td, owner, no_ai):
+    fake = FakeOne(results=401)
+    with pytest.raises(BusinessError) as e:
+        one_work.run(db, owner, _http(fake), TODAY)
+    assert e.value.code == "ONE_WORK" and "Đổi quyền" in e.value.message
+    assert [x[1] for x in fake.calls][0] == "/ext/v1/briefs" and fake.calls[-1][1] == "/ext/v1/results"
+
+    def no_briefs(request):
+        if request.url.path == "/ext/v1/briefs":
+            return httpx.Response(401)
+        return FakeOne()(request)
+    with pytest.raises(BusinessError) as e:
+        one_work.run(db, owner, _http(no_briefs), TODAY)
+    assert "(việc giao:" in e.value.message and "; kết quả:" not in e.value.message
+
+
+def test_khong_goi_duoc_one_va_tat(db, td, owner, monkeypatch):
+    def down(request):
+        raise httpx.ConnectError("x")
+    with pytest.raises(BusinessError) as e:
+        one_work.run(db, owner, _http(down), TODAY)
+    assert "Không gọi được ONE" in e.value.message
+    assert one_work.run(db, None, _http(down), TODAY) == {}
+    monkeypatch.setattr(get_settings(), "one_feed_key", "")
+    assert one_work.run(db, owner, _http(down), TODAY) == {}
+
+
+def test_tom_tat():
+    assert one_work.summary({"moi": 1, "da_nhan": 2, "ket_qua": 5}) == \
+        "Việc ONE giao: mới 1, đang làm 2. Kết quả gửi ONE: 5 dòng."
+    assert one_work.summary({}) == ""

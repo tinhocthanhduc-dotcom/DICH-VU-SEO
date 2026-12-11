@@ -1,4 +1,4 @@
-# Nối app Marketing với ONE (khách hỏi, việc chờ)
+# Nối app Marketing với ONE (khách hỏi, việc chờ, việc ONE giao, kết quả)
 
 Anh chốt 11/12/2026: nhân viên Thành Đức **chỉ ghi khách hỏi ở ONE** (Office AI ONE). ONE có SĐT/MST nên tự tìm được đơn đầu
 của khách trong app quản lý. App Marketing đọc lại khách hỏi từ ONE qua cổng chỉ đọc `GET /feeds/inquiries` rồi gắn chiến dịch
@@ -37,6 +37,17 @@ Anh chốt 11/12/2026: ONE là bộ não (mục tiêu, Việc, KPI, tiền), app
 - Hàng chờ quá 300 việc (tính cả khách hỏi trước khi bỏ): gửi tối đa 300 việc kèm `complete: false`, ONE không đóng Việc nào lượt đó (cần ONE từ ONE-117, PR #252).
 - App lỗi khi lập danh sách: lượt 10 phút bỏ qua, lượt mỗi giờ nhắn Zalo một dòng.
 
+## Việc ONE giao và kết quả về ONE (code `app/one_work.py`, 12/12/2026)
+
+- ONE › Marketing › **Giao việc cho app**: anh (hoặc admin) tạo yêu cầu chiến dịch (chủ đề, sản phẩm, mục tiêu khách hỏi / đơn,
+  ngân sách, ngày) rồi bấm Gửi. Mỗi giờ (cùng lượt `/n8n/dong-bo-erp`) và khi bấm nút Đồng bộ, app đọc yêu cầu đã gửi, tạo
+  **chiến dịch nháp** (sản phẩm trùng tên thì gắn sẵn, chỉ tiêu ghi vào chiến dịch, Giám đốc AI soạn kế hoạch) và báo ONE mã
+  chiến dịch. Nháp này **không tự chạy**: anh duyệt kế hoạch trong app như mọi chiến dịch.
+- Cùng lượt, app gửi ONE số liệu tháng trước và tháng này: mỗi chiến dịch (khách hỏi gắn chiến dịch, đơn mức A/B, doanh thu
+  thuần) và một dòng "Bài đã đăng" theo kênh. ONE dùng cho KPI phòng Marketing (trang Mục tiêu & KPI).
+- Cần 2 quyền mới của khóa: "Nhận việc ONE giao" và "Gửi kết quả theo tháng". Bật ở ONE › Thiết lập › App kết nối ›
+  **Đổi quyền** (khóa giữ nguyên, không phải sửa `.env`).
+
 ## Cài một lần (anh làm trên Z2)
 
 1. **ONE**: cập nhật ONE (`git pull`, `docker compose up -d --build`): compose tạo mạng riêng `one_inquiry_feed` chỉ có api của
@@ -55,4 +66,5 @@ Anh chốt 11/12/2026: ONE là bộ não (mục tiêu, Việc, KPI, tiền), app
 | Khóa ONE sai, đã ngắt hoặc thiếu quyền | Tạo lại khóa ở ONE › App kết nối (đủ 2 quyền), dán vào `ONE_FEED_KEY`, chạy lại `len-z2.sh` |
 | Chưa gửi được việc chờ sang ONE | Khóa cũ trong `.env` chỉ đọc được khách hỏi: tạo khóa app ở ONE › App kết nối |
 | Cổng khách hỏi bên ONE đang tắt | Thiếu `INQUIRY_FEED_ORG_ID` / `INQUIRY_FEED_KEY` trong `.env` của ONE, hoặc ONE chưa cập nhật |
+| Khóa ONE chưa có quyền này (việc giao / kết quả) | ONE › Thiết lập › App kết nối › Đổi quyền: bật "Nhận việc ONE giao" và "Gửi kết quả theo tháng" |
 | Không gọi được ONE | ONE đang tắt hoặc app chưa nối mạng `one_inquiry_feed`: chạy lại `len-z2.sh` sau khi ONE đã chạy |

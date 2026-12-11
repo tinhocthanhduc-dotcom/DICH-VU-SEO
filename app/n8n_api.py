@@ -409,6 +409,12 @@ def erp_sync(session: Session = Depends(get_session)):
             one_tasks.run(session)
         except BusinessError as e:  # one_tasks không ghi gì trước khi ONE trả lời: không cần rollback
             note += f" Chưa gửi được việc chờ sang ONE: {e.message}"
+        from . import one_work
+        try:  # nhận việc ONE giao (chiến dịch nháp), gửi kết quả tháng về ONE (12/12/2026)
+            one_work.run(session, _owner(session))
+        except BusinessError as e:
+            session.rollback()
+            note += f" {e.message}"
     from . import zalo
     return zalo.deliver(session, {"ok": True, "co_tin": bool(note),
                                   "tin": (f"Dịch vụ SEO:{note}" if note else res.summary()),
