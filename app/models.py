@@ -1235,6 +1235,36 @@ class Publication(Base):
     metrics_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+GBP_STATUSES = {"CHUA_NOI": "Chưa đăng nhập Google", "CHO_DUYET": "Chờ Google duyệt quyền API",
+                "CHUA_BAT_API": "Chưa bật API trong Cloud", "CHON_DIA_DIEM": "Chọn địa điểm", "SAN_SANG": "Sẵn sàng",
+                "LOI": "Lỗi, cần kết nối lại"}
+
+
+class GoogleBusinessConnection(Base):
+    """Nối hồ sơ Google Business (Google Maps) của khách qua OAuth của dự án Google Cloud của chính khách.
+
+    Quyền Business Profile API phải xin Google duyệt (hạn mức 0 → 300/phút). Mã OAuth client secret và refresh token
+    lưu mã hóa (app/google_business.py), không hiện lại trên màn hình. Chỉ đọc; trả lời đánh giá vẫn duyệt tay.
+    """
+    __tablename__ = "google_business_connections"
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), primary_key=True)
+    oauth_client_id: Mapped[str] = mapped_column(String(120))
+    oauth_secret_enc: Mapped[str] = mapped_column(Text, default="")
+    refresh_token_enc: Mapped[str] = mapped_column(Text, default="")
+    oauth_state: Mapped[str] = mapped_column(String(64), default="")
+    google_email: Mapped[str] = mapped_column(String(200), default="")
+    account_name: Mapped[str] = mapped_column(String(80), default="")     # accounts/123
+    location_name: Mapped[str] = mapped_column(String(80), default="")    # locations/456
+    location_title: Mapped[str] = mapped_column(String(200), default="")
+    status: Mapped[str] = mapped_column(String(14), default="CHUA_NOI")  # GBP_STATUSES
+    error: Mapped[str] = mapped_column(Text, default="")
+    connected_by: Mapped[str] = mapped_column(String(120), default="")
+    connected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+
+
 class FacebookConnection(Base):
     """Nối Facebook Page của khách qua app Meta của chính khách (chế độ Development, không cần Meta xét duyệt).
 

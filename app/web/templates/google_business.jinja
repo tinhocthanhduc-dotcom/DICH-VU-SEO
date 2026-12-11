@@ -1,0 +1,76 @@
+{% extends "base.jinja" %}
+{% block title %}Google Business · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'gbp' %}{% include "_client_tabs.jinja" %}
+<h1>Kết nối Google Business</h1>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+<section class="card">
+  {% set st = conn.status if conn else 'CHUA_NOI' %}
+  <p>Trạng thái: <b>{{ GBP_STATUSES[st] }}</b>{% if conn and conn.checked_at %} <span class="muted">· kiểm lúc {{ conn.checked_at | vn_time }}</span>{% endif %}</p>
+  {% if st == 'SAN_SANG' %}
+  <p class="ok">Đã nối hồ sơ <b>{{ conn.location_title }}</b>{% if conn.google_email %} bằng {{ conn.google_email }}{% endif %}.</p>
+  <p class="muted">Bước tiếp theo (đang làm): app tự đọc đánh giá mới và số liệu Maps (gọi, chỉ đường, bấm web). Trả lời đánh giá vẫn do người duyệt.</p>
+  {% elif st == 'CHO_DUYET' %}
+  <p>Đã đăng nhập Google, đang chờ Google duyệt quyền API. Máy tự kiểm lại mỗi 12 giờ và nhắn Zalo khi được duyệt.</p>
+  {% elif conn and conn.error %}<p class="error">{{ conn.error }}</p>{% endif %}
+  {% if conn and conn.error and st == 'CHO_DUYET' %}<details><summary>Chi tiết từ Google</summary><p class="muted">{{ conn.error }}</p></details>{% endif %}
+  <p class="muted">Trong lúc chờ: số sao, số đánh giá vẫn ghi tay và dán đánh giá để máy soạn trả lời ở thẻ <a href="/khach-hang/{{ client.id }}/danh-gia">Đánh giá Google</a>.</p>
+</section>
+
+{% if user.is_owner %}
+<section class="card">
+  <h2>1. Xin quyền API (một lần, chờ vài ngày đến 2 tuần)</h2>
+  <ol>
+    <li>Tạo dự án ở <a href="https://console.cloud.google.com" target="_blank" rel="noopener">Google Cloud Console</a> bằng email chủ sở hữu / người quản lý hồ sơ Maps, chép <b>Project number</b>.</li>
+    <li>Nộp đơn ở <a href="https://support.google.com/business/contact/api_default" target="_blank" rel="noopener">form của Google</a>, chọn "Application for Basic API Access".</li>
+    <li>Bật 4 API trong APIs &amp; Services → Library: {% for k, v in APIS.items() %}<b>{{ v }}</b>{{ ', ' if not loop.last }}{% endfor %}.</li>
+  </ol>
+</section>
+
+<section class="card">
+  <h2>2. Tạo mã OAuth (làm được ngay, không cần chờ duyệt)</h2>
+  <ol>
+    <li>Cùng dự án đó, mở APIs &amp; Services → <b>OAuth consent screen</b>: chọn External, tên app tùy ý, email hỗ trợ là email của anh.</li>
+    <li>Ở mục Audience bấm <b>Publish app</b> (chuyển sang In production). Để chế độ Testing thì Google cắt đăng nhập sau 7 ngày.</li>
+    <li>APIs &amp; Services → <b>Credentials</b> → Create credentials → OAuth client ID → loại <b>Web application</b>.</li>
+    <li>Ở ô <b>Authorized redirect URIs</b> dán đúng link này: <code>{{ redirect_uri }}</code></li>
+    <li>Bấm Create, chép Client ID và Client Secret dán vào đây.</li>
+  </ol>
+  <form method="post" action="/khach-hang/{{ client.id }}/google-business/app" class="grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Client ID <input name="oauth_client_id" value="{{ conn.oauth_client_id if conn else '' }}" placeholder="123456-abc.apps.googleusercontent.com" autocapitalize="off" spellcheck="false"></label>
+    <label>Client Secret {% if conn and conn.oauth_secret_enc %}<span class="muted">(đã lưu, để trống nếu không đổi)</span>{% endif %}
+      <input type="password" name="oauth_secret" autocomplete="new-password" placeholder="GOCSPX-..."></label>
+    <button>Lưu</button>
+  </form>
+  <p class="muted">Client Secret được mã hóa khi lưu, không hiện lại trên màn hình.</p>
+</section>
+
+{% if conn and conn.oauth_secret_enc %}
+<section class="card">
+  <h2>3. Đăng nhập Google</h2>
+  <p class="muted">Đăng nhập bằng email chủ sở hữu / người quản lý hồ sơ Maps. Google có thể báo "Google chưa xác minh ứng dụng này" vì đây là app riêng của mình: bấm <b>Nâng cao</b> → <b>Đi tới ...</b>, rồi tick ô quản lý hồ sơ doanh nghiệp.</p>
+  <div class="actions">
+    <form method="post" action="/khach-hang/{{ client.id }}/google-business/dang-nhap"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button>{{ 'Kết nối Google lại' if conn.refresh_token_enc else 'Kết nối Google' }}</button></form>
+    {% if conn.refresh_token_enc %}
+    <form method="post" action="/khach-hang/{{ client.id }}/google-business/kiem-tra"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="secondary">Kiểm tra quyền ngay</button></form>
+    <form method="post" action="/khach-hang/{{ client.id }}/google-business/ngat"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="secondary">Ngắt kết nối</button></form>
+    {% endif %}
+  </div>
+  {% if locations %}
+  <form method="post" action="/khach-hang/{{ client.id }}/google-business/chon" class="grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="wide">Chọn địa điểm
+      <select name="location">{% for l in locations %}<option value="{{ l.name }}">{{ l.title }}{% if l.address %} · {{ l.address }}{% endif %}</option>{% endfor %}</select></label>
+    <button>Chọn</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}
