@@ -171,3 +171,31 @@ def test_khong_chon_anh_may_doi_cu(db, owner, khach):
     assert inline_images.real_photo_for(db, item) is None
     a = _asset(db, khach, "Thợ nạp mực máy in Brother tại cửa hàng Bình Tân")
     assert inline_images.real_photo_for(db, item) == a
+
+
+def test_ve_lai_anh_giua_bai(db, owner, khach, browser):
+    """Nút "Vẽ lại ảnh này" (12/12/2026): ảnh giữa bài AI vẽ trở lại chỗ [ẢNH: ...] và xếp hàng vẽ mới."""
+    from app import markdown
+    cu = _asset(db, khach, "Máy in laser đặt trên bàn in thử", by="Codex (Z2)", tags=["Ảnh giữa bài AI vẽ"])
+    item = _bai(db, owner, khach, title="Máy in cũ Tân Phú: cách in thử")
+    item.body += f"\n\n![Máy in đang in thử trang bảng kê](thu-vien:{cu.id})\n\nĐoạn cuối."
+    db.commit()
+    browser.login("tuan")
+    page = browser.get(f"/bai/{item.id}")
+    assert "Vẽ lại ảnh này" in page.text
+    r = browser.submit(f"/bai/{item.id}/ve-lai-anh", {"asset_id": str(cu.id)})
+    assert r.status_code == 303, r.text
+    db.expire_all()
+    item = db.get(ContentItem, item.id)
+    assert "[ẢNH: Máy in đang in thử trang bảng kê]" in item.body and f"thu-vien:{cu.id}" not in item.body
+    job = next(j for j in item.image_jobs if j.slot)
+    assert job.slot == "Máy in đang in thử trang bảng kê" and job.status == "QUEUED"
+    lenh = image_jobs.take_jobs(db)[0]["lenh"]
+    assert "đời mới" in lenh
+    # Vẽ xong: ảnh mới thay đúng chỗ, ảnh cũ vẫn ở Thư viện
+    from tests.test_ve_anh import _png_b64
+    image_jobs.submit(db, job.id, _png_b64())
+    db.expire_all()
+    item = db.get(ContentItem, item.id)
+    assert len(markdown.image_refs(item.body)) == 1 and "[ẢNH:" not in item.body
+    assert db.get(type(cu), cu.id).status == "READY"

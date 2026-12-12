@@ -302,6 +302,36 @@ def fill_now(session: Session, user: User, item_id: int) -> int:
     return n
 
 
+def redraw(session: Session, user: User, item_id: int, asset_id: int) -> ContentItem:
+    """Nút "Vẽ lại ảnh này" (anh Tuấn 12/12/2026, bài 151 có ảnh máy in đời cũ): dòng ảnh trong bài trở lại thành chỗ
+    [ẢNH: mô tả] và nhờ máy vẽ ảnh mới theo lời dặn hiện tại. Vẽ xong ảnh mới thay đúng chỗ đó; ảnh cũ vẫn ở Thư viện."""
+    from sqlalchemy import func
+
+    from .models import ImageJob
+    item = get_item(session, user, item_id)
+    _editable(item)
+    if item.channel != "WEB":
+        raise BusinessError("NOT_WEB", "Chỉ ảnh giữa bài web mới vẽ lại ở đây.")
+    lines = (item.body or "").split("\n")
+    at = next((i for i, x in enumerate(lines)
+               if (m := markdown.IMG_LINE.match(x.strip())) and int(m.group(2)) == asset_id), None)
+    if at is None:
+        raise BusinessError("NOT_FOUND", "Ảnh này không còn trong bài.")
+    a = session.get(MediaAsset, asset_id)
+    alt = markdown.IMG_LINE.match(lines[at].strip()).group(1)
+    about = " ".join(_clean_alt(alt or (a.description if a else "") or item.title).split())[:300]
+    if any(j.slot == about and j.status in ("QUEUED", "RUNNING") for j in item.image_jobs):
+        raise BusinessError("ALREADY_QUEUED", "Ảnh này đang chờ vẽ lại rồi.")
+    lines[at] = f"[ẢNH: {about}]"
+    item.body = "\n".join(lines)
+    item.image_jobs.append(ImageJob(template="GIU_NGUYEN", sizes=["NGANG"], headline=about[:200], subline="", tag="",
+                                    show_phone=False, note=f"Ảnh minh họa giữa bài cho đoạn: {about}"[:300], slot=about,
+                                    status="QUEUED", changed_at=func.now(), created_by=user.full_name[:120]))
+    _changed(item, user.full_name, f"Nhờ vẽ lại ảnh giữa bài: {about[:80]}")
+    session.commit()
+    return item
+
+
 def remove(session: Session, user: User, item_id: int, asset_id: int) -> ContentItem:
     item = get_item(session, user, item_id)
     _editable(item)

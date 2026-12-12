@@ -153,6 +153,7 @@
         {% if editable %}<div class="actions wrap">
           {% if a and not (ft and ft[0] == 'thu-vien' and ft[1] == aid) %}<form method="post" action="/bai/{{ item.id }}/chen-anh"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="asset_id" value="{{ aid }}"><button class="link" name="action" value="dai-dien">Làm ảnh đại diện</button></form>{% endif %}
           <form method="post" action="/bai/{{ item.id }}/bo-anh"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="asset_id" value="{{ aid }}"><button class="link">Bỏ khỏi bài</button></form>
+          {% if item.channel == 'WEB' %}<form method="post" action="/bai/{{ item.id }}/ve-lai-anh"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="asset_id" value="{{ aid }}"><button class="link" title="Đưa chỗ này về [ẢNH: ...] rồi nhờ máy vẽ ảnh mới, ảnh cũ vẫn ở Thư viện">Vẽ lại ảnh này</button></form>{% endif %}
         </div>{% endif %}
       </figcaption>
     </figure>
