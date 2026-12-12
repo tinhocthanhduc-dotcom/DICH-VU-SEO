@@ -51,6 +51,20 @@ async def remove_image(request: Request, item_id: int, user: User = Depends(web_
     return RedirectResponse(f"/bai/{item_id}#anh-trong-bai", status_code=303)
 
 
+@router.post("/bai/{item_id}/ve-lai-anh")
+async def redraw_image(request: Request, item_id: int, user: User = Depends(web_user),
+                       session: Session = Depends(get_session)):
+    form = await checked_form(request)
+    try:
+        inline_images.redraw(session, user, item_id, _int(form.get("asset_id")) or 0)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _item_page(request, session, user, item_id, http_status=400, inline_error=e.message)
+    return RedirectResponse(f"/bai/{item_id}#anh-trong-bai", status_code=303)
+
+
 @router.post("/bai/{item_id}/tu-chen-anh")
 async def auto_fill_images(request: Request, item_id: int, user: User = Depends(web_user),
                            session: Session = Depends(get_session)):
