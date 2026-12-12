@@ -93,17 +93,87 @@
 </section>
 {% endif %}
 
+{% if ready %}
+<section class="card" id="tin-nhan">
+  <h2>Tin nhắn Messenger</h2>
+  <p class="muted">App đọc tin nhắn mới mỗi 5 phút. Câu hỏi thường: máy tự trả lời (tối đa {{ max_hour }} câu/giờ), không ghi giá.
+    Hỏi giá, đặt hàng, khiếu nại: máy <b>soạn sẵn câu gợi ý</b> nhưng <b>không gửi</b>, Zalo báo anh để sửa rồi bấm Gửi.
+    Messenger chỉ cho trả lời trong <b>24 giờ</b> từ tin cuối của khách; quá hạn thì trả lời trong Meta Business Suite.
+    Mỗi cuộc trò chuyện mới được ghi một khách hỏi nguồn "Facebook Messenger". Tự trả lời tin nhắn đang <b>{{ 'BẬT' if conn.auto_reply_messages else 'TẮT' }}</b>.</p>
+  {% if user.is_owner %}<form method="post" action="/khach-hang/{{ client.id }}/facebook/tu-tra-loi-tin" class="inline-block">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="{{ '0' if conn.auto_reply_messages else '1' }}">
+    <button class="{{ 'secondary-btn' if conn.auto_reply_messages else '' }}">{{ 'Tắt tự trả lời tin nhắn' if conn.auto_reply_messages else 'Bật tự trả lời tin nhắn' }}</button></form>{% endif %}
+  {% if conn.messages_error %}<p class="error">Chưa đọc được tin nhắn: {{ conn.messages_error }}</p>{% endif %}
+  {% if messages %}
+  <table><thead><tr><th>Lúc</th><th>Khách nhắn</th><th>Loại</th><th>Trả lời</th><th>Trạng thái</th></tr></thead><tbody>
+  {% for m in messages %}<tr id="tn-{{ m.id }}">
+    <td>{{ (m.received_at or m.created_at) | vn_time }}</td>
+    <td>{% if m.author %}<b>{{ m.author }}</b>: {% endif %}{{ m.message }}{% if m.lead_id %}<br><span class="muted">Đã ghi khách hỏi</span>{% endif %}</td>
+    <td>{{ MESSAGE_KINDS.get(m.kind, '') }}{% if m.reason %}<br><span class="muted">{{ m.reason }}</span>{% endif %}</td>
+    <td>{% if m.status in ('CHO_ANH', 'CHO_DUYET', 'LOI') and user.can_review and in_window(m) %}
+      <form method="post" action="/khach-hang/{{ client.id }}/facebook/tin-nhan/{{ m.id }}/gui">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <textarea name="reply" rows="3" placeholder="Câu trả lời riêng cho khách">{{ m.reply }}</textarea>
+        <button>Gửi tin nhắn</button></form>
+      <form method="post" action="/khach-hang/{{ client.id }}/facebook/tin-nhan/{{ m.id }}/bo-qua" class="inline-block">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Bỏ qua</button></form>
+      {% else %}{{ m.reply }}{% endif %}</td>
+    <td>{{ FB_MESSAGE_STATUSES[m.status] if m.status in FB_MESSAGE_STATUSES else m.status }}{% if m.status in ('CHO_ANH', 'CHO_DUYET', 'LOI') and not in_window(m) %}<br><span class="error">Quá 24 giờ: trả lời trong Meta Business Suite</span>{% endif %}{% if m.replied_by %}<br><span class="muted">{{ m.replied_by }}</span>{% endif %}{% if m.ai_error %}<br><span class="error">{{ m.ai_error }}</span>{% endif %}</td>
+  </tr>{% endfor %}
+  </tbody></table>
+{% with pg=messages %}{% include "_pager.jinja" %}{% endwith %}
+  {% else %}<p class="muted">Chưa có tin nhắn mới nào.</p>{% endif %}
+  <details><summary>Bật tự trả lời tin nhắn (làm một lần)</summary>
+    <ol>
+      <li>Vào <a href="https://developers.facebook.com/apps/{{ conn.app_id }}" target="_blank" rel="noopener">app Meta</a> → <b>Trường hợp sử dụng</b> → <b>Quản lý mọi thứ trên Trang</b> → <b>Tùy chỉnh</b> → mục Quyền: bấm <b>Thêm</b> cho <code>pages_messaging</code>.
+        (Nếu không thấy, thêm trường hợp sử dụng <b>Tương tác với khách hàng trên Messenger</b>.)</li>
+      <li>Để app ở chế độ <b>Chưa đăng</b> (Development): anh là quản trị cả app lẫn Page nên không cần gửi Meta xét duyệt.</li>
+      <li>Quay lại trang này, mục 2, bấm <b>Kết nối lại</b>, đăng nhập nick quản trị Page, để nguyên các quyền (có quyền nhắn tin) rồi bấm Lưu.</li>
+      <li>Trong 5 phút, mục này sẽ hiện tin nhắn mới. Nếu báo "Chưa có quyền pages_messaging" thì làm lại bước 1 và 3.</li>
+      <li>Page → <b>Cài đặt</b> → <b>Nhắn tin</b>: tắt <b>Trả lời nhanh / Tin nhắn tự động</b> của Facebook nếu đang bật, để khách không nhận hai câu trả lời.</li>
+    </ol>
+  </details>
+</section>
+{% endif %}
+
 {% if posts %}
 <section class="card">
   <h2>Bài trên Facebook gần đây</h2>
-  <table><thead><tr><th>Lúc</th><th>Bài</th><th>Cách đăng</th><th>Tương tác</th><th>Link</th></tr></thead><tbody>
+  <p class="muted">Facebook không cho app đăng vào nhóm hay trang cá nhân. Bấm <b>Chép nội dung + link</b> rồi dán tay vào nhóm / trang cá nhân.</p>
+  <table><thead><tr><th>Lúc</th><th>Bài</th><th>Cách đăng</th><th>Tương tác</th><th>Link</th><th>Chia sẻ tay</th></tr></thead><tbody>
   {% for p in posts %}<tr><td>{{ p.at | vn_time }}</td><td>{% if p.content_id %}<a href="/bai/{{ p.content_id }}">#{{ p.content_id }}</a>{% endif %}</td>
     <td>{{ 'App đăng' if p.level == 1 else 'Đăng tay' }}</td>
     <td>{% if p.metrics %}{{ p.metrics.reactions or 0 }} cảm xúc · {{ p.metrics.comments or 0 }} bình luận · {{ p.metrics.shares or 0 }} chia sẻ{% if p.metrics.reach is defined %} · {{ p.metrics.reach }} người thấy{% endif %}{% if p.metrics.clicks is defined %} · {{ p.metrics.clicks }} lượt bấm{% endif %}{% elif p.level == 1 %}<span class="muted">chưa đọc số</span>{% endif %}</td>
-    <td>{% if p.url %}<a href="{{ p.url }}" target="_blank" rel="noopener">mở</a>{% endif %}</td></tr>{% endfor %}
+    <td>{% if p.url %}<a href="{{ p.url }}" target="_blank" rel="noopener">mở</a>{% endif %}</td>
+    <td>{% if shares.get(p.id) %}<textarea id="chia-se-{{ p.id }}" readonly aria-hidden="true" tabindex="-1" style="position:absolute;left:-9999px;width:1px;height:1px">{{ shares[p.id] }}</textarea>
+      <button type="button" class="secondary-btn" onclick="var t=document.getElementById('chia-se-{{ p.id }}');t.select();(navigator.clipboard?navigator.clipboard.writeText(t.value):Promise.reject()).then(()=>{this.textContent='Đã chép ✓'},()=>{document.execCommand('copy');this.textContent='Đã chép ✓'})">Chép nội dung + link</button>{% endif %}</td></tr>{% endfor %}
   </tbody></table>
 {% with pg=posts %}{% include "_pager.jinja" %}{% endwith %}
   <p class="muted">Số tương tác đọc lại mỗi ngày trong 30 ngày đầu (đi cùng lượt đồng bộ mỗi giờ của n8n).</p>
+</section>
+{% endif %}
+
+{% if ready %}
+<section class="card" id="quang-cao">
+  <h2>Quảng cáo Facebook (chỉ gợi ý)</h2>
+  <p class="muted">App <b>không</b> tạo quảng cáo, <b>không</b> chi tiền. App chỉ gợi ý bài nào đáng chạy dựa trên tương tác 30 ngày gần đây. Anh tự quyết và tự bấm "Quảng cáo bài viết" trên Page.</p>
+  <a class="button" href="/khach-hang/{{ client.id }}/facebook?goi_y=1#quang-cao">Gợi ý bài nên chạy quảng cáo</a>
+  {% if ads is not none %}
+    {% if ads %}
+    <ol>{% for a in ads %}<li>
+      {% if a.item %}<a href="/bai/{{ a.item.id }}">{{ a.item.title }}</a>{% else %}Bài #{{ a.pub.id }}{% endif %}
+      ({{ a.pub.at | vn_time }}){% if a.pub.url %} · <a href="{{ a.pub.url }}" target="_blank" rel="noopener">mở trên Page</a>{% endif %}<br>
+      <span class="muted">Vì: {{ a.why }}.</span>
+    </li>{% endfor %}</ol>
+    <h3>Kế hoạch gợi ý khi chạy</h3>
+    <ul>
+      <li><b>Mục tiêu:</b> "Tin nhắn" (khách nhắn Page) thay vì "Tương tác", vì cần khách hỏi mua.</li>
+      <li><b>Khu vực:</b> bán kính 5–10 km quanh cửa hàng{% if client.brand and client.brand.areas %} ({{ client.brand.areas | join(', ') }}){% endif %}, tuổi 25–55.</li>
+      <li><b>Thử nhỏ:</b> 1 bài, 3–5 ngày, ngân sách thấp nhất anh thấy ổn; xem số tin nhắn và đơn trên trang Báo cáo rồi mới tăng.</li>
+      <li><b>Dừng</b> nếu sau 3 ngày không có tin nhắn nào.</li>
+    </ul>
+    {% else %}<p class="muted">Chưa có bài nào đủ tương tác để gợi ý (cần bài app đăng trong 30 ngày, có chia sẻ / bình luận / lượt bấm).</p>{% endif %}
+  {% endif %}
 </section>
 {% endif %}
 {% endblock %}

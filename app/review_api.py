@@ -42,6 +42,28 @@ def fb_fail(comment_id: int, body: Failure, session: Session = Depends(get_sessi
     return {"ok": True}
 
 
+@fb_router.get("/tin-nhan/viec")
+def msg_take(may: str = "codex", session: Session = Depends(get_session)):
+    from . import facebook_messages
+    return ai_runs.taken(session, "TRA_LOI_TIN", facebook_messages.take(session, may), may)
+
+
+@fb_router.post("/tin-nhan/viec/{message_id}/tra-loi")
+def msg_submit(message_id: int, body: Answer, session: Session = Depends(get_session), claim: str = Depends(claim_of)):
+    from . import facebook_messages
+    return ai_runs.submitted(session, "TRA_LOI_TIN", message_id,
+                             lambda: facebook_messages.submit(session, message_id, body.tra_loi), body.tra_loi,
+                             claim=claim)
+
+
+@fb_router.post("/tin-nhan/viec/{message_id}/loi")
+def msg_fail(message_id: int, body: Failure, session: Session = Depends(get_session), claim: str = Depends(claim_of)):
+    from . import facebook_messages
+    ai_runs.failed(session, "TRA_LOI_TIN", message_id,
+                   lambda: facebook_messages.fail(session, message_id, body.ly_do), body.ly_do, claim=claim)
+    return {"ok": True}
+
+
 @router.get("/viec")
 def take(may: str = "codex", session: Session = Depends(get_session)):
     return ai_runs.taken(session, "TRA_LOI_DANH_GIA", review_replies.take(session, may), may)

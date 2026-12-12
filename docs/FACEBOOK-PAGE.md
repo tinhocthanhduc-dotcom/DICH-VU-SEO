@@ -48,3 +48,28 @@ Phiên bản Graph API: `SEO_FACEBOOK_GRAPH_VERSION` (mặc định v24.0).
 - Giới hạn 10 câu/giờ, 60 câu/ngày mỗi Page; quá thì để Chờ duyệt. Nút **Tắt tự trả lời** ở tab Facebook.
 - Cần thêm quyền Meta: `pages_read_user_content` (đọc bình luận), `pages_manage_engagement` (trả lời), rồi bấm Kết nối lại.
 - Code: `app/facebook_comments.py`, cổng máy `/ai/facebook/viec`, `scripts/may_ai.py: viec_facebook`, migration 0061.
+
+## Tự trả lời tin nhắn Messenger (12/12/2026)
+
+- App đọc cuộc trò chuyện Messenger có tin trong 2 ngày (mỗi Page tối đa 5 phút/lần, `GET {page}/conversations?platform=messenger`).
+  Các tin liền nhau của khách sau câu trả lời cuối của Page gộp thành **một lượt**; khách nhắn thêm khi lượt đang chờ thì gộp vào.
+- Máy AI phân loại: **thường** → app tự gửi (`POST {page}/messages`, `messaging_type=RESPONSE`), tối đa 10 câu/giờ, 60 câu/ngày;
+  **hỏi giá / đặt hàng / khiếu nại** → máy soạn câu gợi ý, KHÔNG gửi, Zalo báo anh (chủ đề `FB_TIN_NHAN`), anh sửa rồi bấm Gửi;
+  **spam** → bỏ qua. Từ khóa giá / đặt hàng / khiếu nại chặn trước máy AI; câu có dáng số tiền không tự gửi.
+- **Cửa sổ 24 giờ**: chỉ gửi khi tin cuối của khách chưa quá 24 giờ; quá thì trạng thái "Quá 24 giờ", trả lời trong Meta Business
+  Suite. App không dùng thẻ tin nhắn (HUMAN_AGENT...) để lách.
+- **Khách hỏi**: mỗi cuộc trò chuyện mới (30 ngày chưa có) ghi một Lead kênh `MESSENGER` "Facebook Messenger", `ext_id=fbm:<mã cuộc>`,
+  không tên, số điện thoại bị che. Khách nhận khách hỏi từ ONE (`one_sync.manual_off`) thì không ghi để khỏi đếm đôi.
+- Nút **Tắt tự trả lời tin nhắn** riêng (cột `auto_reply_messages`).
+- Cần quyền `pages_messaging` (đã thêm vào SCOPES): app Meta → Trường hợp sử dụng → Quản lý mọi thứ trên Trang → Tùy chỉnh →
+  Thêm `pages_messaging`, rồi bấm **Kết nối lại**. App để chế độ Development (anh là quản trị app + Page) nên không cần xét duyệt.
+  Tắt tin nhắn tự động của Facebook trên Page để khách không nhận hai câu.
+- Code: `app/facebook_messages.py`, cổng máy `/ai/facebook/tin-nhan/viec`, `scripts/may_ai.py: viec_tin_nhan`, loại việc AI
+  `TRA_LOI_TIN`, migration 0079. Rollback: `alembic downgrade 0078` (xóa bảng facebook_messages; Lead đã ghi vẫn giữ).
+
+## Chia sẻ tay + gợi ý quảng cáo (12/12/2026)
+
+- Bảng "Bài trên Facebook gần đây" có nút **Chép nội dung + link** để dán tay vào nhóm / trang cá nhân (Facebook khóa API nhóm,
+  cá nhân; app không tự đăng giả lập).
+- Mục **Quảng cáo Facebook (chỉ gợi ý)**: nút Gợi ý bài nên chạy quảng cáo (3 bài 30 ngày nhiều tương tác nhất) + kế hoạch gợi ý.
+  App không gọi API quảng cáo, không chi tiền. Code: `app/facebook_share.py`.
