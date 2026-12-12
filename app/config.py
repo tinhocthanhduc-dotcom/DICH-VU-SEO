@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     web_max_days: int = Field(default=30, ge=1, le=365)
     # Chạy sau HTTPS (Cloudflare) thì bật để cookie chỉ gửi qua https.
     cookie_secure: bool = False
-    app_name: str = "Dịch vụ SEO"
+    app_name: str = "Marketing"
     # Khóa cho máy viết trên Z2 hỏi việc (scripts/may_ai.py). Trống thì cổng /ai tắt.
     ai_worker_key: str = ""
     # Khóa cho n8n trên Z2 lấy tóm tắt việc chờ để nhắn Zalo (app/n8n_api.py). Trống thì cổng /n8n tắt.

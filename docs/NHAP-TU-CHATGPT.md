@@ -4,7 +4,7 @@ Dùng khi đã hỏi đáp, sửa đi sửa lại với ChatGPT và ra được 
 
 ## Cách dùng
 1. Trong ChatGPT bấm **Chia sẻ → Sao chép liên kết** (link dạng `https://chatgpt.com/share/...`).
-2. App Dịch vụ SEO → khách → **Lịch nội dung** → ô **Nhập bài từ chat ChatGPT** → dán link → **Viết thành bài**.
+2. App Marketing → khách → **Lịch nội dung** → ô **Nhập bài từ chat ChatGPT** → dán link → **Viết thành bài**.
 3. Có hình trong chat: tải hình từ ChatGPT về máy/điện thoại rồi chọn ở ô **Hình trong chat** (tối đa 10). Hình được lưu vào Thư viện và đặt đúng chỗ trong bài.
 4. Nếu app báo không đọc được link (ChatGPT chặn máy chủ, link đã xóa): mở **Dán toàn văn cuộc chat**, chọn hết cuộc chat trong ChatGPT (Ctrl+A), chép, dán vào rồi bấm lại.
 

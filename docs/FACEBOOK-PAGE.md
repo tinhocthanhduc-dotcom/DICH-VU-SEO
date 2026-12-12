@@ -28,7 +28,7 @@ trong 30 ngày đầu. Miễn phí, không cần Meta xét duyệt app.
    `https://marketing.quanlythanhduc.com/ket-noi/facebook/callback`.
 3. **Cài đặt ứng dụng** → **Thông tin cơ bản**: Miền ứng dụng `marketing.quanlythanhduc.com`; bấm Hiện để chép App Secret.
 4. Giữ app ở chế độ **Chưa đăng** (Development).
-5. Trong app Dịch vụ SEO: khách → tab **Facebook** → nhập App ID + App Secret → **Kết nối Facebook** → đăng nhập nick
+5. Trong app Marketing: khách → tab **Facebook** → nhập App ID + App Secret → **Kết nối Facebook** → đăng nhập nick
    quản trị Page → chọn Page → Lưu. Có nhiều Page thì chọn Page ở màn hình sau.
 
 ## Số liệu

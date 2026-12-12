@@ -1,4 +1,4 @@
-# Nối app Dịch vụ SEO vào mạng riêng của cổng khách hỏi ONE (Office AI ONE trên Z2, mạng "one_inquiry_feed"). Mạng này chỉ
+# Nối app Marketing vào mạng riêng của cổng khách hỏi ONE (Office AI ONE trên Z2, mạng "one_inquiry_feed"). Mạng này chỉ
 # có dịch vụ api của ONE (tên one-api), không có database hay dịch vụ nào khác của ONE. App đọc
 # http://one-api:8000/feeds/inquiries (docs/NOI-ONE.md). scripts/len-z2.sh tự thêm file này cho bản thật khi mạng đó có.
 services:

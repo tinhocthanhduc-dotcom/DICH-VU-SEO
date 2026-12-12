@@ -377,7 +377,7 @@ async def account_zalo_bot(request: Request, user: User = Depends(web_user), ses
     if form.get("do") == "thu":
         if not user.is_owner:
             raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ mới thử được.", status=403)
-        why = zalo.try_send(session, user.zalo_chat_id, "Dịch vụ SEO: tin thử. App đã nhắn Zalo được cho tài khoản này.")
+        why = zalo.try_send(session, user.zalo_chat_id, "Marketing: tin thử. App đã nhắn Zalo được cho tài khoản này.")
         return RedirectResponse("/tai-khoan?zalo=" + ("ok" if not why else "loi&ly_do=" + quote(why)), status_code=303)
     zalo.save_token(session, user, form.get("token", ""))
     return RedirectResponse("/tai-khoan?zalo=luu", status_code=303)

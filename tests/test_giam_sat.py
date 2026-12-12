@@ -81,7 +81,7 @@ def test_tin_seo_kt_qua_hop_thu_ra_nhieu_dong(db):
     assert bao_he_thong.main(["--chu-de", "XOA"]) == 2
     res = outbox.take(db, "https://app")
     assert res["co_tin"] and len(res["ma"]) == 1
-    assert res["tin"].startswith("Dịch vụ SEO: kết quả quét SEO kỹ thuật tuần này\n- thanhduc.vn")
+    assert res["tin"].startswith("Marketing: kết quả quét SEO kỹ thuật tuần này\n- thanhduc.vn")
     assert "404, link hỏng): 2" in res["tin"]
     assert outbox.ack(db, res["ma"]) == 1
 

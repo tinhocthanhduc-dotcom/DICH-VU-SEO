@@ -1,4 +1,4 @@
-# Nối app Dịch vụ SEO vào mạng của app quản lý (THANHDUC-APP, mạng "deploy_default") để đọc cổng chỉ đọc
+# Nối app Marketing vào mạng của app quản lý (THANHDUC-APP, mạng "deploy_default") để đọc cổng chỉ đọc
 # http://api:8000/marketing/v1. scripts/len-z2.sh tự thêm file này cho bản thật khi mạng deploy_default có trên Z2.
 # Mạng kia cũng có dịch vụ tên "db" (database app quản lý): web của mình gọi database của mình bằng tên riêng
 # "dichvuseo-db" để không bao giờ nhầm sang database app quản lý.

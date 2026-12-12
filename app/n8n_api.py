@@ -140,7 +140,7 @@ def approver_messages(session: Session, base: str, now: datetime | None = None) 
         if not blocks:
             continue
         n = len(mine) + len(t.changes)
-        text = "\n\n".join([f"Dịch vụ SEO: {n} việc chờ {u.full_name}"] + ["\n".join(b) for b in blocks]
+        text = "\n\n".join([f"Marketing: {n} việc chờ {u.full_name}"] + ["\n".join(b) for b in blocks]
                            + [f"Duyệt nhanh: {base}/dieu-hanh"])
         out.append({"user_id": u.id, "ten": u.full_name, "chat_id": u.zalo_chat_id, "tin": text[:1900],
                     "bai": [i.id for i in mine]})
@@ -202,7 +202,7 @@ def summary(session: Session, base: str, now: datetime | None = None, handed: di
     if not blocks and not monday:
         return {"so_viec": 0, "co_tin": False, "tin": ""}
     total = t.total + len(images_waiting(session, owner)) + (len(ar.upcoming) if ar else 0)
-    head = f"Dịch vụ SEO: {total} việc đang chờ"
+    head = f"Marketing: {total} việc đang chờ"
     if monday:
         head = monday + ("\n\n" + head if blocks else "")
     text = "\n\n".join([head] + ["\n".join(b) for b in blocks] + [f"Mở app: {base}/"])
@@ -311,7 +311,7 @@ def plan(session: Session, base: str) -> dict:
     if not blocks:
         return {"so_bai": 0, "co_tin": False, "tin": ""}
     week = planner.next_monday(today_vn())
-    head = f"Dịch vụ SEO: đã lập lịch tuần {week:%d/%m}, {total} bài. Máy đang viết, xong sẽ báo chờ duyệt."
+    head = f"Marketing: đã lập lịch tuần {week:%d/%m}, {total} bài. Máy đang viết, xong sẽ báo chờ duyệt."
     return {"so_bai": total, "co_tin": True, "tin": "\n\n".join([head] + blocks)[:1900]}
 
 
@@ -395,7 +395,7 @@ def erp_sync(session: Session = Depends(get_session)):
     except BusinessError as e:
         from . import zalo
         return zalo.deliver(session, {"ok": False, "co_tin": True,
-                                      "tin": f"Dịch vụ SEO: chưa đọc được app quản lý. {e.message}"})
+                                      "tin": f"Marketing: chưa đọc được app quản lý. {e.message}"})
     from . import profit
     lai, note = 0, ""
     try:
@@ -426,7 +426,7 @@ def erp_sync(session: Session = Depends(get_session)):
             note += f" {e.message}"
     from . import zalo
     return zalo.deliver(session, {"ok": True, "co_tin": bool(note),
-                                  "tin": (f"Dịch vụ SEO:{note}" if note else res.summary()),
+                                  "tin": (f"Marketing:{note}" if note else res.summary()),
                                   "don": res.orders, "san_pham": res.products, "lai_chien_dich": lai})
 
 
