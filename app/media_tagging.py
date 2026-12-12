@@ -101,7 +101,8 @@ def prompt(a: MediaAsset, file_name: str) -> str:
         + ("\n".join(given) + "\n" if given else "")
         + "\nViệc của bạn: nhìn kỹ rồi viết bằng tiếng Việt có dấu.\n"
         "- mo_ta: 1 câu 8–25 chữ tả đúng những gì THẤY trong hình (máy gì, hãng / model nếu đọc được trên máy hoặc hộp, "
-        "người đang làm gì, ở đâu). Không bịa, không quảng cáo, không ghi giá. Người chụp đã ghi gì đúng thì giữ ý đó.\n"
+        "người đang làm gì, ở đâu). Không bịa, không quảng cáo, không ghi giá. Người chụp đã ghi gì đúng thì giữ ý đó. "
+        "Máy đời cũ (vỏ ngà ố vàng, kiểu dáng trước khoảng 2012) thì ghi rõ chữ \"đời cũ\" trong mô tả.\n"
         "- the: 3–8 thẻ ngắn (hãng, model, loại máy, bộ phận, việc đang làm). Không lặp lại thẻ người chụp đã chọn.\n"
         f"- canh: một trong [{', '.join(SCENES)}] hoặc \"\".\n"
         f"- dich_vu: các mục khớp trong [{', '.join(SERVICES)}].\n"

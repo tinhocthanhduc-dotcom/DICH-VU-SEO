@@ -40,6 +40,24 @@ PHONE_PHOTO = [
 ]
 
 
+# Anh Tuấn 12/12/2026 (bài 151 vẽ máy in laser đời rất cũ, vỏ ngà ố vàng): ảnh chỉ dùng máy đời mới.
+MODERN_DEVICE = ("Máy in, máy photocopy, máy tính trong ảnh phải là đời mới đang bán (khoảng 2020 trở lại): vỏ trắng,"
+                 " xám nhạt hoặc đen sạch sẽ, kiểu dáng vuông gọn hiện đại, có bảng điều khiển / màn hình nhỏ."
+                 " TUYỆT ĐỐI không vẽ máy đời cũ: vỏ màu ngà ố vàng, nhựa bạc màu, kiểu dáng bo tròn thập niên"
+                 " 2000–2010. Bài nói máy in cũ / đã qua sử dụng thì vẫn là máy đời gần đây, còn đẹp, sạch.")
+OLD_WORDS = ("đời cũ", "ố vàng", "đời đầu", "máy cổ")
+
+
+def device_lines(title: str) -> list[str]:
+    """Lời dặn thiết bị đời mới; bài nhắc model cụ thể thì vẽ giống model đó."""
+    from .product_post import model_codes
+    codes = sorted(c for c in model_codes(title) if not c.isdigit())
+    out = [MODERN_DEVICE]
+    if codes:
+        out.append(f"Bài nói tới model {', '.join(codes)}: vẽ máy có hình dáng giống model này (không ghi chữ, logo).")
+    return out
+
+
 def ratio_text(size: str) -> str:
     """Khổ ảnh nói cho Codex: vuông / ngang / dọc, ảnh rất dài (banner) thì dặn chừa khoảng hai đầu để cắt."""
     from .images import size_dims
@@ -138,6 +156,7 @@ def _prompt(client, title: str, outline: str, job: ImageJob) -> str:
         "Chủ thể nằm ở nửa trên ảnh; nửa dưới là mặt bàn / sàn bình thường, ít chi tiết, để đặt chữ lên."
         if job.template not in NO_TEXT else "Ảnh dùng nguyên khung (không ghép chữ), chủ thể rõ, ở giữa ảnh.",
         "Thiết bị, máy móc vẽ đúng hình dáng thực tế, không bịa chi tiết lạ.",
+        *device_lines(title),
         "TUYỆT ĐỐI không có chữ, số, logo, tên hãng hay watermark trong ảnh.",
         "Lưu ảnh vào thư mục hiện tại với tên anh-1.png. Không tạo hay sửa file nào khác, không chạy lệnh nào khác.",
         STOP_ON_REFUSAL,

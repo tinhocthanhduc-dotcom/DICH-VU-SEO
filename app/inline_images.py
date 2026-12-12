@@ -231,12 +231,16 @@ def _brands(text: str) -> set[str]:
 def fits(context: str, a: MediaAsset, body: str = "") -> bool:
     """Ảnh không nói tới hãng / model khác với bài (09/12/2026: soát chéo chê nhiều ảnh Thư viện sai hãng, sai máy,
     vd. ảnh Brother chèn vào bài HP). Ảnh nhắc hãng không có trong tiêu đề bài / chỗ gợi ý, hoặc mã model không có cả
-    trong bài, thì không tự chèn."""
+    trong bài, thì không tự chèn. Ảnh ghi "đời cũ" / "ố vàng" chỉ dùng khi bài cũng nói vậy (anh Tuấn 12/12/2026)."""
     from .product_post import model_codes, same_model
     tags = [t for t in (a.tags or []) if not str(t).startswith(_OWN_TAGS)]
     text = " ".join([a.description or "", a.headline or "", *tags])
     if _brands(text) - _brands(context):
         return False
+    from .image_jobs import OLD_WORDS
+    low = text.lower()
+    if any(w in low for w in OLD_WORDS) and not any(w in context.lower() for w in OLD_WORDS):
+        return False  # ảnh máy đời cũ (12/12/2026): chỉ dùng khi bài nói đúng máy đời cũ
     codes = model_codes(text)
     return not codes or bool(same_model(codes, model_codes(f"{context} {body}")))
 

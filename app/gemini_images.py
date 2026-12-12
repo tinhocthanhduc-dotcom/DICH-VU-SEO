@@ -118,6 +118,7 @@ def edit_prompt(item: ContentItem, job: ImageJob) -> str:
         "Giữ chất ảnh chụp điện thoại: không làm mịn kiểu AI, không ánh sáng studio, không xóa phông, không màu rực.",
         "Che mờ số điện thoại, biển số xe, giấy tờ có tên hoặc địa chỉ người khác nếu lọt vào ảnh.",
         "Không thêm chữ, số, logo hay watermark mới vào ảnh.",
+        "Không làm máy trông cũ đi: giữ vỏ máy sạch, màu đúng như ảnh gốc, không ngả vàng.",
     ]
     if job.template not in NO_TEXT:
         parts.append("Nếu được, để nửa dưới ảnh là mặt bàn / nền ít chi tiết để đặt chữ lên.")

@@ -153,3 +153,21 @@ def test_de_bai_kieu_anh_dien_thoai(db, owner, khach):
     assert "chụp nhanh bằng điện thoại" in lenh and "không ánh sáng studio" in lenh and "TP.HCM" in lenh
     nen = image_jobs.build_prompt(item, ImageJob(template="SP_NEN", sizes=["VUONG"], headline=TITLE, slot=""))
     assert "điện thoại" in nen and "studio" in nen
+
+
+def test_de_bai_chi_ve_may_doi_moi(db, owner, khach):
+    """Anh Tuấn 12/12/2026: bài 151 vẽ máy in đời cũ ố vàng, từ nay chỉ máy đời mới."""
+    item = _bai(db, owner, khach, title="Máy in cũ Tân Phú: cách in thử trước khi mua")
+    lenh = image_jobs.build_prompt(item, ImageJob(template="GIU_NGUYEN", sizes=["NGANG"], headline="x", slot="in thử", note=""))
+    assert "đời mới" in lenh and "ố vàng" in lenh and "đời gần đây" in lenh
+    item2 = _bai(db, owner, khach, title="Sửa máy in Canon LBP 2900 kẹt giấy")
+    lenh2 = image_jobs.build_prompt(item2, ImageJob(template="MEO", sizes=["NGANG"], headline="x", slot="", note=""))
+    assert "lbp2900" in lenh2
+
+
+def test_khong_chon_anh_may_doi_cu(db, owner, khach):
+    _asset(db, khach, "Thợ nạp mực máy in Brother đời cũ ố vàng tại cửa hàng Bình Tân")
+    item = _bai(db, owner, khach)
+    assert inline_images.real_photo_for(db, item) is None
+    a = _asset(db, khach, "Thợ nạp mực máy in Brother tại cửa hàng Bình Tân")
+    assert inline_images.real_photo_for(db, item) == a
