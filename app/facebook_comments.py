@@ -191,7 +191,7 @@ def take(session: Session, may: str, limit: int = 5, http: httpx.Client | None =
     return out
 
 
-def parse(answer: str) -> tuple[str, str, str]:
+def parse_json(answer: str, kinds: dict) -> tuple[str, str, str]:
     m = re.search(r"\{.*\}", answer or "", flags=re.S)
     if not m:
         return "", "", ""
@@ -200,7 +200,11 @@ def parse(answer: str) -> tuple[str, str, str]:
     except ValueError:
         return "", "", ""
     kind = str(d.get("loai", "")).strip().upper()
-    return (kind if kind in KINDS else ""), str(d.get("ly_do", "")).strip()[:300], str(d.get("tra_loi", "")).strip()
+    return (kind if kind in kinds else ""), str(d.get("ly_do", "")).strip()[:300], str(d.get("tra_loi", "")).strip()
+
+
+def parse(answer: str) -> tuple[str, str, str]:
+    return parse_json(answer, KINDS)
 
 
 def _sent_since(session: Session, client_id: int, since: datetime) -> int:

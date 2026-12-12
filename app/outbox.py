@@ -19,6 +19,7 @@ TOPICS = {"AI_LOI": "Máy AI cần người xem", "AI_CHO": "Việc AI đang n�
           "HE_THONG": "Cập nhật hệ thống (Z2 tự lên bản mới)",
           "SEO_KT": "Quét SEO kỹ thuật hằng tuần (SEOnaut trên Z2, docs/GIAM-SAT.md)",
           "FB_BINH_LUAN": "Bình luận Facebook cần anh trả lời (hỏi giá / khiếu nại)",
+          "FB_TIN_NHAN": "Tin nhắn Messenger cần anh duyệt (hỏi giá / đặt hàng / khiếu nại)",
           "SP_CHON_MA": "Ảnh sản phẩm từ cổng tải cần anh chọn mã hàng",
           "SP_CAN_XEM": "Sản phẩm từ ảnh không tự đăng được, cần anh xem ở Đăng web",
           "SP_BO_ANH": "Bộ ảnh sản phẩm từ ảnh chụp đã lên trang web",
@@ -56,6 +57,9 @@ def _line(e: OutboxEvent, code: str, base: str = "") -> str:
                 f"{p.get('loi', '')[:160]}")
     if e.topic == "FB_BINH_LUAN":
         return f"- {code}Bình luận Facebook ({p.get('loai', '')}): \"{p.get('trich', '')[:140]}\" → trả lời ở tab Facebook"
+    if e.topic == "FB_TIN_NHAN":
+        return (f"- {code}Tin nhắn Messenger ({p.get('loai', '')}): \"{p.get('trich', '')[:140]}\" → câu gợi ý đã soạn, "
+                "duyệt và gửi ở tab Facebook (trong 24 giờ)")
     if e.topic == "SEO_KT":
         return f"- {p.get('loi', '')[:1500]}"
     if e.topic in ("AI_CHO", "HE_THONG", "EMAIL"):
@@ -79,6 +83,7 @@ def take(session: Session, base: str = "", limit: int = 20) -> dict:
     lines = [_line(r, f"{codes[r.client_id]}: " if r.client_id in codes else "", base) for r in rows]
     head = ("Marketing: cập nhật hệ thống" if all(r.topic == "HE_THONG" for r in rows)
             else "Marketing: có bình luận Facebook cần anh trả lời" if all(r.topic == "FB_BINH_LUAN" for r in rows)
+            else "Marketing: có tin nhắn Messenger cần anh duyệt" if all(r.topic == "FB_TIN_NHAN" for r in rows)
             else "Marketing: ảnh sản phẩm cần anh chọn mã hàng" if all(r.topic == "SP_CHON_MA" for r in rows)
             else "Marketing: sản phẩm từ ảnh cần anh xem" if all(r.topic == "SP_CAN_XEM" for r in rows)
             else "Marketing: bộ ảnh sản phẩm đã lên web" if all(r.topic == "SP_BO_ANH" for r in rows)

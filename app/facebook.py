@@ -29,7 +29,7 @@ from .errors import BusinessError
 from .models import ContentEvent, ContentItem, FacebookConnection, Publication, User
 
 SCOPES = ("pages_show_list", "pages_read_engagement", "pages_manage_posts", "read_insights", "business_management",
-          "pages_read_user_content", "pages_manage_engagement")
+          "pages_read_user_content", "pages_manage_engagement", "pages_messaging")
 NO_PAGES = ("Facebook không cho app thấy Page nào. Thường do một trong ba lý do: (1) nick vừa đăng nhập không phải quản trị "
             "Page Thành Đức: đăng nhập lại bằng nick quản trị, hoặc vào Page → Cài đặt → Quyền truy cập Trang thêm nick này "
             "với toàn quyền; (2) lúc Facebook hỏi \"Chọn Trang\" anh chưa tick Page: bấm Kết nối lại, chọn \"Chỉnh sửa quyền "

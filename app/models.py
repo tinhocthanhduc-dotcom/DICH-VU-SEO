@@ -1173,7 +1173,7 @@ class TrackingLink(Base):
 # ---------- Growth OS Đợt 3: khách hỏi + lượt đăng ----------
 LEAD_CHANNELS = {"WEB": "Web / báo giá web", "MAPS": "Google Maps", "FACEBOOK": "Facebook", "ZALO": "Zalo",
                  "DIEN_THOAI": "Gọi điện", "SHOPEE": "Shopee", "TIKTOK": "TikTok Shop", "KHACH_CU": "Khách cũ",
-                 "GIOI_THIEU": "Được giới thiệu", "ADS": "Google Ads", "KHAC": "Khác"}
+                 "GIOI_THIEU": "Được giới thiệu", "ADS": "Google Ads", "MESSENGER": "Facebook Messenger", "KHAC": "Khác"}
 LEAD_STATUSES = {"MOI": "Mới", "DA_BAO_GIA": "Đã báo giá", "DA_MUA": "Đã mua", "KHONG_MUA": "Không mua"}
 LEAD_EVIDENCE = {"MA_CD": "Khách đọc mã chiến dịch", "MA_GIOI_THIEU": "Khách đọc mã giới thiệu", "UTM": "Link có UTM",
                  "NHAN_VIEN": "Nhân viên xác định"}
@@ -1286,6 +1286,10 @@ class FacebookConnection(Base):
     auto_reply: Mapped[bool] = mapped_column(Boolean, default=True)  # tự trả lời bình luận thường (nút tắt ở tab)
     comments_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     comments_error: Mapped[str] = mapped_column(Text, default="")
+    # Tin nhắn Messenger (12/12/2026, quyền pages_messaging): nút tắt riêng, lần đọc gần nhất, lỗi đọc
+    auto_reply_messages: Mapped[bool] = mapped_column(Boolean, default=True)
+    messages_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    messages_error: Mapped[str] = mapped_column(Text, default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now())
 
@@ -1314,6 +1318,43 @@ class FacebookComment(Base):
     reply_id: Mapped[str] = mapped_column(String(80), default="")
     replied_by: Mapped[str] = mapped_column(String(120), default="")
     replied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ai_tries: Mapped[int] = mapped_column(Integer, default=0)
+    ai_error: Mapped[str] = mapped_column(Text, default="")
+    ai_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    client: Mapped[Client] = relationship()
+
+
+FB_MESSAGE_STATUSES = {**FB_COMMENT_STATUSES, "QUA_24H": "Quá 24 giờ, trả lời trong Meta Business Suite"}
+
+
+class FacebookMessage(Base):
+    """Một lượt khách nhắn Page qua Messenger (các tin liền nhau chưa được trả lời gộp làm một). Máy AI phân loại + soạn;
+    câu thường tự trả lời (giới hạn mỗi giờ, trong cửa sổ 24 giờ của Messenger), hỏi giá / đặt hàng / khiếu nại thì
+    Zalo báo anh kèm câu gợi ý để duyệt (app/facebook_messages.py). Không lưu số điện thoại vào khách hỏi (Lead)."""
+    __tablename__ = "facebook_messages"
+    __table_args__ = (
+        ForeignKeyConstraint(["client_id", "lead_id"], ["leads.client_id", "leads.id"],
+                             name="facebook_messages_lead_cung_khach", ondelete="SET NULL (lead_id)"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), index=True)
+    conv_id: Mapped[str] = mapped_column(String(80), index=True)
+    psid: Mapped[str] = mapped_column(String(40), default="")      # mã khách theo Page, để gửi trả lời
+    last_mid: Mapped[str] = mapped_column(String(120), unique=True)  # mã tin mới nhất của khách trong lượt này
+    author: Mapped[str] = mapped_column(String(120), default="")
+    message: Mapped[str] = mapped_column(Text, default="")
+    history: Mapped[str] = mapped_column(Text, default="")          # vài tin trước đó (để máy hiểu ngữ cảnh)
+    received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(12), default="CHO_MAY")
+    kind: Mapped[str] = mapped_column(String(12), default="")
+    reason: Mapped[str] = mapped_column(String(300), default="")
+    reply: Mapped[str] = mapped_column(Text, default="")
+    reply_mid: Mapped[str] = mapped_column(String(120), default="")
+    replied_by: Mapped[str] = mapped_column(String(120), default="")
+    replied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    lead_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     ai_tries: Mapped[int] = mapped_column(Integer, default=0)
     ai_error: Mapped[str] = mapped_column(Text, default="")
     ai_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

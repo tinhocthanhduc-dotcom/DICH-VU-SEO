@@ -34,7 +34,7 @@ log = logging.getLogger(__name__)
 KINDS = {"VIET_BAI": "Viết bài", "SOAT_CHEO": "Soát chéo", "ALT": "Alt ảnh", "VE_ANH": "Vẽ ảnh nền",
          "CHU_ANH": "Soạn chữ ảnh", "TRA_LOI_DANH_GIA": "Trả lời đánh giá", "KE_HOACH_CD": "Soạn kế hoạch chiến dịch",
          "LANDING_CD": "Soạn landing page", "NHAN_XET_TUAN": "Nhận xét tuần", "NHAN_XET_CD": "Nhận xét cuối kỳ",
-         "TRA_LOI_FB": "Trả lời bình luận Facebook", "PHAN_LOAI_TRUNG": "Xem cặp bài trùng",
+         "TRA_LOI_FB": "Trả lời bình luận Facebook", "TRA_LOI_TIN": "Trả lời tin nhắn Messenger", "PHAN_LOAI_TRUNG": "Xem cặp bài trùng",
          "GAN_THE": "Gắn thẻ ảnh/video chụp thật", "VIDEO_NGAN": "Soạn chữ video ngắn"}
 PROMPT_VERSION = "v1"  # lệnh đang viết trong code; đổi lệnh thì tăng để so sánh lượt trước/sau
 SCHEMA_VERSION = "v1"  # mẫu kết quả máy phải trả; đổi mẫu thì tăng
@@ -91,6 +91,9 @@ def _client_of(session: Session, kind: str, ref_id: int) -> int | None:
     if kind == "PHAN_LOAI_TRUNG":
         from .models import DupFix
         return session.scalar(select(DupFix.client_id).where(DupFix.id == ref_id))
+    if kind == "TRA_LOI_TIN":
+        from .models import FacebookMessage
+        return session.scalar(select(FacebookMessage.client_id).where(FacebookMessage.id == ref_id))
     if kind == "TRA_LOI_FB":
         from .models import FacebookComment
         return session.scalar(select(FacebookComment.client_id).where(FacebookComment.id == ref_id))
