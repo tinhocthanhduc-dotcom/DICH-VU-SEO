@@ -248,6 +248,8 @@ def approve_plan(session: Session, user: User, campaign_id: int) -> CampaignPlan
     c = get_campaign(session, user, campaign_id)
     if c.status in ("KET_THUC", "DA_DANH_GIA"):
         raise _bad("Chiến dịch đã kết thúc.")
+    if (c.auto or {}).get("one_cancelled"):
+        raise _bad("ONE đã hủy yêu cầu giao chiến dịch này nên không duyệt kế hoạch được. Cần chạy thì giao lại từ ONE.")
     p = latest_plan(session, c)
     if p is not None and p.status == "DA_DUYET":
         raise _bad("Kế hoạch mới nhất đã được duyệt rồi.")

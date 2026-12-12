@@ -6,6 +6,8 @@ Hai chiều, chạy cùng lượt đồng bộ mỗi giờ (/n8n/dong-bo-erp) v�
    hỏi / đơn, ngân sách, ngày) và tạo CHIẾN DỊCH NHÁP cho khách nối ONE, nhờ Giám đốc AI soạn kế hoạch. Nháp này KHÔNG tự
    chạy: anh vẫn duyệt kế hoạch trong app như mọi chiến dịch (việc chờ duyệt về ONE theo đường one_tasks). Tạo xong app
    báo ONE mã chiến dịch (ONE ghi "App đã nhận"). Một yêu cầu chỉ thành một chiến dịch (Campaign.auto["one_brief"]).
+   ONE hủy yêu cầu đã gửi: chiến dịch được đánh dấu (auto["one_cancelled"]), đang chạy thì tạm dừng, nháp thì không
+   duyệt được và rời hàng "Cần anh quyết". Không xóa gì.
 2. Kết quả (quyền "Gửi kết quả theo tháng"): tháng trước và tháng này, app gửi ONE
    - mỗi chiến dịch chạy trong tháng: khách hỏi gắn chiến dịch, đơn mức A/B và doanh thu thuần của các đơn đó;
    - một dòng "Bài đã đăng": số bài app đã đăng trong tháng, theo kênh.
@@ -122,8 +124,29 @@ def _make(session: Session, owner: User, client: Client, b: dict, today: date) -
     return c
 
 
+def _stop(session: Session, owner: User, client: Client, brief_id: str, today: date) -> bool:
+    """ONE hủy yêu cầu đã gửi: đánh dấu chiến dịch đã tạo cho yêu cầu đó, tạm dừng nếu đang chạy (máy không nhận việc
+    mới), nháp thì không duyệt được nữa. Không xóa gì: bài, ảnh, số liệu giữ nguyên; anh tự Kết thúc nếu muốn.
+    Trả True khi lần này mới dừng."""
+    c = _brief_campaign(session, client, brief_id)
+    if c is None or (c.auto or {}).get("one_cancelled") or c.status in ("KET_THUC", "DA_DANH_GIA"):
+        return False
+    c.auto = {**(c.auto or {}), "one_cancelled": today.isoformat()}
+    paused = c.status == "DANG_CHAY" and not c.paused
+    if paused:
+        c.paused = True
+    audit.log(session, owner.id, "one.brief_cancel", client.id, campaign_id=c.id, paused=paused)
+    session.commit()
+    return True
+
+
+def cancelled_by_one(c: Campaign) -> bool:
+    return bool((c.auto or {}).get("one_cancelled"))
+
+
 def take_briefs(session: Session, owner: User, client: Client, http: httpx.Client, today: date) -> dict:
-    """Đọc yêu cầu ONE đã gửi; yêu cầu mới thành chiến dịch nháp rồi báo ONE mã chiến dịch. Trả {moi, da_nhan}."""
+    """Đọc yêu cầu ONE đã gửi; yêu cầu mới thành chiến dịch nháp rồi báo ONE mã chiến dịch; yêu cầu ONE đã hủy thì
+    dừng chiến dịch của nó (_stop). Trả {moi, da_nhan, huy}."""
     r = _call(http, "GET", "/ext/v1/briefs")
     if r.status_code != 200:
         raise BusinessError("ONE_ERROR", f"ONE trả lỗi {r.status_code} khi đọc việc giao.", status=502)
@@ -131,8 +154,11 @@ def take_briefs(session: Session, owner: User, client: Client, http: httpx.Clien
         briefs = [b for b in r.json()["briefs"] if isinstance(b, dict) and BRIEF_ID.match(str(b.get("id", "")))]
     except (ValueError, KeyError, TypeError):
         raise BusinessError("ONE_ERROR", "ONE trả dữ liệu việc giao không đọc được.", status=502) from None
-    made = taken = 0
+    made = taken = stopped = 0
     for b in briefs:
+        if b.get("status") == "cancelled":
+            stopped += _stop(session, owner, client, b["id"], today)
+            continue
         if b.get("status") != "sent":
             taken += 1
             continue
@@ -151,7 +177,7 @@ def take_briefs(session: Session, owner: User, client: Client, http: httpx.Clien
     if made:
         audit.log(session, owner.id, "one.briefs", client.id, moi=made)
         session.commit()
-    return {"moi": made, "da_nhan": taken}
+    return {"moi": made, "da_nhan": taken, "huy": stopped}
 
 
 # ---------- 2. Kết quả → ONE ----------
@@ -244,5 +270,6 @@ def run(session: Session, owner: User | None, http: httpx.Client | None = None, 
 def summary(counts: dict) -> str:
     if not counts:
         return ""
-    return (f"Việc ONE giao: mới {counts.get('moi', 0)}, đang làm {counts.get('da_nhan', 0)}. "
+    stopped = f", ONE hủy {counts['huy']} (đã dừng)" if counts.get("huy") else ""
+    return (f"Việc ONE giao: mới {counts.get('moi', 0)}, đang làm {counts.get('da_nhan', 0)}{stopped}. "
             f"Kết quả gửi ONE: {counts.get('ket_qua', 0)} dòng.")

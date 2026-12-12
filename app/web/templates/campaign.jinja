@@ -5,6 +5,7 @@
 <p><a href="/khach-hang/{{ client.id }}/chien-dich">‹ Chiến dịch</a></p>
 <div class="head"><h1>{{ c.code }} · {{ c.name }}</h1>
   <span class="tag {{ 'tag-active' if c.status == 'DANG_CHAY' and not c.paused else 'tag-paused' }}">{{ 'Tạm dừng' if c.paused else CAMPAIGN_STATUSES[c.status] }}</span></div>
+{% if c.auto and c.auto.one_cancelled %}<p class="error">ONE đã hủy yêu cầu giao chiến dịch này ngày {{ c.auto.one_cancelled }}: app đã tạm dừng (nếu đang chạy), kế hoạch không duyệt được nữa. Bài và số liệu giữ nguyên; anh bấm Kết thúc nếu không cần nữa.</p>{% endif %}
 {% if message %}<p class="ok">{{ message }}</p>{% endif %}
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 <p>{{ c.start_date.strftime('%d/%m/%Y') }} – {{ c.end_date.strftime('%d/%m/%Y') }} · {{ CAMPAIGN_GOALS[c.goal] }}
