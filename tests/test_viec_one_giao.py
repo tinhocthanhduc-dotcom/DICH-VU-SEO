@@ -162,4 +162,46 @@ def test_khong_goi_duoc_one_va_tat(db, td, owner, monkeypatch):
 def test_tom_tat():
     assert one_work.summary({"moi": 1, "da_nhan": 2, "ket_qua": 5}) == \
         "Việc ONE giao: mới 1, đang làm 2. Kết quả gửi ONE: 5 dòng."
+    assert one_work.summary({"moi": 0, "da_nhan": 1, "huy": 2, "ket_qua": 5}) == \
+        "Việc ONE giao: mới 0, đang làm 1, ONE hủy 2 (đã dừng). Kết quả gửi ONE: 5 dòng."
     assert one_work.summary({}) == ""
+
+
+def test_one_huy_thi_app_dung_chien_dich(db, td, owner, no_ai):
+    """ONE hủy yêu cầu đã gửi: nháp không duyệt được, rời hàng Cần anh quyết; đang chạy thì tạm dừng. Không xóa gì."""
+    from app import campaigns, ops_center
+    second = "22222222-2222-4333-8444-555555555555"
+    one_work.run(db, owner, _http(FakeOne([brief(), brief(id=second, title="Mực Brother")])), TODAY)
+    draft, running = sorted(db.query(Campaign).all(), key=lambda c: c.id)
+    for c in (draft, running):
+        campaigns.add_plan(db, c, {"message": "Kế hoạch", "schedule": ""}, "AI")
+    running.status = "DANG_CHAY"
+    db.commit()
+    kinds = {q.id for q in ops_center.queue(db, [td], datetime.now(timezone.utc)) if q.kind == "KE_HOACH"}
+    assert kinds == {draft.id, running.id}
+    fake = FakeOne([brief(status="cancelled"), brief(id=second, status="cancelled", app_ref=running.code)])
+    out = one_work.run(db, owner, _http(fake), TODAY)
+    assert out["huy"] == 2 and out["moi"] == 0 and out["da_nhan"] == 0
+    assert not [x for x in fake.calls if x[1].endswith("/accept")]
+    db.refresh(draft)
+    db.refresh(running)
+    assert draft.status == "NHAP" and draft.auto["one_cancelled"] == TODAY.isoformat() and not draft.paused
+    assert running.status == "DANG_CHAY" and running.paused and not campaigns.runnable(running)
+    assert not [q for q in ops_center.queue(db, [td], datetime.now(timezone.utc)) if q.kind in ("KE_HOACH", "NHAP_CD")]
+    with pytest.raises(BusinessError) as e:
+        campaigns.approve_plan(db, owner, draft.id)
+    assert "ONE đã hủy" in e.value.message
+    # Lượt sau: không làm lại; anh chạy tiếp bằng tay thì máy không tự dừng lại lần nữa.
+    campaigns.set_paused(db, owner, running.id, False)
+    assert one_work.run(db, owner, _http(fake), TODAY)["huy"] == 0
+    db.refresh(running)
+    assert not running.paused and db.query(Campaign).count() == 2
+
+
+def test_trang_chien_dich_bao_one_da_huy(db, td, owner, no_ai, browser):
+    one_work.run(db, owner, _http(FakeOne([brief()])), TODAY)
+    one_work.run(db, owner, _http(FakeOne([brief(status="cancelled")])), TODAY)
+    c = db.query(Campaign).one()
+    browser.login("tuan")
+    html = browser.get(f"/chien-dich/{c.id}").text
+    assert "ONE đã hủy yêu cầu giao chiến dịch này ngày 2027-01-12" in html

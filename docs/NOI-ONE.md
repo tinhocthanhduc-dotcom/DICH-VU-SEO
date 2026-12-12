@@ -43,6 +43,10 @@ Anh chốt 11/12/2026: ONE là bộ não (mục tiêu, Việc, KPI, tiền), app
   ngân sách, ngày) rồi bấm Gửi. Mỗi giờ (cùng lượt `/n8n/dong-bo-erp`) và khi bấm nút Đồng bộ, app đọc yêu cầu đã gửi, tạo
   **chiến dịch nháp** (sản phẩm trùng tên thì gắn sẵn, chỉ tiêu ghi vào chiến dịch, Giám đốc AI soạn kế hoạch) và báo ONE mã
   chiến dịch. Nháp này **không tự chạy**: anh duyệt kế hoạch trong app như mọi chiến dịch.
+- ONE **hủy** một yêu cầu đã gửi: lượt đồng bộ kế tiếp app đánh dấu chiến dịch của yêu cầu đó (trang chiến dịch ghi "ONE đã
+  hủy…"), đang chạy thì **tạm dừng** (máy không nhận việc mới), nháp thì **không duyệt được** và rời hàng "Cần anh quyết".
+  Không xóa gì: bài, ảnh, số liệu giữ nguyên. Anh bấm Kết thúc nếu không cần nữa; cần chạy lại thì giao yêu cầu mới từ ONE.
+  Cần ONE bản có ONE-134 (ONE trả yêu cầu đã hủy cho app).
 - Cùng lượt, app gửi ONE số liệu tháng trước và tháng này: mỗi chiến dịch (khách hỏi gắn chiến dịch, đơn mức A/B, doanh thu
   thuần) và một dòng "Bài đã đăng" theo kênh. ONE dùng cho KPI phòng Marketing (trang Mục tiêu & KPI).
 - Cần 2 quyền mới của khóa: "Nhận việc ONE giao" và "Gửi kết quả theo tháng". Bật ở ONE › Thiết lập › App kết nối ›

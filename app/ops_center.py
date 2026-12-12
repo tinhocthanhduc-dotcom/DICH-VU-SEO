@@ -223,6 +223,8 @@ def queue(session: Session, clients: list[Client], now: datetime, user: User | N
         q.need_owner = q.never_auto or ("chuyển hướng 301" if q.task is not None and q.task.kind == "CHUYEN_301"
                                          and q.auto_due is None else "")
     for c in session.scalars(select(Campaign).where(Campaign.client_id.in_(ids), Campaign.status.in_(("NHAP", "DANG_CHAY")))):
+        if (c.auto or {}).get("one_cancelled"):  # ONE đã hủy yêu cầu: không còn gì để duyệt
+            continue
         p = campaigns.latest_plan(session, c)
         if p is not None and p.status == "NHAP":
             msg = (p.plan or {}).get("message", "")
