@@ -4,7 +4,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from .. import clients as client_svc
-from .. import facebook, facebook_comments
+from .. import facebook, facebook_comments, facebook_share
 from ..models import FB_COMMENT_STATUSES
 from ..db import get_session
 from ..errors import BusinessError
@@ -28,15 +28,17 @@ def _page(request, session, user, client_id, http_status=200, **extra):
     return render(request, "facebook.jinja", user, http_status=http_status, client=client, conn=conn,
                   ready=facebook.ready(conn), pages=pages, redirect_uri=facebook.redirect_uri(),
                   scopes=facebook.SCOPES, posts=Page(request, facebook.recent(session, client.id, limit=None), 20, param="trang_bai"),
+                  shares=facebook_share.share_texts(session, facebook.recent(session, client.id, limit=200)),
                   comments=Page(request, facebook_comments.list_for(session, client.id, limit=None), 20, param="trang_bl"), FB_COMMENT_STATUSES=FB_COMMENT_STATUSES,
                   COMMENT_KINDS=facebook_comments.KINDS, max_hour=facebook_comments.MAX_PER_HOUR,
                   max_day=facebook_comments.MAX_PER_DAY, **extra)
 
 
 @router.get("/khach-hang/{client_id}/facebook", response_class=HTMLResponse)
-def facebook_page(request: Request, client_id: int, ok: str = "", loi: str = "", user: User = Depends(web_user),
-                  session: Session = Depends(get_session)):
-    return _page(request, session, user, client_id, message=ok or None, error=loi or None)
+def facebook_page(request: Request, client_id: int, ok: str = "", loi: str = "", goi_y: str = "",
+                  user: User = Depends(web_user), session: Session = Depends(get_session)):
+    ads = facebook_share.ad_suggestions(session, client_id) if goi_y else None
+    return _page(request, session, user, client_id, message=ok or None, error=loi or None, ads=ads)
 
 
 def _guard(fn):

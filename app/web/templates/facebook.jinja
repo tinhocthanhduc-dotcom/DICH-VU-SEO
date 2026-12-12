@@ -96,14 +96,41 @@
 {% if posts %}
 <section class="card">
   <h2>Bài trên Facebook gần đây</h2>
-  <table><thead><tr><th>Lúc</th><th>Bài</th><th>Cách đăng</th><th>Tương tác</th><th>Link</th></tr></thead><tbody>
+  <p class="muted">Facebook không cho app đăng vào nhóm hay trang cá nhân. Bấm <b>Chép nội dung + link</b> rồi dán tay vào nhóm / trang cá nhân.</p>
+  <table><thead><tr><th>Lúc</th><th>Bài</th><th>Cách đăng</th><th>Tương tác</th><th>Link</th><th>Chia sẻ tay</th></tr></thead><tbody>
   {% for p in posts %}<tr><td>{{ p.at | vn_time }}</td><td>{% if p.content_id %}<a href="/bai/{{ p.content_id }}">#{{ p.content_id }}</a>{% endif %}</td>
     <td>{{ 'App đăng' if p.level == 1 else 'Đăng tay' }}</td>
     <td>{% if p.metrics %}{{ p.metrics.reactions or 0 }} cảm xúc · {{ p.metrics.comments or 0 }} bình luận · {{ p.metrics.shares or 0 }} chia sẻ{% if p.metrics.reach is defined %} · {{ p.metrics.reach }} người thấy{% endif %}{% if p.metrics.clicks is defined %} · {{ p.metrics.clicks }} lượt bấm{% endif %}{% elif p.level == 1 %}<span class="muted">chưa đọc số</span>{% endif %}</td>
-    <td>{% if p.url %}<a href="{{ p.url }}" target="_blank" rel="noopener">mở</a>{% endif %}</td></tr>{% endfor %}
+    <td>{% if p.url %}<a href="{{ p.url }}" target="_blank" rel="noopener">mở</a>{% endif %}</td>
+    <td>{% if shares.get(p.id) %}<textarea id="chia-se-{{ p.id }}" readonly aria-hidden="true" tabindex="-1" style="position:absolute;left:-9999px;width:1px;height:1px">{{ shares[p.id] }}</textarea>
+      <button type="button" class="secondary-btn" onclick="var t=document.getElementById('chia-se-{{ p.id }}');t.select();(navigator.clipboard?navigator.clipboard.writeText(t.value):Promise.reject()).then(()=>{this.textContent='Đã chép ✓'},()=>{document.execCommand('copy');this.textContent='Đã chép ✓'})">Chép nội dung + link</button>{% endif %}</td></tr>{% endfor %}
   </tbody></table>
 {% with pg=posts %}{% include "_pager.jinja" %}{% endwith %}
   <p class="muted">Số tương tác đọc lại mỗi ngày trong 30 ngày đầu (đi cùng lượt đồng bộ mỗi giờ của n8n).</p>
+</section>
+{% endif %}
+
+{% if ready %}
+<section class="card" id="quang-cao">
+  <h2>Quảng cáo Facebook (chỉ gợi ý)</h2>
+  <p class="muted">App <b>không</b> tạo quảng cáo, <b>không</b> chi tiền. App chỉ gợi ý bài nào đáng chạy dựa trên tương tác 30 ngày gần đây. Anh tự quyết và tự bấm "Quảng cáo bài viết" trên Page.</p>
+  <a class="button" href="/khach-hang/{{ client.id }}/facebook?goi_y=1#quang-cao">Gợi ý bài nên chạy quảng cáo</a>
+  {% if ads is not none %}
+    {% if ads %}
+    <ol>{% for a in ads %}<li>
+      {% if a.item %}<a href="/bai/{{ a.item.id }}">{{ a.item.title }}</a>{% else %}Bài #{{ a.pub.id }}{% endif %}
+      ({{ a.pub.at | vn_time }}){% if a.pub.url %} · <a href="{{ a.pub.url }}" target="_blank" rel="noopener">mở trên Page</a>{% endif %}<br>
+      <span class="muted">Vì: {{ a.why }}.</span>
+    </li>{% endfor %}</ol>
+    <h3>Kế hoạch gợi ý khi chạy</h3>
+    <ul>
+      <li><b>Mục tiêu:</b> "Tin nhắn" (khách nhắn Page) thay vì "Tương tác", vì cần khách hỏi mua.</li>
+      <li><b>Khu vực:</b> bán kính 5–10 km quanh cửa hàng{% if client.brand and client.brand.areas %} ({{ client.brand.areas | join(', ') }}){% endif %}, tuổi 25–55.</li>
+      <li><b>Thử nhỏ:</b> 1 bài, 3–5 ngày, ngân sách thấp nhất anh thấy ổn; xem số tin nhắn và đơn trên trang Báo cáo rồi mới tăng.</li>
+      <li><b>Dừng</b> nếu sau 3 ngày không có tin nhắn nào.</li>
+    </ul>
+    {% else %}<p class="muted">Chưa có bài nào đủ tương tác để gợi ý (cần bài app đăng trong 30 ngày, có chia sẻ / bình luận / lượt bấm).</p>{% endif %}
+  {% endif %}
 </section>
 {% endif %}
 {% endblock %}
