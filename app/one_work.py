@@ -1,0 +1,248 @@
+"""Nhận việc ONE giao và gửi kết quả về ONE (anh Tuấn chốt 12/12/2026: ONE giao việc, app thực thi, số liệu về ONE).
+
+Hai chiều, chạy cùng lượt đồng bộ mỗi giờ (/n8n/dong-bo-erp) và nút "Đồng bộ app quản lý ngay":
+
+1. Việc ONE giao (quyền "Nhận việc ONE giao"): app đọc các yêu cầu chiến dịch ONE đã gửi (chủ đề, sản phẩm, mục tiêu khách
+   hỏi / đơn, ngân sách, ngày) và tạo CHIẾN DỊCH NHÁP cho khách nối ONE, nhờ Giám đốc AI soạn kế hoạch. Nháp này KHÔNG tự
+   chạy: anh vẫn duyệt kế hoạch trong app như mọi chiến dịch (việc chờ duyệt về ONE theo đường one_tasks). Tạo xong app
+   báo ONE mã chiến dịch (ONE ghi "App đã nhận"). Một yêu cầu chỉ thành một chiến dịch (Campaign.auto["one_brief"]).
+2. Kết quả (quyền "Gửi kết quả theo tháng"): tháng trước và tháng này, app gửi ONE
+   - mỗi chiến dịch chạy trong tháng: khách hỏi gắn chiến dịch, đơn mức A/B và doanh thu thuần của các đơn đó;
+   - một dòng "Bài đã đăng": số bài app đã đăng trong tháng, theo kênh.
+   ONE dùng các số này cho KPI phòng Marketing. Chỉ gửi số, không gửi tên / SĐT khách hay nội dung bài.
+"""
+from __future__ import annotations
+
+import logging
+import re
+from datetime import date, datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+import httpx
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from . import audit, campaigns, one_sync, one_tasks, orders
+from .config import get_settings
+from .errors import BusinessError
+from .models import (COUNTED_STATUSES, Attribution, Campaign, Client, ErpOrder, Lead, Product, Publication, User)
+
+log = logging.getLogger(__name__)
+VN = ZoneInfo("Asia/Ho_Chi_Minh")
+MAX_CAMPAIGN_DAYS = 120   # chiến dịch nhỏ tối đa 4 tháng (campaigns._values)
+MAX_RESULTS = 500         # ONE nhận tối đa 500 dòng một lượt
+MAX_CHANNELS = 15         # ONE nhận tối đa 20 số mỗi dòng
+NOTE_CHARS = 2000
+BRIEF_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+ERRORS = {401: "Khóa ONE chưa có quyền này. Vào ONE › Thiết lập › App kết nối › Đổi quyền, bật \"Nhận việc ONE giao\" "
+               "và \"Gửi kết quả theo tháng\" (khóa giữ nguyên).",
+          422: "ONE từ chối dữ liệu (không hợp lệ).",
+          429: "ONE báo gọi quá nhiều lần, lượt sau gửi tiếp."}
+
+
+def enabled() -> bool:
+    return one_sync.enabled()
+
+
+def _client() -> httpx.Client:
+    return one_tasks._client()
+
+
+def _call(http: httpx.Client, method: str, path: str, **kw) -> httpx.Response:
+    try:
+        r = http.request(method, path, **kw)
+    except httpx.HTTPError as e:
+        raise BusinessError("ONE_UNREACHABLE", f"Không gọi được ONE ({type(e).__name__}).", status=502) from None
+    if r.status_code in ERRORS:
+        raise BusinessError("ONE_REFUSED", ERRORS[r.status_code], status=502)
+    return r
+
+
+def month_start(d: date) -> date:
+    return d.replace(day=1)
+
+
+def prev_month(first: date) -> date:
+    return (first - timedelta(days=1)).replace(day=1)
+
+
+def next_month(first: date) -> date:
+    return (first + timedelta(days=32)).replace(day=1)
+
+
+def _bounds(first: date) -> tuple[datetime, datetime]:
+    return datetime.combine(first, time.min, VN), datetime.combine(next_month(first), time.min, VN)
+
+
+# ---------- 1. Việc ONE giao → chiến dịch nháp ----------
+
+def _brief_campaign(session: Session, client: Client, brief_id: str) -> Campaign | None:
+    return session.scalar(select(Campaign).where(Campaign.client_id == client.id,
+                                                 Campaign.auto["one_brief"].astext == brief_id))
+
+
+def _products(session: Session, client: Client, text: str) -> list[int]:
+    """Sản phẩm ONE ghi trùng tên sản phẩm trong app (cùng tên từ app quản lý), tách theo dấu phẩy / chấm phẩy."""
+    names = {" ".join(n.split()).lower() for n in re.split(r"[,;\n]", text or "") if n.strip()}
+    if not names:
+        return []
+    return list(session.scalars(select(Product.id).where(Product.client_id == client.id,
+                                                         func.lower(Product.name).in_(names)).limit(10)))
+
+
+def _note(b: dict) -> str:
+    lines = ["Việc ONE giao (anh vẫn duyệt kế hoạch trong app trước khi chạy)."]
+    if b.get("products"):
+        lines.append(f"Sản phẩm: {b['products']}")
+    if b.get("note"):
+        lines.append(f"Ghi chú: {b['note']}")
+    budget = int(b.get("budget_minor") or 0)
+    lines.append(f"Ngân sách ONE giao: {budget:,}đ".replace(",", ".") if budget else "Ngân sách ONE giao: 0đ")
+    return "\n".join(lines)[:NOTE_CHARS]
+
+
+def _make(session: Session, owner: User, client: Client, b: dict, today: date) -> Campaign:
+    start = max(date.fromisoformat(b["start_on"]), today)
+    end = min(max(date.fromisoformat(b["due_on"]), start), start + timedelta(days=MAX_CAMPAIGN_DAYS))
+    form = {"name": (b.get("title") or "Chiến dịch ONE giao")[:200], "goal": "DOANH_SO",
+            "start_date": start.isoformat(), "end_date": end.isoformat(), "note": _note(b)}
+    for key, field in (("goal_inquiries", "kpi_khach_hoi"), ("goal_orders", "kpi_don")):
+        if int(b.get(key) or 0) > 0:
+            form[field] = str(int(b[key]))
+    ids = [str(i) for i in _products(session, client, b.get("products") or "")]
+    c = campaigns.create(session, owner, client.id, form, lambda k: ids if k == "product_ids" else [])
+    c.auto = {**(c.auto or {}), "one_brief": b["id"]}
+    session.commit()
+    try:  # Giám đốc AI soạn kế hoạch nháp; lỗi (vd. đang có việc AI khác) không chặn việc nhận yêu cầu
+        from . import campaign_ai
+        campaign_ai.request(session, owner, c.id)
+    except BusinessError as e:
+        log.info("one_work: chưa nhờ AI soạn kế hoạch được: %s", e.message)
+        session.rollback()
+    return c
+
+
+def take_briefs(session: Session, owner: User, client: Client, http: httpx.Client, today: date) -> dict:
+    """Đọc yêu cầu ONE đã gửi; yêu cầu mới thành chiến dịch nháp rồi báo ONE mã chiến dịch. Trả {moi, da_nhan}."""
+    r = _call(http, "GET", "/ext/v1/briefs")
+    if r.status_code != 200:
+        raise BusinessError("ONE_ERROR", f"ONE trả lỗi {r.status_code} khi đọc việc giao.", status=502)
+    try:
+        briefs = [b for b in r.json()["briefs"] if isinstance(b, dict) and BRIEF_ID.match(str(b.get("id", "")))]
+    except (ValueError, KeyError, TypeError):
+        raise BusinessError("ONE_ERROR", "ONE trả dữ liệu việc giao không đọc được.", status=502) from None
+    made = taken = 0
+    for b in briefs:
+        if b.get("status") != "sent":
+            taken += 1
+            continue
+        c = _brief_campaign(session, client, b["id"])
+        if c is None:
+            try:
+                c = _make(session, owner, client, b, today)
+            except (BusinessError, ValueError, KeyError, TypeError) as e:
+                session.rollback()
+                log.warning("one_work: không tạo được chiến dịch cho việc ONE giao: %s", type(e).__name__)
+                continue
+            made += 1
+        a = _call(http, "POST", f"/ext/v1/briefs/{b['id']}/accept", json={"app_ref": c.code})
+        if a.status_code == 200:
+            taken += 1
+    if made:
+        audit.log(session, owner.id, "one.briefs", client.id, moi=made)
+        session.commit()
+    return {"moi": made, "da_nhan": taken}
+
+
+# ---------- 2. Kết quả → ONE ----------
+
+def _key(channel: str) -> str:
+    return "posts_" + (re.sub(r"[^a-z0-9]+", "_", (channel or "khac").lower()).strip("_") or "khac")[:30]
+
+
+def results(session: Session, client: Client, months: list[date]) -> list[dict]:
+    rows: list[dict] = []
+    for first in months:
+        lo, hi = _bounds(first)
+        label = first.strftime("%Y-%m")
+        pubs = dict(session.execute(select(Publication.channel, func.count()).where(
+            Publication.client_id == client.id, Publication.status == "DA_DANG", Publication.at >= lo,
+            Publication.at < hi).group_by(Publication.channel)).all())
+        metrics = {"posts": sum(pubs.values())}
+        for ch, n in sorted(pubs.items(), key=lambda x: -x[1])[:MAX_CHANNELS]:
+            key = _key(ch)
+            metrics[key] = metrics.get(key, 0) + n
+        rows.append({"id": "BAI-DANG", "kind": "posts", "title": "Bài đã đăng (mọi kênh)", "month": label,
+                     "metrics": metrics})
+        last = next_month(first) - timedelta(days=1)
+        for c in session.scalars(select(Campaign).where(Campaign.client_id == client.id, Campaign.start_date <= last,
+                                                         Campaign.end_date >= first)
+                                 .order_by(Campaign.start_date, Campaign.id).limit(MAX_RESULTS // len(months) - 1)):
+            leads = session.scalar(select(func.count()).select_from(Lead).where(
+                Lead.campaign_id == c.id, Lead.at >= lo, Lead.at < hi)) or 0
+            sold = list(session.scalars(select(ErpOrder).join(Attribution, Attribution.order_id == ErpOrder.id).where(
+                Attribution.campaign_id == c.id, Attribution.level.in_(("A_TRUC_TIEP", "B_QUY_TAC")),
+                ErpOrder.kind == "DON", ErpOrder.status.in_(COUNTED_STATUSES), ErpOrder.order_date >= first,
+                ErpOrder.order_date <= last)))
+            row = {"id": c.code, "kind": "campaign", "title": c.name[:160] or c.code, "month": label,
+                   "metrics": {"inquiries": int(leads), "orders": len(sold),
+                               "revenue_minor": max(0, int(sum(orders.counted_revenue(o) for o in sold)))}}
+            brief = (c.auto or {}).get("one_brief")
+            if isinstance(brief, str) and BRIEF_ID.match(brief):
+                row["brief_id"] = brief
+            rows.append(row)
+    return rows[:MAX_RESULTS]
+
+
+def send_results(session: Session, client: Client, http: httpx.Client, today: date) -> int:
+    current = month_start(today)
+    months = [prev_month(current), current]
+    with session.begin_nested():  # chỉ đọc; lỗi của chính app không làm hỏng lượt đồng bộ
+        rows = results(session, client, months)
+    r = _call(http, "POST", "/ext/v1/results", json={"months": [m.strftime("%Y-%m") for m in months], "items": rows})
+    if r.status_code != 200:
+        raise BusinessError("ONE_ERROR", f"ONE trả lỗi {r.status_code} khi nhận kết quả.", status=502)
+    return len(rows)
+
+
+# ---------- Một lượt ----------
+
+def run(session: Session, owner: User | None, http: httpx.Client | None = None, today: date | None = None) -> dict:
+    """Nhận việc ONE giao rồi gửi kết quả. Trả {moi, da_nhan, ket_qua}. Lỗi một chiều không chặn chiều kia; lỗi cuối
+    cùng (nếu có) báo bằng BusinessError sau khi làm xong phần làm được."""
+    if not enabled() or owner is None:
+        return {}
+    client = session.scalar(select(Client).where(Client.code == get_settings().erp_client_code))
+    if client is None:
+        return {}
+    today = today or datetime.now(timezone.utc).astimezone(VN).date()
+    own = http is None
+    http = http or _client()
+    out: dict = {}
+    errors: list[str] = []
+    try:
+        try:
+            out |= take_briefs(session, owner, client, http, today)
+        except BusinessError as e:
+            session.rollback()
+            errors.append(f"việc giao: {e.message}")
+        try:
+            out["ket_qua"] = send_results(session, client, http, today)
+        except BusinessError as e:
+            errors.append(f"kết quả: {e.message}")
+        except Exception as e:  # noqa: BLE001  (lỗi khi lập số liệu của chính app)
+            log.exception("one_work: lập kết quả lỗi")
+            errors.append(f"kết quả: app lỗi khi lập số liệu ({type(e).__name__})")
+    finally:
+        if own:
+            http.close()
+    if errors:
+        raise BusinessError("ONE_WORK", "Chưa xong với ONE (" + "; ".join(errors) + ").", status=502)
+    return out
+
+
+def summary(counts: dict) -> str:
+    if not counts:
+        return ""
+    return (f"Việc ONE giao: mới {counts.get('moi', 0)}, đang làm {counts.get('da_nhan', 0)}. "
+            f"Kết quả gửi ONE: {counts.get('ket_qua', 0)} dòng.")

@@ -201,6 +201,8 @@ def test_cong_n8n_doc_ca_one(db, owner, td, camp, browser, monkeypatch):
     from app import one_tasks
     sent = []
     monkeypatch.setattr(one_tasks, "run", lambda session: sent.append(1) or {})  # gửi việc chờ: tests/test_viec_gui_one.py
+    from app import one_work
+    monkeypatch.setattr(one_work, "run", lambda session, owner: {})  # việc ONE giao + kết quả: tests/test_viec_one_giao.py
     out = browser.post("/n8n/dong-bo-erp", headers={"Authorization": "Bearer khoa-n8n"}).json()
     assert out["ok"] is True and out["co_tin"] is False and sent == [1]
     db.expire_all()
