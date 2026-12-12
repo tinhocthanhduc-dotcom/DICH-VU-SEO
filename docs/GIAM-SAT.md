@@ -1,7 +1,7 @@
 # Giám sát trên Z2: Uptime Kuma + SEOnaut
 
 Hai phần mềm mã nguồn mở, miễn phí, chạy riêng trên Z2 (file `deploy/docker-compose.giam-sat.yml`, tên dự án Docker
-`giamsat`). Không đụng database, ảnh hay khóa của app Dịch vụ SEO.
+`giamsat`). Không đụng database, ảnh hay khóa của app Marketing.
 
 | Phần mềm | Làm gì | Mở ở đâu |
 | --- | --- | --- |
@@ -79,7 +79,7 @@ hộp thư ra của app, n8n nhắn Zalo trong 10 phút, cùng buổi sáng Đ�
 Tin Zalo mẫu:
 
 ```
-Dịch vụ SEO: kết quả quét SEO kỹ thuật tuần này
+Marketing: kết quả quét SEO kỹ thuật tuần này
 - thanhduc.vn, quét 29/11 14:00: 1.240 trang. lỗi nặng 7 · cảnh báo 96 · nên xem 31
   ! Link trỏ vào trang đã chuyển hướng (301/302): 5 (tuần trước 12)
   ! Trang không tồn tại (404, link hỏng): 2 (mới)
@@ -103,7 +103,7 @@ Security › WAF › thêm quy tắc **Skip** cho IP công cộng của Z2 (xem:
 - Tắt tạm (giữ dữ liệu): `docker compose -f deploy/docker-compose.giam-sat.yml --env-file deploy/.env.giam-sat stop`,
   và đặt dấu `#` trước 2 dòng cron.
 - Gỡ hẳn, xóa luôn dữ liệu giám sát: `... down -v`, xóa 2 dòng cron, `rm deploy/.env.giam-sat ~/giam-sat -r`.
-  App Dịch vụ SEO không bị ảnh hưởng.
+  App Marketing không bị ảnh hưởng.
 - Sao lưu: không cần. Mất dữ liệu thì cài lại theo hướng dẫn này (chỉ mất lịch sử % hoạt động và kết quả quét cũ).
 
 Code: `scripts/seo_ky_thuat.py` (chỉ đọc database SEOnaut, gửi tin qua `scripts/bao_he_thong.py --chu-de SEO_KT`).

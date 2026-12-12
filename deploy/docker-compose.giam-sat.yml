@@ -1,5 +1,5 @@
 # Giám sát cho Z2 (docs/GIAM-SAT.md): Uptime Kuma canh web/app, SEOnaut quét SEO kỹ thuật thanhduc.vn.
-# Chạy riêng, KHÔNG đụng database hay ổ dữ liệu của app Dịch vụ SEO:
+# Chạy riêng, KHÔNG đụng database hay ổ dữ liệu của app Marketing:
 #   docker compose -f deploy/docker-compose.giam-sat.yml --env-file deploy/.env.giam-sat up -d
 # Gỡ hẳn (xóa cả dữ liệu giám sát):
 #   docker compose -f deploy/docker-compose.giam-sat.yml --env-file deploy/.env.giam-sat down -v

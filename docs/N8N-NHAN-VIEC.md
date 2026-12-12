@@ -1,6 +1,6 @@
 # n8n trên Z2: nhắn Zalo việc chờ duyệt, tự lập lịch tuần
 
-n8n trên Z2 hỏi app Dịch vụ SEO lúc 8:00 và 16:00, có việc chờ thì nhắn Zalo cho anh một tin gom hết: bài chờ duyệt
+n8n trên Z2 hỏi app Marketing lúc 8:00 và 16:00, có việc chờ thì nhắn Zalo cho anh một tin gom hết: bài chờ duyệt
 (bài chờ hơn 1 ngày có ghi chú), khách yêu cầu sửa, bài đã duyệt chưa lên web, bài nghi trùng, máy viết/vẽ lỗi,
 máy trên Z2 im lặng, báo cáo tháng chưa gửi. Không có việc thì không nhắn. Mỗi dòng có link mở thẳng bài trong app.
 

@@ -77,15 +77,15 @@ def take(session: Session, base: str = "", limit: int = 20) -> dict:
     if not rows:
         return {"co_tin": False, "tin": "", "ma": []}
     lines = [_line(r, f"{codes[r.client_id]}: " if r.client_id in codes else "", base) for r in rows]
-    head = ("Dịch vụ SEO: cập nhật hệ thống" if all(r.topic == "HE_THONG" for r in rows)
-            else "Dịch vụ SEO: có bình luận Facebook cần anh trả lời" if all(r.topic == "FB_BINH_LUAN" for r in rows)
-            else "Dịch vụ SEO: ảnh sản phẩm cần anh chọn mã hàng" if all(r.topic == "SP_CHON_MA" for r in rows)
-            else "Dịch vụ SEO: sản phẩm từ ảnh cần anh xem" if all(r.topic == "SP_CAN_XEM" for r in rows)
-            else "Dịch vụ SEO: bộ ảnh sản phẩm đã lên web" if all(r.topic == "SP_BO_ANH" for r in rows)
-            else "Dịch vụ SEO: AI đã tự đối chiếu thông số (có dòng sửa / bỏ)" if all(r.topic == "SP_THONG_SO" for r in rows)
-            else "Dịch vụ SEO: kết quả quét SEO kỹ thuật tuần này" if all(r.topic == "SEO_KT" for r in rows)
-            else "Dịch vụ SEO: kênh Email" if all(r.topic == "EMAIL" for r in rows)
-            else "Dịch vụ SEO: máy AI cần anh xem")
+    head = ("Marketing: cập nhật hệ thống" if all(r.topic == "HE_THONG" for r in rows)
+            else "Marketing: có bình luận Facebook cần anh trả lời" if all(r.topic == "FB_BINH_LUAN" for r in rows)
+            else "Marketing: ảnh sản phẩm cần anh chọn mã hàng" if all(r.topic == "SP_CHON_MA" for r in rows)
+            else "Marketing: sản phẩm từ ảnh cần anh xem" if all(r.topic == "SP_CAN_XEM" for r in rows)
+            else "Marketing: bộ ảnh sản phẩm đã lên web" if all(r.topic == "SP_BO_ANH" for r in rows)
+            else "Marketing: AI đã tự đối chiếu thông số (có dòng sửa / bỏ)" if all(r.topic == "SP_THONG_SO" for r in rows)
+            else "Marketing: kết quả quét SEO kỹ thuật tuần này" if all(r.topic == "SEO_KT" for r in rows)
+            else "Marketing: kênh Email" if all(r.topic == "EMAIL" for r in rows)
+            else "Marketing: máy AI cần anh xem")
     tail = [f"Mở app: {base}/"] if base else []
     return {"co_tin": True, "tin": "\n".join([head] + lines + tail)[:1900], "ma": [r.id for r in rows]}
 

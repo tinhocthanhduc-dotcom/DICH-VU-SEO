@@ -1,4 +1,4 @@
-# Dịch vụ SEO
+# Marketing (repo DICH-VU-SEO)
 
 App quản lý dịch vụ marketing thuê ngoài: nhiều khách hàng, mỗi khách có hồ sơ thương hiệu, từ khóa, lịch nội dung,
 bài viết AI có người duyệt, ảnh/video và báo cáo tháng. Chạy trên máy chủ Z2 tại https://marketing.quanlythanhduc.com.

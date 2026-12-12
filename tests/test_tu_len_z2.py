@@ -13,7 +13,7 @@ def test_tin_he_thong_vao_hop_thu_va_khong_trung(db):
     assert bao_he_thong.main(["Z2 đã tự lên bản abc1234"]) == 0   # trùng: chỉ một tin
     res = outbox.take(db, "https://app")
     assert res["co_tin"] and len(res["ma"]) == 1
-    assert res["tin"].startswith("Dịch vụ SEO: cập nhật hệ thống") and "abc1234" in res["tin"]
+    assert res["tin"].startswith("Marketing: cập nhật hệ thống") and "abc1234" in res["tin"]
     assert bao_he_thong.main([]) == 2
     assert outbox.ack(db, res["ma"]) == 1   # dọn để không ảnh hưởng test khác
 

@@ -1,6 +1,6 @@
 # Nối app Marketing với app quản lý (đọc ERP)
 
-App Marketing (Dịch vụ SEO) **chỉ đọc** app quản lý qua cổng `/marketing/v1`: sản phẩm, giá, tồn, nhóm biên, đơn và báo giá.
+App Marketing **chỉ đọc** app quản lý qua cổng `/marketing/v1`: sản phẩm, giá, tồn, nhóm biên, đơn và báo giá.
 Không ghi gì sang app quản lý, không thấy giá vốn, tên hay SĐT khách. Code: `app/erp_sync.py`.
 
 ## Cài một lần (anh làm trên Z2)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Máy viết bài trên Z2 cho app Dịch vụ SEO: Codex (gói ChatGPT) hoặc Claude Code (gói Claude), không tốn API.
+"""Máy viết bài trên Z2 cho app Marketing: Codex (gói ChatGPT) hoặc Claude Code (gói Claude), không tốn API.
 
 Chạy trên máy Z2 (không chạy trong Docker), chỉ dùng thư viện có sẵn của Python. Mỗi máy một dòng cron, 5 phút:
     */5 * * * * python3 ~/DICH-VU-SEO/scripts/may_ai.py --may codex >> ~/may-ai-codex.log 2>&1

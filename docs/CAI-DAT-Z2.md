@@ -1,4 +1,4 @@
-# Cài Dịch vụ SEO lên máy chủ Z2
+# Cài Marketing lên máy chủ Z2
 
 App chạy riêng, không đụng app Thành Đức đang chạy: database, mạng Docker và đường hầm Cloudflare đều riêng.
 Địa chỉ: **https://marketing.quanlythanhduc.com**

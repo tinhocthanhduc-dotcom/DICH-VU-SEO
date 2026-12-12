@@ -87,7 +87,7 @@ def collect(session: Session, days: int = 30, now: datetime | None = None) -> di
 
 def render(d: dict) -> str:
     at = d["at"].astimezone(timezone(timedelta(hours=7)))
-    L = [f"# Biên bản hiện trạng app Dịch vụ SEO", "",
+    L = [f"# Biên bản hiện trạng app Marketing", "",
          f"Đo lúc {at:%d/%m/%Y %H:%M} (giờ VN), cửa sổ {d['days']} ngày gần nhất. Chỉ số tổng hợp, không có nội dung bài.", ""]
     L += ["## Máy AI (lần cuối báo còn sống)", ""]
     if not d["workers"]:
