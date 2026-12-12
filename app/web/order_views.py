@@ -52,6 +52,11 @@ async def order_action(request: Request, client_id: int, action: str, user: User
                     msg += " " + one_sync.run(session).summary()
                 except BusinessError as e:
                     msg += f" Chưa đọc được khách hỏi từ ONE: {e.message}"
+                from .. import one_inquiries
+                try:  # cùng nút: gửi khách hỏi mới (bình luận hỏi giá) sang ONE (12/12/2026)
+                    msg += " " + one_inquiries.summary(one_inquiries.run(session))
+                except BusinessError as e:
+                    msg += f" Chưa gửi được khách hỏi sang ONE: {e.message}"
                 from .. import one_tasks
                 try:  # cùng nút: gửi luôn hàng việc chờ sang ONE
                     msg += " " + one_tasks.summary(one_tasks.run(session))
