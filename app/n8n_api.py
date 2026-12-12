@@ -408,6 +408,11 @@ def erp_sync(session: Session = Depends(get_session)):
             one_sync.run(session)
         except BusinessError as e:  # lỗi đọc ONE không làm hỏng lượt đồng bộ ERP
             note += f" Chưa đọc được khách hỏi từ ONE: {e.message}"
+        from . import one_inquiries
+        try:  # khách hỏi mới ở kênh app nối (bình luận hỏi giá) thành khách hỏi bên ONE (12/12/2026)
+            one_inquiries.run(session)
+        except BusinessError as e:  # không ghi gì trước khi ONE trả lời: không cần rollback
+            note += f" Chưa gửi được khách hỏi sang ONE: {e.message}"
         from . import one_tasks
         try:  # hàng việc chờ thành Việc bên ONE; lượt 10 phút ở hộp thư im lặng, lượt mỗi giờ này báo lỗi qua Zalo
             one_tasks.run(session)
@@ -434,7 +439,11 @@ class OutboxAck(BaseModel):
 @router.get("/hop-thu", dependencies=[Depends(n8n_key)])
 def outbox_take(session: Session = Depends(get_session)):
     """n8n hỏi mỗi 10 phút: các tin đang chờ gửi, gộp sẵn thành một tin Zalo, kèm danh sách mã để báo đã gửi."""
-    from . import one_tasks, outbox, zalo
+    from . import one_inquiries, one_tasks, outbox, zalo
+    try:  # đi nhờ lượt 10 phút: khách hỏi mới sang ONE trước (12/12/2026), lỗi im lặng, lượt mỗi giờ báo Zalo
+        one_inquiries.run(session)
+    except BusinessError:
+        pass
     try:  # đi nhờ lượt 10 phút: gửi hàng việc chờ sang ONE (11/12/2026). Lỗi im lặng ở đây, lượt mỗi giờ báo Zalo.
         one_tasks.run(session)
     except BusinessError:

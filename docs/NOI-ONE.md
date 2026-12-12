@@ -48,6 +48,20 @@ Anh chốt 11/12/2026: ONE là bộ não (mục tiêu, Việc, KPI, tiền), app
 - Cần 2 quyền mới của khóa: "Nhận việc ONE giao" và "Gửi kết quả theo tháng". Bật ở ONE › Thiết lập › App kết nối ›
   **Đổi quyền** (khóa giữ nguyên, không phải sửa `.env`).
 
+## Khách hỏi mới ở kênh app nối gửi sang ONE (code `app/one_inquiries.py`, 12/12/2026)
+
+- Bình luận Facebook máy xếp loại **Hỏi giá** (7 ngày gần nhất) gửi sang ONE `POST /ext/v1/inquiries` mỗi 10 phút
+  (lượt hộp thư), mỗi giờ và khi bấm Đồng bộ. ONE mở khách hỏi nguồn Facebook + Việc trả lời 5 phút cho nhân viên
+  bán hàng; app đọc lại về bảng Khách hỏi qua cổng `/feeds/inquiries` như mọi khách hỏi khác (không đếm đôi).
+- Gửi: mã `FB_BL:<id>`, lúc khách bình luận, nội dung bình luận (ONE che SĐT/email), lúc đã trả lời trong app. Không gửi
+  tên người bình luận. ONE chỉ nhận khách hỏi mới trong 48 giờ, tối đa 30/giờ.
+- Trả lời bình luận trong app → lượt sau ONE chuyển khách hỏi sang "đã trả lời". Trả lời thẳng trên Facebook thì nhân
+  viên bấm "Đã trả lời" trong Việc bên ONE.
+- Bình luận ONE đã nhận thành khách hỏi không gửi thêm thành việc chờ (một người hỏi, một Việc).
+- Không gửi: bình luận thường (máy tự trả lời), khiếu nại (việc của anh), cuộc gọi và form web/landing (đã ghi thẳng ở
+  ONE), đơn Shopee/TikTok (là đơn, không phải khách hỏi).
+- Cần quyền **Gửi khách hỏi mới của kênh app nối** cho khóa app (ONE › Thiết lập › App kết nối › Đổi quyền).
+
 ## Cài một lần (anh làm trên Z2)
 
 1. **ONE**: cập nhật ONE (`git pull`, `docker compose up -d --build`): compose tạo mạng riêng `one_inquiry_feed` chỉ có api của
@@ -67,4 +81,5 @@ Anh chốt 11/12/2026: ONE là bộ não (mục tiêu, Việc, KPI, tiền), app
 | Chưa gửi được việc chờ sang ONE | Khóa cũ trong `.env` chỉ đọc được khách hỏi: tạo khóa app ở ONE › App kết nối |
 | Cổng khách hỏi bên ONE đang tắt | Thiếu `INQUIRY_FEED_ORG_ID` / `INQUIRY_FEED_KEY` trong `.env` của ONE, hoặc ONE chưa cập nhật |
 | Khóa ONE chưa có quyền này (việc giao / kết quả) | ONE › Thiết lập › App kết nối › Đổi quyền: bật "Nhận việc ONE giao" và "Gửi kết quả theo tháng" |
+| Khóa ONE chưa có quyền gửi khách hỏi | ONE › Thiết lập › App kết nối › Đổi quyền: bật "Gửi khách hỏi mới của kênh app nối" |
 | Không gọi được ONE | ONE đang tắt hoặc app chưa nối mạng `one_inquiry_feed`: chạy lại `len-z2.sh` sau khi ONE đã chạy |

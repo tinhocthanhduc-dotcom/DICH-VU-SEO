@@ -6,7 +6,8 @@
   còn chờ, và tự đóng Việc khi việc không còn trong danh sách (đã duyệt/đăng/bỏ trong app). Thao tác thật vẫn bấm
   trong app: Việc bên ONE có nút "Mở việc này trong app".
 - Chỉ gửi: mã việc, loại, tiêu đề, đường dẫn trong app, hạn, có cần chủ không. Không gửi nội dung bài, bình luận,
-  đánh giá hay khách hỏi (khách hỏi đã ghi ở ONE nên không gửi lại).
+  đánh giá hay khách hỏi (khách hỏi đã ghi ở ONE nên không gửi lại). Bình luận hỏi giá ONE đã nhận thành khách hỏi
+  (one_inquiries) cũng không gửi thành việc chờ nữa.
 - Khóa: ONE_FEED_KEY (khóa app tạo ở ONE › Thiết lập › App kết nối, quyền "Gửi việc chờ").
 """
 from __future__ import annotations
@@ -57,8 +58,10 @@ def items(session: Session, client: Client, now: datetime) -> tuple[list[dict], 
     out = []
     cards = ops_center.queue(session, [client], now, None, limit=MAX_ITEMS + 1)
     complete = len(cards) <= MAX_ITEMS
+    from . import one_inquiries
+    as_inquiries = one_inquiries.sent_ids(session)  # bình luận hỏi giá ONE đã nhận thành khách hỏi (12/12/2026)
     for q in cards:
-        if q.kind in SKIP_KINDS:
+        if q.kind in SKIP_KINDS or (q.kind == "BINH_LUAN" and one_inquiries.item_id(q.id) in as_inquiries):
             continue
         path = (q.url or "").strip()
         if not path.startswith("/") or path.startswith("//") or any(ch.isspace() or ch == "\\" for ch in path):
