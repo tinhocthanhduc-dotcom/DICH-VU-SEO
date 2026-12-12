@@ -4,8 +4,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from .. import clients as client_svc
-from .. import facebook, facebook_comments, facebook_share
-from ..models import FB_COMMENT_STATUSES
+from .. import facebook, facebook_comments, facebook_messages, facebook_share
+from ..models import FB_COMMENT_STATUSES, FB_MESSAGE_STATUSES
 from ..db import get_session
 from ..errors import BusinessError
 from ..models import User
@@ -31,7 +31,10 @@ def _page(request, session, user, client_id, http_status=200, **extra):
                   shares=facebook_share.share_texts(session, facebook.recent(session, client.id, limit=200)),
                   comments=Page(request, facebook_comments.list_for(session, client.id, limit=None), 20, param="trang_bl"), FB_COMMENT_STATUSES=FB_COMMENT_STATUSES,
                   COMMENT_KINDS=facebook_comments.KINDS, max_hour=facebook_comments.MAX_PER_HOUR,
-                  max_day=facebook_comments.MAX_PER_DAY, **extra)
+                  max_day=facebook_comments.MAX_PER_DAY,
+                  messages=Page(request, facebook_messages.list_for(session, client.id, limit=None), 20, param="trang_tn"),
+                  FB_MESSAGE_STATUSES=FB_MESSAGE_STATUSES, MESSAGE_KINDS=facebook_messages.KINDS,
+                  in_window=facebook_messages.in_window, **extra)
 
 
 @router.get("/khach-hang/{client_id}/facebook", response_class=HTMLResponse)
@@ -70,6 +73,25 @@ router.post("/khach-hang/{client_id}/facebook/ngat")(_guard(lambda s, u, c, f: (
 router.post("/khach-hang/{client_id}/facebook/tu-tra-loi")(_guard(lambda s, u, c, f: (
     facebook_comments.set_auto(s, u, c, f.get("on") == "1")
     or ("Đã bật tự trả lời bình luận." if f.get("on") == "1" else "Đã tắt tự trả lời: máy vẫn soạn, anh bấm Gửi."))))
+
+
+router.post("/khach-hang/{client_id}/facebook/tu-tra-loi-tin")(_guard(lambda s, u, c, f: (
+    facebook_messages.set_auto(s, u, c, f.get("on") == "1")
+    or ("Đã bật tự trả lời tin nhắn." if f.get("on") == "1" else "Đã tắt tự trả lời tin nhắn: máy vẫn soạn, anh bấm Gửi."))))
+
+
+@router.post("/khach-hang/{client_id}/facebook/tin-nhan/{message_id}/{action}")
+async def message_act(request: Request, client_id: int, message_id: int, action: str, user: User = Depends(web_user),
+                      session: Session = Depends(get_session)):
+    form = await form_data(request)
+    try:
+        facebook_messages.act(session, user, message_id, action, form.get("reply", ""))
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _page(request, session, user, client_id, http_status=400, error=e.message)
+    return RedirectResponse(f"/khach-hang/{client_id}/facebook?ok=Đã xong.#tin-nhan", status_code=303)
 
 
 @router.post("/khach-hang/{client_id}/facebook/binh-luan/{comment_id}/{action}")
