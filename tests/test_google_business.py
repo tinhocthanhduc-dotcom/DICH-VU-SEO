@@ -72,7 +72,9 @@ def test_cho_duyet_roi_tu_kiem_lai_bao_zalo(db, owner, td):
     fake = FakeGoogle("quota")
     conn = _login(db, owner, td, fake)
     assert conn.status == "CHO_DUYET" and "CHƯA DUYỆT" in conn.error and conn.google_email == "chu@example.com"
-    assert conn.refresh_token_enc and "r1" not in conn.refresh_token_enc  # mã hóa
+    # mã hóa: bản mã Fernet ngẫu nhiên đôi khi tình cờ chứa chuỗi "r1", nên so cả bản mã lẫn giải mã
+    from app.web_publish import decrypt
+    assert conn.refresh_token_enc and conn.refresh_token_enc != "r1" and decrypt(conn.refresh_token_enc) == "r1"
     # Chưa đủ 12 giờ thì không gọi lại
     n = len(fake.calls)
     assert gbp.recheck_due(db, http=_http(fake), now=datetime.now(timezone.utc) + timedelta(hours=1)) == 0
