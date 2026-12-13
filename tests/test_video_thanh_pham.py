@@ -281,7 +281,7 @@ def test_ket_qua_gui_one_co_so_video(db, owner, td):
         ShortVideo(client_id=td.id, title="A", status="DA_DANG", clips=[],
                    posts=[{"kenh": "TIKTOK", "url": "https://t.co/1", "at": at, "views": 1200},
                           {"kenh": "REELS", "url": "https://f.co/1", "at": at, "views": 300}]),
-        ShortVideo(client_id=td.id, title="B", kind="THANH", status="DA_DANG", clips=[],
+        ShortVideo(client_id=td.id, title="B", kind="THANH", status="DA_DANG", clips=[], one_plan_id=PLAN["id"],
                    posts=[{"kenh": "SHORTS", "url": "https://y.co/1", "at": old, "views": 50}]),
         ShortVideo(client_id=td.id, title="C", kind="THANH", status="CHO_KB", clips=[]),
     ])
@@ -289,8 +289,13 @@ def test_ket_qua_gui_one_co_so_video(db, owner, td):
     fake = FakeOne()
     one_work.run(db, owner, _http(fake), date(2027, 1, 12))
     sent = [c[3] for c in fake.calls if c[1] == "/ext/v1/results"][0]
-    rows = {(r["id"], r["month"]): r for r in sent["items"]}
-    assert rows[("BAI-DANG", "2027-01")]["metrics"] | {} == {"posts": 0, "posts_video": 1, "video_views": 1500}
-    assert rows[("BAI-DANG", "2026-12")]["metrics"]["posts_video"] == 1
-    assert rows[("BAI-DANG", "2026-12")]["metrics"]["video_views"] == 50
-    assert "t.co" not in json.dumps(sent) and '"A"' not in json.dumps(sent)  # chỉ số, không nội dung
+    vids = {(r["id"], r["month"]): r for r in sent["items"] if r["kind"] == "video"}
+    a, b = (db.query(ShortVideo).filter_by(title=t).one() for t in ("A", "B"))
+    # việc #6: mỗi video đã đăng (kể cả ngoài kế hoạch ONE, dựng từ clip) một dòng, id = mã VID-<id>
+    assert vids[(f"VID-{a.id}", "2027-01")]["metrics"] == {"posts": 2, "posts_video": 2, "video_views": 1500}
+    assert vids[(f"VID-{b.id}", "2026-12")]["metrics"] == {"posts": 1, "posts_video": 1, "video_views": 50}
+    assert vids[(f"VID-{b.id}", "2026-12")]["plan_id"] == PLAN["id"] and "plan_id" not in vids[(f"VID-{a.id}", "2027-01")]
+    assert len(vids) == 2  # video chưa đăng (C) không gửi; tháng không đăng không có dòng
+    bai = {r["month"]: r for r in sent["items"] if r["id"] == "BAI-DANG"}
+    assert "posts_video" not in bai["2027-01"]["metrics"]  # không đếm trùng với dòng video
+    assert "t.co" not in json.dumps(sent) and "caption" not in json.dumps(sent)  # chỉ số, không link / nội dung

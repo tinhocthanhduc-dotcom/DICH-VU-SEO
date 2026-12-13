@@ -13,8 +13,8 @@ Hai chiều, chạy cùng lượt đồng bộ mỗi giờ (/n8n/dong-bo-erp) v�
    ONE POST /ext/v1/content-plan/{id}/accept {app_ref: "VID-<id>"}. ONE chưa có đường này / khóa chưa có quyền: bỏ qua êm.
 2. Kết quả (quyền "Gửi kết quả theo tháng"): tháng trước và tháng này, app gửi ONE
    - mỗi chiến dịch chạy trong tháng: khách hỏi gắn chiến dịch, đơn mức A/B và doanh thu thuần của các đơn đó;
-   - một dòng "Bài đã đăng": số bài app đã đăng trong tháng, theo kênh; kèm posts_video (video ngắn đã đăng trong
-     tháng) và video_views (tổng lượt xem đã ghi của các lượt đăng đó).
+   - một dòng "Bài đã đăng": số bài app đã đăng trong tháng, theo kênh (bài web, Facebook...);
+   - mỗi video ngắn có đăng trong tháng một dòng kind "video" (VID-<id>): posts, posts_video, video_views (việc #6).
    ONE dùng các số này cho KPI phòng Marketing. Chỉ gửi số, không gửi tên / SĐT khách hay nội dung bài.
 """
 from __future__ import annotations
@@ -275,11 +275,15 @@ def _key(channel: str) -> str:
     return "posts_" + (re.sub(r"[^a-z0-9]+", "_", (channel or "khac").lower()).strip("_") or "khac")[:30]
 
 
-def video_metrics(session: Session, client: Client, lo: datetime, hi: datetime) -> dict:
-    """Video ngắn đã đăng trong tháng (theo ngày đăng link đầu tiên trong tháng) và tổng lượt xem đã ghi của các lượt
-    đăng trong tháng. Chỉ số, không gửi nội dung / tên khách."""
-    posted, views = set(), 0
-    for v in session.scalars(select(ShortVideo).where(ShortVideo.client_id == client.id, ShortVideo.posts != [])):
+def video_rows(session: Session, client: Client, lo: datetime, hi: datetime, label: str) -> list[dict]:
+    """Mỗi video ngắn có lượt đăng trong tháng một dòng kind="video" (việc #6, 13/12/2026): kể cả video ngoài kế hoạch
+    ONE, video dựng từ clip. id = mã video của app (VID-<id>, đúng mã đã báo ONE khi nhận kế hoạch). Metrics:
+    posts_video = số lượt đăng (link) trong tháng, video_views = lượt xem đã ghi của các lượt đó. Chỉ số + tên nội bộ
+    của video, không gửi link, caption hay tên / SĐT khách."""
+    rows = []
+    for v in session.scalars(select(ShortVideo).where(ShortVideo.client_id == client.id, ShortVideo.posts != [])
+                             .order_by(ShortVideo.id)):
+        n = views = 0
         for p in v.posts or []:
             try:
                 at = datetime.fromisoformat(str(p.get("at") or ""))
@@ -288,9 +292,15 @@ def video_metrics(session: Session, client: Client, lo: datetime, hi: datetime) 
             if at.tzinfo is None:
                 at = at.replace(tzinfo=timezone.utc)
             if lo <= at < hi:
-                posted.add(v.id)
+                n += 1
                 views += max(0, int(p.get("views") or 0))
-    return {"posts_video": len(posted), "video_views": views}
+        if n:
+            row = {"id": f"VID-{v.id}", "kind": "video", "title": (v.title or f"Video #{v.id}")[:160], "month": label,
+                   "metrics": {"posts": n, "posts_video": n, "video_views": views}}
+            if v.one_plan_id and PLAN_ID.match(v.one_plan_id):
+                row["plan_id"] = v.one_plan_id
+            rows.append(row)
+    return rows
 
 
 def results(session: Session, client: Client, months: list[date]) -> list[dict]:
@@ -305,9 +315,9 @@ def results(session: Session, client: Client, months: list[date]) -> list[dict]:
         for ch, n in sorted(pubs.items(), key=lambda x: -x[1])[:MAX_CHANNELS]:
             key = _key(ch)
             metrics[key] = metrics.get(key, 0) + n
-        metrics |= video_metrics(session, client, lo, hi)
         rows.append({"id": "BAI-DANG", "kind": "posts", "title": "Bài đã đăng (mọi kênh)", "month": label,
                      "metrics": metrics})
+        rows += video_rows(session, client, lo, hi, label)
         last = next_month(first) - timedelta(days=1)
         for c in session.scalars(select(Campaign).where(Campaign.client_id == client.id, Campaign.start_date <= last,
                                                          Campaign.end_date >= first)
