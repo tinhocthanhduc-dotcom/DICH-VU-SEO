@@ -1,0 +1,187 @@
+"""Tự lấy lượt xem video ngắn đã đăng (anh Tuấn hỏi "làm ngay được không", 13/12/2026).
+
+- Facebook (Reels, video trên Trang): dùng kết nối Facebook Page sẵn có của khách, đọc /{video_id}/video_insights
+  (Meta hay đổi tên chỉ số: đọc được tên nào trong VIEW_METRICS thì dùng tên đó), không được thì đọc trường views.
+- YouTube Shorts: YouTube Data API v3 videos?part=statistics bằng khóa API (SEO_YOUTUBE_API_KEY, trống thì thử khóa Gemini).
+- TikTok, Instagram, Zalo: chưa có API (TikTok cần đăng ký nhà phát triển + chờ duyệt) → vẫn dán tay.
+
+Chạy đi nhờ lượt đồng bộ mỗi giờ (/n8n/dong-bo-erp): mỗi link đã đăng trong 60 ngày đọc tối đa ~1 lần/ngày. Trang video có
+nút "Lấy lượt xem ngay". Lượt xem đọc được ghi đè số dán tay (p["tu_dong"] = True); lỗi ghi p["views_loi"], không chặn gì.
+"""
+from __future__ import annotations
+
+import logging
+import re
+from datetime import datetime, timedelta, timezone
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .config import get_settings
+from .errors import BusinessError
+from .models import ShortVideo
+
+log = logging.getLogger(__name__)
+
+DAYS = 60
+EVERY = timedelta(hours=20)
+VIEW_METRICS = ("blue_reels_play_count", "fb_reels_total_plays", "total_video_views", "post_video_views")
+FB_ID = (re.compile(r"facebook\.com/(?:[^/?#]+/)?reels?/(\d{6,})"), re.compile(r"facebook\.com/(?:[^/?#]+/)?videos/(?:[^/?#]+/)?(\d{6,})"),
+         re.compile(r"facebook\.com/watch/?\?(?:[^#]*&)?v=(\d{6,})"))
+YT_ID = (re.compile(r"youtube\.com/shorts/([A-Za-z0-9_-]{11})"), re.compile(r"youtu\.be/([A-Za-z0-9_-]{11})"),
+         re.compile(r"youtube\.com/watch\?(?:[^#]*&)?v=([A-Za-z0-9_-]{11})"))
+YT_URL = "https://www.googleapis.com/youtube/v3/videos"
+
+
+def _first(patterns, url: str) -> str:
+    for p in patterns:
+        m = p.search(url or "")
+        if m:
+            return m.group(1)
+    return ""
+
+
+def fb_id(url: str) -> str:
+    return _first(FB_ID, url)
+
+
+def yt_id(url: str) -> str:
+    return _first(YT_ID, url)
+
+
+def source(post: dict) -> str:
+    """'FB' / 'YT' khi đọc tự động được link này, '' khi phải dán tay."""
+    url = str(post.get("url") or "")
+    if fb_id(url):
+        return "FB"
+    if yt_id(url):
+        return "YT"
+    return ""
+
+
+def auto_any(v) -> bool:
+    return any(source(p) for p in v.posts or [])
+
+
+def yt_key() -> str:
+    s = get_settings()
+    return s.youtube_api_key or s.gemini_api_key
+
+
+# ---------- Đọc một link ----------
+
+def fb_views(g, video_id: str, token: str) -> int:
+    from .facebook import is_token_error
+    try:
+        rows = g.get(f"{video_id}/video_insights", {"access_token": token}).get("data") or []
+        got = {}
+        for r in rows:
+            vals = r.get("values") or [{}]
+            v = vals[-1].get("value") if vals else None
+            if isinstance(v, (int, float)):
+                got[r.get("name")] = int(v)
+        for name in VIEW_METRICS:
+            if name in got:
+                return got[name]
+    except BusinessError as e:
+        if is_token_error(e):
+            raise
+    data = g.get(video_id, {"access_token": token, "fields": "views"})
+    if isinstance(data.get("views"), (int, float)):
+        return int(data["views"])
+    raise BusinessError("NO_VIEWS", "Facebook không trả lượt xem cho video này.")
+
+
+def yt_views(http: httpx.Client, video_id: str, key: str) -> int:
+    try:
+        r = http.get(YT_URL, params={"part": "statistics", "id": video_id, "key": key})
+    except httpx.HTTPError as e:
+        raise BusinessError("YT_NETWORK", f"Không kết nối được YouTube ({type(e).__name__}).") from None
+    if r.status_code == 403:
+        raise BusinessError("YT_KEY", "Khóa Google chưa bật YouTube Data API v3 (hoặc hết lượt hôm nay).")
+    if r.status_code != 200:
+        raise BusinessError("YT_ERROR", f"YouTube trả lỗi {r.status_code}.")
+    items = (r.json() or {}).get("items") or []
+    if not items:
+        raise BusinessError("NO_VIEWS", "YouTube không thấy video này (đã xóa hoặc để riêng tư).")
+    return int((items[0].get("statistics") or {}).get("viewCount") or 0)
+
+
+# ---------- Lượt mỗi giờ + nút ----------
+
+def refresh(session: Session, http: httpx.Client | None = None, now: datetime | None = None,
+            video_id: int | None = None, force: bool = False) -> dict:
+    """Đọc lượt xem các link đã đăng. Trả {"doc": số link đọc được, "loi": [lý do], "tay": số link phải dán tay}."""
+    from . import facebook
+    now = now or datetime.now(timezone.utc)
+    q = select(ShortVideo).where(ShortVideo.posts != [])
+    if video_id is not None:
+        q = q.where(ShortVideo.id == video_id)
+    own = http is None
+    http = http or httpx.Client(timeout=httpx.Timeout(30.0, connect=10.0))
+    g = facebook.Graph(http)
+    out = {"doc": 0, "loi": [], "tay": 0}
+    broken: set[int] = set()
+    try:
+        for v in session.scalars(q.order_by(ShortVideo.id)).all():
+            posts, changed = [dict(p) for p in v.posts or []], False
+            for p in posts:
+                kind = source(p)
+                if not kind:
+                    out["tay"] += 1
+                    continue
+                try:
+                    at = datetime.fromisoformat(str(p.get("at") or ""))
+                    at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+                except ValueError:
+                    at = now
+                last = p.get("views_at") or ""
+                try:
+                    fresh = bool(last) and p.get("tu_dong") and \
+                        now - datetime.fromisoformat(last).astimezone(timezone.utc) < EVERY
+                except ValueError:
+                    fresh = False
+                if not force and (now - at > timedelta(days=DAYS) or fresh):
+                    continue
+                try:
+                    if kind == "FB":
+                        conn = facebook.connection(session, v.client_id)
+                        if v.client_id in broken or not facebook.ready(conn):
+                            raise BusinessError("NO_FB", "Chưa nối Facebook Page trong app (trang Kết nối Facebook).")
+                        try:
+                            n = fb_views(g, fb_id(p["url"]), facebook.decrypt(conn.page_token_enc))
+                        except BusinessError as e:
+                            if facebook.is_token_error(e):
+                                conn.error = e.message
+                                broken.add(v.client_id)
+                            raise
+                    else:
+                        if not yt_key():
+                            raise BusinessError("NO_KEY", "Chưa có khóa Google để đọc lượt xem YouTube.")
+                        n = yt_views(http, yt_id(p["url"]), yt_key())
+                except BusinessError as e:
+                    if p.get("views_loi") != e.message[:200]:
+                        p["views_loi"], changed = e.message[:200], True
+                    out["loi"].append(e.message)
+                    continue
+                p.update(views=n, views_at=now.isoformat(), tu_dong=True)
+                p.pop("views_loi", None)
+                changed = True
+                out["doc"] += 1
+            if changed:
+                v.posts = posts
+        session.commit()
+    finally:
+        if own:
+            http.close()
+    return out
+
+
+def summary(out: dict) -> str:
+    parts = [f"Đã lấy lượt xem tự động {out['doc']} link."]
+    if out["loi"]:
+        parts.append("Chưa đọc được: " + "; ".join(dict.fromkeys(out["loi"])) + ".")
+    if out["tay"]:
+        parts.append(f"{out['tay']} link TikTok / Instagram / Zalo vẫn dán tay.")
+    return " ".join(parts)

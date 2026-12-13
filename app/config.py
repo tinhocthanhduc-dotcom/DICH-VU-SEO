@@ -67,6 +67,10 @@ class Settings(BaseSettings):
     gemini_image_vnd: int = Field(default=1800, ge=0)        # ước tính một ảnh 1K (0,067 USD), để đếm trần tháng
     gemini_month_vnd: int = Field(default=200_000, ge=0)     # trần tiền Gemini mỗi tháng; chạm trần thì Codex vẽ
 
+    # Lượt xem YouTube Shorts tự động (app/video_views.py, 13/12/2026): khóa API Google Cloud có bật "YouTube Data API v3"
+    # (miễn phí 10.000 lượt/ngày). Trống thì thử GEMINI_API_KEY (nếu cùng dự án Google Cloud đã bật YouTube Data API).
+    youtube_api_key: str = ""
+
     @property
     def is_staging(self) -> bool:
         return self.env.strip().lower() != "production"

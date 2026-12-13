@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from .. import clients as client_svc
 from .. import short_video as sv
 from .. import video_thanh_pham as vtp
+from .. import video_views as vviews
 from ..db import get_session
 from ..errors import BusinessError
 from ..field_media import poster_of
@@ -18,7 +19,7 @@ from . import Page, checked_form, render, web_user
 
 router = APIRouter(include_in_schema=False)
 CTX = dict(SHORT_VIDEO_STATUSES=SHORT_VIDEO_STATUSES, SHORT_VIDEO_CHANNELS=SHORT_VIDEO_CHANNELS,
-           SHORT_VIDEO_KINDS=SHORT_VIDEO_KINDS, sv=sv, vtp=vtp)
+           SHORT_VIDEO_KINDS=SHORT_VIDEO_KINDS, sv=sv, vtp=vtp, vv=vviews)
 
 
 def _int(value) -> int | None:
@@ -201,6 +202,17 @@ async def video_views(request: Request, video_id: int, user: User = Depends(web_
             raise
         return RedirectResponse(f"/video-ngan/{video_id}?loi=" + quote(e.message), status_code=303)
     return RedirectResponse(f"/video-ngan/{video_id}?ok=" + quote("Đã ghi lượt xem."), status_code=303)
+
+
+@router.post("/video-ngan/{video_id}/lay-luot-xem")
+async def video_fetch_views(request: Request, video_id: int, user: User = Depends(web_user),
+                            session: Session = Depends(get_session)):
+    """Lấy ngay lượt xem các link Facebook / YouTube của video này."""
+    await checked_form(request)
+    sv.get_video(session, user, video_id)
+    out = vviews.refresh(session, video_id=video_id, force=True)
+    key = "loi" if out["loi"] and not out["doc"] else "ok"
+    return RedirectResponse(f"/video-ngan/{video_id}?{key}=" + quote(vviews.summary(out)), status_code=303)
 
 
 def _file(v, download: bool) -> FileResponse:

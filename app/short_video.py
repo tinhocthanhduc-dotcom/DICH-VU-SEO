@@ -401,6 +401,7 @@ def set_views(session: Session, user: User, video_id: int, index: int, views) ->
         raise BusinessError("NOT_FOUND", "Không thấy link đã đăng này, tải lại trang.")
     n = _views(views)
     posts[index]["views"], posts[index]["views_at"] = n or 0, _now().isoformat()
+    posts[index]["tu_dong"] = False  # dán tay
     v.posts = posts
     v.version += 1
     session.commit()
