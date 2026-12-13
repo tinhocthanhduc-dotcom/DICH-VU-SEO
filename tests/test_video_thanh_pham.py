@@ -1,0 +1,296 @@
+"""Video thành phẩm tải lên + kế hoạch video từ ONE + bản giao kịch bản + số video về ONE (13/12/2026, việc #4)."""
+import json
+import subprocess
+from datetime import date, datetime, timezone
+
+import httpx
+import pytest
+
+from app import field_media, kenh, one_work
+from app import video_thanh_pham as vtp
+from app.clients import assign_member
+from app.config import get_settings
+from app.errors import BusinessError
+from app.images import path_of
+from app.models import ShortVideo
+from app.web import short_video_views
+from tests.test_anh_trong_bai import khach, owner  # noqa: F401
+
+KEY = {"Authorization": "Bearer khoa-may-viet-bai-test"}
+ONE_KEY = "one_app_" + "k" * 43
+pytestmark = pytest.mark.skipif(not field_media.ffmpeg_ok(), reason="máy test chưa có ffmpeg")
+
+
+@pytest.fixture(autouse=True)
+def noi_bo(request, monkeypatch):
+    monkeypatch.setenv("SEO_VIDEO_INLINE", "1")
+    if "khach" in request.fixturenames:
+        c, db = request.getfixturevalue("khach"), request.getfixturevalue("db")
+        c.package = "NOI_BO"
+        db.commit()
+    small = 8 * 1024  # file test nhỏ: chia nhiều phần để thử tải từng phần
+    monkeypatch.setattr(vtp, "CHUNK", small)
+    monkeypatch.setattr(short_video_views, "CHUNK", small)
+
+
+def _mp4(tmp_path, size="360x640", seconds=4, name="tp.mp4"):
+    out = tmp_path / name
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"testsrc=duration={seconds}:size={size}:rate=15",
+                    "-f", "lavfi", "-i", f"sine=duration={seconds}", "-shortest", "-c:a", "aac",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", str(out)], check=True)
+    return out
+
+
+def _upload(browser, v_id, path, page=None, name=None):
+    data = path.read_bytes()
+    chunk = vtp.CHUNK
+    total = max(1, -(-len(data) // chunk))
+    csrf = browser.csrf(page or f"/video-ngan/{v_id}")
+    out = None
+    for i in range(total):
+        out = browser.post(f"/video-ngan/{v_id}/tai-len",
+                           data={"csrf": csrf, "upload_id": "a" * 32, "index": str(i), "total": str(total),
+                                 "size": str(len(data)), "name": name or path.name},
+                           files={"chunk": ("phan", data[i * chunk:(i + 1) * chunk], "application/octet-stream")})
+        assert out.status_code == 200, out.text
+    return out.json(), total
+
+
+def _new(browser, khach, **kw):  # noqa: F811
+    page = f"/video-ngan?khach={khach.id}"
+    data = {"client_id": khach.id, "topic": "3 dấu hiệu máy in sắp hết mực", "product": "Nạp mực HP 107a",
+            "key_message": "Thợ tới trong ngày", "planned_on": "2027-01-15", "kenh_dk": ["TIKTOK", "REELS"],
+            "need_script": "1"} | kw
+    r = browser.submit("/video-ngan/tao-thanh-pham", data, page=page)
+    assert r.status_code == 303, r.text
+    return r
+
+
+def test_ke_hoach_kich_ban_tai_len_duyet_dang(browser, db, owner, khach, tmp_path):  # noqa: F811
+    browser.login("tuan")
+    assert "Video thành phẩm" in browser.get(f"/video-ngan?khach={khach.id}").text
+    _new(browser, khach)
+    v = db.query(ShortVideo).one()
+    assert v.kind == "THANH" and v.status == "CHO_KB" and v.channels == ["TIKTOK", "REELS"]
+    assert v.planned_on == date(2027, 1, 15) and v.plan["product"] == "Nạp mực HP 107a"
+    page = f"/video-ngan/{v.id}"
+    html = browser.get(page).text
+    # 4. Bản giao kịch bản: Markdown đủ ý để dán vào skill video-thanh-duc
+    md = vtp.handoff(v)
+    for s in ("3 dấu hiệu máy in sắp hết mực", "Nạp mực HP 107a", "Thợ tới trong ngày", "TikTok, Facebook Reels",
+              "15/01/2027", f"VID-{v.id}", "Đối tượng xem", "30–60 giây", "KHÔNG nói giá"):
+        assert s in md, s
+    assert "Chép bản giao kịch bản" in html and "3 dấu hiệu máy in" in html
+    # 2. Lịch đa kênh: hiện ở ngày dự kiến với trạng thái
+    days, _ = kenh.calendar(db, khach, date(2027, 1, 1))
+    item = [i for d in days for i in d.items if i.kind == "VIDEO"][0]
+    assert item.day == date(2027, 1, 15) and item.state == "Chờ kịch bản"
+
+    assert browser.submit(f"{page}/da-co-kich-ban", {}, page=page).status_code == 303
+    db.expire_all()
+    assert db.get(ShortVideo, v.id).status == "CHO_LAM"
+    days, _ = kenh.calendar(db, khach, date(2027, 1, 1))
+    assert [i for d in days for i in d.items if i.kind == "VIDEO"][0].state == "Chờ quay / làm"
+
+    # 1. Tải file thành phẩm theo từng phần → Z2 kiểm + nén, không dựng lại → chờ duyệt, AI soạn caption
+    out, parts = _upload(browser, v.id, _mp4(tmp_path))
+    assert out["done"] and parts > 1
+    db.expire_all()
+    v = db.get(ShortVideo, v.id)
+    assert v.render == "" and v.file.endswith(".mp4") and v.status == "CHO_DUYET", v.render_note
+    assert v.plan["khung"] == "9:16" and v.duration == 4 and v.ai == "CHO" and "_goc" not in v.plan
+    assert browser.get(f"{page}/bia").status_code == 200
+    assert "Đã tải lên, chờ duyệt" in browser.get(page).text
+    days, _ = kenh.calendar(db, khach, date(2027, 1, 1))
+    assert [i for d in days for i in d.items if i.kind == "VIDEO"][0].state == "Đã tải lên, chờ duyệt"
+
+    jobs = browser.get("/ai/video-ngan/viec?may=codex", headers=KEY).json()
+    assert [j["id"] for j in jobs] == [v.id] and jobs[0]["anh_base64"] and "đã làm xong" in jobs[0]["lenh"]
+    r = browser.post(f"/ai/video-ngan/viec/{v.id}/tra-loi", headers={**KEY, "X-Claim": jobs[0]["claim"]},
+                     json={"tra_loi": json.dumps({"tieu_de": "Máy in sắp hết mực", "caption": "Bản in mờ? Nhắn Zalo.",
+                                                  "hashtag": ["#mayin", "napmuc"]}, ensure_ascii=False)})
+    assert r.status_code == 200 and r.json()["ok"], r.text
+    db.expire_all()
+    v = db.get(ShortVideo, v.id)
+    assert v.caption == "Bản in mờ? Nhắn Zalo." and v.hashtags == "#mayin #napmuc" and v.status == "CHO_DUYET"
+    assert v.render == "" and v.clips == []  # không dựng lại
+
+    assert browser.submit(f"{page}/duyet", {}, page=page).status_code == 303
+    assert browser.get(f"{page}/tai").status_code == 200
+    r = browser.submit(f"{page}/da-dang", {"kenh": "TIKTOK", "url": "https://www.tiktok.com/@td/video/9",
+                                           "views": "1.200"}, page=page)
+    assert r.status_code == 303
+    db.expire_all()
+    v = db.get(ShortVideo, v.id)
+    assert v.status == "DA_DANG"
+    day = datetime.fromisoformat(v.posts[0]["at"]).date()
+    days, _ = kenh.calendar(db, khach, day.replace(day=1))
+    posted = [i for d in days for i in d.items if i.kind == "VIDEO" and i.done]
+    assert posted and "1.200 lượt xem" in posted[0].state
+
+
+def test_sua_caption_sau_duyet_va_tra_ve(browser, db, owner, khach, tmp_path):  # noqa: F811
+    browser.login("tuan")
+    _new(browser, khach, need_script="")
+    v = db.query(ShortVideo).one()
+    assert v.status == "CHO_LAM"
+    _upload(browser, v.id, _mp4(tmp_path, size="640x360"))  # ngang 16:9 cũng nhận
+    db.expire_all()
+    v = db.get(ShortVideo, v.id)
+    assert v.plan["khung"] == "16:9" and v.status == "CHO_DUYET"
+    page = f"/video-ngan/{v.id}"
+    browser.submit(f"{page}/luu-thanh-pham", {"version": v.version, "caption": "Caption 1", "hashtags": "#mayin",
+                                              "has_channels": "1", "kenh_dk": ["FB"], "has_price_box": "1"}, page=page)
+    browser.submit(f"{page}/duyet", {}, page=page)
+    db.expire_all()
+    v = db.get(ShortVideo, v.id)
+    assert v.status == "DA_DUYET" and v.channels == ["FB"]
+    browser.submit(f"{page}/luu-thanh-pham", {"version": v.version, "caption": "Caption 2", "has_price_box": "1"},
+                   page=page)
+    db.expire_all()
+    v = db.get(ShortVideo, v.id)
+    assert v.status == "CHO_DUYET" and v.approved_by == ""  # đổi caption thì duyệt lại
+    browser.submit(f"{page}/tra-ve", {"note": "Caption dài quá"}, page=page)
+    db.expire_all()
+    v = db.get(ShortVideo, v.id)
+    assert v.status == "NHAP" and v.note == "Caption dài quá"
+    browser.submit(f"{page}/luu-thanh-pham", {"version": v.version, "caption": "Caption 3", "has_price_box": "1"},
+                   page=page)
+    db.expire_all()
+    assert db.get(ShortVideo, v.id).status == "CHO_DUYET"
+    # video thành phẩm không có nút dựng lại
+    assert browser.submit(f"{page}/dung", {}, page=page).status_code == 400
+
+
+def test_sai_ti_le_qua_dai_sai_dinh_dang(browser, db, owner, khach, tmp_path, monkeypatch):  # noqa: F811
+    browser.login("tuan")
+    _new(browser, khach, need_script="")
+    v = db.query(ShortVideo).one()
+    _upload(browser, v.id, _mp4(tmp_path, size="400x400"))
+    db.expire_all()
+    v = db.get(ShortVideo, v.id)
+    assert v.render == "LOI" and "9:16" in v.render_note and not v.file and v.status == "CHO_LAM"
+    assert "_goc" not in v.plan and not list(path_of(f"kh{khach.id}/video-ngan").glob("*goc*"))
+    monkeypatch.setattr(vtp, "MAX_SECONDS", 2)
+    _upload(browser, v.id, _mp4(tmp_path, seconds=3, name="dai.mp4"))
+    db.expire_all()
+    assert "tối đa 3 phút" in db.get(ShortVideo, v.id).render_note
+    bad = tmp_path / "a.avi"
+    bad.write_bytes(b"x" * 10)
+    with pytest.raises(AssertionError):
+        _upload(browser, v.id, bad)
+    with pytest.raises(BusinessError) as e:
+        vtp.receive_chunk(db, owner, v.id, "b" * 32, 0, 1, 10, "a.avi", b"x" * 10)
+    assert "MP4 hoặc MOV" in e.value.message
+
+
+def test_video_co_gia_chi_chu_duyet(browser, db, owner, khach, make_user, tmp_path):  # noqa: F811
+    browser.login("tuan")
+    _new(browser, khach, need_script="", co_gia="1", key_message="Nạp mực 107a giá 150k")
+    v = db.query(ShortVideo).one()
+    _upload(browser, v.id, _mp4(tmp_path))
+    db.expire_all()
+    v = db.get(ShortVideo, v.id)
+    v.caption = "Nạp mực 107a chỉ 150k"
+    db.commit()
+    approver = make_user("duyet", "approver")
+    assign_member(db, owner, khach.id, approver.id, True)
+    from app import short_video as sv
+    with pytest.raises(BusinessError) as e:
+        sv.approve(db, approver, v.id)
+    assert e.value.status == 403 and "Chủ duyệt" in e.value.message
+    assert sv.approve(db, owner, v.id).status == "DA_DUYET"
+
+
+# ---------- ONE: kế hoạch video + kết quả ----------
+
+PLAN = {"id": "aaaaaaaa-2222-4333-8444-555555555555", "planned_on": "2027-01-20", "topic": "Máy in kêu to khi in",
+        "product": "Sửa máy in Canon 2900", "keyword": "sửa máy in tại nhà bình tân", "key_message": "Thợ tới tận nơi",
+        "cta": "Nhắn Zalo", "platforms": ["tiktok", "youtube_shorts", "facebook"], "code": "V-2701-01"}
+
+
+class FakeOne:
+    def __init__(self, plan=None, plan_status=200):
+        self.plan, self.plan_status, self.calls = plan or [], plan_status, []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else None
+        self.calls.append((request.method, request.url.path, dict(request.url.params), body))
+        if request.url.path == "/ext/v1/briefs":
+            return httpx.Response(200, json={"briefs": []})
+        if request.url.path == "/ext/v1/content-plan":
+            if self.plan_status != 200:
+                return httpx.Response(self.plan_status)
+            month = request.url.params["month"]
+            return httpx.Response(200, json={"items": [x for x in self.plan if x["planned_on"].startswith(month)]})
+        if request.url.path.endswith("/accept"):
+            return httpx.Response(200, json={"status": "accepted"})
+        if request.url.path == "/ext/v1/results":
+            return httpx.Response(200, json={"items": len(body["items"])})
+        return httpx.Response(404)
+
+
+def _http(fake):
+    return httpx.Client(base_url="http://one-api:8000", transport=httpx.MockTransport(fake),
+                        headers={"Authorization": f"Bearer {ONE_KEY}"})
+
+
+@pytest.fixture
+def td(db, khach, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(get_settings(), "one_feed_key", ONE_KEY)
+    monkeypatch.setattr(get_settings(), "erp_client_code", khach.code)
+    return khach
+
+
+def test_nhan_ke_hoach_video_tu_one(db, owner, td):
+    fake = FakeOne([PLAN, PLAN | {"id": "bbbbbbbb-2222-4333-8444-555555555555", "planned_on": "2027-03-01"}])
+    out = one_work.run(db, owner, _http(fake), date(2027, 1, 12))
+    assert out["video_moi"] == 1 and "Kế hoạch video mới: 1" in one_work.summary(out)
+    v = db.query(ShortVideo).one()
+    assert v.kind == "THANH" and v.status == "CHO_KB" and v.one_plan_id == PLAN["id"] and v.created_by == "ONE"
+    assert v.channels == ["TIKTOK", "SHORTS", "FB"] and v.planned_on == date(2027, 1, 20)
+    assert v.plan["keyword"] == PLAN["keyword"] and v.plan["code"] == "V-2701-01" and not v.plan["co_gia"]
+    gets = [c[2] for c in fake.calls if c[1] == "/ext/v1/content-plan"]
+    assert gets == [{"month": "2027-01", "channel": "video"}, {"month": "2027-02", "channel": "video"}]
+    accepts = [c for c in fake.calls if c[1].endswith("/accept")]
+    assert accepts == [("POST", f"/ext/v1/content-plan/{PLAN['id']}/accept", {}, {"app_ref": f"VID-{v.id}"})]
+    assert "V-2701-01" in vtp.handoff(v)
+    # lượt sau: không tạo trùng; ONE đã ghi app_ref thì không báo lại
+    fake.plan = [PLAN | {"app_ref": f"VID-{v.id}"}]
+    fake.calls.clear()
+    assert one_work.run(db, owner, _http(fake), date(2027, 1, 12))["video_moi"] == 0
+    assert db.query(ShortVideo).count() == 1 and not [c for c in fake.calls if c[1].endswith("/accept")]
+    # ONE hủy mục chưa làm: bỏ mục video
+    fake.plan = [PLAN | {"status": "cancelled"}]
+    one_work.run(db, owner, _http(fake), date(2027, 1, 12))
+    db.expire_all()
+    assert db.get(ShortVideo, v.id).status == "BO"
+
+
+@pytest.mark.parametrize("status", [404, 401, 501])
+def test_one_chua_co_duong_ke_hoach_thi_bo_qua_em(db, owner, td, status):
+    fake = FakeOne(plan_status=status)
+    out = one_work.run(db, owner, _http(fake), date(2027, 1, 12))  # không lỗi
+    assert out["video_moi"] == 0 and out["ket_qua"] >= 1 and db.query(ShortVideo).count() == 0
+
+
+def test_ket_qua_gui_one_co_so_video(db, owner, td):
+    at = datetime(2027, 1, 5, 3, tzinfo=timezone.utc).isoformat()
+    old = datetime(2026, 12, 28, 3, tzinfo=timezone.utc).isoformat()
+    db.add_all([
+        ShortVideo(client_id=td.id, title="A", status="DA_DANG", clips=[],
+                   posts=[{"kenh": "TIKTOK", "url": "https://t.co/1", "at": at, "views": 1200},
+                          {"kenh": "REELS", "url": "https://f.co/1", "at": at, "views": 300}]),
+        ShortVideo(client_id=td.id, title="B", kind="THANH", status="DA_DANG", clips=[],
+                   posts=[{"kenh": "SHORTS", "url": "https://y.co/1", "at": old, "views": 50}]),
+        ShortVideo(client_id=td.id, title="C", kind="THANH", status="CHO_KB", clips=[]),
+    ])
+    db.commit()
+    fake = FakeOne()
+    one_work.run(db, owner, _http(fake), date(2027, 1, 12))
+    sent = [c[3] for c in fake.calls if c[1] == "/ext/v1/results"][0]
+    rows = {(r["id"], r["month"]): r for r in sent["items"]}
+    assert rows[("BAI-DANG", "2027-01")]["metrics"] | {} == {"posts": 0, "posts_video": 1, "video_views": 1500}
+    assert rows[("BAI-DANG", "2026-12")]["metrics"]["posts_video"] == 1
+    assert rows[("BAI-DANG", "2026-12")]["metrics"]["video_views"] == 50
+    assert "t.co" not in json.dumps(sent) and '"A"' not in json.dumps(sent)  # chỉ số, không nội dung

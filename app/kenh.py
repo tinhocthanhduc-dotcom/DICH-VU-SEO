@@ -330,6 +330,13 @@ class CalDay:
     items: list[CalItem] = field(default_factory=list)
 
 
+def video_state(v: ShortVideo, labels: dict) -> str:
+    """Chữ trạng thái mục video trên Lịch: chờ kịch bản → chờ quay / làm → đã tải lên → đã duyệt → đã đăng."""
+    if v.kind == "THANH" and v.status in ("NHAP", "CHO_DUYET"):
+        return "Đã tải lên, chờ duyệt" if v.status == "CHO_DUYET" else "Đã tải lên, cần sửa"
+    return labels.get(v.status, v.status)
+
+
 def calendar(session: Session, client: Client, first: date) -> tuple[list[CalDay], dict[str, int]]:
     """Mọi thứ lên kênh trong tháng, gom theo ngày. Bài có lượt đăng thì lấy ngày đăng, chưa đăng thì ngày dự kiến."""
     from .models import CONTENT_STATUSES, EMAIL_CAMPAIGN_STATUSES, SHORT_VIDEO_STATUSES
@@ -359,12 +366,20 @@ def calendar(session: Session, client: Client, first: date) -> tuple[list[CalDay
             d = _iso_day(p.get("at", ""))
             if d and first <= d <= last:
                 shown = True
-                items.append(CalItem(d, "VIDEO", v.title, "Đã đăng " + SHORT_VIDEO_CHANNELS.get(p.get("kenh"), p.get("kenh", "")),
+                views = int(p.get("views") or 0)
+                state = "Đã đăng " + SHORT_VIDEO_CHANNELS.get(p.get("kenh"), p.get("kenh", ""))
+                items.append(CalItem(d, "VIDEO", v.title, state + (f" · {views:,} lượt xem".replace(",", ".") if views else ""),
                                      f"/video-ngan/{v.id}", True))
-        if not shown and not v.posts and v.status in ("CHO_DUYET", "DA_DUYET"):
+        if shown or v.posts:
+            continue
+        state = video_state(v, SHORT_VIDEO_STATUSES)
+        if v.planned_on is not None:  # ngày dự kiến (kế hoạch video, video thành phẩm, hay anh tự hẹn)
+            if first <= v.planned_on <= last:
+                items.append(CalItem(v.planned_on, "VIDEO", v.title, state, f"/video-ngan/{v.id}"))
+        elif v.status in ("CHO_DUYET", "DA_DUYET"):
             d = (v.approved_at or v.updated_at).astimezone(VN).date()
             if first <= d <= last:
-                items.append(CalItem(d, "VIDEO", v.title, SHORT_VIDEO_STATUSES.get(v.status, v.status), f"/video-ngan/{v.id}"))
+                items.append(CalItem(d, "VIDEO", v.title, state, f"/video-ngan/{v.id}"))
 
     for c in session.scalars(select(EmailCampaign).where(EmailCampaign.client_id == client.id,
                                                          EmailCampaign.status.in_(("DA_LEN_LICH", "DA_GUI", "CHO_DUYET")))):

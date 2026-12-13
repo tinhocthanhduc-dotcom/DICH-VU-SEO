@@ -41,6 +41,10 @@
 </section>
 
 <section class="card sv-form">
+<details><summary class="small"><b>📋 Bản giao kịch bản</b></summary>
+  <textarea id="sv-md" rows="10" readonly class="sv-copy">{{ handoff }}</textarea>
+  <button type="button" class="secondary-btn small" data-copy="sv-md">Chép bản giao kịch bản</button>
+</details>
 {% if locked %}
   <p><b>Tiêu đề:</b> {{ v.hook }}</p>
   <ol>{% for c in v.clips %}<li>{{ c.text }}</li>{% endfor %}</ol>
@@ -76,6 +80,7 @@
   <label>Caption đăng kèm <textarea name="caption" rows="5" maxlength="2200">{{ v.caption }}</textarea></label>
   <label>Hashtag <input name="hashtags" maxlength="500" value="{{ v.hashtags }}"></label>
   <label>Ý chính (cho máy AI; có giá thì ghi ở đây) <textarea name="brief" rows="2" maxlength="2000">{{ v.brief }}</textarea></label>
+  <label>Ngày dự kiến đăng (hiện trên Lịch đa kênh) <input type="date" name="planned_on" value="{{ v.planned_on or '' }}"></label>
   <p class="sv-btns">
     <button name="dung" value="1" {% if v.render in ('CHO', 'DANG') %}disabled{% endif %}>Lưu và dựng lại</button>
     <button class="secondary-btn">Chỉ lưu</button>

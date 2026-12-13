@@ -2,20 +2,23 @@
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from .. import clients as client_svc
 from .. import short_video as sv
+from .. import video_thanh_pham as vtp
 from ..db import get_session
 from ..errors import BusinessError
 from ..field_media import poster_of
 from ..images import path_of
-from ..models import SHORT_VIDEO_CHANNELS, SHORT_VIDEO_STATUSES, User
+from ..field_media import CHUNK
+from ..models import SHORT_VIDEO_CHANNELS, SHORT_VIDEO_KINDS, SHORT_VIDEO_STATUSES, User
 from . import Page, checked_form, render, web_user
 
 router = APIRouter(include_in_schema=False)
-CTX = dict(SHORT_VIDEO_STATUSES=SHORT_VIDEO_STATUSES, SHORT_VIDEO_CHANNELS=SHORT_VIDEO_CHANNELS, sv=sv)
+CTX = dict(SHORT_VIDEO_STATUSES=SHORT_VIDEO_STATUSES, SHORT_VIDEO_CHANNELS=SHORT_VIDEO_CHANNELS,
+           SHORT_VIDEO_KINDS=SHORT_VIDEO_KINDS, sv=sv, vtp=vtp)
 
 
 def _int(value) -> int | None:
@@ -59,6 +62,42 @@ async def video_create(request: Request, user: User = Depends(web_user), session
                             status_code=303)
 
 
+@router.post("/video-ngan/tao-thanh-pham")
+async def finished_create(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    """Thêm mục video thành phẩm (kế hoạch): làm bằng Google Flow + CapCut rồi tải file lên mục này."""
+    form = await checked_form(request)
+    client_id = _int(form.get("client_id")) or 0
+    try:
+        v = vtp.create(session, user, client_id, _str(form), form.getlist("kenh_dk"))
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _list(request, session, user, str(client_id), http_status=400, error=e.message,
+                     fin_form=_str(form))
+    msg = ("Đã thêm. Bấm \"Chép bản giao kịch bản\" để dán vào skill video-thanh-duc." if v.status == "CHO_KB"
+           else "Đã thêm. Làm xong video thì tải file lên ở đây.")
+    return RedirectResponse(f"/video-ngan/{v.id}?ok=" + quote(msg), status_code=303)
+
+
+@router.post("/video-ngan/{video_id}/tai-len")
+async def finished_chunk(request: Request, video_id: int, user: User = Depends(web_user),
+                         session: Session = Depends(get_session)):
+    """Nhận một phần (tối đa 8 MB) của file video thành phẩm. Lỗi trả JSON {"loi"}."""
+    try:
+        form = await checked_form(request)
+        f = form.get("chunk")
+        data = await f.read(CHUNK + 1) if hasattr(f, "read") else b""
+        idx = _int(form.get("index"))
+        out = vtp.receive_chunk(session, user, video_id, str(form.get("upload_id", "")),
+                                idx if idx is not None else -1, _int(form.get("total")) or 0,
+                                _int(form.get("size")) or 0, str(form.get("name", ""))[:200], data)
+    except BusinessError as e:
+        session.rollback()
+        return JSONResponse({"loi": e.message}, status_code=e.status if e.status >= 400 else 400)
+    return JSONResponse(out)
+
+
 @router.post("/video-ngan/nhac")
 async def music_upload(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
     form = await checked_form(request)
@@ -82,8 +121,13 @@ def _page(request, session, user, video_id, http_status=200, **extra):
     assets = sv.assets_of(session, v)
     have = {int(c["asset"]) for c in v.clips or []}
     more = [a for a in sv.clip_choices(session, v.client_id) if a.id not in have]
+    if vtp.is_finished(v):
+        return render(request, "video_thanh_pham.jinja", user, http_status=http_status, v=v, client=v.client,
+                      price=sv.has_price(v), handoff=vtp.handoff(v), CHUNK=CHUNK, MAX_BYTES=vtp.MAX_BYTES,
+                      video_ok=sv.ffmpeg_ok(), **CTX, **extra)
     return render(request, "short_video.jinja", user, http_status=http_status, v=v, client=v.client, assets=assets,
-                  more=more, music=sv.music_files(), total=sv.total_seconds(v), price=sv.has_price(v), **CTX, **extra)
+                  more=more, music=sv.music_files(), total=sv.total_seconds(v), price=sv.has_price(v),
+                  handoff=vtp.handoff(v), **CTX, **extra)
 
 
 @router.get("/video-ngan/{video_id}", response_class=HTMLResponse)
@@ -124,6 +168,11 @@ def _save(s, u, i, f, p):
 
 
 router.post("/video-ngan/{video_id}/luu")(_act(_save, "Đã lưu."))
+router.post("/video-ngan/{video_id}/luu-thanh-pham")(_act(
+    lambda s, u, i, f, p: vtp.save(s, u, i, _str(f), f.getlist("kenh_dk") if "has_channels" in f else None) and None,
+    "Đã lưu."))
+router.post("/video-ngan/{video_id}/da-co-kich-ban")(_act(lambda s, u, i, f, p: vtp.script_done(s, u, i) and None,
+                                                          "Đã chuyển sang Chờ quay / làm. Làm xong thì tải video lên."))
 router.post("/video-ngan/{video_id}/them-clip")(_act(lambda s, u, i, f, p: sv.add_clips(s, u, i, _ids(f)) and None,
                                                      "Đã thêm clip. Chỉnh đoạn cắt rồi bấm Lưu và dựng lại."))
 router.post("/video-ngan/{video_id}/dung")(_act(lambda s, u, i, f, p: sv.queue_render(s, u, i) and None,
