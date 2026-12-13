@@ -358,6 +358,11 @@ def erp_sync(session: Session = Depends(get_session)):
         facebook.refresh_due(session)
     except Exception:  # noqa: BLE001
         session.rollback()
+    try:  # đi nhờ lượt mỗi giờ: lượt xem video ngắn đã đăng Facebook / YouTube (mỗi link ~1 lần/ngày), 13/12/2026
+        from . import video_views
+        video_views.refresh(session)
+    except Exception:  # noqa: BLE001
+        session.rollback()
     try:  # đi nhờ lượt mỗi giờ: kênh Email Brevo (email khách từ app quản lý, danh sách chặn, số mở/bấm), 11/12/2026
         from . import email_brevo
         email_brevo.hourly(session)

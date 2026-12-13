@@ -116,8 +116,14 @@
   {% for p in v.posts %}<tr><td>{{ sv.channel_label(p.kenh) }}<br><span class="muted small">{{ p.by }}</span></td>
     <td><a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.url[:60] }}</a></td>
     <td><form method="post" action="/video-ngan/{{ v.id }}/luot-xem" class="filters"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="i" value="{{ loop.index0 }}">
-      <input name="views" value="{{ p.views or '' }}" inputmode="numeric" size="7" aria-label="Lượt xem"><button class="secondary-btn small">Ghi</button></form></td></tr>
+      <input name="views" value="{{ p.views or '' }}" inputmode="numeric" size="7" aria-label="Lượt xem"><button class="secondary-btn small">Ghi</button></form>
+      {% if p.tu_dong %}<span class="muted small">tự động{% if p.views_at %} {{ p.views_at[8:10] }}/{{ p.views_at[5:7] }}{% endif %}</span>{% elif not vv.source(p) %}<span class="muted small">dán tay</span>{% endif %}
+      {% if p.views_loi %}<br><span class="error small">{{ p.views_loi }}</span>{% endif %}</td></tr>
   {% endfor %}</tbody></table></div>
+  {% if vv.auto_any(v) %}
+  <form method="post" action="/video-ngan/{{ v.id }}/lay-luot-xem"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn small">🔄 Lấy lượt xem Facebook / YouTube ngay</button>
+    <span class="muted small">App tự lấy mỗi ngày; TikTok, Instagram, Zalo vẫn dán tay.</span></form>
+  {% endif %}
   <p class="muted small">Tổng lượt xem: <b>{{ '{:,}'.format(sv.views_total(v)).replace(',', '.') }}</b>. Sau 3 và 7 ngày mở bài trên app, xem lượt xem rồi ghi vào đây.</p>
   {% endif %}
   <form method="post" action="/video-ngan/{{ v.id }}/da-dang" class="filters">
