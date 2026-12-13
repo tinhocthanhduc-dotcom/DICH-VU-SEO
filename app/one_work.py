@@ -244,13 +244,16 @@ def take_video_plan(session: Session, owner: User, client: Client, http: httpx.C
         for it in items:
             v = session.scalar(select(ShortVideo).where(ShortVideo.client_id == client.id,
                                                         ShortVideo.one_plan_id == str(it["id"])))
-            if it.get("status") == "cancelled":
+            # ONE gửi "skipped" khi chủ bỏ qua mục (ONE-156 §106); "cancelled" giữ cho tương thích.
+            if it.get("status") in ("skipped", "cancelled"):
                 if v is not None and v.status in ("CHO_KB", "CHO_LAM"):
                     v.status = "BO"
                     v.note = "ONE đã hủy mục kế hoạch này."
                     audit.log(session, owner.id, "one.video_plan_cancel", client.id, video_id=v.id)
                     session.commit()
                 continue
+            if it.get("taken_by_other_app"):
+                continue  # app khác đã nhận mục này: không tạo trùng, không báo nhận
             if v is None:
                 try:
                     v = _video_from_plan(session, owner, client, it)

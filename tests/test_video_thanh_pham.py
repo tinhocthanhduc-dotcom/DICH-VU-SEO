@@ -260,11 +260,20 @@ def test_nhan_ke_hoach_video_tu_one(db, owner, td):
     fake.calls.clear()
     assert one_work.run(db, owner, _http(fake), date(2027, 1, 12))["video_moi"] == 0
     assert db.query(ShortVideo).count() == 1 and not [c for c in fake.calls if c[1].endswith("/accept")]
-    # ONE hủy mục chưa làm: bỏ mục video
-    fake.plan = [PLAN | {"status": "cancelled"}]
+    # ONE bỏ qua mục chưa làm (ONE gửi "skipped"): bỏ mục video, không báo nhận lại
+    fake.plan = [PLAN | {"status": "skipped", "app_ref": f"VID-{v.id}"}]
+    fake.calls.clear()
     one_work.run(db, owner, _http(fake), date(2027, 1, 12))
     db.expire_all()
-    assert db.get(ShortVideo, v.id).status == "BO"
+    assert db.get(ShortVideo, v.id).status == "BO" and not [c for c in fake.calls if c[1].endswith("/accept")]
+
+
+@pytest.mark.parametrize("extra", [{"status": "skipped"}, {"status": "cancelled"}, {"taken_by_other_app": True}])
+def test_muc_bo_qua_hoac_app_khac_nhan_thi_khong_tao_video(db, owner, td, extra):
+    fake = FakeOne([PLAN | extra])
+    out = one_work.run(db, owner, _http(fake), date(2027, 1, 12))
+    assert out["video_moi"] == 0 and db.query(ShortVideo).count() == 0
+    assert not [c for c in fake.calls if c[1].endswith("/accept")]
 
 
 @pytest.mark.parametrize("status", [404, 401, 501])
