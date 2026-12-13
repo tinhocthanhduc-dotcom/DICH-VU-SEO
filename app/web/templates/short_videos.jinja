@@ -11,8 +11,28 @@
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 
 {% if client %}
-<details class="card" {% if not rows or error %}open{% endif %}>
-  <summary><b>Làm video mới</b></summary>
+{% set ff = fin_form or {} %}
+<details class="card" {% if fin_form %}open{% endif %}>
+  <summary><b>🎞 Video thành phẩm (Google Flow, CapCut) / kế hoạch video</b></summary>
+  <p class="muted small">Thêm một mục video theo kế hoạch → chép "Bản giao kịch bản" dán vào skill video-thanh-duc → làm video → tải file MP4 đã xong lên mục đó → duyệt → đăng. Kế hoạch video ONE gửi sang cũng tự thành mục ở đây.</p>
+  <form method="post" action="/video-ngan/tao-thanh-pham">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="client_id" value="{{ client.id }}">
+    <label>Chủ đề <input name="topic" maxlength="200" value="{{ ff.topic or '' }}" required placeholder="Ví dụ: 3 dấu hiệu máy in sắp hết mực"></label>
+    <label>Sản phẩm / dịch vụ <input name="product" maxlength="200" value="{{ ff.product or '' }}" placeholder="Ví dụ: Nạp mực HP 107a"></label>
+    <label>Ý chính (có giá thì ghi ở đây) <textarea name="key_message" rows="2" maxlength="1000">{{ ff.key_message or '' }}</textarea></label>
+    <span class="sv-nums">
+      <label>Ngày dự kiến đăng <input type="date" name="planned_on" value="{{ ff.planned_on or '' }}"></label>
+    </span>
+    <fieldset class="vtp-chans"><legend class="small">Kênh đăng</legend>
+      {% for k, lb in SHORT_VIDEO_CHANNELS.items() %}<label class="check"><input type="checkbox" name="kenh_dk" value="{{ k }}" {% if k in ('TIKTOK', 'REELS', 'SHORTS') %}checked{% endif %}> {{ lb }}</label>{% endfor %}
+    </fieldset>
+    <label class="check"><input type="checkbox" name="need_script" value="1" checked> Cần viết kịch bản (bỏ tick nếu đã có video, tải lên ngay)</label>
+    <button>Thêm mục video</button>
+  </form>
+</details>
+
+<details class="card" {% if (not rows and not fin_form) or (error and not fin_form) %}open{% endif %}>
+  <summary><b>Dựng video từ clip quay thật</b></summary>
   {% if clips %}
   <form method="post" action="/video-ngan/tao">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="client_id" value="{{ client.id }}">
@@ -40,8 +60,8 @@
   <tbody>
   {% for v in rows %}
   <tr><td style="width:64px">{% if v.file %}<img src="/video-ngan/{{ v.id }}/bia" alt="" style="width:54px;border-radius:6px" loading="lazy">{% endif %}</td>
-    <td><a href="/video-ngan/{{ v.id }}"><b>{{ v.title }}</b></a><br><span class="muted small">#{{ v.id }} · {{ v.clips | length }} clip · {{ sv.total_seconds(v) | round(0) | int }} giây · {{ v.created_by }} {{ v.created_at | vn_time }}</span></td>
-    <td>{{ SHORT_VIDEO_STATUSES[v.status] }}
+    <td><a href="/video-ngan/{{ v.id }}"><b>{{ v.title }}</b></a><br><span class="muted small">#{{ v.id }} · {% if v.kind == 'THANH' %}{{ 'Kế hoạch ONE' if v.one_plan_id else 'Thành phẩm' }}{% if v.duration %} · {{ v.duration }} giây{% endif %}{% else %}{{ v.clips | length }} clip · {{ sv.total_seconds(v) | round(0) | int }} giây{% endif %}{% if v.planned_on %} · dự kiến {{ v.planned_on.strftime('%d/%m') }}{% endif %} · {{ v.created_by }} {{ v.created_at | vn_time }}</span></td>
+    <td>{{ 'Đã tải lên, chờ duyệt' if v.kind == 'THANH' and v.status == 'CHO_DUYET' else SHORT_VIDEO_STATUSES[v.status] }}
       {% if v.ai in ('CHO', 'DANG') %}<br><span class="pill">AI đang soạn chữ</span>{% elif v.ai == 'LOI' %}<br><span class="pill warn" title="{{ v.ai_error }}">AI không soạn được</span>{% endif %}
       {% if v.render in ('CHO', 'DANG') %}<br><span class="pill">Z2 đang dựng</span>{% elif v.render == 'LOI' %}<br><span class="pill warn" title="{{ v.render_note }}">Dựng lỗi</span>{% endif %}</td>
     <td>{% for p in v.posts %}<a href="{{ p.url }}" target="_blank" rel="noopener">{{ sv.channel_label(p.kenh) }}</a> {{ '{:,}'.format(p.views or 0).replace(',', '.') }}{% if not loop.last %}<br>{% endif %}{% else %}<span class="muted">—</span>{% endfor %}</td></tr>
@@ -79,6 +99,8 @@
 .sv-clip img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
 .sv-order { position: absolute; top: 6px; right: 6px; min-width: 30px; height: 30px; border-radius: 99px; background: var(--primary); color: #fff; font-weight: 700; display: grid; place-items: center; }
 .sv-order:empty { display: none; }
+.vtp-chans { border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.sv-nums { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: end; }
 </style>
 <script>
 (function () {

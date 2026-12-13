@@ -1684,10 +1684,13 @@ class EmailCampaign(Base):
 
 # ---------- Video ngắn (Reels, TikTok, Shorts), T4 lộ trình kênh, làm sớm 11/12/2026 ----------
 
-SHORT_VIDEO_STATUSES = {"NHAP": "Nháp", "CHO_DUYET": "Chờ duyệt", "DA_DUYET": "Đã duyệt, chờ đăng",
-                        "DA_DANG": "Đã đăng", "BO": "Đã bỏ"}
-SHORT_VIDEO_CHANNELS = {"TIKTOK": "TikTok", "REELS": "Facebook Reels", "IG": "Instagram Reels",
-                        "SHORTS": "YouTube Shorts", "ZALO": "Zalo Video"}
+# CHO_KB, CHO_LAM: mục video thành phẩm theo kế hoạch (app/video_thanh_pham.py), chưa có file (13/12/2026).
+SHORT_VIDEO_STATUSES = {"CHO_KB": "Chờ kịch bản", "CHO_LAM": "Chờ quay / làm", "NHAP": "Nháp",
+                        "CHO_DUYET": "Chờ duyệt", "DA_DUYET": "Đã duyệt, chờ đăng", "DA_DANG": "Đã đăng", "BO": "Đã bỏ"}
+SHORT_VIDEO_CHANNELS = {"TIKTOK": "TikTok", "REELS": "Facebook Reels", "FB": "Facebook (video)",
+                        "IG": "Instagram Reels", "SHORTS": "YouTube Shorts", "ZALO": "Zalo Video"}
+# DUNG: Z2 dựng từ clip quay thật; THANH: video thành phẩm làm ngoài (Google Flow, CapCut) tải lên, không dựng lại.
+SHORT_VIDEO_KINDS = {"DUNG": "Dựng từ clip", "THANH": "Video thành phẩm"}
 
 
 class ShortVideo(Base):
@@ -1698,6 +1701,12 @@ class ShortVideo(Base):
     client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), index=True)
     title: Mapped[str] = mapped_column(String(200))                     # tên nội bộ
     brief: Mapped[str] = mapped_column(Text, default="")                # ý chính người tạo muốn nói (có thể có giá)
+    kind: Mapped[str] = mapped_column(String(6), default="DUNG")        # SHORT_VIDEO_KINDS
+    planned_on: Mapped[date | None] = mapped_column(Date, nullable=True)  # ngày dự kiến đăng (Lịch đa kênh)
+    channels: Mapped[list] = mapped_column(JSONB, default=list)         # kênh dự kiến đăng (mã SHORT_VIDEO_CHANNELS)
+    # Kế hoạch nội dung: {"topic", "product", "keyword", "audience", "key_message", "cta", "length", "code", "co_gia"}
+    plan: Mapped[dict] = mapped_column(JSONB, default=dict)
+    one_plan_id: Mapped[str | None] = mapped_column(String(64), nullable=True)  # id mục kế hoạch video bên ONE
     # [{"asset": id, "start": giây, "len": giây, "text": chữ trên hình}] theo thứ tự phát
     clips: Mapped[list] = mapped_column(JSONB, default=list)
     hook: Mapped[str] = mapped_column(String(120), default="")          # tiêu đề to 3 giây đầu

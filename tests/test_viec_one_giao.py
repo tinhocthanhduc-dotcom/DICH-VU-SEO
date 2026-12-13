@@ -125,7 +125,8 @@ def test_ket_qua_theo_thang(db, td, owner, no_ai):
     sent = [x[2] for x in fake.calls if x[1] == "/ext/v1/results"][0]
     assert sent["months"] == ["2026-12", "2027-01"]
     rows = {(r["id"], r["month"]): r for r in sent["items"]}
-    assert rows[("BAI-DANG", "2027-01")]["metrics"] == {"posts": 2, "posts_web": 1, "posts_facebook": 1}
+    assert rows[("BAI-DANG", "2027-01")]["metrics"] == {"posts": 2, "posts_web": 1, "posts_facebook": 1,
+                                                    "posts_video": 0, "video_views": 0}
     jan = rows[("C-2701-MUC", "2027-01")]
     assert jan["metrics"] == {"inquiries": 1, "orders": 2, "revenue_minor": 2_000_000} and jan["brief_id"] == BRIEF
     assert rows[("C-2701-MUC", "2026-12")]["metrics"]["inquiries"] == 1

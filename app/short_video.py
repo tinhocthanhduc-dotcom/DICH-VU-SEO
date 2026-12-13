@@ -100,10 +100,14 @@ def assets_of(session: Session, v: ShortVideo) -> dict[int, MediaAsset]:
 
 
 def total_seconds(v: ShortVideo) -> float:
+    if v.kind == "THANH":
+        return float(v.duration or 0)
     return round(sum(float(c.get("len") or 0) for c in v.clips or []) + END_CARD, 1)
 
 
 def has_price(v: ShortVideo) -> bool:
+    if (v.plan or {}).get("co_gia"):  # video thành phẩm: người tải lên tick "Trong video có nói / ghi giá"
+        return True
     texts = [v.hook, v.cta, v.caption, *[c.get("text", "") for c in v.clips or []]]
     return any(PRICE.search(t or "") for t in texts)
 
@@ -172,7 +176,13 @@ def _default_cta(client: Client) -> str:
     return "Gọi / Zalo để được tư vấn"  # số điện thoại in to riêng ở khung cuối
 
 
+def _need_clips(v: ShortVideo) -> None:
+    if v.kind == "THANH":
+        raise BusinessError("WRONG_KIND", "Video thành phẩm không dựng lại trên Z2. Sửa trong CapCut rồi tải file mới lên.")
+
+
 def _need_editable(v: ShortVideo) -> None:
+    _need_clips(v)
     if v.status not in EDITABLE:
         raise BusinessError("LOCKED", "Video đã đăng hoặc đã bỏ, không sửa được nữa. Tạo video mới nếu cần.")
 
@@ -218,6 +228,9 @@ def save(session: Session, user: User, video_id: int, form: dict) -> ShortVideo:
     post = {"caption": (form.get("caption", v.caption) or "").strip()[:2200],
             "hashtags": _clean(form.get("hashtags", v.hashtags), 500),
             "brief": (form.get("brief", v.brief) or "").strip()[:2000]}
+    if "planned_on" in form:
+        from .video_thanh_pham import _day
+        v.planned_on = _day(form.get("planned_on"))
     video_changed = any(getattr(v, k) != val for k, val in new.items() if k != "title")
     text_changed = any(getattr(v, k) != val for k, val in post.items())
     for k, val in {**new, **post}.items():
@@ -278,8 +291,19 @@ def queue_render(session: Session, user: User, video_id: int) -> ShortVideo:
 
 
 def ask_ai(session: Session, user: User, video_id: int, redo: bool = True) -> ShortVideo:
-    """Nhờ máy AI soạn lại toàn bộ chữ (xóa chữ cũ, giữ Ý chính và đoạn cắt)."""
+    """Nhờ máy AI soạn lại toàn bộ chữ (xóa chữ cũ, giữ Ý chính và đoạn cắt). Video thành phẩm: chỉ soạn lại caption."""
     v = get_video(session, user, video_id)
+    if v.kind == "THANH":
+        from .video_thanh_pham import EDITABLE as FIN
+        if v.status not in FIN or not v.file:
+            raise BusinessError("NOT_READY", "Tải video thành phẩm lên trước, máy AI xem video rồi mới soạn caption.")
+        v.caption, v.hashtags = "", ""
+        if v.status == "DA_DUYET":
+            _unapprove(v, "CHO_DUYET")
+        v.ai, v.ai_tries, v.ai_error = "CHO", 0, ""
+        v.version += 1
+        session.commit()
+        return v
     _need_editable(v)
     if redo:
         v.hook, v.caption, v.hashtags = "", "", ""
@@ -310,8 +334,12 @@ def approve(session: Session, user: User, video_id: int) -> ShortVideo:
 
 
 def send_back(session: Session, user: User, video_id: int, note: str) -> ShortVideo:
+    """Trả về để sửa. Video thành phẩm về Nháp: sửa caption rồi Lưu, hoặc tải file mới, là thành Chờ duyệt lại."""
     v = get_video(session, user, video_id)
-    _need_editable(v)
+    if v.kind != "THANH":
+        _need_editable(v)
+    elif v.status not in ("CHO_DUYET", "DA_DUYET"):
+        raise BusinessError("LOCKED", "Video này không ở bước duyệt.")
     permissions.require_approve(session, user, "")
     v.note = (note or "").strip()[:1000] or "Cần sửa lại."
     _unapprove(v, "NHAP")
@@ -436,9 +464,20 @@ def _frame(src: Path, at: float, height: int = 420) -> Image.Image | None:
 
 
 def picture(session: Session, v: ShortVideo) -> str:
-    """Mỗi clip một khung hình (giữa đoạn đã cắt), ghép ngang, đánh số 1..n cho máy xem."""
+    """Mỗi clip một khung hình (giữa đoạn đã cắt), ghép ngang, đánh số 1..n cho máy xem. Video thành phẩm: 3 khung hình
+    đầu, giữa, cuối của chính file đã tải lên."""
     assets = assets_of(session, v)
     shots = []
+    if v.kind == "THANH":
+        from .video_thanh_pham import frame_times
+        src = path_of(v.file) if v.file else None
+        for n, at in enumerate(frame_times(v) if src and src.is_file() else []):
+            im = _frame(src, at)
+            if im is not None:
+                d = ImageDraw.Draw(im)
+                d.rectangle([0, 0, 64, 64], fill=RED)
+                d.text((20, 8), str(n + 1), font=_font("ExtraBold", 44), fill="white")
+                shots.append(im)
     for n, c in enumerate(v.clips or []):
         a = assets.get(int(c["asset"]))
         im = _frame(path_of(a.file), float(c["start"]) + float(c["len"]) / 2) if a else None
@@ -497,6 +536,13 @@ def prompt(session: Session, v: ShortVideo, file_name: str) -> str:
     )
 
 
+def _prompt(session: Session, v: ShortVideo, name: str) -> str:
+    if v.kind == "THANH":
+        from . import video_thanh_pham
+        return video_thanh_pham.prompt(v, name)
+    return prompt(session, v, name)
+
+
 def _writer(client: Client) -> str:
     return (client.ai_writer or "CODEX").lower()
 
@@ -526,7 +572,7 @@ def take(session: Session, may: str, limit: int = 2) -> list[dict]:
             continue
         name = f"video-ngan-{v.id}.jpg"
         out.append({"id": v.id, "loai": KIND, "ten": f"{v.client.code} · chữ video ngắn #{v.id}",
-                    "anh_base64": pic, "ten_file": name, "lenh": prompt(session, v, name)})
+                    "anh_base64": pic, "ten_file": name, "lenh": _prompt(session, v, name)})
         v.ai, v.ai_at = "DANG", _now()
         if len(out) >= limit:
             break
@@ -574,7 +620,7 @@ def submit(session: Session, video_id: int, answer: str) -> dict:
     v = _running(session, video_id)
     try:
         got = parse(answer, len(v.clips or []))
-        if not PRICE.search(v.brief or ""):
+        if (v.plan or {}).get("co_gia") is not True and not PRICE.search(v.brief or ""):
             texts = [got["hook"], got["cta"], got["caption"], *got["lines"]]
             if any(PRICE.search(t) for t in texts):
                 raise BusinessError("BAD_ANSWER", "Máy tự ghi giá trong khi Ý chính không có giá.")
@@ -582,6 +628,14 @@ def submit(session: Session, video_id: int, answer: str) -> dict:
         _give_up(v, e.message)
         session.commit()
         return {"ok": False, "ly_do": e.message}
+    if v.kind == "THANH":  # video đã làm xong: chỉ ghi caption + hashtag, không dựng, không đổi trạng thái
+        v.hook = v.hook or got["hook"]
+        v.caption = v.caption or got["caption"]
+        v.hashtags = v.hashtags or got["hashtags"]
+        v.ai, v.ai_at, v.ai_error = "XONG", _now(), ""
+        v.version += 1
+        session.commit()
+        return {"ok": True}
     v.hook = v.hook or got["hook"]
     if got["cta"] and (not v.cta or v.cta == _default_cta(v.client)):
         v.cta = got["cta"]
@@ -850,6 +904,8 @@ def process(session: Session, video_id: int) -> ShortVideo | None:
     v = session.get(ShortVideo, video_id)
     if v is None:
         return None
+    if v.kind == "THANH":
+        return _process_finished(session, video_id)
     seen_version = v.version
     old = v.file
     try:
@@ -879,6 +935,27 @@ def process(session: Session, video_id: int) -> ShortVideo | None:
         session.rollback()
         v = session.get(ShortVideo, video_id)
         v.render, v.render_note = "LOI", f"Lỗi máy chủ khi dựng: {type(e).__name__}"[:300]
+    session.commit()
+    return v
+
+
+def _process_finished(session: Session, video_id: int) -> ShortVideo:
+    """Video thành phẩm vừa tải: kiểm + nén (app/video_thanh_pham.py). Lỗi thì bỏ file vừa tải, giữ file cũ (nếu có)."""
+    from . import video_thanh_pham
+    v = session.get(ShortVideo, video_id)
+    try:
+        video_thanh_pham.process(session, v)
+    except (BusinessError, OSError, subprocess.SubprocessError) as e:
+        if not isinstance(e, BusinessError):
+            log.exception("nén video thành phẩm %s lỗi", video_id)
+        note = e.message if isinstance(e, BusinessError) else f"Lỗi máy chủ khi nén: {type(e).__name__}"
+        session.rollback()
+        v = session.get(ShortVideo, video_id)
+        src = (v.plan or {}).get("_goc")
+        if src:
+            remove_files(src)
+        v.plan = {k: val for k, val in (v.plan or {}).items() if k != "_goc"}
+        v.render, v.render_note, v.dirty = "LOI", note[:300], not v.file
     session.commit()
     return v
 

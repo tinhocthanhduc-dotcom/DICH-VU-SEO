@@ -115,29 +115,9 @@ def _sweep_tmp() -> None:
             continue
 
 
-def receive_chunk(session: Session, user: User, client_id: int, upload_id: str, index: int, total: int,
-                  size: int, name: str, mime: str, data: bytes, title: str = "", description: str = "",
-                  tags: str = "", intake: str = "", model_text: str = "") -> dict:
-    """Ghi một phần của file. Phần cuối thì lưu vào Thư viện. Gửi lại đúng phần đã nhận (mạng chập chờn) thì bỏ qua.
-
-    `intake`: mã đợt khi anh tick "Tạo trang sản phẩm trên web" (app/product_intake.py), ảnh gắn vào phiếu của đợt.
-    Trả {"done": False, "next": index + 1} hoặc {"done": True, "asset_id", "kind", "proc"}."""
-    client = get_client(session, user, client_id)
-    if not _UPLOAD_ID.match(upload_id or ""):
-        raise BusinessError("BAD_UPLOAD", "Mã tải lên không hợp lệ, tải lại trang rồi thử lại.")
-    kind = kind_of(name, mime)
-    if intake:
-        from .product_intake import BATCH
-        if not BATCH.match(intake):
-            raise BusinessError("BAD_UPLOAD", "Mã đợt tải không hợp lệ, tải lại trang rồi thử lại.")
-    limit = VIDEO_MAX if kind == "VID" else MAX_UPLOAD
-    if size <= 0 or size > limit:
-        raise BusinessError("TOO_BIG", f"\"{name}\" quá lớn (tối đa {limit // (1024 * 1024)} MB)."
-                            if size > 0 else "File rỗng.")
-    need = max(1, -(-size // CHUNK))
-    if total != need or not 0 <= index < total or len(data) > CHUNK:
-        raise BusinessError("BAD_CHUNK", "Phần file gửi lên không khớp, thử tải lại file này.")
-    folder = _tmp_root() / f"{client.id}-{upload_id}"
+def take_part(folder: Path, index: int, total: int, size: int, name: str, data: bytes) -> dict | Path:
+    """Ghi phần `index` vào folder/file.part (đã kiểm tổng số phần, cỡ phần ở nơi gọi). Chưa đủ thì trả
+    {"done": False, "next": phần cần gửi tiếp}; đủ thì trả đường dẫn file đã ghép (nơi gọi xóa folder sau khi lưu)."""
     if index == 0:
         _sweep_tmp()
         folder.mkdir(parents=True, exist_ok=True)
@@ -163,10 +143,39 @@ def receive_chunk(session: Session, user: User, client_id: int, upload_id: str, 
     meta.write_text(json.dumps(state))
     if index + 1 < total:
         return {"done": False, "next": index + 1}
-    got = part.stat().st_size
-    if got != size:
+    if part.stat().st_size != size:
         shutil.rmtree(folder, ignore_errors=True)
         raise BusinessError("BAD_CHUNK", "File nhận được thiếu dữ liệu, thử tải lại file này.")
+    return part
+
+
+def receive_chunk(session: Session, user: User, client_id: int, upload_id: str, index: int, total: int,
+                  size: int, name: str, mime: str, data: bytes, title: str = "", description: str = "",
+                  tags: str = "", intake: str = "", model_text: str = "") -> dict:
+    """Ghi một phần của file. Phần cuối thì lưu vào Thư viện. Gửi lại đúng phần đã nhận (mạng chập chờn) thì bỏ qua.
+
+    `intake`: mã đợt khi anh tick "Tạo trang sản phẩm trên web" (app/product_intake.py), ảnh gắn vào phiếu của đợt.
+    Trả {"done": False, "next": index + 1} hoặc {"done": True, "asset_id", "kind", "proc"}."""
+    client = get_client(session, user, client_id)
+    if not _UPLOAD_ID.match(upload_id or ""):
+        raise BusinessError("BAD_UPLOAD", "Mã tải lên không hợp lệ, tải lại trang rồi thử lại.")
+    kind = kind_of(name, mime)
+    if intake:
+        from .product_intake import BATCH
+        if not BATCH.match(intake):
+            raise BusinessError("BAD_UPLOAD", "Mã đợt tải không hợp lệ, tải lại trang rồi thử lại.")
+    limit = VIDEO_MAX if kind == "VID" else MAX_UPLOAD
+    if size <= 0 or size > limit:
+        raise BusinessError("TOO_BIG", f"\"{name}\" quá lớn (tối đa {limit // (1024 * 1024)} MB)."
+                            if size > 0 else "File rỗng.")
+    need = max(1, -(-size // CHUNK))
+    if total != need or not 0 <= index < total or len(data) > CHUNK:
+        raise BusinessError("BAD_CHUNK", "Phần file gửi lên không khớp, thử tải lại file này.")
+    folder = _tmp_root() / f"{client.id}-{upload_id}"
+    got = take_part(folder, index, total, size, name, data)
+    if isinstance(got, dict):
+        return got
+    part = got
     try:
         a = _store(session, user, client.id, kind, part, name, title, description, tags, intake, model_text)
     finally:

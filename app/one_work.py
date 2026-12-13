@@ -8,9 +8,13 @@ Hai chiều, chạy cùng lượt đồng bộ mỗi giờ (/n8n/dong-bo-erp) v�
    báo ONE mã chiến dịch (ONE ghi "App đã nhận"). Một yêu cầu chỉ thành một chiến dịch (Campaign.auto["one_brief"]).
    ONE hủy yêu cầu đã gửi: chiến dịch được đánh dấu (auto["one_cancelled"]), đang chạy thì tạm dừng, nháp thì không
    duyệt được và rời hàng "Cần anh quyết". Không xóa gì.
+1b. Kế hoạch video (13/12/2026, quyền content.read): GET /ext/v1/content-plan?month=YYYY-MM&channel=video (tháng này +
+   tháng sau). Mỗi mục ONE thành một mục video "Chờ kịch bản" (app/video_thanh_pham.py, ShortVideo.one_plan_id), báo
+   ONE POST /ext/v1/content-plan/{id}/accept {app_ref: "VID-<id>"}. ONE chưa có đường này / khóa chưa có quyền: bỏ qua êm.
 2. Kết quả (quyền "Gửi kết quả theo tháng"): tháng trước và tháng này, app gửi ONE
    - mỗi chiến dịch chạy trong tháng: khách hỏi gắn chiến dịch, đơn mức A/B và doanh thu thuần của các đơn đó;
-   - một dòng "Bài đã đăng": số bài app đã đăng trong tháng, theo kênh.
+   - một dòng "Bài đã đăng": số bài app đã đăng trong tháng, theo kênh; kèm posts_video (video ngắn đã đăng trong
+     tháng) và video_views (tổng lượt xem đã ghi của các lượt đăng đó).
    ONE dùng các số này cho KPI phòng Marketing. Chỉ gửi số, không gửi tên / SĐT khách hay nội dung bài.
 """
 from __future__ import annotations
@@ -27,7 +31,8 @@ from sqlalchemy.orm import Session
 from . import audit, campaigns, one_sync, one_tasks, orders
 from .config import get_settings
 from .errors import BusinessError
-from .models import (COUNTED_STATUSES, Attribution, Campaign, Client, ErpOrder, Lead, Product, Publication, User)
+from .models import (COUNTED_STATUSES, Attribution, Campaign, Client, ErpOrder, Lead, Product, Publication, ShortVideo,
+                     User)
 
 log = logging.getLogger(__name__)
 VN = ZoneInfo("Asia/Ho_Chi_Minh")
@@ -180,10 +185,112 @@ def take_briefs(session: Session, owner: User, client: Client, http: httpx.Clien
     return {"moi": made, "da_nhan": taken, "huy": stopped}
 
 
+# ---------- 1b. Kế hoạch video ONE → mục video (13/12/2026) ----------
+
+PLAN_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+SKIP_STATUS = {401, 403, 404, 405, 501}   # ONE chưa có đường này / khóa chưa có quyền content.read: bỏ qua êm
+
+
+def _plan_items(body) -> list[dict]:
+    rows = body if isinstance(body, list) else (body.get("items") or body.get("plan") or []) if isinstance(body, dict) else []
+    return [x for x in rows if isinstance(x, dict) and PLAN_ID.match(str(x.get("id", "")))] if isinstance(rows, list) else []
+
+
+def _video_from_plan(session: Session, owner: User, client: Client, it: dict):
+    from . import video_thanh_pham as vtp
+    from .models import ShortVideo
+    form = {k: str(it.get(k) or "") for k in vtp.PLAN_FIELDS}
+    plan = vtp.plan_values(form)
+    plan["co_gia"] = bool(vtp_price(it))
+    try:
+        day = date.fromisoformat(str(it.get("planned_on") or "")[:10])
+    except ValueError:
+        day = None
+    title = (plan.get("topic") or plan.get("code") or "Video theo kế hoạch ONE")[:200]
+    plats = it.get("platforms") if isinstance(it.get("platforms"), list) else []
+    v = ShortVideo(client_id=client.id, kind=vtp.KIND, title=title, brief=plan.get("key_message", "")[:2000],
+                   planned_on=day, channels=vtp.channel_codes(plats), plan=plan, one_plan_id=str(it["id"]),
+                   clips=[], created_by="ONE", cta=plan.get("cta", "")[:120], status="CHO_KB", dirty=False, ai="")
+    session.add(v)
+    session.flush()
+    audit.log(session, owner.id, "one.video_plan", client.id, video_id=v.id)
+    return v
+
+
+def vtp_price(it: dict) -> bool:
+    from .short_video import PRICE
+    return bool(PRICE.search(str(it.get("key_message") or "")))
+
+
+def take_video_plan(session: Session, owner: User, client: Client, http: httpx.Client, today: date) -> dict:
+    """Đọc kế hoạch video ONE (tháng này + tháng sau). Mục mới thành mục video "Chờ kịch bản" (một mục ONE = một mục
+    app) rồi báo ONE mã mục. ONE chưa có đường / khóa chưa có quyền thì bỏ qua êm. Trả {video_moi}."""
+    from .models import ShortVideo
+    made = 0
+    first = month_start(today)
+    for m in (first, next_month(first)):
+        try:
+            r = http.request("GET", "/ext/v1/content-plan", params={"month": m.strftime("%Y-%m"), "channel": "video"})
+        except httpx.HTTPError:
+            return {"video_moi": made}
+        if r.status_code in SKIP_STATUS:
+            return {"video_moi": made}
+        if r.status_code != 200:
+            raise BusinessError("ONE_ERROR", f"ONE trả lỗi {r.status_code} khi đọc kế hoạch video.", status=502)
+        try:
+            items = _plan_items(r.json())
+        except ValueError:
+            raise BusinessError("ONE_ERROR", "ONE trả kế hoạch video không đọc được.", status=502) from None
+        for it in items:
+            v = session.scalar(select(ShortVideo).where(ShortVideo.client_id == client.id,
+                                                        ShortVideo.one_plan_id == str(it["id"])))
+            if it.get("status") == "cancelled":
+                if v is not None and v.status in ("CHO_KB", "CHO_LAM"):
+                    v.status = "BO"
+                    v.note = "ONE đã hủy mục kế hoạch này."
+                    audit.log(session, owner.id, "one.video_plan_cancel", client.id, video_id=v.id)
+                    session.commit()
+                continue
+            if v is None:
+                try:
+                    v = _video_from_plan(session, owner, client, it)
+                    session.commit()
+                except (BusinessError, ValueError, TypeError) as e:
+                    session.rollback()
+                    log.warning("one_work: không tạo được mục video từ kế hoạch ONE: %s", type(e).__name__)
+                    continue
+                made += 1
+            elif it.get("app_ref"):
+                continue
+            try:
+                http.request("POST", f"/ext/v1/content-plan/{it['id']}/accept", json={"app_ref": f"VID-{v.id}"})
+            except httpx.HTTPError:
+                pass  # lượt sau báo lại
+    return {"video_moi": made}
+
+
 # ---------- 2. Kết quả → ONE ----------
 
 def _key(channel: str) -> str:
     return "posts_" + (re.sub(r"[^a-z0-9]+", "_", (channel or "khac").lower()).strip("_") or "khac")[:30]
+
+
+def video_metrics(session: Session, client: Client, lo: datetime, hi: datetime) -> dict:
+    """Video ngắn đã đăng trong tháng (theo ngày đăng link đầu tiên trong tháng) và tổng lượt xem đã ghi của các lượt
+    đăng trong tháng. Chỉ số, không gửi nội dung / tên khách."""
+    posted, views = set(), 0
+    for v in session.scalars(select(ShortVideo).where(ShortVideo.client_id == client.id, ShortVideo.posts != [])):
+        for p in v.posts or []:
+            try:
+                at = datetime.fromisoformat(str(p.get("at") or ""))
+            except ValueError:
+                continue
+            if at.tzinfo is None:
+                at = at.replace(tzinfo=timezone.utc)
+            if lo <= at < hi:
+                posted.add(v.id)
+                views += max(0, int(p.get("views") or 0))
+    return {"posts_video": len(posted), "video_views": views}
 
 
 def results(session: Session, client: Client, months: list[date]) -> list[dict]:
@@ -198,6 +305,7 @@ def results(session: Session, client: Client, months: list[date]) -> list[dict]:
         for ch, n in sorted(pubs.items(), key=lambda x: -x[1])[:MAX_CHANNELS]:
             key = _key(ch)
             metrics[key] = metrics.get(key, 0) + n
+        metrics |= video_metrics(session, client, lo, hi)
         rows.append({"id": "BAI-DANG", "kind": "posts", "title": "Bài đã đăng (mọi kênh)", "month": label,
                      "metrics": metrics})
         last = next_month(first) - timedelta(days=1)
@@ -253,6 +361,11 @@ def run(session: Session, owner: User | None, http: httpx.Client | None = None, 
             session.rollback()
             errors.append(f"việc giao: {e.message}")
         try:
+            out |= take_video_plan(session, owner, client, http, today)
+        except BusinessError as e:
+            session.rollback()
+            errors.append(f"kế hoạch video: {e.message}")
+        try:
             out["ket_qua"] = send_results(session, client, http, today)
         except BusinessError as e:
             errors.append(f"kết quả: {e.message}")
@@ -271,5 +384,6 @@ def summary(counts: dict) -> str:
     if not counts:
         return ""
     stopped = f", ONE hủy {counts['huy']} (đã dừng)" if counts.get("huy") else ""
+    video = f" Kế hoạch video mới: {counts['video_moi']}." if counts.get("video_moi") else ""
     return (f"Việc ONE giao: mới {counts.get('moi', 0)}, đang làm {counts.get('da_nhan', 0)}{stopped}. "
-            f"Kết quả gửi ONE: {counts.get('ket_qua', 0)} dòng.")
+            f"Kết quả gửi ONE: {counts.get('ket_qua', 0)} dòng.{video}")
