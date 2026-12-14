@@ -1,0 +1,25 @@
+{# YouTube: tự đăng video đã duyệt lên kênh (Shorts), 14/12/2026. Biến yt = video_youtube.state(). #}
+{% if yt %}
+<div class="vfb">
+  <b>YouTube</b>
+  {% if yt.post %}
+    {% if yt.xu_ly %}<span class="pill">⏳ YouTube đang xử lý</span> <span class="muted small">Đã tải lên kênh, vài phút sau mới xem được. App kiểm lại mỗi giờ.</span>
+    {% elif yt.rieng_tu %}<span class="pill">🔒 YouTube để Riêng tư</span> <span class="muted small">Video đã lên kênh nhưng YouTube để chế độ Riêng tư. Mở YouTube Studio đổi sang Công khai (nếu YouTube cho phép).</span>
+    {% else %}<span class="pill ok">✔ Đã lên {{ 'YouTube Shorts' if yt.shorts else 'YouTube' }}</span>{% endif %}
+  {% elif not yt.noi %}
+    <span class="muted small">Chưa nối kênh YouTube nên chưa tự đăng được. Nối ở thẻ <a href="/khach-hang/{{ v.client_id }}/youtube">YouTube</a> của khách, hoặc tải video về đăng tay.</span>
+  {% else %}
+    {% if yt.hen == 'ngay' %}<span class="muted small">Sẽ tự lên YouTube trong lượt kiểm tới (tối đa 1 giờ).</span>
+    {% elif yt.hen %}<span class="muted small">Sẽ tự lên YouTube lúc {{ yt.hen }} (khoảng, app kiểm mỗi giờ).</span>
+    {% elif yt.qua_han %}<span class="muted small">Ngày dự kiến đăng đã qua hơn 2 ngày nên app không tự đăng. Muốn đăng thì bấm nút dưới.</span>
+    {% else %}<span class="muted small">Tick kênh "YouTube Shorts" thì duyệt xong app tự đăng. Hoặc bấm đăng ngay.</span>{% endif %}
+    <span class="muted small">Chế độ: {{ yt.che_do }}.</span>
+    {% if not yt.shorts %}<br><span class="muted small">Video ngang hoặc dài quá 3 phút nên YouTube xếp vào video thường, không vào Shorts.</span>{% endif %}
+    {% if yt.loi %}<br><span class="error small">Lần trước lỗi ({{ yt.tries }} lần): {{ yt.loi }}</span>{% endif %}
+    {% if yt.nut and user.role in ('owner', 'approver') %}
+    <form method="post" action="/video-ngan/{{ v.id }}/dang-youtube" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="secondary-btn small" onclick="return confirm('Đăng video này lên kênh YouTube ngay bây giờ?')">📤 Đăng lên YouTube ngay</button></form>
+    {% endif %}
+  {% endif %}
+</div>
+{% endif %}

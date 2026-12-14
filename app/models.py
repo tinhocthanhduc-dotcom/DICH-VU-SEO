@@ -1265,6 +1265,34 @@ class GoogleBusinessConnection(Base):
                                                  onupdate=func.now())
 
 
+YT_STATUSES = {"CHUA_NOI": "Chưa đăng nhập Google", "SAN_SANG": "Sẵn sàng", "LOI": "Lỗi, cần kết nối lại"}
+YT_PRIVACY = {"public": "Công khai", "unlisted": "Không công khai (ai có link mới xem)", "private": "Riêng tư"}
+
+
+class YouTubeConnection(Base):
+    """Nối kênh YouTube của khách để tự đăng video ngắn (Shorts) đã duyệt (app/video_youtube.py, 14/12/2026).
+
+    OAuth của dự án Google Cloud của chính khách (có thể dùng chung Client ID với Google Business). Client secret và
+    refresh token lưu mã hóa, không hiện lại trên màn hình. Quyền xin: youtube.upload + youtube.readonly.
+    """
+    __tablename__ = "youtube_connections"
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), primary_key=True)
+    oauth_client_id: Mapped[str] = mapped_column(String(120))
+    oauth_secret_enc: Mapped[str] = mapped_column(Text, default="")
+    refresh_token_enc: Mapped[str] = mapped_column(Text, default="")
+    oauth_state: Mapped[str] = mapped_column(String(64), default="")
+    google_email: Mapped[str] = mapped_column(String(200), default="")
+    channel_id: Mapped[str] = mapped_column(String(40), default="")
+    channel_title: Mapped[str] = mapped_column(String(200), default="")
+    privacy: Mapped[str] = mapped_column(String(10), default="public")      # YT_PRIVACY: chế độ video đăng lên
+    status: Mapped[str] = mapped_column(String(10), default="CHUA_NOI")     # YT_STATUSES
+    error: Mapped[str] = mapped_column(Text, default="")
+    connected_by: Mapped[str] = mapped_column(String(120), default="")
+    connected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+
+
 class FacebookConnection(Base):
     """Nối Facebook Page của khách qua app Meta của chính khách (chế độ Development, không cần Meta xét duyệt).
 

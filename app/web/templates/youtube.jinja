@@ -1,0 +1,82 @@
+{% extends "base.jinja" %}
+{% block title %}YouTube · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'youtube' %}{% include "_client_tabs.jinja" %}
+<h1>Kết nối YouTube</h1>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+<section class="card">
+  {% set st = conn.status if conn else 'CHUA_NOI' %}
+  <p>Trạng thái: <b>{{ YT_STATUSES[st] }}</b></p>
+  {% if st == 'SAN_SANG' %}
+  <p class="ok">Đã nối kênh <b>{{ conn.channel_title }}</b>{% if conn.google_email %} bằng {{ conn.google_email }}{% endif %}.</p>
+  <p class="muted">Video ngắn đã duyệt có tick kênh <b>YouTube Shorts</b> sẽ tự tải lên kênh: có ngày dự kiến thì đăng lúc giờ đăng của khách ngày đó, không có ngày thì đăng ngay khi duyệt. App tự ghi link và đọc lượt xem mỗi ngày.</p>
+  {% elif conn and conn.error %}<p class="error">{{ conn.error }}</p>{% endif %}
+  <p class="muted">Video dọc 9:16 dài tới 3 phút YouTube tự xếp vào Shorts. Mỗi ngày đăng được tới 100 video, miễn phí.</p>
+</section>
+
+{% if user.is_owner %}
+{% if conn %}
+<section class="card">
+  <h2>Chế độ hiển thị video đăng lên</h2>
+  <form method="post" action="/khach-hang/{{ client.id }}/youtube/che-do" class="grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="wide">Chế độ
+      <select name="privacy">{% for k, lbl in YT_PRIVACY.items() %}<option value="{{ k }}" {{ 'selected' if conn.privacy == k }}>{{ lbl }}</option>{% endfor %}</select></label>
+    <button>Lưu</button>
+  </form>
+  <p class="muted">Muốn thử vài video trước thì chọn "Không công khai", xem ổn rồi đổi sang Công khai.</p>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>1. Bật YouTube Data API (một lần, miễn phí)</h2>
+  <ol>
+    <li>Mở <a href="https://console.cloud.google.com" target="_blank" rel="noopener">Google Cloud Console</a>{% if gbp %}, chọn dự án anh đã tạo cho Google Business{% else %}, tạo dự án mới (ví dụ "Thanh Duc Marketing"){% endif %}.</li>
+    <li>APIs &amp; Services → Library → tìm <b>YouTube Data API v3</b> → bấm <b>Enable</b>.</li>
+  </ol>
+</section>
+
+<section class="card">
+  <h2>2. Mã OAuth</h2>
+  <ol>
+    <li>APIs &amp; Services → <b>OAuth consent screen</b> (Google Auth Platform): chọn External, tên app tùy ý, email hỗ trợ là email của anh. Ở mục <b>Audience</b> bấm <b>Publish app</b> (In production); để Testing thì Google cắt đăng nhập sau 7 ngày.</li>
+    <li>APIs &amp; Services → <b>Credentials</b> → {% if gbp %}mở OAuth client đã tạo cho Google Business{% else %}Create credentials → OAuth client ID → loại <b>Web application</b>{% endif %}.</li>
+    <li>Ở ô <b>Authorized redirect URIs</b> bấm Add URI, dán đúng link này rồi Save: <code style="word-break: break-all">{{ redirect_uri }}</code></li>
+  </ol>
+  {% if gbp %}
+  <form method="post" action="/khach-hang/{{ client.id }}/youtube/app">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="dung_chung" value="1">
+    <button>Dùng chung Client ID của Google Business</button>
+  </form>
+  <p class="muted">Hoặc nhập Client ID khác:</p>
+  {% endif %}
+  <form method="post" action="/khach-hang/{{ client.id }}/youtube/app" class="grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Client ID <input name="oauth_client_id" value="{{ conn.oauth_client_id if conn else '' }}" placeholder="123456-abc.apps.googleusercontent.com" autocapitalize="off" spellcheck="false"></label>
+    <label>Client Secret {% if conn and conn.oauth_secret_enc %}<span class="muted">(đã lưu, để trống nếu không đổi)</span>{% endif %}
+      <input type="password" name="oauth_secret" autocomplete="new-password" placeholder="GOCSPX-..."></label>
+    <button>Lưu</button>
+  </form>
+  <p class="muted">Client Secret được mã hóa khi lưu, không hiện lại trên màn hình.</p>
+</section>
+
+{% if conn and conn.oauth_secret_enc %}
+<section class="card">
+  <h2>3. Kết nối kênh YouTube</h2>
+  <p class="muted">Đăng nhập bằng tài khoản Google quản lý kênh YouTube của cửa hàng (kênh thương hiệu thì chọn đúng kênh ở bước chọn tài khoản). Google có thể báo "Google chưa xác minh ứng dụng này" vì đây là app riêng của mình: bấm <b>Nâng cao</b> → <b>Đi tới ...</b>, rồi tick đủ các ô quyền YouTube.</p>
+  <div class="actions">
+    <form method="post" action="/khach-hang/{{ client.id }}/youtube/dang-nhap"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button>{{ 'Kết nối YouTube lại' if conn.refresh_token_enc else 'Kết nối YouTube' }}</button></form>
+    {% if conn.refresh_token_enc %}
+    <form method="post" action="/khach-hang/{{ client.id }}/youtube/kiem-tra"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="secondary">Kiểm tra ngay</button></form>
+    <form method="post" action="/khach-hang/{{ client.id }}/youtube/ngat"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="secondary" onclick="return confirm('Ngắt kết nối YouTube? Video đã đăng vẫn giữ trên kênh.')">Ngắt kết nối</button></form>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}
