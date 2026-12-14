@@ -1,0 +1,24 @@
+{# TikTok: gửi video đã duyệt vào hộp thư TikTok, Chủ mở TikTok thêm nhạc rồi đăng (14/12/2026). Biến tt = video_tiktok.state(). #}
+{% if tt %}
+<div class="vfb">
+  <b>TikTok</b>
+  {% if tt.post %}<span class="pill ok">✔ Đã lên TikTok</span>
+  {% elif tt.gui %}
+    <span class="pill">📥 {{ tt.buoc or 'Đã gửi vào hộp thư TikTok' }}</span>
+    <span class="muted small">Gửi lúc {{ tt.gui_luc }}. Mở TikTok › Hộp thư › Thông báo hệ thống, thêm nhạc rồi bấm Đăng.
+    {% if tt.can_link %}Anh đăng xong rồi: dán link video TikTok vào ô "Đã đăng" bên dưới để app đếm lượt xem.{% else %}Đăng xong app tự ghi link nếu đã nhập Tên TikTok ở thẻ <a href="/khach-hang/{{ v.client_id }}/tiktok">TikTok</a>, không thì dán link tay.{% endif %}</span>
+  {% elif not tt.noi %}
+    <span class="muted small">Chưa nối tài khoản TikTok nên chưa tự gửi được. Nối ở thẻ <a href="/khach-hang/{{ v.client_id }}/tiktok">TikTok</a> của khách, hoặc tải video về đăng tay.</span>
+  {% else %}
+    {% if tt.hen == 'ngay' %}<span class="muted small">Sẽ tự gửi vào hộp thư TikTok trong lượt kiểm tới (tối đa 1 giờ).</span>
+    {% elif tt.hen %}<span class="muted small">Sẽ tự gửi vào hộp thư TikTok lúc {{ tt.hen }} (khoảng, app kiểm mỗi giờ).</span>
+    {% elif tt.qua_han %}<span class="muted small">Ngày dự kiến đăng đã qua hơn 2 ngày nên app không tự gửi. Muốn gửi thì bấm nút dưới.</span>
+    {% else %}<span class="muted small">Tick kênh "TikTok" thì duyệt xong app tự gửi vào hộp thư TikTok. Hoặc bấm gửi ngay.</span>{% endif %}
+    {% if tt.loi %}<br><span class="error small">Lần trước lỗi ({{ tt.tries }} lần): {{ tt.loi }}</span>{% endif %}
+    {% if tt.nut and user.role in ('owner', 'approver') %}
+    <form method="post" action="/video-ngan/{{ v.id }}/gui-tiktok" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="secondary-btn small" onclick="return confirm('Gửi video này vào hộp thư TikTok ngay bây giờ?')">📥 Gửi vào TikTok ngay</button></form>
+    {% endif %}
+  {% endif %}
+</div>
+{% endif %}

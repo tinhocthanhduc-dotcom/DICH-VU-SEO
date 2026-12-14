@@ -86,4 +86,15 @@ def _callback(channel: str):
 
 
 router.get("/ket-noi/shopee/callback")(_callback("SHOPEE"))
-router.get("/ket-noi/tiktok/callback")(_callback("TIKTOK"))
+_shop_tiktok = _callback("TIKTOK")
+
+
+@router.get("/ket-noi/tiktok/callback")
+def tiktok_callback(request: Request, state: str = "", code: str = "", shop_id: str = "", error: str = "",
+                    user: User = Depends(web_user), session: Session = Depends(get_session)):
+    """Dùng chung với kết nối TikTok đăng video (state bắt đầu bằng "v", app/web/tiktok_views.py), 14/12/2026."""
+    from ..video_tiktok import is_video_state
+    if is_video_state(state):
+        from .tiktok_views import video_callback
+        return video_callback(request, state, code, error, user, session)
+    return _shop_tiktok(request, state=state, code=code, shop_id=shop_id, user=user, session=session)

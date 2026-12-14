@@ -1293,6 +1293,36 @@ class YouTubeConnection(Base):
                                                  onupdate=func.now())
 
 
+TT_STATUSES = {"CHUA_NOI": "Chưa đăng nhập TikTok", "SAN_SANG": "Sẵn sàng", "LOI": "Lỗi, cần kết nối lại"}
+
+
+class TikTokConnection(Base):
+    """Nối tài khoản TikTok của khách để gửi video ngắn đã duyệt vào hộp thư TikTok (app/video_tiktok.py, 14/12/2026).
+
+    App TikTok for Developers của chính khách (Login Kit + Content Posting API, quyền video.upload, chạy Sandbox được).
+    Client secret, access token (24 giờ) và refresh token (365 ngày, TikTok có thể đổi mỗi lần làm mới) lưu mã hóa.
+    Khác TikTok Shop (bảng marketplace): đây là tài khoản TikTok đăng video.
+    """
+    __tablename__ = "tiktok_connections"
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), primary_key=True)
+    client_key: Mapped[str] = mapped_column(String(64))
+    client_secret_enc: Mapped[str] = mapped_column(Text, default="")
+    access_token_enc: Mapped[str] = mapped_column(Text, default="")
+    access_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    refresh_token_enc: Mapped[str] = mapped_column(Text, default="")
+    refresh_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    oauth_state: Mapped[str] = mapped_column(String(64), default="")
+    open_id: Mapped[str] = mapped_column(String(100), default="")
+    display_name: Mapped[str] = mapped_column(String(200), default="")
+    username: Mapped[str] = mapped_column(String(60), default="")       # @tên TikTok (Chủ nhập) để ghi link video đã đăng
+    status: Mapped[str] = mapped_column(String(10), default="CHUA_NOI")  # TT_STATUSES
+    error: Mapped[str] = mapped_column(Text, default="")
+    connected_by: Mapped[str] = mapped_column(String(120), default="")
+    connected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+
+
 class FacebookConnection(Base):
     """Nối Facebook Page của khách qua app Meta của chính khách (chế độ Development, không cần Meta xét duyệt).
 
