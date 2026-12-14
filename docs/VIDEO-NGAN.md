@@ -94,3 +94,11 @@ Cần: OA đã xác thực + gói có OpenAPI (gói Tăng trưởng trở lên),
    Chưa xong thì lượt mỗi giờ đi tiếp (theo dõi 3 ngày). Zalo từ chối video thì không tự đăng lại. Bản thử không đăng.
 
 Quay lại: `alembic downgrade 0082` xóa bảng `zalo_oa_connections`.
+
+## Tự lấy lượt xem TikTok + Zalo OA (14/12/2026)
+
+`app/video_views.py` (lượt mỗi giờ, mỗi link ~1 lần/ngày, 60 ngày; nút "Lấy lượt xem ngay"):
+- TikTok: link `tiktok.com/@tên/video/<id>` đọc `view_count` qua `POST /v2/video/query/` bằng kết nối TikTok (quyền
+  `video.list`, thêm ở tab Sandbox rồi Kết nối TikTok lại). Thiếu quyền thì ghi lý do, không làm hỏng kết nối gửi video.
+- Zalo OA: bài app tự đăng (có `zl_id`) đọc `total_view` ở `article/getdetail`. Link Zalo dán tay vẫn nhập tay.
+Số lượt xem đi chung đường gửi ONE (dòng VID-<id>, video_views) như cũ.

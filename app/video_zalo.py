@@ -9,7 +9,7 @@ Luồng đăng (Zalo xử lý video không đồng bộ):
   1. Tải video lên (upload_video/preparevideo, ≤50 MB, quá thì app nén lại) → mã token.
   2. Hỏi upload_video/verify tới khi status 1 → video_id.
   3. Tạo bài viết type=video (tiêu đề ≤150, mô tả ≤300, ảnh bìa = link công khai có chữ ký) → mã token bài.
-  4. Hỏi article/verify → id bài → getdetail lấy link → ghi vào "Đã đăng ở đâu".
+  4. Hỏi article/verify → id bài → getdetail lấy link_view → ghi vào "Đã đăng ở đâu".
 Bấm "Đăng lên Zalo OA ngay" thì app chờ tối đa ~30 giây đi hết các bước; chưa xong thì lượt mỗi giờ đi tiếp.
 Khi nào đăng: giống Facebook/YouTube (tick kênh "Zalo OA", theo ngày dự kiến + giờ đăng, quá 2 ngày không tự đăng).
 Khóa chống trùng video:{id}:ZALO (bảng actions), lỗi tự thử 3 lần. Bản thử (staging) không đăng.
@@ -475,7 +475,7 @@ def advance(session: Session, api: Api, token: str, a: Action) -> bool:
         if not art:
             return False
         try:
-            link = str(api.get(DETAIL_URL, token, params={"id": art}).get("link") or "")
+            link = str(api.get(DETAIL_URL, token, params={"id": art}).get("link_view") or "")
         except ZaloError:
             link = ""
         conn = connection(session, v.client_id)

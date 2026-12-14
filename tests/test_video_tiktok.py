@@ -60,7 +60,7 @@ def _connect(db, owner, client_id):  # noqa: F811
     vtt.save_app(db, owner, client_id, KEY, SECRET)
     url = vtt.login_url(db, owner, client_id)
     q = parse_qs(urlparse(url).query)
-    assert q["scope"] == ["user.info.basic,video.upload"] and q["redirect_uri"][0].endswith("/ket-noi/tiktok/callback")
+    assert q["scope"] == ["user.info.basic,video.upload,video.list"] and q["redirect_uri"][0].endswith("/ket-noi/tiktok/callback")
     return vtt.finish_login(db, owner, q["state"][0], "CODE")
 
 

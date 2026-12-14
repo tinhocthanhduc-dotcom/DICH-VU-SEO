@@ -94,7 +94,7 @@ def test_nut_lay_ngay(browser, db, video, monkeypatch):
     browser.login("tuan")
     page = f"/video-ngan/{video.id}"
     html = browser.get(page).text
-    assert "Lấy lượt xem Facebook / YouTube ngay" in html and "dán tay" in html
+    assert "Lấy lượt xem ngay" in html and "dán tay" in html
     r = browser.submit(f"{page}/lay-luot-xem", {}, page=page)
     assert r.status_code == 303 and "3%20link" in r.headers["location"]
     assert "tự động" in browser.get(page).text
@@ -105,3 +105,55 @@ def test_doc_id_tu_link():
     assert video_views.fb_id("https://www.facebook.com/reel/1234567890?mibextid=x") == "1234567890"
     assert video_views.yt_id("https://youtu.be/abcdefghijk?si=1") == "abcdefghijk"
     assert video_views.source({"url": TT}) == ""
+
+
+def test_tiktok_va_zalo_oa_doc_bang_ket_noi(db, khach):  # noqa: F811
+    """TikTok (video.list) và Zalo OA (article/getdetail total_view) đọc bằng kết nối đã nối, 14/12/2026."""
+    from app import video_tiktok as vtt, video_zalo as vzl
+    from app.models import TikTokConnection, ZaloOaConnection
+    soon = NOW + timedelta(hours=20)
+    db.add(TikTokConnection(client_id=khach.id, client_key="k", client_secret_enc=vtt.encrypt("s"),
+                            access_token_enc=vtt.encrypt("tt-tok"), access_expires_at=soon,
+                            refresh_token_enc=vtt.encrypt("r"), open_id="O1", status="SAN_SANG"))
+    db.add(ZaloOaConnection(client_id=khach.id, app_id="123456", secret_enc=vzl.encrypt("s"),
+                            access_token_enc=vzl.encrypt("zl-tok"), access_expires_at=soon,
+                            refresh_token_enc=vzl.encrypt("r"), status="SAN_SANG"))
+    at = (NOW - timedelta(days=1)).isoformat()
+    v = ShortVideo(client_id=khach.id, title="B", status="DA_DANG", clips=[], posts=[
+        {"kenh": "TIKTOK", "url": "https://www.tiktok.com/@mucinthanhduc/video/7300000000000000001", "at": at, "views": 0},
+        {"kenh": "ZALO", "url": "https://zalo.me/oa/bai", "zl_id": "ART1", "at": at, "views": 0},
+        {"kenh": "ZALO", "url": "https://zalo.me/dan-tay", "at": at, "views": 9}])
+    db.add(v)
+    db.commit()
+    seen = []
+
+    def fake(r: httpx.Request) -> httpx.Response:
+        seen.append(r)
+        if r.url.host == "open.tiktokapis.com":
+            assert r.headers["authorization"] == "Bearer tt-tok" and r.url.params["fields"] == "id,view_count"
+            return httpx.Response(200, json={"data": {"videos": [{"id": "7300000000000000001", "view_count": 4321}]},
+                                             "error": {"code": "ok", "message": ""}})
+        if r.url.host == "openapi.zalo.me":
+            assert r.headers["access_token"] == "zl-tok" and r.url.params["id"] == "ART1"
+            return httpx.Response(200, json={"error": 0, "data": {"id": "ART1", "total_view": 88, "link_view": "x"}})
+        return httpx.Response(404)
+
+    out = video_views.refresh(db, _http(fake), NOW)
+    assert out == {"doc": 2, "loi": [], "tay": 1}
+    db.expire_all()
+    assert [p["views"] for p in db.get(ShortVideo, v.id).posts] == [4321, 88, 9]
+
+
+def test_tiktok_chua_co_quyen_doc_luot_xem(db, khach):  # noqa: F811
+    from app import video_tiktok as vtt
+    from app.models import TikTokConnection
+    db.add(TikTokConnection(client_id=khach.id, client_key="k", client_secret_enc=vtt.encrypt("s"),
+                            access_token_enc=vtt.encrypt("t"), access_expires_at=NOW + timedelta(hours=20),
+                            refresh_token_enc=vtt.encrypt("r"), open_id="O1", status="SAN_SANG"))
+    db.add(ShortVideo(client_id=khach.id, title="C", status="DA_DANG", clips=[], posts=[
+        {"kenh": "TIKTOK", "url": "https://www.tiktok.com/@a/video/7300000000000000002", "at": NOW.isoformat()}]))
+    db.commit()
+    out = video_views.refresh(db, _http(lambda r: httpx.Response(401, json={"error": {"code": "scope_not_authorized",
+                                                                                    "message": "x"}})), NOW)
+    assert out["doc"] == 0 and "video.list" in out["loi"][0]
+    assert vtt.connection(db, khach.id).status == "SAN_SANG"  # thiếu quyền đọc không làm hỏng kết nối gửi video
