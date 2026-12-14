@@ -249,3 +249,54 @@ def test_trang_bai_viet_oa_va_nut_tren_trang_bai(db, owner, noi_bo, oa, browser)
     r = browser.get(f"/cong-khai/zalo-bai-bia/{item.id}/{zart.cover_sig(item.id)}.jpg")
     assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
     assert browser.get(f"/cong-khai/zalo-bai-bia/{item.id}/sai.jpg").status_code == 404
+
+
+@pytest.mark.parametrize("gia", ["1.200.000₫", "Giá 1.500.000", "chỉ 1tr5", "2,5 tr", "350.000 d", "300k"])
+def test_cac_cach_viet_gia_deu_bi_chan(db, owner, noi_bo, gia):  # noqa: F811
+    item = _draft(db, owner, noi_bo, BAI.replace("miễn phí", gia))
+    assert "không ghi giá" in zart.problem(item)
+
+
+def test_khong_bat_nham_so_model(db, owner, noi_bo):  # noqa: F811
+    item = _draft(db, owner, noi_bo, BAI.replace("miễn phí", "cho Canon LBP2900, HP 107a, Brother 6030"))
+    assert zart.problem(item) == ""
+
+
+def test_dang_xu_ly_thi_khong_ve_nhap_khong_ghi_tay(db, owner, noi_bo, oa):  # noqa: F811
+    oa.art = ""
+    item = _draft(db, owner, noi_bo)
+    content.approve_and_publish(db, owner, item.id, manual=True)
+    assert content.get_item(db, owner, item.id).status == "ON_WEB_DRAFT"
+    for fn in (lambda: content.back_to_draft(db, owner, item.id), lambda: content.mark_published(db, owner, item.id)):
+        with pytest.raises(BusinessError) as e:
+            fn()
+        assert e.value.code == "ZL_BUSY"
+        db.rollback()
+
+
+def test_loi_mang_sau_khi_gui_lenh_tao_thi_khong_tu_dang_lai(db, owner, noi_bo, oa):  # noqa: F811
+    real = FakeOA.__call__
+
+    def timeout(self, req):
+        if str(req.url).startswith(zart.vzl.CREATE_URL):
+            raise httpx.ReadTimeout("chậm", request=req)
+        return real(self, req)
+    FakeOA.__call__ = timeout
+    try:
+        item = _draft(db, owner, noi_bo)
+        content.approve_and_publish(db, owner, item.id, manual=True)
+    finally:
+        FakeOA.__call__ = real
+    item = content.get_item(db, owner, item.id)
+    assert item.status == "APPROVED" and zart.state(db, item)["tries"] == zart.AUTO_TRIES
+    assert zart.run_due(db)["dang"] == 0 and not oa.created
+    assert any("Không tự đăng lại" in e.action for e in item.events)
+
+
+def test_zalo_xu_ly_qua_lau_thi_tra_ve_da_duyet(db, owner, noi_bo, oa):  # noqa: F811
+    oa.art = ""
+    item = _draft(db, owner, noi_bo)
+    content.approve_and_publish(db, owner, item.id, manual=True)
+    zart.run_due(db, now=datetime.now(timezone.utc) + timedelta(days=zart.WATCH_DAYS + 1))
+    item = content.get_item(db, owner, item.id)
+    assert item.status == "APPROVED" and "quá" in zart.state(db, item)["loi"]

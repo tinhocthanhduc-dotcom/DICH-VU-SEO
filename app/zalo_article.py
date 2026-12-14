@@ -95,12 +95,18 @@ def body_html(item: ContentItem) -> str:
     return html
 
 
+# Thêm các cách viết giá mà luật chung chưa bắt (việc #9 chỉ cho Zalo OA): 1.200.000₫, Giá 1.500.000, 1tr5, 2,5 tr,
+# 350.000 d. Số nghìn có dấu chấm/phẩy (1.200.000) coi là giá; số model máy in (LBP2900, 6030) không có dấu phân cách.
+_ZL_PRICE = re.compile(r"₫|\d\s*(tr|triệu)\d*\b|\bgiá\b[^.\n]{0,15}\d|(?<![\w.,])\d{1,3}(?:[.,]\d{3})+(?![\d.,]*\d)"
+                       r"|\d[\d.,]*\s*d\b", re.I)
+
+
 def problem(item: ContentItem) -> str:
     """Lý do chưa đăng được lên Zalo OA (trống = ổn). Không ghi giá trong bài Zalo OA (việc #9)."""
     if not (item.body or "").strip():
         return "Bài chưa có nội dung."
     text = "\n".join([item.title or "", item.meta_description or "", item.body or ""])
-    if _PRICE_GAP.search(text) or _PRICE.search(text):
+    if _PRICE_GAP.search(text) or _PRICE.search(text) or _ZL_PRICE.search(text):
         return ("Bài Zalo OA không ghi giá (anh chốt 15/12/2026). Bỏ con số giá / chỗ [điền giá] trong bài, mời khách "
                 "bấm link xem trên web hoặc nhắn OA để báo giá.")
     return ""
@@ -235,8 +241,11 @@ def describe(item: ContentItem) -> str:
 def due(session: Session, item: ContentItem, now: datetime | None = None) -> bool:
     if item.channel != "ZALO" or item.status != "APPROVED" or too_late(item, now) or when(item, now) is not None:
         return False
-    if not human_ok(session, item):
+    if not human_ok(session, item) or problem(item):
         return False
+    b = bundles.current(session, item)
+    if b is None or bundles.changed(session, item, b):
+        return False  # sửa sau khi duyệt: chờ duyệt lại (trang bài báo), không thử mỗi giờ
     a = action(session, item)
     return a is None or (a.status == "LOI" and a.tries < AUTO_TRIES)
 
@@ -268,8 +277,10 @@ def _record(session: Session, item: ContentItem, art: str, link: str, by: str, b
         session.add(row)
     row.kind, row.title, row.status, row.link = "normal", title_of(item)[:300], "show", link[:500]
     row.content_id, row.created_on = item.id, row.created_on or _now()
-    item.status = "PUBLISHED"
     _event(item, by, "Đăng lên Zalo OA", link)
+    if item.status != "ON_WEB_DRAFT":
+        return  # bài đã đổi bước trong lúc Zalo xử lý: chỉ ghi lịch sử, không đè trạng thái / không đếm trùng
+    item.status = "PUBLISHED"
     publications.for_content(session, item, "DA_DANG", by, link, level=1, ext_id=art, bundle_hash=bundle_hash)
     audit.log(session, None, "content.push_zalo", item.client_id, content_id=item.id, bai_id=art)
 
@@ -299,7 +310,7 @@ def advance(session: Session, api: vzl.Api, token: str, a: Action) -> bool:
     if item is None:
         return False
     conn = vzl.connection(session, item.client_id)
-    link = link or (f"https://zalo.me/{conn.oa_id}" if conn and conn.oa_id else "https://oa.zalo.me")
+    link = _https(link) or (f"https://zalo.me/{conn.oa_id}" if conn and conn.oa_id else "https://oa.zalo.me")
     _record(session, item, art, link, res.get("by", BY), res.get("hash", ""))
     res.update({"buoc": "XONG", "bai_id": art, "link": link[:500]})
     a.result, a.updated_at = res, _now()
@@ -316,14 +327,14 @@ def publish(session: Session, user: User, item_id: int, http: httpx.Client | Non
         raise BusinessError("NOT_ZALO", "Chỉ bài kênh Zalo OA mới đăng lên OA.")
     if item.status != "APPROVED":
         raise BusinessError("BAD_STEP", "Bài phải ở bước Đã duyệt mới đăng lên Zalo OA.")
+    bad = problem(item)
+    if bad:
+        raise BusinessError("ZL_BAD_POST", bad)
     if not human_ok(session, item):
         raise BusinessError("NEED_HUMAN", "Bài Zalo OA phải do Chủ / Người duyệt bấm duyệt (máy duyệt không đăng). "
                                           "Bấm \"Đưa về nháp để sửa\" rồi duyệt lại.")
     if not ready(session, item.client_id):
         raise BusinessError("NO_ZALO", "Khách chưa nối Zalo OA. Vào thẻ Zalo OA của khách để kết nối, hoặc chép bài đăng tay.")
-    bad = problem(item)
-    if bad:
-        raise BusinessError("ZL_BAD_POST", bad)
     if get_settings().is_staging:
         raise BusinessError("ZL_STAGING", "Bản thử không đăng bài lên Zalo OA (chỉ bản thật mới đăng).")
     b = bundles.require_unchanged(session, item, user.full_name)
@@ -333,6 +344,7 @@ def publish(session: Session, user: User, item_id: int, http: httpx.Client | Non
     item = get_item(session, user, item_id)
     by = actor or user.full_name
     api = vzl.Api(http)
+    unsure = False  # đã gửi lệnh tạo bài mà không biết Zalo có tạo chưa (mạng đứt / không trả mã)
     try:
         note = make_cover(session, item, http)
         token = vzl.access_token(session, api, vzl.connection(session, item.client_id))
@@ -340,8 +352,13 @@ def publish(session: Session, user: User, item_id: int, http: httpx.Client | Non
                 "description": description_of(item),
                 "cover": {"cover_type": "photo", "photo_url": cover_url(item), "status": "show"},
                 "body": [{"type": "text", "content": body_html(item)}], "status": "show", "comment": "show"}
-        created = api.post(vzl.CREATE_URL, token, body)
+        try:
+            created = api.post(vzl.CREATE_URL, token, body)
+        except vzl.ZaloError as e:
+            unsure = e.kind == "NET"
+            raise
         if not created.get("token"):
+            unsure = True
             raise vzl.ZaloError("OTHER", "Zalo không trả mã bài viết vừa tạo. Mở OA kiểm tra trước khi bấm lại.")
     except BusinessError as e:
         session.rollback()
@@ -350,6 +367,12 @@ def publish(session: Session, user: User, item_id: int, http: httpx.Client | Non
         if isinstance(e, vzl.ZaloError):
             vzl._broken(vzl.connection(session, item.client_id), e)
         bundles.fail(session, k, e.message)
+        if unsure:
+            # Đã gửi lệnh tạo bài: có thể bài đã lên OA. Không tự thử lại, chờ người xem OA rồi bấm Đăng ngay.
+            a = session.scalar(select(Action).where(Action.business_key == k))
+            if a is not None:
+                a.tries = AUTO_TRIES
+            _event(item, by, "Không tự đăng lại: mở OA kiểm tra bài đã lên chưa trước khi bấm Đăng ngay")
         session.commit()
         raise
     bundles.finish(session, k, {"buoc": "BAI", "bai_token": str(created["token"]), "content_id": item.id, "by": by,
@@ -429,6 +452,18 @@ def run_due(session: Session, http: httpx.Client | None = None, now: datetime | 
             tokens[cid] = vzl.access_token(session, api, conns[cid])
         return tokens[cid]
 
+    for a in session.scalars(select(Action).where(Action.kind == KIND, Action.status == "XONG",
+                                                  Action.done_at < now - timedelta(days=WATCH_DAYS))).all():
+        res = dict(a.result or {})
+        if res.get("buoc") != "BAI":
+            continue  # quá hạn chờ Zalo: trả bài về Đã duyệt, ghi lỗi, không tự đăng lại (có thể bài đã lên OA)
+        a.status, a.tries, a.updated_at = "LOI", AUTO_TRIES, now
+        a.error = f"Zalo xử lý quá {WATCH_DAYS} ngày chưa xong. Mở OA kiểm tra bài đã lên chưa rồi mới bấm Đăng ngay."
+        item = session.get(ContentItem, int(res.get("content_id") or 0))
+        if item is not None and item.status == "ON_WEB_DRAFT":
+            item.status = "APPROVED"
+            _event(item, BY, "Zalo xử lý quá lâu, chưa có link", a.error)
+        session.commit()
     busy = session.scalars(select(Action).where(Action.kind == KIND, Action.status == "XONG",
                                                 Action.client_id.in_(list(conns)),
                                                 Action.done_at >= now - timedelta(days=WATCH_DAYS))).all()
@@ -486,6 +521,11 @@ def _when(raw) -> datetime | None:
     return datetime.fromtimestamp(n / 1000 if n > 10**11 else n, tz=timezone.utc)
 
 
+def _https(raw) -> str:
+    u = str(raw or "").strip()
+    return u if u.lower().startswith("https://") and not re.search(r"[\s\"'<>]", u) else ""
+
+
 def _int(raw) -> int:
     try:
         return max(0, int(raw or 0))
@@ -515,8 +555,8 @@ def _sync(session: Session, api: vzl.Api, token: str, client_id: int, now: datet
                 r.kind = kind
                 r.title = str(m.get("title") or r.title or "")[:300]
                 r.status = "hide" if str(m.get("status") or "").lower() == "hide" else "show"
-                r.link = str(m.get("link_view") or r.link or "")[:500]
-                r.thumb = str(m.get("thumb") or r.thumb or "")[:1000]
+                r.link = (_https(m.get("link_view")) or r.link or "")[:500]
+                r.thumb = (_https(m.get("thumb")) or r.thumb or "")[:1000]
                 r.views, r.shares = _int(m.get("total_view")), _int(m.get("total_share"))
                 r.created_on = _when(m.get("create_date")) or r.created_on
                 r.synced_at = now
@@ -613,7 +653,7 @@ def web_sources(session: Session, user: User, client_id: int, limit: int = 15) -
     rows = session.scalars(select(WebItem).where(WebItem.client_id == client.id, WebItem.kind == "post",
                                                  WebItem.link != "")
                            .order_by(WebItem.modified_at.desc().nulls_last(), WebItem.id.desc()).limit(limit * 4))
-    return [w for w in rows if w.link.rstrip("/") not in used][:limit]
+    return [w for w in rows if _https(w.link) and w.link.rstrip("/") not in used][:limit]
 
 
 def draft_from_web(session: Session, user: User, client_id: int, web_item_id: int, planned_date: str = "") -> ContentItem:
@@ -621,7 +661,7 @@ def draft_from_web(session: Session, user: User, client_id: int, web_item_id: in
     from .content import _parse_date
     client = get_client(session, user, client_id)
     w = session.get(WebItem, web_item_id)
-    if w is None or w.client_id != client.id or not w.link:
+    if w is None or w.client_id != client.id or not _https(w.link):
         raise BusinessError("NOT_FOUND", "Không thấy bài web này. Bấm Lấy lại danh sách bài trên web rồi thử lại.",
                             status=404)
     old = session.scalar(select(ContentItem).where(

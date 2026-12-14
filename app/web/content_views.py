@@ -3,6 +3,7 @@ from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -284,8 +285,8 @@ def _guard(fn):
     async def handler(request: Request, item_id: int, user: User = Depends(web_user),
                       session: Session = Depends(get_session)):
         form = await form_data(request)
-        try:
-            fn(session, user, item_id, form)
+        try:  # chạy ở luồng riêng: đăng web / Facebook / Zalo OA có gọi mạng và chờ, không làm treo trang người khác
+            await run_in_threadpool(fn, session, user, item_id, form)
         except BusinessError as e:
             if e.status != 400:
                 raise

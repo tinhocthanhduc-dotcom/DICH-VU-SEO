@@ -610,6 +610,13 @@ def approve_on_behalf(session: Session, user: User, item_id: int, note: str) -> 
     return item
 
 
+def _zalo_busy(item: ContentItem) -> None:
+    """Bài Zalo OA đã gửi lên, Zalo đang xử lý: chưa cho sửa / ghi đã đăng tay (tránh đăng trùng, đếm trùng)."""
+    if item.channel == "ZALO" and item.status == "ON_WEB_DRAFT":
+        raise BusinessError("ZL_BUSY", "Bài đã gửi lên Zalo OA, Zalo đang xử lý. Chờ app ghi link bài (tối đa 1 giờ) "
+                                       "rồi mới sửa; muốn gỡ thì ẩn bài ở trang Bài viết OA.")
+
+
 def back_to_draft(session: Session, user: User, item_id: int) -> ContentItem:
     item = get_item(session, user, item_id)
     if item.status == "PUBLISHED" and item.update_ref and item.channel == "WEB":
@@ -617,6 +624,7 @@ def back_to_draft(session: Session, user: User, item_id: int) -> ContentItem:
         _owner(user)
     else:
         _need(item, "TEAM_OK", "CLIENT_REVIEW", "APPROVED", "ON_WEB_DRAFT")
+    _zalo_busy(item)
     item.status = "DRAFT"
     item.review_token = None
     _event(item, user.full_name, "Đưa về nháp để sửa")
@@ -658,6 +666,7 @@ def restore(session: Session, user: User, item_id: int) -> ContentItem:
 def mark_published(session: Session, user: User, item_id: int, note: str = "") -> ContentItem:
     item = get_item(session, user, item_id)
     _need(item, "APPROVED", "ON_WEB_DRAFT")
+    _zalo_busy(item)
     # Chưa ra ngoài thì phải đúng bộ đã duyệt. Đã lên web (chờ ngày đăng) thì chỉ ghi nhận theo bộ đã đưa lên.
     b = bundles.require_unchanged(session, item, user.full_name) if item.status == "APPROVED" \
         else (bundles.current(session, item) or bundles.approve(session, item, f"{user.full_name} (bài duyệt trước khi có bộ xuất bản)"))
