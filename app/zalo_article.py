@@ -98,7 +98,7 @@ def body_html(item: ContentItem) -> str:
 # Thêm các cách viết giá mà luật chung chưa bắt (việc #9 chỉ cho Zalo OA): 1.200.000₫, Giá 1.500.000, 1tr5, 2,5 tr,
 # 350.000 d. Số nghìn có dấu chấm/phẩy (1.200.000) coi là giá; số model máy in (LBP2900, 6030) không có dấu phân cách.
 # Số nghìn (1.000, 20.000) theo sau là đơn vị đếm thì không phải giá; số từ 1.000.000 trở lên luôn coi là giá.
-_UNIT = r"(?!\s*(?:trang|bản|tờ|lượt|người|khách|km|ml|gam|kg|sản phẩm|mẫu|đơn|%)(?!\w))"
+_UNIT = r"(?!\s*(?:trang|bản|tờ|lượt|người|khách|doanh nghiệp|công ty|giờ|km|ml|gam|kg|sản phẩm|mẫu|đơn|%)(?!\w))"
 _ZL_PRICE = re.compile(r"₫"
                        r"|\d\s*(?:tr|triệu)\d*(?!\w)"                                     # 1tr5, 2,5 tr, 2.5 triệu
                        r"|(?<!báo )\bgiá\s*(?:chỉ|từ|bán|thuê|:|là|còn)?\s*\d"             # Giá 1.500.000
@@ -451,7 +451,7 @@ def run_due(session: Session, http: httpx.Client | None = None, now: datetime | 
     now = now or _now()
     done = {"dang": 0, "loi": 0, "buoc": 0, "dong_bo": 0}
     for a in session.scalars(select(Action).where(Action.kind == KIND, Action.status == "DANG_LAM",
-                                                  Action.updated_at < now - timedelta(minutes=bundles.STALE_MINUTES))):
+                                                  Action.updated_at < now - timedelta(minutes=bundles.STALE_MINUTES))).all():
         # máy chết giữa lúc đăng: không biết bài đã lên OA chưa → báo lỗi, không tự đăng lại
         a.status, a.tries, a.updated_at = "LOI", AUTO_TRIES, now
         a.error = "Lần đăng trước bị ngắt giữa chừng. Mở OA kiểm tra bài đã lên chưa rồi mới bấm Đăng ngay."
@@ -495,6 +495,8 @@ def run_due(session: Session, http: httpx.Client | None = None, now: datetime | 
             session.rollback()
             vzl._broken(vzl.connection(session, a.client_id), e)
             session.commit()
+        except Exception:  # noqa: BLE001  một bài lỗi lạ không chặn cả lượt
+            session.rollback()
     ids = session.scalars(select(ContentItem.id).where(ContentItem.channel == "ZALO", ContentItem.status == "APPROVED",
                                                        ContentItem.client_id.in_(list(conns)))
                           .order_by(ContentItem.planned_date.nulls_last(), ContentItem.id)).all()

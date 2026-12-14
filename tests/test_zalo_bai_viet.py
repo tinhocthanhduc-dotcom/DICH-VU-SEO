@@ -354,3 +354,19 @@ def test_zalo_xu_ly_qua_lau_thi_tra_ve_da_duyet(db, owner, noi_bo, oa):  # noqa:
     zart.run_due(db, now=datetime.now(timezone.utc) + timedelta(days=zart.WATCH_DAYS + 1))
     item = content.get_item(db, owner, item.id)
     assert item.status == "APPROVED" and "quá" in zart.state(db, item)["loi"]
+
+
+def test_dang_lam_bi_ngat_thi_bao_loi_khong_tu_dang_lai(db, owner, noi_bo, oa):  # noqa: F811
+    from app import bundles
+    from app.models import Action
+    item = _draft(db, owner, noi_bo, planned=(today_vn() + timedelta(days=3)).isoformat())
+    content.approve_and_publish(db, owner, item.id, manual=True)
+    item = content.get_item(db, owner, item.id)
+    b = bundles.current(db, item)
+    bundles.start(db, item.client_id, zart.key(b), zart.KIND)  # máy chết giữa chừng: còn DANG_LAM
+    a = db.query(Action).filter_by(business_key=zart.key(b)).one()
+    a.updated_at = datetime.now(timezone.utc) - timedelta(hours=1)
+    db.commit()
+    zart.run_due(db)
+    db.refresh(a)
+    assert a.status == "LOI" and a.tries == zart.AUTO_TRIES and not oa.created
