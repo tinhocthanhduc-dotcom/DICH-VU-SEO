@@ -268,6 +268,12 @@ def build_prompt(item: ContentItem) -> str:
         ]
     elif item.channel == "GOOGLE":
         lines += google_rules(item.client)
+    elif item.channel == "ZALO":
+        lines += ["- Bài viết trên trang Zalo OA của cửa hàng: rút gọn ý chính, câu ngắn dễ đọc trên điện thoại, "
+                  "có thể chia 2–3 đoạn hoặc gạch đầu dòng, 1–2 biểu tượng cảm xúc là đủ.",
+                  "- TUYỆT ĐỐI không ghi giá, kể cả khi bài web có giá: mời khách bấm link đọc bài đầy đủ hoặc nhắn OA "
+                  "để được báo giá.",
+                  "- Không chèn ảnh (ảnh bìa app tự gắn). Thời gian thợ tới nơi chỉ ghi \"có mặt trong ngày\"."]
     else:
         lines += ["- Câu ngắn, dễ đọc trên điện thoại, 1–3 biểu tượng cảm xúc là đủ, kết bằng lời mời liên hệ."]
     if item.product_ref:
@@ -585,7 +591,9 @@ def approve_on_behalf(session: Session, user: User, item_id: int, note: str) -> 
     if not note and item.client.package != "NOI_BO":
         raise BusinessError("NOTE_REQUIRED", "Ghi rõ khách duyệt bằng cách nào, ví dụ: \"Anh Nam duyệt qua Zalo 10/12\".")
     from .facebook import require_photo
+    from .zalo_article import require_ok
     require_photo(session, item)  # bài Facebook duyệt xong tự lên Page: phải có ảnh (22/11/2026)
+    require_ok(session, item)  # bài Zalo OA không ghi giá (15/12/2026)
     item.status = "APPROVED"
     item.review_token = None
     _event(item, user.full_name, "Ghi nhận khách đã duyệt", note or "Khách nội bộ")
@@ -596,6 +604,9 @@ def approve_on_behalf(session: Session, user: User, item_id: int, note: str) -> 
     if item.channel == "FACEBOOK":
         from .facebook import after_approve
         return after_approve(session, user, item)
+    if item.channel == "ZALO":  # người bấm ghi nhận duyệt: OA đã nối thì đăng / chờ giờ đăng
+        from .zalo_article import after_approve as zalo_after
+        return zalo_after(session, user, item)
     return item
 
 
@@ -961,6 +972,11 @@ def publish_when(item: ContentItem, has_web: bool) -> str:
         session = object_session(item)
         if session is not None and ready(connection(session, item.client_id)):
             return f"bài {describe(item)} (Page đã nối, không phải bấm thêm)."
+    if item.channel == "ZALO":
+        from . import zalo_article
+        session = object_session(item)
+        if session is not None and zalo_article.ready(session, item.client_id):
+            return f"bài {zalo_article.describe(item)} (Zalo OA đã nối, không phải bấm thêm)."
     if item.channel != "WEB" or not has_web:
         return "bài chuyển sang Đã duyệt, anh chép bài đăng tay."
     if item.purpose == "CAP_NHAT" and not item.update_ref:
@@ -991,6 +1007,8 @@ def approve_and_publish(session: Session, user: User, item_id: int, http=None, p
     if post_social:
         from .facebook import require_photo
         require_photo(session, item)  # bài Facebook duyệt xong tự lên Page: phải có ảnh (22/11/2026)
+    from .zalo_article import require_ok
+    require_ok(session, item)  # bài Zalo OA không ghi giá (15/12/2026)
     item.status = "APPROVED"
     item.review_token = None
     item.ai_status, item.ai_error = None, ""  # đã duyệt bản này thì không để máy ghi đè
@@ -1007,6 +1025,9 @@ def approve_and_publish(session: Session, user: User, item_id: int, http=None, p
     if item.channel == "FACEBOOK" and post_social:  # người duyệt bấm: Page đã nối thì đăng / hẹn giờ luôn
         from .facebook import after_approve
         return after_approve(session, user, item, http=http)
+    if item.channel == "ZALO" and post_social and manual:  # chỉ NGƯỜI bấm duyệt mới cho lên Zalo OA (việc #9)
+        from .zalo_article import after_approve as zalo_after
+        return zalo_after(session, user, item, http=http)
     return item
 
 

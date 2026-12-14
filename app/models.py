@@ -1353,6 +1353,33 @@ class ZaloOaConnection(Base):
                                                  onupdate=func.now())
 
 
+ZL_ARTICLE_KINDS = {"normal": "Bài viết", "video": "Bài video"}
+
+
+class ZaloOaArticle(Base):
+    """Bài viết trên Zalo OA của khách (app/zalo_article.py, việc #9, 15/12/2026): bài app đăng (content_id) và bài đọc
+    về từ OA (article/getslice). Chỉ để xem, ẩn/hiện và đếm số; nội dung bài nằm trên OA."""
+    __tablename__ = "zalo_oa_articles"
+    __table_args__ = (UniqueConstraint("client_id", "zl_id", name="zalo_oa_articles_client_zl"),
+                      ForeignKeyConstraint(["client_id", "content_id"], ["content_items.client_id", "content_items.id"],
+                                           name="zalo_oa_articles_bai_cung_khach", ondelete="SET NULL (content_id)"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    zl_id: Mapped[str] = mapped_column(String(40))
+    kind: Mapped[str] = mapped_column(String(10), default="normal")      # ZL_ARTICLE_KINDS
+    title: Mapped[str] = mapped_column(String(300), default="")
+    status: Mapped[str] = mapped_column(String(10), default="show")      # show / hide (trạng thái trên OA)
+    link: Mapped[str] = mapped_column(String(500), default="")
+    thumb: Mapped[str] = mapped_column(String(1000), default="")
+    views: Mapped[int] = mapped_column(Integer, default=0)
+    shares: Mapped[int] = mapped_column(Integer, default=0)
+    created_on: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # lúc tạo trên OA
+    content_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+
+
 class FacebookConnection(Base):
     """Nối Facebook Page của khách qua app Meta của chính khách (chế độ Development, không cần Meta xét duyệt).
 

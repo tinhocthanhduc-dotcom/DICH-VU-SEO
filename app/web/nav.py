@@ -26,7 +26,7 @@ CLIENT_GROUPS = [
     ("uy-tin", "Uy tín", [("review", "/danh-gia", "Đánh giá Google"), ("gbp", "/google-business", "Google Business"),
                           ("facebook", "/facebook", "Facebook"), ("youtube", "/youtube", "YouTube"),
                           ("tiktok", "/tiktok", "TikTok"),
-                          ("zalo_oa", "/zalo-oa", "Zalo OA")]),
+                          ("zalo_oa", "/zalo-oa", "Zalo OA"), ("zalo_bai", "/zalo-oa/bai-viet", "Bài viết OA")]),
     ("so-lieu", "Số liệu", [("report", "/bao-cao", "Báo cáo"), ("analyst", "/tro-ly", "Trợ lý phân tích")]),
     ("cai-dat", "Cài đặt", [("edit", "/sua", "Thông tin"), ("brand", "/thuong-hieu", "Hồ sơ thương hiệu"),
                             ("conn", "/ket-noi", "Kết nối web")]),

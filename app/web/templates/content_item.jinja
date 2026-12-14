@@ -436,12 +436,25 @@
     <form method="post" action="/bai/{{ item.id }}/facebook-dang-lai" onsubmit="return confirm('Xóa bài chữ trơn trên Facebook Page, nhờ Codex vẽ ảnh, vẽ xong tự đăng lại?')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="draw" value="1"><button class="secondary-btn">Nhờ Codex vẽ ảnh rồi đăng lại</button></form>
     {% endif %}
 
+    {% elif item.channel == 'ZALO' and zl and zl.noi %}
+      {% if item.status == 'ON_WEB_DRAFT' %}
+      <p>Đã gửi bài lên Zalo OA, Zalo đang xử lý. App tự ghi link bài trong lượt kiểm tới (tối đa 1 giờ), không phải làm gì thêm.</p>
+      {% else %}
+        {% if zl.loi %}<p class="error">Lần đăng trước lỗi: {{ zl.loi }}</p>{% endif %}
+        {% if not zl.nguoi %}<p class="warn">Bài này chưa có người bấm duyệt (máy duyệt hoặc khách duyệt qua link) nên không tự lên Zalo OA. Chủ / Người duyệt đọc lại rồi bấm nút bên dưới để đăng.</p>
+        {% elif zl.qua_han %}<p class="muted">Ngày đăng đã qua hơn 2 ngày nên app không tự đăng. Muốn đăng thì bấm nút.</p>
+        {% elif zl.hen and zl.hen != 'ngay' %}<p class="muted">Bài sẽ tự lên Zalo OA lúc {{ zl.hen }}.</p>{% endif %}
+        {% if can_ok %}
+      <form method="post" action="/bai/{{ item.id }}/len-zalo" onsubmit="return confirm('Đăng bài này lên Zalo OA ngay?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Đăng lên Zalo OA ngay</button></form>
+      <p class="muted">Bài viết thường trên trang OA: tiêu đề, mô tả ngắn, ảnh bìa (ảnh đăng kèm đầu tiên hoặc ảnh máy chọn), nội dung và link về bài web. Không ghi giá. Xem các bài ở <a href="/khach-hang/{{ item.client_id }}/zalo-oa/bai-viet">Bài viết OA</a>.</p>
+        {% endif %}
+      {% endif %}
     {% elif item.channel == 'FACEBOOK' and fb_ready and item.status == 'APPROVED' and can_ok %}
       <p class="muted">Bài đã duyệt nhưng chưa lên Facebook (ngày đăng còn xa thì app tự hẹn khi gần ngày; lần trước lỗi thì xem Lịch sử). Muốn đăng ngay thì bấm nút.</p>
       <form method="post" action="/bai/{{ item.id }}/len-facebook" onsubmit="return confirm('Đăng bài này lên Facebook Page ngay?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Đăng lên Facebook ngay</button></form>
       <p class="muted">Đăng ngay lên Page, kèm {{ item.images | length }} ảnh của bài (tối đa 10; bài chưa có ảnh thì máy tự lấy ảnh hợp, không có thì chặn). App lưu link bài và mỗi ngày đọc số tương tác.</p>
     {% else %}
-      <p>Chép bài ở mục "Bản để chép" rồi đăng lên {{ CHANNELS[item.channel] }}.{% if item.channel == 'FACEBOOK' and not fb_ready %} <a href="/khach-hang/{{ item.client_id }}/facebook">Nối Facebook Page</a> để app đăng thẳng.{% endif %}</p>
+      <p>Chép bài ở mục "Bản để chép" rồi đăng lên {{ CHANNELS[item.channel] }}.{% if item.channel == 'FACEBOOK' and not fb_ready %} <a href="/khach-hang/{{ item.client_id }}/facebook">Nối Facebook Page</a> để app đăng thẳng.{% endif %}{% if item.channel == 'ZALO' %} <a href="/khach-hang/{{ item.client_id }}/zalo-oa">Nối Zalo OA</a> để app đăng thẳng.{% endif %}</p>
     {% endif %}
     <form method="post" action="/bai/{{ item.id }}/da-dang" class="filters">
       <input type="hidden" name="csrf" value="{{ csrf }}">

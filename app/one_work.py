@@ -318,6 +318,11 @@ def results(session: Session, client: Client, months: list[date]) -> list[dict]:
         for ch, n in sorted(pubs.items(), key=lambda x: -x[1])[:MAX_CHANNELS]:
             key = _key(ch)
             metrics[key] = metrics.get(key, 0) + n
+        from .models import ZaloOaConnection
+        from .zalo_article import month_posts
+        n_oa = month_posts(session, client.id, lo, hi)  # bài viết + bài video lên Zalo OA (việc #9)
+        if n_oa or session.get(ZaloOaConnection, client.id) is not None:
+            metrics["oa_posts"] = n_oa
         rows.append({"id": "BAI-DANG", "kind": "posts", "title": "Bài đã đăng (mọi kênh)", "month": label,
                      "metrics": metrics})
         rows += video_rows(session, client, lo, hi, label)

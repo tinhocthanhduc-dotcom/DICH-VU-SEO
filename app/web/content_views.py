@@ -252,10 +252,11 @@ def _item_page(request, session, user, item_id, **extra):
     has_web = session.get(WebConnection, item.client_id) is not None
     fb_ready = item.channel == "FACEBOOK" and facebook.ready(facebook.connection(session, item.client_id))
     fb_repost = fb_ready and user.is_owner and facebook.needs_repost(session, item)
-    from .. import permissions
+    from .. import permissions, zalo_article
+    zl = zalo_article.state(session, item) if item.channel == "ZALO" else None
     ref = f"content:{item.id}"
     return render(request, "content_item.jinja", user, item=item, writer=content_svc.writer_of(item), fb_ready=fb_ready,
-                  fb_repost=fb_repost,
+                  fb_repost=fb_repost, zl=zl,
                   can_ok=permissions.can_approve(session, user, ref),
                   owner_why="" if user.is_owner else permissions.owner_reason(session, ref),
                   checks=content_svc.checks(item), draft_score=seo_score.score_draft(item), old_web=_old_web(session, item),
@@ -312,6 +313,14 @@ router.post("/bai/{item_id}/da-dang")(_guard(lambda s, u, i, f: content_svc.mark
 router.post("/bai/{item_id}/duyet-dang")(_guard(lambda s, u, i, f: content_svc.approve_and_publish(s, u, i, manual=True)))
 router.post("/bai/{item_id}/len-web")(_guard(lambda s, u, i, f: content_svc.push_to_web(s, u, i)))
 router.post("/bai/{item_id}/len-facebook")(_guard(lambda s, u, i, f: facebook.publish(s, u, i)))
+
+
+def _zalo_now(s, u, i, f):
+    from .. import zalo_article
+    return zalo_article.publish_now(s, u, i)
+
+
+router.post("/bai/{item_id}/len-zalo")(_guard(_zalo_now))
 router.post("/bai/{item_id}/facebook-dang-lai")(_guard(lambda s, u, i, f: facebook.repost_with_photo(
     s, u, i, draw=f.get("draw") == "1")))
 router.post("/bai/{item_id}/doi-bai-cu")(_guard(lambda s, u, i, f: content_svc.retarget(s, u, i, str(f.get("url", "")))))
