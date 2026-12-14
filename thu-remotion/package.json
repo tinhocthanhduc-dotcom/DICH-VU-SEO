@@ -1,0 +1,23 @@
+{
+  "name": "thu-remotion-thanh-duc",
+  "private": true,
+  "description": "Bản thử Remotion dựng video dọc 9:16 (việc #8, KHÔNG gộp vào app chính)",
+  "scripts": {
+    "studio": "remotion studio",
+    "render": "node render.mjs"
+  },
+  "dependencies": {
+    "@remotion/bundler": "4.0.549",
+    "@remotion/cli": "4.0.549",
+    "@remotion/renderer": "4.0.549",
+    "@remotion/transitions": "4.0.549",
+    "@remotion/google-fonts": "4.0.549",
+    "remotion": "4.0.549",
+    "react": "19.1.0",
+    "react-dom": "19.1.0"
+  },
+  "devDependencies": {
+    "typescript": "5.8.3",
+    "@types/react": "19.1.0"
+  }
+}

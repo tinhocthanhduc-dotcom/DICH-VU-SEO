@@ -1,0 +1,4 @@
+node_modules/
+ra/
+public/clips/*
+!public/clips/.gitkeep

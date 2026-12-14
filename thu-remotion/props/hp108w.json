@@ -1,0 +1,19 @@
+{
+  "hook": "Cần máy in nhỏ gọn, in nhanh?",
+  "clips": [
+    {"src": "clips/1.mp4", "start": 0, "len": 4, "text": "HP Laser 108w nhỏ gọn, để bàn nào cũng vừa"},
+    {"src": "clips/2.mp4", "start": 0, "len": 4, "text": "In qua Wi-Fi từ điện thoại, máy tính"},
+    {"src": "clips/3.mp4", "start": 0, "len": 4, "text": "Tốc độ 21 trang mỗi phút, chữ sắc nét"},
+    {"src": "clips/4.mp4", "start": 0, "len": 4, "text": "Hộp mực dễ thay, nạp mực tại tiệm"},
+    {"src": "clips/5.mp4", "start": 0, "len": 4, "text": "Có sẵn tại cửa hàng Bình Tân"}
+  ],
+  "product": {"name": "HP Laser 108w", "price": "Giá: xem web", "note": "Có máy trưng bày tại tiệm"},
+  "cta": "Nhắn Zalo để được tư vấn chọn máy",
+  "phone": "0888 799 559",
+  "web": "thanhduc.vn",
+  "brand": {"red": "#E31B23", "navy": "#102A4C", "name": "TIN HỌC THÀNH ĐỨC", "tagline": "Máy tính - Máy in - Mực in"},
+  "logo": "logo.png",
+  "keepSound": true,
+  "transition": "fade",
+  "endSeconds": 3
+}
