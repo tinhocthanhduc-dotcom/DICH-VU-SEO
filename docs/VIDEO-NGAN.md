@@ -53,3 +53,25 @@ Code: `app/video_youtube.py`, trang `/khach-hang/{id}/youtube` (nhóm Uy tín �
 6. Lượt xem: có `YOUTUBE_API_KEY` thì dùng khóa, không thì đọc bằng chính kết nối kênh.
 
 Hạn mức mặc định: 100 video tải lên/ngày/dự án, miễn phí.
+
+## Gửi vào hộp thư TikTok (14/12/2026)
+
+Code: `app/video_tiktok.py`, trang `/khach-hang/{id}/tiktok` (nhóm Uy tín › TikTok), bảng `tiktok_connections` (migration 0082).
+
+TikTok chỉ cho đăng thẳng công khai khi app qua audit và không duyệt app nội bộ đăng lên tài khoản của mình, nên app
+dùng **Upload** (quyền `video.upload`): đẩy video vào hộp thư TikTok, chủ tài khoản mở TikTok › Hộp thư › Thông báo hệ
+thống, thêm nhạc rồi bấm Đăng.
+
+1. developers.tiktok.com: app (loại Other), tab **Sandbox**: thêm Login Kit + Content Posting API (không bật Direct Post),
+   quyền `user.info.basic` + `video.upload`, Redirect URI `https://<miền>/ket-noi/tiktok/callback`, Target users = tài
+   khoản TikTok đăng video. Không cần gửi xét.
+2. Trang TikTok: dán Client key + Client secret (bộ của Sandbox) → Kết nối TikTok → Đồng ý. Nhập Tên TikTok (sau @) để
+   app tự ghi link khi đã đăng.
+3. Video đã duyệt có tick kênh **TikTok**: có ngày dự kiến thì gửi lúc giờ đăng của khách, không ngày thì ngay khi duyệt;
+   quá 2 ngày không tự gửi; nút "Gửi vào TikTok ngay". Zalo nhắc Chủ mở TikTok đăng.
+4. Lượt mỗi giờ: gửi tối đa 3 video/lượt và 3 video/24 giờ mỗi khách (TikTok cho 5 video chờ), hỏi tình trạng
+   (`status/fetch`) 7 ngày; đã đăng công khai thì ghi link `tiktok.com/@<tên>/video/<id>`. Lỗi tự thử 3 lần; TikTok
+   báo FAILED thì không tự gửi lại. Bản thử không gửi.
+5. Link trả về dùng chung với TikTok Shop: state bắt đầu bằng `v` là của kết nối video.
+
+Quay lại: `alembic downgrade 0081` xóa bảng `tiktok_connections`.

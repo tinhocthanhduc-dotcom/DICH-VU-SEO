@@ -368,6 +368,11 @@ def erp_sync(session: Session = Depends(get_session)):
         video_youtube.run_due(session)
     except Exception:  # noqa: BLE001
         session.rollback()
+    try:  # đi nhờ lượt mỗi giờ: video đã duyệt có tick "TikTok" đến giờ thì gửi vào hộp thư TikTok, 14/12/2026
+        from . import video_tiktok
+        video_tiktok.run_due(session)
+    except Exception:  # noqa: BLE001
+        session.rollback()
     try:  # đi nhờ lượt mỗi giờ: lượt xem video ngắn đã đăng Facebook / YouTube (mỗi link ~1 lần/ngày), 13/12/2026
         from . import video_views
         video_views.refresh(session)
