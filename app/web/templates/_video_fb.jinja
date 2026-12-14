@@ -1,0 +1,23 @@
+{# Facebook: tự đăng video đã duyệt lên Page (14/12/2026). Biến fb = video_facebook.state(). #}
+{% if fb %}
+<div class="vfb">
+  <b>Facebook</b>
+  {% if fb.post %}
+    {% if fb.xu_ly %}<span class="pill">⏳ Facebook đang xử lý</span> <span class="muted small">Đã gửi lên {{ 'Reels' if fb.post.kenh == 'REELS' else 'Trang' }}, vài phút sau mới hiện trên Page. App kiểm lại mỗi giờ.</span>
+    {% else %}<span class="pill ok">✔ Đã lên {{ 'Facebook Reels' if fb.post.kenh == 'REELS' else 'Trang Facebook' }}</span>{% endif %}
+  {% elif not fb.noi %}
+    <span class="muted small">Chưa nối Facebook Page nên chưa tự đăng được. Nối ở tab Facebook của khách, hoặc tải video về đăng tay.</span>
+  {% else %}
+    {% if fb.hen == 'ngay' %}<span class="muted small">Sẽ tự lên {{ 'Facebook Reels' if fb.kieu == 'REELS' else 'Trang Facebook' }} trong lượt kiểm tới (tối đa 1 giờ).</span>
+    {% elif fb.hen %}<span class="muted small">Sẽ tự lên {{ 'Facebook Reels' if fb.kieu == 'REELS' else 'Trang Facebook' }} lúc {{ fb.hen }} (khoảng, app kiểm mỗi giờ).</span>
+    {% elif fb.qua_han %}<span class="muted small">Ngày dự kiến đăng đã qua hơn 2 ngày nên app không tự đăng. Muốn đăng thì bấm nút dưới.</span>
+    {% else %}<span class="muted small">Tick kênh "Facebook Reels" hoặc "Facebook (video)" thì duyệt xong app tự đăng. Hoặc bấm đăng ngay.</span>{% endif %}
+    {% if fb.kieu == 'FB' and fb.muon == 'REELS' %}<br><span class="muted small">Video ngang hoặc dài quá 90 giây nên không đăng được Reels, app đăng thành video thường trên Trang.</span>{% endif %}
+    {% if fb.loi %}<br><span class="error small">Lần trước lỗi ({{ fb.tries }} lần): {{ fb.loi }}</span>{% endif %}
+    {% if fb.nut and user.role in ('owner', 'approver') %}
+    <form method="post" action="/video-ngan/{{ v.id }}/dang-facebook" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="secondary-btn small" onclick="return confirm('Đăng video này lên Facebook Page ngay bây giờ?')">📤 Đăng lên Facebook ngay</button></form>
+    {% endif %}
+  {% endif %}
+</div>
+{% endif %}

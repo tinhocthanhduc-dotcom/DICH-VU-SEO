@@ -36,7 +36,7 @@
   <textarea id="sv-post" rows="5" readonly class="sv-copy">{{ v.caption }}
 
 {{ v.hashtags }}</textarea>
-  <p class="muted small">Đăng tay: mở TikTok / Facebook (Reels) / YouTube (Shorts) trên điện thoại → chọn video vừa tải → dán caption. TikTok có thể thêm nhạc đang thịnh hành ngay trong app.</p>
+  <p class="muted small">Facebook: tick kênh Facebook Reels thì app tự đăng. Kênh khác đăng tay: mở TikTok / Instagram / YouTube (Shorts) trên điện thoại → chọn video vừa tải → dán caption. TikTok có thể thêm nhạc đang thịnh hành ngay trong app.</p>
   {% endif %}
 </section>
 
@@ -81,6 +81,10 @@
   <label>Hashtag <input name="hashtags" maxlength="500" value="{{ v.hashtags }}"></label>
   <label>Ý chính (cho máy AI; có giá thì ghi ở đây) <textarea name="brief" rows="2" maxlength="2000">{{ v.brief }}</textarea></label>
   <label>Ngày dự kiến đăng (hiện trên Lịch đa kênh) <input type="date" name="planned_on" value="{{ v.planned_on or '' }}"></label>
+  <input type="hidden" name="has_channels" value="1">
+  <fieldset class="vtp-chans"><legend class="small">Kênh đăng (tick Facebook Reels hoặc Facebook (video): duyệt xong app tự đăng lên Page)</legend>
+    {% for k, lb in SHORT_VIDEO_CHANNELS.items() %}<label class="check"><input type="checkbox" name="kenh_dk" value="{{ k }}" {% if k in v.channels %}checked{% endif %}> {{ lb }}</label>{% endfor %}
+  </fieldset>
   <p class="sv-btns">
     <button name="dung" value="1" {% if v.render in ('CHO', 'DANG') %}disabled{% endif %}>Lưu và dựng lại</button>
     <button class="secondary-btn">Chỉ lưu</button>
@@ -105,6 +109,7 @@
 {% if v.status in ('DA_DUYET', 'DA_DANG') %}
 <section class="card">
   <h2>Đã đăng ở đâu</h2>
+  {% include '_video_fb.jinja' %}
   {% if v.posts %}
   <div class="table-wrap"><table><thead><tr><th>Kênh</th><th>Link</th><th>Lượt xem</th></tr></thead><tbody>
   {% for p in v.posts %}<tr><td>{{ sv.channel_label(p.kenh) }}<br><span class="muted small">{{ p.by }}</span></td>
@@ -131,6 +136,8 @@
 {% endif %}
 
 <style>
+.vfb { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin: 0 0 12px; }
+.vtp-chans { border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .sv-layout { display: grid; grid-template-columns: minmax(240px, 360px) 1fr; gap: 16px; align-items: start; }
 @media (max-width: 760px) { .sv-layout { grid-template-columns: 1fr; } }
 .sv-preview video { width: 100%; aspect-ratio: 9 / 16; background: #000; border-radius: 10px; }

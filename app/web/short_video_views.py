@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from .. import clients as client_svc
 from .. import short_video as sv
 from .. import video_thanh_pham as vtp
+from .. import video_facebook as vfb
 from .. import video_views as vviews
 from ..db import get_session
 from ..errors import BusinessError
@@ -122,6 +123,7 @@ def _page(request, session, user, video_id, http_status=200, **extra):
     assets = sv.assets_of(session, v)
     have = {int(c["asset"]) for c in v.clips or []}
     more = [a for a in sv.clip_choices(session, v.client_id) if a.id not in have]
+    extra.setdefault("fb", vfb.state(session, v))
     if vtp.is_finished(v):
         return render(request, "video_thanh_pham.jinja", user, http_status=http_status, v=v, client=v.client,
                       price=sv.has_price(v), handoff=vtp.handoff(v), CHUNK=CHUNK, MAX_BYTES=vtp.MAX_BYTES,
@@ -161,7 +163,7 @@ def _str(form) -> dict:
 
 
 def _save(s, u, i, f, p):
-    v = sv.save(s, u, i, _str(f))
+    v = sv.save(s, u, i, _str(f), f.getlist("kenh_dk") if "has_channels" in f else None)
     if f.get("dung") and v.dirty:
         sv.queue_render(s, u, i)
         return "Đã lưu. Z2 đang dựng lại video (khoảng 1–3 phút), tải lại trang để xem."
@@ -180,8 +182,13 @@ router.post("/video-ngan/{video_id}/dung")(_act(lambda s, u, i, f, p: sv.queue_r
                                                 "Z2 đang dựng video (khoảng 1–3 phút), tải lại trang để xem."))
 router.post("/video-ngan/{video_id}/ai")(_act(lambda s, u, i, f, p: sv.ask_ai(s, u, i) and None,
                                               "Đã nhờ máy AI soạn lại chữ. Xong sẽ tự dựng lại video."))
-router.post("/video-ngan/{video_id}/duyet")(_act(lambda s, u, i, f, p: sv.approve(s, u, i) and None,
-                                                 "Đã duyệt. Bấm Tải video về để đăng."))
+def _approve(s, u, i, f, p):
+    sv.approve(s, u, i)
+    return "Đã duyệt. Bấm Tải video về để đăng." + vfb.after_approve(s, u, i)
+
+
+router.post("/video-ngan/{video_id}/duyet")(_act(_approve, "Đã duyệt."))
+router.post("/video-ngan/{video_id}/dang-facebook")(_act(lambda s, u, i, f, p: vfb.publish_now(s, u, i), "Đã gửi."))
 router.post("/video-ngan/{video_id}/tra-ve")(_act(lambda s, u, i, f, p: sv.send_back(s, u, i, str(f.get("note", "")))
                                                   and None, "Đã trả về để sửa."))
 router.post("/video-ngan/{video_id}/bo")(_act(lambda s, u, i, f, p: sv.drop(s, u, i) and None, "Đã bỏ video này."))

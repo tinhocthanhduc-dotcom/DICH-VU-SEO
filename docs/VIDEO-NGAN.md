@@ -14,6 +14,19 @@ Code: `app/short_video.py`, `app/web/short_video_views.py`, bảng `short_videos
    dựng lại và duyệt lại; sửa caption chỉ phải duyệt lại.
 5. Tải về, đăng tay. Bấm "Đã đăng" dán link (TikTok, Facebook Reels, Instagram, YouTube Shorts, Zalo), ghi lượt xem sau 3 và 7 ngày.
 
+## Tự đăng Facebook (14/12/2026, `app/video_facebook.py`)
+- Dùng kết nối Facebook Page sẵn có, không cần quyền Meta mới (Reels Publishing API cần pages_show_list,
+  pages_read_engagement, pages_manage_posts).
+- Tick kênh "Facebook Reels" hoặc "Facebook (video)" ở trang video. Duyệt xong: có "Ngày dự kiến đăng" thì đăng lúc giờ
+  đăng Facebook của khách (mặc định 19:30, trang Đội AI) ngày đó, lượt mỗi giờ `/n8n/dong-bo-erp` đăng nên lệch tối đa
+  1 giờ; không có ngày thì đăng ngay khi duyệt. Ngày dự kiến qua quá 2 ngày thì không tự đăng.
+- Reels: video dọc 9:16, 3–90 giây → `/{page}/video_reels` start → `rupload.facebook.com` → finish PUBLISHED. Video ngang
+  hoặc dài hơn 90 giây → video thường `graph-video.facebook.com/{page}/videos`.
+- App tự ghi link vào "Đã đăng ở đâu" (người đăng "Tự đăng (app)"), trạng thái Đã đăng, lượt xem tự lấy như trước.
+  Lượt giờ sau kiểm `/{video}?fields=status`: Facebook báo lỗi xử lý thì gỡ link, về Đã duyệt, ghi lý do.
+- Khóa chống trùng `video:{id}:FACEBOOK` (bảng actions). Lỗi tự thử tối đa 3 lần; nút "Đăng lên Facebook ngay"
+  (Chủ / Người duyệt) đăng bất kỳ video đã duyệt chưa có link Facebook. Bản thử (staging) không ghi lên Facebook.
+
 ## Luật
 - Máy không tự đoán giá: "Ý chính" không có giá mà máy ghi giá thì app bỏ câu trả lời (tối đa 3 lượt rồi báo lỗi).
 - Vùng chữ tránh đáy ~350px và cột phải (nút của TikTok / Reels).
