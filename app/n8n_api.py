@@ -378,6 +378,11 @@ def erp_sync(session: Session = Depends(get_session)):
         video_zalo.run_due(session)
     except Exception:  # noqa: BLE001
         session.rollback()
+    try:  # đi nhờ lượt mỗi giờ: bài viết Zalo OA người đã duyệt tới giờ thì đăng, Zalo xử lý xong thì ghi link (việc #9)
+        from . import zalo_article
+        zalo_article.run_due(session)
+    except Exception:  # noqa: BLE001
+        session.rollback()
     try:  # đi nhờ lượt mỗi giờ: lượt xem video ngắn đã đăng Facebook / YouTube (mỗi link ~1 lần/ngày), 13/12/2026
         from . import video_views
         video_views.refresh(session)

@@ -87,3 +87,5 @@ Anh chốt 11/12/2026: ONE là bộ não (mục tiêu, Việc, KPI, tiền), app
 | Khóa ONE chưa có quyền này (việc giao / kết quả) | ONE › Thiết lập › App kết nối › Đổi quyền: bật "Nhận việc ONE giao" và "Gửi kết quả theo tháng" |
 | Khóa ONE chưa có quyền gửi khách hỏi | ONE › Thiết lập › App kết nối › Đổi quyền: bật "Gửi khách hỏi mới của kênh app nối" |
 | Không gọi được ONE | ONE đang tắt hoặc app chưa nối mạng `one_inquiry_feed`: chạy lại `len-z2.sh` sau khi ONE đã chạy |
+
+- Việc #9 (15/12/2026): dòng `BAI-DANG` có thêm `oa_posts` = số bài lên Zalo OA trong tháng (bài viết + bài video), xem `docs/ZALO-OA-BAI-VIET.md`.

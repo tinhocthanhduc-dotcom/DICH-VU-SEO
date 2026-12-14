@@ -1,0 +1,73 @@
+{% extends "base.jinja" %}
+{% block title %}Bài viết OA · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'zalo_bai' %}{% include "_client_tabs.jinja" %}
+<h1>Bài viết Zalo OA</h1>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+{% set noi = conn and conn.status == 'SAN_SANG' and conn.refresh_token_enc %}
+{% if not noi %}
+<p class="card warn">Chưa nối Zalo OA{% if conn and conn.error %}: {{ conn.error }}{% endif %}. <a href="/khach-hang/{{ client.id }}/zalo-oa">Kết nối Zalo OA</a> để app đăng bài và đọc danh sách bài.</p>
+{% endif %}
+
+<section class="card">
+  <h2>Soạn bài Zalo OA từ bài web</h2>
+  <p class="muted">Máy trên Z2 viết bản rút gọn (không ghi giá, cuối bài có link về bài web), app gắn ảnh bìa. Bài vào Lịch nội dung kênh Zalo OA; anh đọc và bấm duyệt từng bài rồi app mới đăng lên OA (có ngày đăng thì lúc giờ đăng ngày đó).</p>
+  {% if sources %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Bài trên web</th><th>Ngày đăng trên OA</th><th></th></tr></thead>
+    <tbody>
+    {% for w in sources %}
+      <tr>
+        <td><a href="{{ w.link }}" target="_blank" rel="noopener">{{ w.title }}</a>{% if w.modified_at %}<br><span class="muted">sửa {{ w.modified_at|vn_time }}</span>{% endif %}</td>
+        <td><input type="date" name="planned_date" form="zw{{ w.id }}" aria-label="Ngày đăng trên OA (trống = đăng ngay khi duyệt)"></td>
+        <td><form id="zw{{ w.id }}" method="post" action="/khach-hang/{{ client.id }}/zalo-oa/bai-viet/tu-bai-web">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="web_item_id" value="{{ w.id }}">
+          <button>Soạn bài Zalo</button></form></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="muted">Để trống ngày thì bài lên OA ngay khi anh duyệt.</p>
+  {% else %}
+  <p class="muted">Bài web nào cũng đã có bài Zalo OA, hoặc app chưa lấy danh sách bài trên web (thẻ Bài trên web).</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Bài đang có trên OA</h2>
+  <div class="actions">
+    {% if noi %}
+    <form method="post" action="/khach-hang/{{ client.id }}/zalo-oa/bai-viet/dong-bo"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">Đồng bộ từ OA</button></form>
+    {% endif %}
+    <span class="muted">{% if last %}Đọc lần cuối {{ last|vn_time }}. App tự đọc lại 12 giờ một lần.{% else %}Chưa đọc lần nào.{% endif %}</span>
+  </div>
+  {% if rows %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Bài</th><th>Loại</th><th>Lượt xem · chia sẻ</th><th>Trên OA</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td>{% if r.link %}<a href="{{ r.link }}" target="_blank" rel="noopener">{{ r.title or ('Bài ' ~ r.zl_id) }}</a>{% else %}{{ r.title or ('Bài ' ~ r.zl_id) }}{% endif %}
+          {% if r.created_on %}<br><span class="muted">{{ r.created_on|vn_time }}</span>{% endif %}
+          {% if r.content_id %}<br><a class="muted" href="/bai/{{ r.content_id }}">Bài trong Lịch #{{ r.content_id }}</a>{% endif %}</td>
+        <td>{{ KINDS.get(r.kind, r.kind) }}</td>
+        <td>{{ r.views }} · {{ r.shares }}</td>
+        <td>{{ 'Đang hiện' if r.status == 'show' else 'Đang ẩn' }}
+          {% if noi and (user.is_owner or user.role == 'approver') %}
+          <form method="post" action="/khach-hang/{{ client.id }}/zalo-oa/bai-viet/an-hien"
+                onsubmit="return confirm('{{ 'Ẩn bài này trên Zalo OA? Bấm Hiện để hiện lại.' if r.status == 'show' else 'Hiện lại bài này trên Zalo OA?' }}')">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ r.id }}">
+            <input type="hidden" name="show" value="{{ '0' if r.status == 'show' else '1' }}">
+            <button class="secondary">{{ 'Ẩn' if r.status == 'show' else 'Hiện' }}</button></form>
+          {% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <p class="muted">Chưa có bài nào{% if noi %}. Bấm Đồng bộ từ OA để đọc bài đang có trên OA{% endif %}.</p>
+  {% endif %}
+</section>
+{% endblock %}
