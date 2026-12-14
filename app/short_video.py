@@ -193,7 +193,7 @@ def _check_version(v: ShortVideo, form: dict) -> None:
         raise BusinessError("VERSION_CONFLICT", "Video vừa được người khác (hoặc máy AI) sửa. Tải lại trang rồi sửa lại.")
 
 
-def save(session: Session, user: User, video_id: int, form: dict) -> ShortVideo:
+def save(session: Session, user: User, video_id: int, form: dict, channels: list | None = None) -> ShortVideo:
     """Lưu chữ, đoạn cắt, thứ tự clip, nhạc. Đổi thứ nằm trong video thì phải dựng lại và duyệt lại."""
     v = get_video(session, user, video_id)
     _need_editable(v)
@@ -231,6 +231,9 @@ def save(session: Session, user: User, video_id: int, form: dict) -> ShortVideo:
     if "planned_on" in form:
         from .video_thanh_pham import _day
         v.planned_on = _day(form.get("planned_on"))
+    if channels is not None:  # kênh đăng (tick Facebook Reels / Facebook (video) thì app tự đăng lên Page)
+        from .video_thanh_pham import channel_codes
+        v.channels = channel_codes(channels)
     video_changed = any(getattr(v, k) != val for k, val in new.items() if k != "title")
     text_changed = any(getattr(v, k) != val for k, val in post.items())
     for k, val in {**new, **post}.items():

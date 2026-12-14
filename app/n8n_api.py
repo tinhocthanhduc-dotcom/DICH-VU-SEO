@@ -358,6 +358,11 @@ def erp_sync(session: Session = Depends(get_session)):
         facebook.refresh_due(session)
     except Exception:  # noqa: BLE001
         session.rollback()
+    try:  # đi nhờ lượt mỗi giờ: video ngắn đã duyệt có tick kênh Facebook đến giờ thì tự đăng lên Page, 14/12/2026
+        from . import video_facebook
+        video_facebook.run_due(session)
+    except Exception:  # noqa: BLE001
+        session.rollback()
     try:  # đi nhờ lượt mỗi giờ: lượt xem video ngắn đã đăng Facebook / YouTube (mỗi link ~1 lần/ngày), 13/12/2026
         from . import video_views
         video_views.refresh(session)

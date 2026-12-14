@@ -98,8 +98,9 @@ class Graph:
     def _do(self, method: str, path: str, **kw) -> dict:
         if method != "GET" and get_settings().is_staging:
             raise BusinessError("STAGING_LOCKED", "Bản thử không đăng lên Facebook (chỉ bản thật mới đăng).")
+        url = path if path.startswith("https://") else f"{self.base}/{path.lstrip('/')}"
         try:
-            r = self.http.request(method, f"{self.base}/{path.lstrip('/')}", **kw)
+            r = self.http.request(method, url, **kw)
         except httpx.TimeoutException:
             raise BusinessError("FB_TIMEOUT", "Facebook không trả lời kịp. Thử lại sau ít phút.")
         except httpx.HTTPError as e:
@@ -119,6 +120,10 @@ class Graph:
 
     def post(self, path: str, data: dict, files: dict | None = None) -> dict:
         return self._do("POST", path, data=data, files=files)
+
+    def raw(self, method: str, url: str, **kw) -> dict:
+        """Gọi địa chỉ đầy đủ khác graph.facebook.com (rupload, graph-video: tải video). Bản thử vẫn bị chặn ghi."""
+        return self._do(method, url, **kw)
 
 
 def is_token_error(e: BusinessError) -> bool:
