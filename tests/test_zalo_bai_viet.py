@@ -257,9 +257,59 @@ def test_cac_cach_viet_gia_deu_bi_chan(db, owner, noi_bo, gia):  # noqa: F811
     assert "không ghi giá" in zart.problem(item)
 
 
-def test_khong_bat_nham_so_model(db, owner, noi_bo):  # noqa: F811
-    item = _draft(db, owner, noi_bo, BAI.replace("miễn phí", "cho Canon LBP2900, HP 107a, Brother 6030"))
+@pytest.mark.parametrize("chu", ["cho Canon LBP2900, HP 107a, Brother 6030", "Báo giá mực HP 12A",
+                                 "Nhận báo giá trong 5 phút", "giá tốt, nhanh 24/7", "hộp mực in được 1.000 trang",
+                                 "công suất 20.000 trang/tháng", "máy in 3d", "nhắn OA để được báo giá 24/7"])
+def test_khong_bat_nham_so_model(db, owner, noi_bo, chu):  # noqa: F811
+    item = _draft(db, owner, noi_bo, BAI.replace("miễn phí", chu))
     assert zart.problem(item) == ""
+
+
+def test_loi_may_chu_khi_tao_bai_thi_khong_tu_dang_lai(db, owner, noi_bo, oa):  # noqa: F811
+    real = FakeOA.__call__
+
+    def bad_gateway(self, req):
+        if str(req.url).startswith(zart.vzl.CREATE_URL):
+            return httpx.Response(502, text="Bad Gateway")
+        return real(self, req)
+    FakeOA.__call__ = bad_gateway
+    try:
+        item = _draft(db, owner, noi_bo)
+        content.approve_and_publish(db, owner, item.id, manual=True)
+    finally:
+        FakeOA.__call__ = real
+    item = content.get_item(db, owner, item.id)
+    assert zart.state(db, item)["tries"] == zart.AUTO_TRIES
+    assert zart.run_due(db)["dang"] == 0 and not oa.created
+
+
+def test_loi_ghi_anh_bia_khong_ket_dang_lam(db, owner, noi_bo, oa, monkeypatch):  # noqa: F811
+    item = _draft(db, owner, noi_bo)
+    content.approve_and_publish(db, owner, item.id, post_social=False, manual=True)
+    zart.mark_human(db, owner, content.get_item(db, owner, item.id))
+    db.commit()
+
+    def boom(*a, **k):
+        raise OSError("đĩa đầy")
+    monkeypatch.setattr(zart, "_small_jpeg", boom)
+    with pytest.raises(BusinessError):
+        zart.publish(db, owner, item.id)
+    a = zart.action(db, content.get_item(db, owner, item.id))
+    assert a.status == "LOI" and a.tries == 1
+    monkeypatch.undo()
+    _use(monkeypatch, oa)
+    assert zart.run_due(db)["dang"] == 1
+
+
+def test_qua_han_van_tra_ve_khi_mat_ket_noi(db, owner, noi_bo, oa):  # noqa: F811
+    oa.art = ""
+    item = _draft(db, owner, noi_bo)
+    content.approve_and_publish(db, owner, item.id, manual=True)
+    conn = zart.vzl.connection(db, noi_bo.id)
+    conn.status = "LOI"
+    db.commit()
+    zart.run_due(db, now=datetime.now(timezone.utc) + timedelta(days=zart.WATCH_DAYS + 1))
+    assert content.get_item(db, owner, item.id).status == "APPROVED"
 
 
 def test_dang_xu_ly_thi_khong_ve_nhap_khong_ghi_tay(db, owner, noi_bo, oa):  # noqa: F811

@@ -5,6 +5,7 @@ Có thêm 2 đường công khai (không cần đăng nhập): ảnh bìa video 
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
@@ -87,8 +88,8 @@ def _list_guard(fn):
     async def handler(request: Request, client_id: int, user: User = Depends(web_user),
                       session: Session = Depends(get_session)):
         form = await form_data(request)
-        try:
-            res = fn(session, user, client_id, form)
+        try:  # gọi Zalo (đọc tới 20 trang danh sách): chạy ở luồng riêng, không làm treo trang người khác
+            res = await run_in_threadpool(fn, session, user, client_id, form)
         except BusinessError as e:
             if e.status not in (400, 403, 404):
                 raise

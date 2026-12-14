@@ -97,8 +97,12 @@ def body_html(item: ContentItem) -> str:
 
 # Thêm các cách viết giá mà luật chung chưa bắt (việc #9 chỉ cho Zalo OA): 1.200.000₫, Giá 1.500.000, 1tr5, 2,5 tr,
 # 350.000 d. Số nghìn có dấu chấm/phẩy (1.200.000) coi là giá; số model máy in (LBP2900, 6030) không có dấu phân cách.
-_ZL_PRICE = re.compile(r"₫|\d\s*(tr|triệu)\d*\b|\bgiá\b[^.\n]{0,15}\d|(?<![\w.,])\d{1,3}(?:[.,]\d{3})+(?![\d.,]*\d)"
-                       r"|\d[\d.,]*\s*d\b", re.I)
+_UNIT = r"(?!\s*(?:trang|bản|tờ|lượt|người|khách|km|giờ|ngày|tháng|năm|phút|giây|ml|g|gam|kg|lần|máy|hộp|cuộn|ram|%))"
+_ZL_PRICE = re.compile(r"₫"
+                       r"|\d\s*(?:tr|triệu)\d*\b"                              # 1tr5, 2,5 tr, 2.5 triệu
+                       r"|(?<!báo )\bgiá\s*(?:chỉ|từ|bán|:|là|còn)?\s*\d"      # Giá 1.500.000 (không tính "báo giá")
+                       r"|(?<![\w.,])\d{1,3}(?:[.,]\d{3})+(?![.,]?\d)" + _UNIT  # 1.200.000 (không tính 1.000 trang)
+                       + r"|(?<![\w.,])\d{1,3}(?:[.,]\d{3})+\s*d\b", re.I)    # 350.000 d
 
 
 def problem(item: ContentItem) -> str:
@@ -355,13 +359,17 @@ def publish(session: Session, user: User, item_id: int, http: httpx.Client | Non
         try:
             created = api.post(vzl.CREATE_URL, token, body)
         except vzl.ZaloError as e:
-            unsure = e.kind == "NET"
+            # Zalo trả mã lỗi rõ (lỗi -xxx) = chưa tạo bài, tự thử lại được. Mạng đứt / lỗi máy chủ (5xx) = không biết.
+            unsure = e.kind == "NET" or (e.kind == "OTHER" and not re.search(r"lỗi -\d+", e.message))
             raise
         if not created.get("token"):
             unsure = True
             raise vzl.ZaloError("OTHER", "Zalo không trả mã bài viết vừa tạo. Mở OA kiểm tra trước khi bấm lại.")
-    except BusinessError as e:
+    except Exception as e:  # noqa: BLE001  lỗi lạ (ghi ảnh, đọc ảnh) cũng phải ghi LOI, không để kẹt "đang làm"
         session.rollback()
+        if not isinstance(e, BusinessError):
+            unsure = False
+            e = BusinessError("ZL_FAIL", f"Lỗi khi chuẩn bị bài Zalo OA ({type(e).__name__}). Thử lại sau.")
         item = get_item(session, user, item_id)
         _event(item, by, "Lỗi đăng Zalo OA", e.message)
         if isinstance(e, vzl.ZaloError):
@@ -374,7 +382,7 @@ def publish(session: Session, user: User, item_id: int, http: httpx.Client | Non
                 a.tries = AUTO_TRIES
             _event(item, by, "Không tự đăng lại: mở OA kiểm tra bài đã lên chưa trước khi bấm Đăng ngay")
         session.commit()
-        raise
+        raise e from None
     bundles.finish(session, k, {"buoc": "BAI", "bai_token": str(created["token"]), "content_id": item.id, "by": by,
                                 "hash": b.hash})
     item.status = "ON_WEB_DRAFT"
@@ -439,6 +447,18 @@ def run_due(session: Session, http: httpx.Client | None = None, now: datetime | 
     """(1) bài đã gửi, Zalo đang xử lý → hỏi tiếp; (2) bài người đã duyệt, tới giờ → đăng; (3) 12 giờ đọc lại danh sách bài OA."""
     now = now or _now()
     done = {"dang": 0, "loi": 0, "buoc": 0, "dong_bo": 0}
+    for a in session.scalars(select(Action).where(Action.kind == KIND, Action.status == "XONG",
+                                                  Action.done_at < now - timedelta(days=WATCH_DAYS))).all():
+        res = dict(a.result or {})
+        if res.get("buoc") != "BAI":
+            continue  # quá hạn chờ Zalo: trả bài về Đã duyệt, ghi lỗi, không tự đăng lại (có thể bài đã lên OA)
+        a.status, a.tries, a.updated_at = "LOI", AUTO_TRIES, now
+        a.error = f"Zalo xử lý quá {WATCH_DAYS} ngày chưa xong. Mở OA kiểm tra bài đã lên chưa rồi mới bấm Đăng ngay."
+        item = session.get(ContentItem, int(res.get("content_id") or 0))
+        if item is not None and item.status == "ON_WEB_DRAFT":
+            item.status = "APPROVED"
+            _event(item, BY, "Zalo xử lý quá lâu, chưa có link", a.error)
+        session.commit()
     owner = facebook._owner_user(session)
     if owner is None:
         return done
@@ -452,18 +472,6 @@ def run_due(session: Session, http: httpx.Client | None = None, now: datetime | 
             tokens[cid] = vzl.access_token(session, api, conns[cid])
         return tokens[cid]
 
-    for a in session.scalars(select(Action).where(Action.kind == KIND, Action.status == "XONG",
-                                                  Action.done_at < now - timedelta(days=WATCH_DAYS))).all():
-        res = dict(a.result or {})
-        if res.get("buoc") != "BAI":
-            continue  # quá hạn chờ Zalo: trả bài về Đã duyệt, ghi lỗi, không tự đăng lại (có thể bài đã lên OA)
-        a.status, a.tries, a.updated_at = "LOI", AUTO_TRIES, now
-        a.error = f"Zalo xử lý quá {WATCH_DAYS} ngày chưa xong. Mở OA kiểm tra bài đã lên chưa rồi mới bấm Đăng ngay."
-        item = session.get(ContentItem, int(res.get("content_id") or 0))
-        if item is not None and item.status == "ON_WEB_DRAFT":
-            item.status = "APPROVED"
-            _event(item, BY, "Zalo xử lý quá lâu, chưa có link", a.error)
-        session.commit()
     busy = session.scalars(select(Action).where(Action.kind == KIND, Action.status == "XONG",
                                                 Action.client_id.in_(list(conns)),
                                                 Action.done_at >= now - timedelta(days=WATCH_DAYS))).all()
