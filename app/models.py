@@ -1323,6 +1323,36 @@ class TikTokConnection(Base):
                                                  onupdate=func.now())
 
 
+ZL_STATUSES = {"CHUA_NOI": "Chưa đăng nhập Zalo OA", "SAN_SANG": "Sẵn sàng", "LOI": "Lỗi, cần kết nối lại"}
+
+
+class ZaloOaConnection(Base):
+    """Nối Zalo OA của khách để tự đăng video ngắn đã duyệt thành bài viết video trên OA (app/video_zalo.py, 14/12/2026).
+
+    App Zalo for Developers riêng của app Marketing (không dùng chung app của app quản lý để không giành token OA).
+    OAuth v4 + PKCE. Access token ~25 giờ, refresh token 3 tháng và chỉ dùng được 1 lần (mỗi lần làm mới phải lưu mã mới).
+    """
+    __tablename__ = "zalo_oa_connections"
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), primary_key=True)
+    app_id: Mapped[str] = mapped_column(String(40))
+    secret_enc: Mapped[str] = mapped_column(Text, default="")
+    access_token_enc: Mapped[str] = mapped_column(Text, default="")
+    access_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    refresh_token_enc: Mapped[str] = mapped_column(Text, default="")
+    oauth_state: Mapped[str] = mapped_column(String(64), default="")
+    code_verifier_enc: Mapped[str] = mapped_column(Text, default="")
+    verify_file: Mapped[str] = mapped_column(String(120), default="")   # tệp HTML Zalo đòi để xác thực tên miền app
+    verify_body: Mapped[str] = mapped_column(Text, default="")
+    oa_id: Mapped[str] = mapped_column(String(40), default="")
+    oa_name: Mapped[str] = mapped_column(String(200), default="")
+    status: Mapped[str] = mapped_column(String(10), default="CHUA_NOI")  # ZL_STATUSES
+    error: Mapped[str] = mapped_column(Text, default="")
+    connected_by: Mapped[str] = mapped_column(String(120), default="")
+    connected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+
+
 class FacebookConnection(Base):
     """Nối Facebook Page của khách qua app Meta của chính khách (chế độ Development, không cần Meta xét duyệt).
 
@@ -1746,7 +1776,7 @@ class EmailCampaign(Base):
 SHORT_VIDEO_STATUSES = {"CHO_KB": "Chờ kịch bản", "CHO_LAM": "Chờ quay / làm", "NHAP": "Nháp",
                         "CHO_DUYET": "Chờ duyệt", "DA_DUYET": "Đã duyệt, chờ đăng", "DA_DANG": "Đã đăng", "BO": "Đã bỏ"}
 SHORT_VIDEO_CHANNELS = {"TIKTOK": "TikTok", "REELS": "Facebook Reels", "FB": "Facebook (video)",
-                        "IG": "Instagram Reels", "SHORTS": "YouTube Shorts", "ZALO": "Zalo Video"}
+                        "IG": "Instagram Reels", "SHORTS": "YouTube Shorts", "ZALO": "Zalo OA"}
 # DUNG: Z2 dựng từ clip quay thật; THANH: video thành phẩm làm ngoài (Google Flow, CapCut) tải lên, không dựng lại.
 SHORT_VIDEO_KINDS = {"DUNG": "Dựng từ clip", "THANH": "Video thành phẩm"}
 

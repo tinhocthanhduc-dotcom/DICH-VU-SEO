@@ -1,0 +1,24 @@
+{# Zalo OA: tự đăng video đã duyệt thành bài viết video trên trang OA (14/12/2026). Biến zl = video_zalo.state(). #}
+{% if zl %}
+<div class="vfb">
+  <b>Zalo OA</b>
+  {% if zl.post %}<span class="pill ok">✔ Đã lên Zalo OA</span>
+    {% if zl.post.url %}<a class="small" href="{{ zl.post.url }}" target="_blank" rel="noopener">Xem bài</a>{% endif %}
+  {% elif zl.xu_ly %}
+    <span class="pill">⏳ {{ zl.buoc or 'Zalo đang xử lý video' }}</span>
+    <span class="muted small">Zalo xử lý video vài phút, app kiểm lại mỗi giờ rồi tự ghi link bài.</span>
+  {% elif not zl.noi %}
+    <span class="muted small">Chưa nối Zalo OA nên chưa tự đăng được. Nối ở thẻ <a href="/khach-hang/{{ v.client_id }}/zalo-oa">Zalo OA</a> của khách.</span>
+  {% else %}
+    {% if zl.hen == 'ngay' %}<span class="muted small">Sẽ tự đăng lên Zalo OA trong lượt kiểm tới (tối đa 1 giờ).</span>
+    {% elif zl.hen %}<span class="muted small">Sẽ tự đăng lên Zalo OA lúc {{ zl.hen }} (khoảng, app kiểm mỗi giờ).</span>
+    {% elif zl.qua_han %}<span class="muted small">Ngày dự kiến đăng đã qua hơn 2 ngày nên app không tự đăng. Muốn đăng thì bấm nút dưới.</span>
+    {% else %}<span class="muted small">Tick kênh "Zalo OA" thì duyệt xong app tự đăng thành bài viết video trên OA. Hoặc bấm đăng ngay.</span>{% endif %}
+    {% if zl.loi %}<br><span class="error small">Lần trước lỗi ({{ zl.tries }} lần): {{ zl.loi }}</span>{% endif %}
+    {% if zl.nut and user.role in ('owner', 'approver') %}
+    <form method="post" action="/video-ngan/{{ v.id }}/dang-zalo" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="secondary-btn small" onclick="return confirm('Đăng video này lên Zalo OA ngay bây giờ? Người quan tâm OA sẽ thấy bài.')">📤 Đăng lên Zalo OA ngay</button></form>
+    {% endif %}
+  {% endif %}
+</div>
+{% endif %}
