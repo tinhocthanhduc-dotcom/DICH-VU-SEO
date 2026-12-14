@@ -251,7 +251,10 @@ def test_trang_bai_viet_oa_va_nut_tren_trang_bai(db, owner, noi_bo, oa, browser)
     assert browser.get(f"/cong-khai/zalo-bai-bia/{item.id}/sai.jpg").status_code == 404
 
 
-@pytest.mark.parametrize("gia", ["1.200.000₫", "Giá 1.500.000", "chỉ 1tr5", "2,5 tr", "350.000 d", "300k"])
+@pytest.mark.parametrize("gia", ["1.200.000₫", "Giá 1.500.000", "chỉ 1tr5", "2,5 tr", "350.000 d", "300k",
+                                 "Trọn gói 1.200.000 gồm VAT", "chỉ 1.500.000 giảm còn ít", "1.200.000 gửi tận nơi",
+                                 "Giá thuê 350.000 tháng", "Phí nạp mực 80.000 lần đầu", "Phí 150.000 máy",
+                                 "nạp mực 120.000 hộp", "350.000 mỗi lần"])
 def test_cac_cach_viet_gia_deu_bi_chan(db, owner, noi_bo, gia):  # noqa: F811
     item = _draft(db, owner, noi_bo, BAI.replace("miễn phí", gia))
     assert "không ghi giá" in zart.problem(item)
@@ -259,7 +262,8 @@ def test_cac_cach_viet_gia_deu_bi_chan(db, owner, noi_bo, gia):  # noqa: F811
 
 @pytest.mark.parametrize("chu", ["cho Canon LBP2900, HP 107a, Brother 6030", "Báo giá mực HP 12A",
                                  "Nhận báo giá trong 5 phút", "giá tốt, nhanh 24/7", "hộp mực in được 1.000 trang",
-                                 "công suất 20.000 trang/tháng", "máy in 3d", "nhắn OA để được báo giá 24/7"])
+                                 "công suất 20.000 trang/tháng", "máy in 3d", "nhắn OA để được báo giá 24/7",
+                                 "Hơn 1.000 sản phẩm", "gọi 0909.123.456", "tổng đài 1900.1234"])
 def test_khong_bat_nham_so_model(db, owner, noi_bo, chu):  # noqa: F811
     item = _draft(db, owner, noi_bo, BAI.replace("miễn phí", chu))
     assert zart.problem(item) == ""
