@@ -21,7 +21,7 @@
   <h2>1. App trên TikTok for Developers (một lần)</h2>
   <ol>
     <li>Ở <a href="https://developers.tiktok.com" target="_blank" rel="noopener">developers.tiktok.com</a>, mở app (ví dụ "Thanh Duc Marketing"), bấm tab <b>Sandbox</b>.</li>
-    <li>Thêm 2 sản phẩm <b>Login Kit</b> và <b>Content Posting API</b> (không bật Direct Post). Quyền (Scopes): <b>user.info.basic</b> và <b>video.upload</b>.</li>
+    <li>Thêm 2 sản phẩm <b>Login Kit</b> và <b>Content Posting API</b> (không bật Direct Post). Quyền (Scopes): <b>user.info.basic</b>, <b>video.upload</b> và <b>video.list</b> (để app tự đọc lượt xem; thêm sau thì bấm Kết nối TikTok lại).</li>
     <li>Ở Login Kit, mục Redirect URI (Web) dán đúng link này: <code style="word-break: break-all">{{ redirect_uri }}</code></li>
     <li>Mục <b>Target users</b>: thêm tài khoản TikTok sẽ đăng video (đăng nhập tài khoản đó, đồng ý điều khoản).</li>
   </ol>

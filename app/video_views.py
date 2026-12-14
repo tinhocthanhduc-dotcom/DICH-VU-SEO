@@ -4,7 +4,10 @@
   (Meta hay đổi tên chỉ số: đọc được tên nào trong VIEW_METRICS thì dùng tên đó), không được thì đọc trường views.
 - YouTube Shorts: YouTube Data API v3 videos?part=statistics bằng khóa API (SEO_YOUTUBE_API_KEY, trống thì thử khóa Gemini).
   Không có khóa mà khách đã nối kênh YouTube (app/video_youtube.py, 14/12/2026) thì đọc bằng chính kết nối đó.
-- TikTok, Instagram, Zalo: chưa có API (TikTok cần đăng ký nhà phát triển + chờ duyệt) → vẫn dán tay.
+- TikTok (14/12/2026): link tiktok.com/@tên/video/<id> của tài khoản đã nối (app/video_tiktok.py) đọc view_count qua
+  POST /v2/video/query/ (quyền video.list, Sandbox được). Link rút gọn vt.tiktok.com không có id → dán tay.
+- Zalo OA (14/12/2026): bài app tự đăng (p["zl_id"], app/video_zalo.py) đọc total_view ở article/getdetail.
+- Instagram, link Zalo dán tay: vẫn dán tay.
 
 Chạy đi nhờ lượt đồng bộ mỗi giờ (/n8n/dong-bo-erp): mỗi link đã đăng trong 60 ngày đọc tối đa ~1 lần/ngày. Trang video có
 nút "Lấy lượt xem ngay". Lượt xem đọc được ghi đè số dán tay (p["tu_dong"] = True); lỗi ghi p["views_loi"], không chặn gì.
@@ -33,6 +36,8 @@ FB_ID = (re.compile(r"facebook\.com/(?:[^/?#]+/)?reels?/(\d{6,})"), re.compile(r
 YT_ID = (re.compile(r"youtube\.com/shorts/([A-Za-z0-9_-]{11})"), re.compile(r"youtu\.be/([A-Za-z0-9_-]{11})"),
          re.compile(r"youtube\.com/watch\?(?:[^#]*&)?v=([A-Za-z0-9_-]{11})"))
 YT_URL = "https://www.googleapis.com/youtube/v3/videos"
+TT_ID = (re.compile(r"tiktok\.com/@[^/?#]+/video/(\d{8,})"),)
+TT_QUERY = "https://open.tiktokapis.com/v2/video/query/"
 
 
 def _first(patterns, url: str) -> str:
@@ -51,13 +56,21 @@ def yt_id(url: str) -> str:
     return _first(YT_ID, url)
 
 
+def tt_id(url: str) -> str:
+    return _first(TT_ID, url)
+
+
 def source(post: dict) -> str:
-    """'FB' / 'YT' khi đọc tự động được link này, '' khi phải dán tay."""
+    """'FB' / 'YT' / 'TT' / 'ZL' khi đọc tự động được link này, '' khi phải dán tay."""
     url = str(post.get("url") or "")
     if fb_id(url):
         return "FB"
     if yt_id(url):
         return "YT"
+    if tt_id(url):
+        return "TT"
+    if post.get("kenh") == "ZALO" and post.get("zl_id"):
+        return "ZL"
     return ""
 
 
@@ -132,6 +145,7 @@ def refresh(session: Session, http: httpx.Client | None = None, now: datetime | 
     out = {"doc": 0, "loi": [], "tay": 0}
     broken: set[int] = set()
     yt_tokens: dict = {}
+    tokens: dict = {}
     try:
         for v in session.scalars(q.order_by(ShortVideo.id)).all():
             posts, changed = [dict(p) for p in v.posts or []], False
@@ -165,6 +179,10 @@ def refresh(session: Session, http: httpx.Client | None = None, now: datetime | 
                                 conn.error = e.message
                                 broken.add(v.client_id)
                             raise
+                    elif kind == "TT":
+                        n = tt_views(session, http, v.client_id, tt_id(p["url"]), tokens)
+                    elif kind == "ZL":
+                        n = zl_views(session, http, v.client_id, str(p["zl_id"]), tokens)
                     elif yt_key():
                         n = yt_views(http, yt_id(p["url"]), yt_key())
                     else:
@@ -206,10 +224,58 @@ def _yt_token(session: Session, http: httpx.Client, client_id: int, cache: dict)
     return got
 
 
+def _token(cache: dict, key: tuple, get) -> str:
+    """Lấy mã đăng nhập một lần mỗi lượt; lỗi cũng nhớ để không gọi lại cho từng video."""
+    if key not in cache:
+        try:
+            cache[key] = get()
+        except BusinessError as e:
+            cache[key] = e
+    got = cache[key]
+    if isinstance(got, BusinessError):
+        raise got
+    return got
+
+
+def tt_views(session: Session, http: httpx.Client, client_id: int, video_id: str, cache: dict) -> int:
+    """Lượt xem video TikTok của tài khoản đã nối (quyền video.list). Mã làm mới TikTok đổi mỗi lần: refresh() commit."""
+    from . import video_tiktok as vtt
+    conn = vtt.connection(session, client_id)
+    if not vtt.ready(conn):
+        raise BusinessError("NO_TT", "Chưa nối tài khoản TikTok (thẻ TikTok của khách) nên chưa đọc được lượt xem.")
+    api = vtt.Api(http)
+    token = _token(cache, ("TT", client_id), lambda: vtt.access_token(api, conn))
+    try:
+        data = api.post(TT_QUERY, token, {"filters": {"video_ids": [video_id]}}, params={"fields": "id,view_count"})
+    except vtt.TikTokError as e:
+        if "scope_not_authorized" in e.message:
+            raise BusinessError("TT_LIST", "TikTok chưa cho đọc lượt xem: thêm quyền video.list ở app TikTok (tab "
+                                           "Sandbox) rồi bấm Kết nối TikTok lại.") from None
+        raise
+    for it in data.get("videos") or []:
+        if str(it.get("id")) == video_id and isinstance(it.get("view_count"), (int, float)):
+            return int(it["view_count"])
+    raise BusinessError("NO_VIEWS", "TikTok không thấy video này trong tài khoản đã nối (khác tài khoản hoặc đã xóa).")
+
+
+def zl_views(session: Session, http: httpx.Client, client_id: int, art_id: str, cache: dict) -> int:
+    """Lượt xem bài viết video Zalo OA (article/getdetail → total_view)."""
+    from . import video_zalo as vzl
+    conn = vzl.connection(session, client_id)
+    if not vzl.ready(conn):
+        raise BusinessError("NO_ZL", "Chưa nối Zalo OA (thẻ Zalo OA của khách) nên chưa đọc được lượt xem.")
+    api = vzl.Api(http)
+    token = _token(cache, ("ZL", client_id), lambda: vzl.access_token(session, api, conn))
+    d = api.get(vzl.DETAIL_URL, token, params={"id": art_id})
+    if not isinstance(d.get("total_view"), (int, float)):
+        raise BusinessError("NO_VIEWS", "Zalo không trả lượt xem cho bài này (bài đã xóa hoặc đang ẩn).")
+    return int(d["total_view"])
+
+
 def summary(out: dict) -> str:
     parts = [f"Đã lấy lượt xem tự động {out['doc']} link."]
     if out["loi"]:
         parts.append("Chưa đọc được: " + "; ".join(dict.fromkeys(out["loi"])) + ".")
     if out["tay"]:
-        parts.append(f"{out['tay']} link TikTok / Instagram / Zalo vẫn dán tay.")
+        parts.append(f"{out['tay']} link vẫn dán tay (Instagram, link TikTok rút gọn, link Zalo dán tay).")
     return " ".join(parts)

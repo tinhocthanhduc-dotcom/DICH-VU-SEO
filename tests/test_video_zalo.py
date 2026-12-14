@@ -46,7 +46,7 @@ class FakeZalo:
         if url.startswith(vzl.VERIFY_URL):
             return httpx.Response(200, json={"error": 0, "data": {"id": self.art} if self.art else {}})
         if url.startswith(vzl.DETAIL_URL):
-            return httpx.Response(200, json={"error": 0, "data": {"link": "https://zalo.me/oa/bai/ART1"}})
+            return httpx.Response(200, json={"error": 0, "data": {"link_view": "https://zalo.me/oa/bai/ART1", "total_view": 0}})
         return httpx.Response(404, json={"error": -1, "message": "unknown"})
 
 

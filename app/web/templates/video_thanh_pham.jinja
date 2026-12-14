@@ -125,8 +125,8 @@
       {% if p.views_loi %}<br><span class="error small">{{ p.views_loi }}</span>{% endif %}</td></tr>
   {% endfor %}</tbody></table></div>
   {% if vv.auto_any(v) %}
-  <form method="post" action="/video-ngan/{{ v.id }}/lay-luot-xem"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn small">🔄 Lấy lượt xem Facebook / YouTube ngay</button>
-    <span class="muted small">App tự lấy mỗi ngày; TikTok, Instagram, Zalo vẫn dán tay.</span></form>
+  <form method="post" action="/video-ngan/{{ v.id }}/lay-luot-xem"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn small">🔄 Lấy lượt xem ngay</button>
+    <span class="muted small">App tự lấy mỗi ngày (Facebook, YouTube, TikTok và Zalo OA đã nối); Instagram và link rút gọn vẫn dán tay.</span></form>
   {% endif %}
   <p class="muted small">Tổng lượt xem: <b>{{ '{:,}'.format(sv.views_total(v)).replace(',', '.') }}</b>. Sau 3 và 7 ngày mở bài trên app, xem lượt xem rồi ghi vào đây.</p>
   {% endif %}
