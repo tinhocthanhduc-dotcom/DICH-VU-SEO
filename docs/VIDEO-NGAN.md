@@ -35,3 +35,21 @@ Code: `app/short_video.py`, `app/web/short_video_views.py`, bảng `short_videos
 
 ## Quay lại bản cũ
 `alembic downgrade 0076` xóa bảng `short_videos`. Xóa tay thư mục `media/kh*/video-ngan` nếu cần.
+
+## Tự đăng YouTube Shorts (14/12/2026)
+
+Code: `app/video_youtube.py`, trang `/khach-hang/{id}/youtube` (nhóm Uy tín › YouTube), bảng `youtube_connections` (migration 0081).
+
+1. Cloud Console (dự án của khách, dùng chung được dự án Google Business): bật **YouTube Data API v3**; OAuth consent screen
+   External + **Publish app**; OAuth client loại Web application, thêm redirect `https://<miền>/ket-noi/youtube/callback`.
+2. Trang YouTube: dán Client ID + Secret (hoặc bấm "Dùng chung Client ID của Google Business") → Kết nối YouTube → đăng
+   nhập tài khoản quản lý kênh (kênh thương hiệu thì chọn đúng kênh) → tick đủ quyền.
+3. Video đã duyệt có tick kênh **YouTube Shorts** tự tải lên: có ngày dự kiến thì đăng lúc giờ đăng của khách (giờ đăng
+   Facebook, mặc định 19:30), không ngày thì ngay khi duyệt; quá 2 ngày không tự đăng. Nút "Đăng lên YouTube ngay".
+4. Video dọc 9:16 ≤ 3 phút: tiêu đề thêm `#Shorts`, link `youtube.com/shorts/{id}`. Chế độ mặc định Công khai, đổi được
+   (Không công khai / Riêng tư) ở trang YouTube.
+5. Lượt mỗi giờ: đăng tối đa 3 video/lượt, kiểm video đang xử lý; YouTube từ chối thì gỡ link, không tự tải lại.
+   Lỗi (hết lượt…) tự thử 3 lần. Bản thử không tải lên YouTube.
+6. Lượt xem: có `YOUTUBE_API_KEY` thì dùng khóa, không thì đọc bằng chính kết nối kênh.
+
+Hạn mức mặc định: 100 video tải lên/ngày/dự án, miễn phí.

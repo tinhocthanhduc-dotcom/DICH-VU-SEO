@@ -24,7 +24,7 @@ CLIENT_GROUPS = [
                               ("products", "/san-pham", "Sản phẩm"), ("sp_anh", "/san-pham-tu-anh", "Sản phẩm từ ảnh"),
                               ("sp", "/gioi-thieu", "Giới thiệu sản phẩm")]),
     ("uy-tin", "Uy tín", [("review", "/danh-gia", "Đánh giá Google"), ("gbp", "/google-business", "Google Business"),
-                          ("facebook", "/facebook", "Facebook")]),
+                          ("facebook", "/facebook", "Facebook"), ("youtube", "/youtube", "YouTube")]),
     ("so-lieu", "Số liệu", [("report", "/bao-cao", "Báo cáo"), ("analyst", "/tro-ly", "Trợ lý phân tích")]),
     ("cai-dat", "Cài đặt", [("edit", "/sua", "Thông tin"), ("brand", "/thuong-hieu", "Hồ sơ thương hiệu"),
                             ("conn", "/ket-noi", "Kết nối web")]),

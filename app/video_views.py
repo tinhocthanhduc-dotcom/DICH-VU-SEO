@@ -3,6 +3,7 @@
 - Facebook (Reels, video trên Trang): dùng kết nối Facebook Page sẵn có của khách, đọc /{video_id}/video_insights
   (Meta hay đổi tên chỉ số: đọc được tên nào trong VIEW_METRICS thì dùng tên đó), không được thì đọc trường views.
 - YouTube Shorts: YouTube Data API v3 videos?part=statistics bằng khóa API (SEO_YOUTUBE_API_KEY, trống thì thử khóa Gemini).
+  Không có khóa mà khách đã nối kênh YouTube (app/video_youtube.py, 14/12/2026) thì đọc bằng chính kết nối đó.
 - TikTok, Instagram, Zalo: chưa có API (TikTok cần đăng ký nhà phát triển + chờ duyệt) → vẫn dán tay.
 
 Chạy đi nhờ lượt đồng bộ mỗi giờ (/n8n/dong-bo-erp): mỗi link đã đăng trong 60 ngày đọc tối đa ~1 lần/ngày. Trang video có
@@ -93,13 +94,20 @@ def fb_views(g, video_id: str, token: str) -> int:
     raise BusinessError("NO_VIEWS", "Facebook không trả lượt xem cho video này.")
 
 
-def yt_views(http: httpx.Client, video_id: str, key: str) -> int:
+def yt_views(http: httpx.Client, video_id: str, key: str = "", token: str = "") -> int:
+    """Đọc bằng khóa API (key) hoặc mã đăng nhập kênh YouTube (token)."""
+    params = {"part": "statistics", "id": video_id}
+    if key:
+        params["key"] = key
     try:
-        r = http.get(YT_URL, params={"part": "statistics", "id": video_id, "key": key})
+        r = http.get(YT_URL, params=params, headers={"Authorization": f"Bearer {token}"} if token and not key else {})
     except httpx.HTTPError as e:
         raise BusinessError("YT_NETWORK", f"Không kết nối được YouTube ({type(e).__name__}).") from None
     if r.status_code == 403:
-        raise BusinessError("YT_KEY", "Khóa Google chưa bật YouTube Data API v3 (hoặc hết lượt hôm nay).")
+        raise BusinessError("YT_KEY", "Khóa Google chưa bật YouTube Data API v3 (hoặc hết lượt hôm nay)." if key else
+                            "Kết nối YouTube chưa đọc được lượt xem (chưa bật YouTube Data API v3 hoặc cần kết nối lại).")
+    if r.status_code == 401:
+        raise BusinessError("YT_TOKEN", "Kết nối YouTube hết hiệu lực, vào thẻ YouTube bấm Kết nối lại.")
     if r.status_code != 200:
         raise BusinessError("YT_ERROR", f"YouTube trả lỗi {r.status_code}.")
     items = (r.json() or {}).get("items") or []
@@ -123,6 +131,7 @@ def refresh(session: Session, http: httpx.Client | None = None, now: datetime | 
     g = facebook.Graph(http)
     out = {"doc": 0, "loi": [], "tay": 0}
     broken: set[int] = set()
+    yt_tokens: dict = {}
     try:
         for v in session.scalars(q.order_by(ShortVideo.id)).all():
             posts, changed = [dict(p) for p in v.posts or []], False
@@ -156,10 +165,10 @@ def refresh(session: Session, http: httpx.Client | None = None, now: datetime | 
                                 conn.error = e.message
                                 broken.add(v.client_id)
                             raise
-                    else:
-                        if not yt_key():
-                            raise BusinessError("NO_KEY", "Chưa có khóa Google để đọc lượt xem YouTube.")
+                    elif yt_key():
                         n = yt_views(http, yt_id(p["url"]), yt_key())
+                    else:
+                        n = yt_views(http, yt_id(p["url"]), token=_yt_token(session, http, v.client_id, yt_tokens))
                 except BusinessError as e:
                     if p.get("views_loi") != e.message[:200]:
                         p["views_loi"], changed = e.message[:200], True
@@ -176,6 +185,25 @@ def refresh(session: Session, http: httpx.Client | None = None, now: datetime | 
         if own:
             http.close()
     return out
+
+
+def _yt_token(session: Session, http: httpx.Client, client_id: int, cache: dict) -> str:
+    """Mã đăng nhập kênh YouTube của khách (đọc lượt xem khi không có khóa API). Lỗi thì báo cách sửa."""
+    from . import video_youtube as vyt
+    if client_id not in cache:
+        conn = vyt.connection(session, client_id)
+        if not vyt.ready(conn):
+            cache[client_id] = BusinessError("NO_KEY", "Chưa có khóa Google (YOUTUBE_API_KEY) và chưa nối kênh YouTube "
+                                                       "(thẻ YouTube của khách) để đọc lượt xem.")
+        else:
+            try:
+                cache[client_id] = vyt.access_token(vyt.Api(http), conn)
+            except BusinessError as e:
+                cache[client_id] = e
+    got = cache[client_id]
+    if isinstance(got, BusinessError):
+        raise got
+    return got
 
 
 def summary(out: dict) -> str:

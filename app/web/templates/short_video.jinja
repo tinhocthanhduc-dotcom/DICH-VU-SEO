@@ -110,6 +110,7 @@
 <section class="card">
   <h2>Đã đăng ở đâu</h2>
   {% include '_video_fb.jinja' %}
+  {% include '_video_yt.jinja' %}
   {% if v.posts %}
   <div class="table-wrap"><table><thead><tr><th>Kênh</th><th>Link</th><th>Lượt xem</th></tr></thead><tbody>
   {% for p in v.posts %}<tr><td>{{ sv.channel_label(p.kenh) }}<br><span class="muted small">{{ p.by }}</span></td>
