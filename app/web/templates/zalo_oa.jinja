@@ -1,0 +1,73 @@
+{% extends "base.jinja" %}
+{% block title %}Zalo OA · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'zalo_oa' %}{% include "_client_tabs.jinja" %}
+<h1>Kết nối Zalo OA</h1>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+<section class="card">
+  {% set st = conn.status if conn else 'CHUA_NOI' %}
+  <p>Trạng thái: <b>{{ ZL_STATUSES[st] }}</b></p>
+  {% if st == 'SAN_SANG' %}
+  <p class="ok">Đã nối Zalo OA{% if conn.oa_name %} <b>{{ conn.oa_name }}</b>{% endif %}.</p>
+  <p class="muted">Video ngắn đã duyệt có tick kênh <b>Zalo OA</b> sẽ tự đăng thành bài viết video trên trang OA (có ngày dự kiến thì lúc giờ đăng ngày đó, không có thì ngay khi duyệt).</p>
+  {% elif conn and conn.error %}<p class="error">{{ conn.error }}</p>{% endif %}
+  <p class="muted">Cần OA đã xác thực và gói OA có API (ví dụ gói Tăng trưởng). Bài viết hiện ở trang OA, không lên mục Zalo Video. Video tối đa 50 MB (lớn hơn app tự nén), tiêu đề 150 ký tự, mô tả 300 ký tự.</p>
+</section>
+
+{% if user.is_owner %}
+<section class="card">
+  <h2>1. Ứng dụng trên Zalo for Developers (một lần)</h2>
+  <ol>
+    <li>Ở <a href="https://developers.zalo.me" target="_blank" rel="noopener">developers.zalo.me</a>, mở ứng dụng riêng cho app Marketing (ví dụ "Thanh Duc Marketing"), không dùng chung ứng dụng của app quản lý.</li>
+    <li>Xác thực tên miền <b>{{ redirect_uri.split('/')[2] }}</b> bằng cách <b>Tải tệp HTML</b>: chép tên tệp và nội dung Zalo đưa vào mục 2 bên dưới, bấm Lưu, rồi quay lại Zalo bấm Xác thực.</li>
+    <li>Mục <b>Official Account › Thiết lập chung</b>: dán Callback URL đúng link này: <code style="word-break: break-all">{{ redirect_uri }}</code></li>
+    <li>Mục <b>Official Account › Quyền</b>: bật quyền <b>Quản lý bài viết</b> (và Quản lý thông tin OA).</li>
+    <li>Liên kết ứng dụng với OA của khách (Official Account › Liên kết OA), rồi kích hoạt ứng dụng.</li>
+  </ol>
+</section>
+
+<section class="card">
+  <h2>2. Tệp xác thực tên miền</h2>
+  <form method="post" action="/khach-hang/{{ client.id }}/zalo-oa/xac-thuc" class="grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="wide">Tên tệp <input name="verify_file" value="{{ conn.verify_file if conn else '' }}" placeholder="zalo_verifier....html" autocapitalize="off" spellcheck="false"></label>
+    <label class="wide">Nội dung tệp <textarea name="verify_body" rows="3" placeholder='&lt;meta property="zalo-platform-site-verification" content="..." /&gt;'>{{ conn.verify_body if conn else '' }}</textarea></label>
+    <button>Lưu</button>
+  </form>
+  {% if conn and conn.verify_file %}<p class="muted">App đang phục vụ: <a href="/{{ conn.verify_file }}" target="_blank" rel="noopener">/{{ conn.verify_file }}</a>. Xác thực xong có thể để nguyên.</p>
+  {% elif not conn %}<p class="muted">Lưu ID ứng dụng ở mục 3 trước, rồi mới lưu tệp xác thực.</p>{% endif %}
+</section>
+
+<section class="card">
+  <h2>3. ID ứng dụng và Khóa bí mật</h2>
+  <form method="post" action="/khach-hang/{{ client.id }}/zalo-oa/app" class="grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>ID ứng dụng <input name="app_id" value="{{ conn.app_id if conn else '' }}" inputmode="numeric" autocapitalize="off" spellcheck="false"></label>
+    <label>Khóa bí mật {% if conn and conn.secret_enc %}<span class="muted">(đã lưu, để trống nếu không đổi)</span>{% endif %}
+      <input type="password" name="secret" autocomplete="new-password"></label>
+    <button>Lưu</button>
+  </form>
+  <p class="muted">Lấy ở trang Tổng quan của ứng dụng trên developers.zalo.me. Khóa bí mật được mã hóa khi lưu, không hiện lại.</p>
+</section>
+
+{% if conn and conn.secret_enc %}
+<section class="card">
+  <h2>4. Kết nối Zalo OA</h2>
+  <p class="muted">Đăng nhập Zalo bằng tài khoản quản trị OA, chọn đúng OA rồi bấm Cho phép.</p>
+  <div class="actions">
+    <form method="post" action="/khach-hang/{{ client.id }}/zalo-oa/dang-nhap"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button>{{ 'Kết nối Zalo OA lại' if conn.refresh_token_enc else 'Kết nối Zalo OA' }}</button></form>
+    {% if conn.refresh_token_enc %}
+    <form method="post" action="/khach-hang/{{ client.id }}/zalo-oa/kiem-tra"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="secondary">Kiểm tra ngay</button></form>
+    <form method="post" action="/khach-hang/{{ client.id }}/zalo-oa/ngat"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="secondary" onclick="return confirm('Ngắt kết nối Zalo OA? Bài đã đăng vẫn giữ trên OA.')">Ngắt kết nối</button></form>
+    {% endif %}
+  </div>
+  <p class="muted">Zalo cho mã làm mới dùng 3 tháng. App tự làm mới mỗi ngày; nếu báo lỗi kết nối thì bấm Kết nối lại.</p>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

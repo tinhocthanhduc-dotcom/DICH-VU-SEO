@@ -373,6 +373,11 @@ def erp_sync(session: Session = Depends(get_session)):
         video_tiktok.run_due(session)
     except Exception:  # noqa: BLE001
         session.rollback()
+    try:  # đi nhờ lượt mỗi giờ: video đã duyệt có tick "Zalo OA" đến giờ thì đăng thành bài video trên OA, 14/12/2026
+        from . import video_zalo
+        video_zalo.run_due(session)
+    except Exception:  # noqa: BLE001
+        session.rollback()
     try:  # đi nhờ lượt mỗi giờ: lượt xem video ngắn đã đăng Facebook / YouTube (mỗi link ~1 lần/ngày), 13/12/2026
         from . import video_views
         video_views.refresh(session)

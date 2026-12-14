@@ -75,3 +75,22 @@ thống, thêm nhạc rồi bấm Đăng.
 5. Link trả về dùng chung với TikTok Shop: state bắt đầu bằng `v` là của kết nối video.
 
 Quay lại: `alembic downgrade 0081` xóa bảng `tiktok_connections`.
+
+## Tự đăng lên Zalo OA (14/12/2026)
+
+Code: `app/video_zalo.py`, trang `/khach-hang/{id}/zalo-oa` (nhóm Uy tín › Zalo OA), bảng `zalo_oa_connections`
+(migration 0083). Video thành **bài viết dạng video** trên trang OA (không lên mục Zalo Video).
+
+Cần: OA đã xác thực + gói có OpenAPI (gói Tăng trưởng trở lên), ứng dụng developers.zalo.me RIÊNG cho app Marketing
+(không dùng chung ứng dụng của app quản lý: refresh token OA dùng 1 lần, hai app sẽ giành nhau).
+
+1. developers.zalo.me: xác thực tên miền app Marketing bằng **tệp HTML** (tên miền con chạy Cloudflare Tunnel không thêm
+   TXT được): dán tên tệp + nội dung ở mục 2 trang Zalo OA, app tự phục vụ `/<tên tệp>.html`, rồi bấm Xác thực.
+2. Official Account: Callback URL `https://<miền>/ket-noi/zalo/callback`, quyền Quản lý bài viết, liên kết OA.
+3. Trang Zalo OA: ID ứng dụng + Khóa bí mật → Kết nối Zalo OA (OAuth v4 + PKCE) → chọn OA → Cho phép.
+4. Video đã duyệt có tick kênh **Zalo OA**: lịch giống Facebook/YouTube; nút "Đăng lên Zalo OA ngay" chờ tối đa ~30
+   giây. Các bước: tải video (≤50 MB, lớn hơn thì nén 720p) → Zalo xử lý → tạo bài (tiêu đề ≤150, mô tả ≤300, ảnh bìa
+   là link công khai có chữ ký `/cong-khai/video-bia/{id}/{chữ ký}.jpg`) → lấy id + link bài ghi vào "Đã đăng".
+   Chưa xong thì lượt mỗi giờ đi tiếp (theo dõi 3 ngày). Zalo từ chối video thì không tự đăng lại. Bản thử không đăng.
+
+Quay lại: `alembic downgrade 0082` xóa bảng `zalo_oa_connections`.

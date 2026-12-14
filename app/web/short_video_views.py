@@ -11,6 +11,7 @@ from .. import video_thanh_pham as vtp
 from .. import video_facebook as vfb
 from .. import video_youtube as vyt
 from .. import video_tiktok as vtt
+from .. import video_zalo as vzl
 from .. import video_views as vviews
 from ..db import get_session
 from ..errors import BusinessError
@@ -128,6 +129,7 @@ def _page(request, session, user, video_id, http_status=200, **extra):
     extra.setdefault("fb", vfb.state(session, v))
     extra.setdefault("yt", vyt.state(session, v))
     extra.setdefault("tt", vtt.state(session, v))
+    extra.setdefault("zl", vzl.state(session, v))
     if vtp.is_finished(v):
         return render(request, "video_thanh_pham.jinja", user, http_status=http_status, v=v, client=v.client,
                       price=sv.has_price(v), handoff=vtp.handoff(v), CHUNK=CHUNK, MAX_BYTES=vtp.MAX_BYTES,
@@ -188,13 +190,14 @@ router.post("/video-ngan/{video_id}/ai")(_act(lambda s, u, i, f, p: sv.ask_ai(s,
                                               "Đã nhờ máy AI soạn lại chữ. Xong sẽ tự dựng lại video."))
 def _approve(s, u, i, f, p):
     sv.approve(s, u, i)
-    return "Đã duyệt. Bấm Tải video về để đăng." + vfb.after_approve(s, u, i) + vyt.after_approve(s, u, i) + vtt.after_approve(s, u, i)
+    return "Đã duyệt. Bấm Tải video về để đăng." + vfb.after_approve(s, u, i) + vyt.after_approve(s, u, i) + vtt.after_approve(s, u, i) + vzl.after_approve(s, u, i)
 
 
 router.post("/video-ngan/{video_id}/duyet")(_act(_approve, "Đã duyệt."))
 router.post("/video-ngan/{video_id}/dang-facebook")(_act(lambda s, u, i, f, p: vfb.publish_now(s, u, i), "Đã gửi."))
 router.post("/video-ngan/{video_id}/dang-youtube")(_act(lambda s, u, i, f, p: vyt.publish_now(s, u, i), "Đã gửi."))
 router.post("/video-ngan/{video_id}/gui-tiktok")(_act(lambda s, u, i, f, p: vtt.publish_now(s, u, i), "Đã gửi."))
+router.post("/video-ngan/{video_id}/dang-zalo")(_act(lambda s, u, i, f, p: vzl.publish_now(s, u, i), "Đã gửi."))
 router.post("/video-ngan/{video_id}/tra-ve")(_act(lambda s, u, i, f, p: sv.send_back(s, u, i, str(f.get("note", "")))
                                                   and None, "Đã trả về để sửa."))
 router.post("/video-ngan/{video_id}/bo")(_act(lambda s, u, i, f, p: sv.drop(s, u, i) and None, "Đã bỏ video này."))

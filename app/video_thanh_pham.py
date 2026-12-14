@@ -43,7 +43,8 @@ RATIOS = {"9:16": 9 / 16, "16:9": 16 / 9}
 # Kênh ONE ghi (platforms[]) → mã kênh trong app.
 PLATFORMS = {"tiktok": "TIKTOK", "reels": "REELS", "facebook_reels": "REELS", "fb_reels": "REELS",
              "facebook": "FB", "fb": "FB", "instagram": "IG", "ig": "IG", "instagram_reels": "IG",
-             "shorts": "SHORTS", "youtube": "SHORTS", "youtube_shorts": "SHORTS", "zalo": "ZALO"}
+             "shorts": "SHORTS", "youtube": "SHORTS", "youtube_shorts": "SHORTS", "zalo": "ZALO",
+             "zalo_oa": "ZALO"}
 
 
 def _now() -> datetime:
