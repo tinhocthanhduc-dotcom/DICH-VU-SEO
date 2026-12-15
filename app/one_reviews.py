@@ -33,7 +33,7 @@ LOCATION = re.compile(r"^accounts/[0-9]{1,30}/locations/[0-9]{1,30}$")
 REPLY_STATES = ("PENDING", "APPROVED", "REJECTED")
 MAX_COMMENT = 4000
 MAX_TEXT = 4000
-# Lỗi Google → mã báo ONE (ONE hiện cho anh). NET (mạng) không báo: để ONE giao lại.
+# Lỗi Google → mã báo ONE (ONE hiện cho anh). NET (mạng) và Google 5xx không báo: để ONE giao lại.
 FAIL_CODES = {"QUOTA": "quota", "TOKEN": "auth", "DISABLED": "api_disabled", "NOT_FOUND": "not_found",
               "OTHER": "google_error"}
 ERRORS = {401: "Khóa ONE chưa có quyền đánh giá Google. Vào ONE › Thiết lập › App kết nối › Đổi quyền, bật "
@@ -158,9 +158,9 @@ def post_replies(session: Session, http: httpx.Client | None = None, google: htt
                     gbp.put_reply(api, token, loc, review, text)
                     result = "posted"
                 except gbp.GoogleError as e:
-                    if e.kind == "NET":
+                    if e.unsure:
                         out["later"] += 1
-                        continue  # mạng lỗi: không báo, ONE giao lại sau 15 phút cùng mã
+                        continue  # mạng lỗi / Google 5xx: không báo, ONE giao lại sau 15 phút (đăng lại = ghi đè, an toàn)
                     code = FAIL_CODES.get(e.kind, "google_error")
             _post(http, f"/ext/v1/review-replies/{rid}/result",
                   {"result": result} | ({"error": code} if code else {}))
