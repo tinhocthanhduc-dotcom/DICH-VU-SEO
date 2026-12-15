@@ -161,6 +161,14 @@ def test_mang_loi_thi_de_one_giao_lai(db, connected):
     assert one.results == []
 
 
+@pytest.mark.parametrize("status", [500, 503])
+def test_google_loi_may_chu_thi_de_one_giao_lai(db, connected, status):
+    one = FakeOne([{"id": "u1", "review_id": "rev1", "location": PATH, "text": "Cảm ơn", "queued_at": "x"}])
+    google = FakeGoogle(put_status=status)
+    assert one_reviews.post_replies(db, http=_one(one), google=_google(google)) == {"posted": 0, "failed": 0, "later": 1}
+    assert len(google.puts) == 1 and one.results == []
+
+
 def test_one_tu_choi_bao_loi_de_hieu(db, connected):
     with pytest.raises(BusinessError) as e:
         one_reviews.send_reviews(db, http=_one(FakeOne(status=401)), google=_google(FakeGoogle()))

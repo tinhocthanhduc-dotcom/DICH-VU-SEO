@@ -44,6 +44,12 @@ class GoogleError(BusinessError):
     def __init__(self, kind: str, message: str):
         super().__init__("GBP_" + kind, message, status=400)
         self.kind = kind
+        self.http = 0  # mã HTTP Google trả (0 = không tới được Google / lỗi cổng đổi mã chưa gắn)
+
+    @property
+    def unsure(self) -> bool:
+        """Không biết Google đã làm hay chưa: mất mạng/hết giờ chờ, hoặc Google lỗi phía máy chủ (5xx)."""
+        return self.kind == "NET" or self.http >= 500
 
 
 def explain(status: int, data: dict) -> GoogleError:
@@ -94,7 +100,9 @@ class Api:
         except ValueError:
             data = {}
         if r.status_code >= 400:
-            raise explain(r.status_code, data if isinstance(data, dict) else {})
+            err = explain(r.status_code, data if isinstance(data, dict) else {})
+            err.http = r.status_code
+            raise err
         return data if isinstance(data, dict) else {}
 
     def token(self, form: dict) -> dict:
