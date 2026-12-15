@@ -26,7 +26,9 @@ from .models import Client, ErpOrder, Lead, SyncState
 
 CHANNELS = {"phone_call": "DIEN_THOAI", "zalo": "ZALO", "facebook": "FACEBOOK", "website": "WEB",
             "google_maps": "MAPS", "google_ads": "ADS", "referral": "GIOI_THIEU", "walk_in": "KHAC",
-            "field_visit": "KHAC", "new_business": "KHAC", "other": "KHAC"}
+            "field_visit": "KHAC", "new_business": "KHAC", "other": "KHAC",
+            # ONE-162: nguồn kênh nội dung riêng (zalo bên ONE = Zalo cá nhân, zalo_oa = Zalo OA; app gộp một kênh ZALO)
+            "zalo_oa": "ZALO", "tiktok": "TIKTOK", "youtube": "YOUTUBE"}
 STATUSES = {"new": "MOI", "replied": "MOI", "quoted": "DA_BAO_GIA", "won": "DA_MUA", "lost": "KHONG_MUA"}
 ERP_KINDS = ("postgres_ro",)  # nguồn đơn bên ONE là app quản lý (đọc PostgreSQL chỉ đọc)
 PENDING = "DON:"              # đơn đầu chưa đồng bộ về app này: giữ id ERP, lượt sau đổi thành số đơn

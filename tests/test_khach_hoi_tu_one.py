@@ -272,3 +272,12 @@ def test_n8n_van_nhan_tin_khi_one_tra_du_lieu_hong(db, owner, td, browser, monke
     assert r.status_code == 200
     out = r.json()
     assert out["ok"] is True and out["co_tin"] is True and "không đọc được" in out["tin"]
+
+
+def test_nguon_kenh_noi_dung_moi_cua_one(db, td):
+    """ONE-162: ONE thêm nguồn zalo_oa, tiktok, youtube; app ghi đúng kênh, không rơi vào Khác."""
+    rows = [item(iid=f"{i:08d}-0000-4000-8000-00000000000{i}", changed_at=f"2027-01-12T09:{i:02d}:00+07:00", source=s)
+            for i, s in enumerate(("zalo_oa", "tiktok", "youtube"))]
+    assert one_sync.run(db, http=_http(FakeOne([(rows, False)]))).new == 3
+    got = {lead.ext_id: lead.channel for lead in db.query(Lead).filter_by(source_system="ONE")}
+    assert [got[r["id"]] for r in rows] == ["ZALO", "TIKTOK", "YOUTUBE"]
