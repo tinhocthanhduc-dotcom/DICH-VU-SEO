@@ -64,6 +64,7 @@ class QueueCard:
     not_auto: str = ""                 # bài chưa tự đăng vì sao (chưa có ảnh, chưa đạt soát chéo...)
     text: str = ""                     # bài Google: nội dung đầy đủ để chép
     link: str = ""                     # bài Google: link cho nút "Tìm hiểu thêm"
+    gbp_ready: bool = False            # bài Google: khách đã kết nối Google Business, đăng được qua API (15/12/2026)
     capped: int = 0                    # đến hạn nhưng ngày đó đã đủ trần loại việc này (số bài/ngày): chờ lượt sau
 
     @property
@@ -169,9 +170,11 @@ def google_cards(session: Session, ids: list[int], by_id: dict, today: date,
         ContentItem.ai_status.is_(None), ContentItem.body != "",
         func.coalesce(ContentItem.planned_date, func.date(ContentItem.created_at)) >= since)
         .order_by(ContentItem.planned_date.nulls_last(), ContentItem.id).limit(limit)).all()
+    from .google_business import ready
+    linked = {cid: ready(session, cid) is not None for cid in {i.client_id for i in rows}}
     return [QueueCard("GOOGLE", i.id, by_id[i.client_id], i.title, "", f"/bai/{i.id}", i.updated_at,
                       planned=i.planned_date, late=bool(i.planned_date and i.planned_date < today),
-                      text=i.body.strip(), link=i.target_url or "") for i in rows]
+                      text=i.body.strip(), link=i.target_url or "", gbp_ready=linked[i.client_id]) for i in rows]
 
 
 def _cd_due(session: Session, c: Campaign) -> datetime | None:

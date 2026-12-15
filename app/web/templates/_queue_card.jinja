@@ -16,7 +16,7 @@
   {% if q.preview %}<p class="muted q-preview">{{ q.preview }}</p>{% endif %}
   {% if q.kind == 'GOOGLE' %}
   <textarea id="gg-{{ q.id }}" rows="6" readonly class="wide">{{ q.text }}</textarea>
-  <p class="muted">Mở Google Maps → Doanh nghiệp của bạn → Thêm nội dung cập nhật, dán bài, thêm 1 ảnh chụp thật, nút <b>{{ 'Tìm hiểu thêm' if q.link else 'Gọi ngay' }}</b>{% if q.link %} với link {{ q.link }}{% endif %}.</p>
+  {% if q.gbp_ready %}<p class="muted">Đã kết nối Google Business: bấm "Duyệt &amp; đăng lên Google" để app đăng đúng nội dung này (nút {{ 'Tìm hiểu thêm' if q.link else 'Gọi ngay' }}). Ảnh vẫn thêm tay trên Google nếu muốn.</p>{% else %}<p class="muted">Mở Google Maps → Doanh nghiệp của bạn → Thêm nội dung cập nhật, dán bài, thêm 1 ảnh chụp thật, nút <b>{{ 'Tìm hiểu thêm' if q.link else 'Gọi ngay' }}</b>{% if q.link %} với link {{ q.link }}{% endif %}.</p>{% endif %}
   {% endif %}
   {% if q.auto_due and q.capped %}<p class="muted">Chờ lượt tự đăng: mỗi ngày tối đa {{ q.capped }} bài loại này, máy đăng dần theo thứ tự (lượt 8:00 và 16:00). Anh duyệt tay để lên ngay, hoặc Hoãn.</p>
   {% elif q.auto_due and q.auto_due <= now %}<p class="error">Đã đến hạn: sẽ tự đăng ở lượt kế tiếp (8:00 hoặc 16:00) nếu anh không duyệt hoặc hoãn.</p>
@@ -46,6 +46,8 @@
     {% elif q.kind == 'KHACH_HOI' %}<a class="button" href="{{ q.url }}">Mở khách hỏi</a>
     {% elif q.kind == 'GOOGLE' %}
       <button type="button" onclick="var t=document.getElementById('gg-{{ q.id }}');t.select();navigator.clipboard&&navigator.clipboard.writeText(t.value);this.textContent='Đã chép'">Chép nội dung</button>
+      {% if can and q.gbp_ready %}<form method="post" action="/dieu-hanh/google/{{ q.id }}/dang-api"><input type="hidden" name="csrf" value="{{ csrf }}">{% if ve %}<input type="hidden" name="ve" value="{{ ve }}">{% endif %}
+        <button>Duyệt &amp; đăng lên Google</button></form>{% endif %}
       {% if can %}<form method="post" action="/dieu-hanh/google/{{ q.id }}/da-dang"><input type="hidden" name="csrf" value="{{ csrf }}">{% if ve %}<input type="hidden" name="ve" value="{{ ve }}">{% endif %}
         <button class="secondary">Đã đăng lên Google</button></form>{% endif %}
       <a class="button secondary" href="{{ q.url }}">Sửa</a>

@@ -54,6 +54,9 @@ async def act(kind: str, item_id: int, action: str, request: Request, user: User
                 msg = f"Nhóm đã duyệt \"{item.title}\", chờ gửi khách."
         elif kind == "google" and action == "da-dang":
             msg = _google_posted(session, user, item_id)
+        elif kind == "google" and action == "dang-api":
+            from .. import google_posts
+            msg = google_posts.post(session, user, item_id)
         elif kind == "phieu" and action in ("hoan", "bo-hoan"):
             team.set_hold(session, user, item_id, action == "hoan")
             msg = "Đã hoãn: việc này không tự đăng." if action == "hoan" else "Đã bỏ hoãn: Zalo sẽ báo lại trước khi tự đăng."
