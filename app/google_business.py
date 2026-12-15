@@ -5,8 +5,8 @@ support.google.com/business/contact/api_default, chờ vài ngày tới ~2 tuầ
 OAuth Client ID + Secret (loại Web application), bấm "Kết nối Google" → đăng nhập bằng email chủ/quản lý hồ sơ Maps →
 app giữ refresh token (mã hóa) → kiểm tra quyền → chọn địa điểm.
 
-Phần này CHỈ kết nối và kiểm tra quyền. Đọc đánh giá / số liệu Maps làm khi Google đã duyệt (có dữ liệu thật để thử).
-Trả lời đánh giá luôn duyệt tay. Bản thử (staging) chỉ đọc nên vẫn gọi được.
+Phần này kết nối, kiểm tra quyền và (15/12/2026, Google đã duyệt) đọc đánh giá / đăng trả lời qua API v4 cho
+app/one_reviews.py: ONE là nơi anh duyệt từng câu trả lời, app chỉ đăng đúng chữ đã duyệt. Bản thử (staging) chỉ đọc.
 """
 from __future__ import annotations
 
@@ -73,6 +73,8 @@ def explain(status: int, data: dict) -> GoogleError:
     if status == 403:
         return GoogleError("OTHER", "Google báo tài khoản vừa đăng nhập không có quyền với hồ sơ này. Đăng nhập lại bằng "
                                     "email là chủ sở hữu hoặc người quản lý hồ sơ trên Google Maps." + detail)
+    if status == 404 or st == "NOT_FOUND":
+        return GoogleError("NOT_FOUND", "Google không thấy mục này (đánh giá đã bị xóa hoặc địa điểm đã đổi)." + detail)
     return GoogleError("OTHER", "Google từ chối yêu cầu." + detail)
 
 
@@ -100,6 +102,9 @@ class Api:
 
     def get(self, url: str, access_token: str, params: dict | None = None) -> dict:
         return self._do("GET", url, params=params or {}, headers={"Authorization": f"Bearer {access_token}"})
+
+    def put(self, url: str, access_token: str, body: dict) -> dict:
+        return self._do("PUT", url, json=body, headers={"Authorization": f"Bearer {access_token}"})
 
 
 # ---------- Kết nối ----------
@@ -311,3 +316,48 @@ def recheck_due(session: Session, http: httpx.Client | None = None, now: datetim
             check(session, conn, http=http)
             n += 1
     return n
+
+
+# ---------- Đánh giá (API v4, 15/12/2026): đọc và đăng trả lời đã duyệt ở ONE ----------
+
+REVIEWS_API = "https://mybusiness.googleapis.com/v4"
+PAGE_SIZE = 50
+MAX_REVIEWS = 200
+
+
+def ready(session: Session, client_id: int) -> GoogleBusinessConnection | None:
+    """Kết nối đã sẵn sàng (đã chọn địa điểm, có mã đăng nhập), hoặc None."""
+    conn = connection(session, client_id)
+    if conn is None or conn.status != "SAN_SANG" or not conn.refresh_token_enc:
+        return None
+    if not conn.account_name.startswith("accounts/") or not conn.location_name.startswith("locations/"):
+        return None
+    return conn
+
+
+def location_path(conn: GoogleBusinessConnection) -> str:
+    """accounts/<a>/locations/<l>: đường của địa điểm trong API v4."""
+    return f"{conn.account_name}/{conn.location_name}"
+
+
+def access_token(conn: GoogleBusinessConnection, api: Api) -> str:
+    return _access_token(api, conn)
+
+
+def list_reviews(api: Api, token: str, path: str) -> list[dict]:
+    """Đánh giá mới cập nhật trước, tối đa MAX_REVIEWS (dữ liệu thô của Google)."""
+    out, page = [], ""
+    while len(out) < MAX_REVIEWS:
+        data = api.get(f"{REVIEWS_API}/{path}/reviews", token,
+                       {"pageSize": PAGE_SIZE, "orderBy": "updateTime desc", **({"pageToken": page} if page else {})})
+        items = data.get("reviews") or []
+        out.extend(r for r in items if isinstance(r, dict))
+        page = data.get("nextPageToken") or ""
+        if not items or not isinstance(page, str) or not page:
+            break
+    return out[:MAX_REVIEWS]
+
+
+def put_reply(api: Api, token: str, path: str, review_id: str, text: str) -> dict:
+    """Đăng (hoặc ghi đè) câu trả lời của doanh nghiệp. Gửi lại cùng chữ chỉ ghi đè, không thành hai câu."""
+    return api.put(f"{REVIEWS_API}/{path}/reviews/{review_id}/reply", token, {"comment": text})

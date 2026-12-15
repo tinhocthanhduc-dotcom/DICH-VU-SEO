@@ -454,6 +454,17 @@ def erp_sync(session: Session = Depends(get_session)):
         except BusinessError as e:
             session.rollback()
             note += f" {e.message}"
+        from . import one_reviews
+        try:  # đánh giá Google về ONE, đăng trả lời anh đã duyệt ở ONE (15/12/2026, ONE-160)
+            one_reviews.send_reviews(session)
+        except BusinessError as e:
+            session.rollback()
+            note += f" {e.message}"
+        try:
+            one_reviews.post_replies(session)
+        except BusinessError as e:
+            session.rollback()
+            note += f" Chưa đăng được trả lời đánh giá: {e.message}"
     from . import zalo
     return zalo.deliver(session, {"ok": True, "co_tin": bool(note),
                                   "tin": (f"Marketing:{note}" if note else res.summary()),
@@ -478,6 +489,11 @@ def outbox_take(session: Session = Depends(get_session)):
         one_tasks.run(session)
     except BusinessError:
         pass
+    from . import one_reviews
+    try:  # đi nhờ lượt 10 phút: đăng trả lời đánh giá anh vừa duyệt ở ONE (15/12/2026). Lỗi im lặng, lượt giờ báo.
+        one_reviews.post_replies(session)
+    except BusinessError:
+        session.rollback()
     res = zalo.deliver(session, outbox.take(session, get_settings().public_url.rstrip("/")))
     if res.get("app_da_nhan"):  # app đã nhắn Chủ: tự ghi đã gửi, n8n không còn gì để báo lại
         outbox.ack(session, res.get("ma", []))

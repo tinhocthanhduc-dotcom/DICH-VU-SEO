@@ -12,3 +12,12 @@ Không dùng API Google Business Profile (cần xin duyệt), nên không tự �
 ## Trả lời đánh giá (mục 5)
 
 Dán đánh giá mới (tên, số sao, nội dung) → máy AI trên Z2 của khách (Codex/Claude theo "máy viết mặc định") soạn câu trả lời qua cổng `/ai/danh-gia/viec` (script `scripts/may_ai.py`, hàm `viec_danh_gia`, chạy chung cron máy viết, không cần cài thêm). Đánh giá 1–3 sao được soạn trước, lời dặn bắt xin lỗi, không cãi, mời liên hệ số điện thoại của khách. Người đọc, sửa, chép lên Google rồi bấm "Đã đăng lên Google". App không tự đăng. Migration `0024` (bảng review_replies).
+
+## Đánh giá qua API và trả lời duyệt ở ONE (15/12/2026, ONE-160)
+
+Google đã duyệt Business Profile API (dự án 893784205595). Anh chọn: app giữ kết nối Google duy nhất, ONE là nơi duyệt.
+
+- **Đọc**: mỗi giờ (lượt đồng bộ ERP / nút Đồng bộ), app đọc tối đa 200 đánh giá mới cập nhật của địa điểm đã chọn ở trang Kết nối Google Business (API v4 `accounts/*/locations/*/reviews`) và gửi ONE (`POST /ext/v1/reviews`). Không gửi tên/ảnh người đánh giá.
+- **Trả lời**: anh sửa nháp của agent CSKH ở ONE › Chăm sóc khách hàng, bấm "Duyệt và đăng lên Google". Mỗi 10 phút app nhận câu đã duyệt (`POST /ext/v1/review-replies/take`), đăng đúng chữ đó (`PUT .../reviews/{id}/reply`), báo ONE `posted` hoặc `failed` (quota, not_found, auth, api_disabled, location_changed, not_connected). Mạng lỗi thì không báo, ONE giao lại sau 15 phút; gửi lại cùng chữ chỉ ghi đè.
+- Cần ở ONE › Thiết lập › App kết nối › Đổi quyền: bật "Gửi đánh giá Google" và "Đăng lên Google câu trả lời đánh giá anh/chị đã duyệt" (khóa `ONE_FEED_KEY` giữ nguyên).
+- Phần dán tay (mục 5) vẫn dùng được cho khách khác chưa nối ONE. Code: `app/one_reviews.py`, `app/google_business.py` (list_reviews, put_reply).
