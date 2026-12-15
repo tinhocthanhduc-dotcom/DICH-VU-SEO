@@ -170,25 +170,60 @@ def _small_jpeg(raw: bytes) -> bytes:
     raise BusinessError("NO_IMAGE", "Ảnh bìa quá lớn cho Zalo (tối đa 1 MB). Đổi ảnh đăng kèm rồi duyệt lại.")
 
 
-def make_cover(session: Session, item: ContentItem, http: httpx.Client | None = None) -> str:
-    """Lấy ảnh bìa (ảnh đăng kèm đầu tiên, không có thì ảnh máy chọn như bài Facebook), lưu bản ≤1 MB. Trả nguồn ảnh."""
+def cover_choice(session: Session, item: ContentItem) -> dict | None:
+    """Ảnh bìa bài Zalo OA sẽ dùng (anh Tuấn 15/12: "chọn ảnh bài đăng ở đâu" → khung Ảnh bìa Zalo trên trang bài).
+    Thứ tự: ảnh người chọn (ô ảnh đại diện featured_ref: ảnh đăng kèm "anh:<mã>" / Thư viện "thu-vien:<mã>") → ảnh đăng
+    kèm đầu tiên → ảnh máy tự chọn như bài Facebook. Trả {kind: anh|thu-vien|file|url, id, ref, chosen, note, preview}
+    hoặc None nếu không có ảnh nào."""
+    from .models import MediaAsset
+    ref = item.featured_ref or ""
+    if ref.startswith("thu-vien:") and ref[9:].isdigit():
+        a = session.get(MediaAsset, int(ref[9:]))
+        if a is not None and a.client_id == item.client_id and a.status == "READY" and a.kind in ("GOC", "ANH") \
+                and a.file:
+            return {"kind": "thu-vien", "id": a.id, "ref": a.file, "chosen": True,
+                    "note": f"ảnh Thư viện #{a.id} anh/chị chọn", "preview": f"/media/{a.id}"}
+    if ref.startswith("anh:") and ref[4:].isdigit():
+        im = next((i for i in item.images if i.id == int(ref[4:])), None)
+        if im is not None:
+            return {"kind": "anh", "id": im.id, "ref": im.file, "chosen": True, "note": "ảnh đăng kèm anh/chị chọn",
+                    "preview": f"/anh/{im.id}"}
     if item.images:
-        try:
-            raw, note = path_of(item.images[0].file).read_bytes(), "ảnh đăng kèm đầu tiên"
-        except OSError:
-            raise BusinessError("NO_IMAGE", "Ảnh đăng kèm không còn trên máy chủ. Thêm lại ảnh rồi duyệt lại.") from None
+        im = item.images[0]
+        return {"kind": "anh", "id": im.id, "ref": im.file, "chosen": False, "note": "ảnh đăng kèm đầu tiên",
+                "preview": f"/anh/{im.id}"}
+    src = facebook.photo_source(session, item)
+    if src is None:
+        return None
+    kind, ref, note = src
+    aid = None
+    if kind == "file":  # ảnh Thư viện: tìm mã theo đường dẫn tệp (không đoán từ chữ) để hiện xem trước
+        from .models import MediaAsset
+        aid = session.scalar(select(MediaAsset.id).where(MediaAsset.client_id == item.client_id,
+                                                         MediaAsset.file == ref).limit(1))
+    preview = f"/media/{aid}" if aid else (ref if kind == "url" else "")
+    return {"kind": kind, "id": aid, "ref": ref, "chosen": False, "note": f"máy tự chọn: {note}", "preview": preview}
+
+
+def make_cover(session: Session, item: ContentItem, http: httpx.Client | None = None) -> str:
+    """Lấy ảnh bìa theo cover_choice, lưu bản ≤1 MB cho Zalo tải. Trả nguồn ảnh (ghi vào lịch sử bài)."""
+    c = cover_choice(session, item)
+    if c is None:
+        raise BusinessError("NO_IMAGE", "Bài Zalo OA cần ảnh bìa mà máy không tìm được ảnh hợp. Chọn ảnh ở khung "
+                                        "\"Ảnh bìa Zalo\" trên trang bài rồi duyệt lại.")
+    if c["kind"] == "url":
+        from .content import wordpress_for
+        raw = wordpress_for(session, item.client_id, http).fetch_image(c["ref"])
     else:
         try:
-            _, raw, note = facebook._fallback_photo(session, item, http)
-        except BusinessError as e:
-            if e.code != "NO_IMAGE":
-                raise
-            raise BusinessError("NO_IMAGE", "Bài Zalo OA cần ảnh bìa mà máy không tìm được ảnh hợp. Thêm ảnh ở mục "
-                                            "\"Ảnh đăng kèm\" rồi duyệt lại.") from None
+            raw = path_of(c["ref"]).read_bytes()
+        except OSError:
+            raise BusinessError("NO_IMAGE", f"Không mở được {c['note']} trên máy chủ. Chọn ảnh bìa khác rồi duyệt "
+                                            "lại.") from None
     p = path_of(cover_rel(item))
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_bytes(_small_jpeg(raw))
-    return note
+    return c["note"]
 
 
 # ---------- Dấu "người duyệt bấm" ----------

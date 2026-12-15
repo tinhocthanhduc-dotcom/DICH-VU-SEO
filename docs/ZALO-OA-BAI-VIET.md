@@ -5,8 +5,10 @@ của `app/video_zalo.py` (PR #201). App quản lý chỉ giữ ZNS và tin cá 
 
 ## Soạn
 - Bài kênh **Zalo OA** trong Lịch nội dung (đã có sẵn kênh), hoặc trang **Uy tín › Bài viết OA › Soạn bài Zalo từ bài web**:
-  máy trên Z2 viết bản rút gọn 80–150 chữ, cuối bài có link về bài web. Ảnh bìa: ảnh đăng kèm đầu tiên, không có thì ảnh máy
-  chọn như bài Facebook (ảnh Thư viện, ảnh bài web). App tự thu ảnh về ≤1 MB.
+  máy trên Z2 viết bản rút gọn 80–150 chữ, cuối bài có link về bài web. Ảnh bìa: xem và đổi ở khung **Ảnh bìa Zalo** trên
+  trang bài (nút "Làm ảnh bìa" ở từng ảnh đăng kèm, chọn ảnh Thư viện hoặc tải ảnh lên, "Để app tự chọn"). Thứ tự: ảnh
+  người chọn → ảnh đăng kèm đầu tiên → ảnh máy chọn như bài Facebook (ảnh Thư viện, ảnh bài web). Đổi ảnh bìa là sửa bài
+  nên bài về chờ duyệt. App tự thu ảnh về ≤1 MB.
 - **Không ghi giá** trong bài Zalo OA: bài có giá hoặc chỗ trống `[điền giá]` bị chặn ngay lúc duyệt và lúc đăng.
 
 ## Duyệt và đăng

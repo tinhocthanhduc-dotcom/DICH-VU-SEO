@@ -20,6 +20,7 @@
   <a href="#buoc-tiep" class="jump-next">Bước tiếp theo</a>
   {% if item.body %}<a href="#xem-truoc">Xem trước</a>{% endif %}
   {% if item.channel == 'WEB' and (item.body or inline.featured) %}<a href="#anh-trong-bai">Ảnh trong bài</a>{% endif %}
+  {% if item.channel == 'ZALO' %}<a href="#anh-bia">Ảnh bìa Zalo</a>{% endif %}
   <a href="#anh">Ảnh đăng kèm</a>
   {% if editable %}<a href="#may-viet">Máy viết</a>{% if item.body %}<a href="#sua-tay">Sửa tay</a>{% endif %}{% endif %}
   <a href="#ke-hoach">Kế hoạch</a>
@@ -208,6 +209,47 @@
 </section>
 {% endif %}
 
+{% if item.channel == 'ZALO' %}
+{% set zc = zl_cover %}
+<section class="card" id="anh-bia">
+  <h2>Ảnh bìa Zalo</h2>
+  {% if inline_error %}<p class="error">{{ inline_error }}</p>{% endif %}
+  <div class="featured-now">
+    {% if zc %}
+      {% if zc.preview %}<img src="{{ zc.preview }}" alt="Ảnh bìa bài Zalo OA">{% endif %}
+      <div><b>Ảnh bìa khi đăng lên Zalo OA</b>
+        <p class="muted">{% if zc.chosen %}Anh/chị đã chọn {{ zc.note.replace(' anh/chị chọn', '') }}.{% else %}App tự chọn ({{ zc.note }}). Muốn ảnh khác thì bấm "Làm ảnh bìa" ở ảnh đăng kèm hoặc chọn ảnh Thư viện bên dưới.{% endif %}</p>
+        {% if zc.chosen and editable %}<form method="post" action="/bai/{{ item.id }}/dai-dien"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="anh-bia"><input type="hidden" name="ref" value=""><button class="link">Để app tự chọn</button></form>{% endif %}
+      </div>
+    {% else %}
+      <div><b>Chưa có ảnh bìa.</b> <span class="muted">Bài Zalo OA bắt buộc có ảnh bìa. Chọn ảnh Thư viện bên dưới, tải ảnh lên, hoặc tạo ảnh ở mục Ảnh đăng kèm.</span></div>
+    {% endif %}
+  </div>
+  {% if editable %}
+  {% set f = inline_form or {} %}
+  <form method="post" action="/bai/{{ item.id }}/chen-anh" enctype="multipart/form-data" class="grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="anh-bia">
+    <div class="wide">
+      <b>Chọn ảnh khác từ Thư viện</b>
+      {% if inline.choices %}
+      <div class="pick-grid">
+        {% for a in inline.choices %}
+        <label title="{{ a.description }}"><input type="radio" name="asset_id" value="{{ a.id }}" {% if f.asset_id == a.id|string %}checked{% endif %}>
+          <img src="/media/{{ a.id }}" alt="{{ a.description }}" loading="lazy"><span>{{ (a.headline or a.description)[:40] }}</span></label>
+        {% endfor %}
+      </div>
+      <p class="muted">Ảnh trong <a href="/thu-vien?khach={{ item.client_id }}">Thư viện</a> của khách (ảnh đã duyệt và tư liệu gốc).</p>
+      {% else %}<p class="muted">Thư viện của khách chưa có ảnh sẵn dùng.</p>{% endif %}
+    </div>
+    <label class="wide">Hoặc tải ảnh mới lên (tự vào Thư viện)
+      <input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
+    <div class="wide actions wrap"><button name="action" value="dai-dien">Làm ảnh bìa</button></div>
+    <p class="wide muted">Đổi ảnh bìa là sửa bài nên bài quay lại chờ duyệt. Ảnh được thu nhỏ dưới 1 MB trước khi gửi Zalo.</p>
+  </form>
+  {% else %}<p class="muted">Muốn đổi ảnh bìa thì bấm "Đưa về nháp để sửa" ở trên.</p>{% endif %}
+</section>
+{% endif %}
+
 <details class="card fold" id="anh" {% if image_error or item.images %}open{% endif %}>
   <summary><h2>Ảnh đăng kèm</h2><span class="fold-hint">{% if item.images %}{{ item.images | length }} ảnh · {% endif %}tạo ảnh theo mẫu cho Facebook, Zalo, web</span></summary>
   {% if image_error %}<p class="error">{{ image_error }}</p>{% endif %}
@@ -219,8 +261,10 @@
       <figcaption>
         <b>{{ IMAGE_TEMPLATES[im.template][0] }}</b> · {{ size_name(im.size) }}
         {% if inline.featured and inline.featured[0] == 'anh' and inline.featured[1] == im.id and item.channel == 'WEB' %}<span class="tag">Ảnh đại diện</span>{% endif %}
+        {% if item.channel == 'ZALO' and zl_cover and zl_cover.kind == 'anh' and zl_cover.id == im.id %}<span class="tag">Ảnh bìa Zalo</span>{% endif %}
         <div class="actions wrap">
           {% if editable and item.channel == 'WEB' and not (inline.featured and inline.featured[0] == 'anh' and inline.featured[1] == im.id and inline.featured[2]) %}<form method="post" action="/bai/{{ item.id }}/dai-dien"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ref" value="anh:{{ im.id }}"><button class="link">Làm ảnh đại diện</button></form>{% endif %}
+          {% if editable and item.channel == 'ZALO' and not (zl_cover and zl_cover.kind == 'anh' and zl_cover.id == im.id and zl_cover.chosen) %}<form method="post" action="/bai/{{ item.id }}/dai-dien"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="anh-bia"><input type="hidden" name="ref" value="anh:{{ im.id }}"><button class="link">Làm ảnh bìa</button></form>{% endif %}
           {% if can_download(item) %}<a class="button" href="/anh/{{ im.id }}/tai">Tải về để đăng</a>{% endif %}
           {% if editable %}<form method="post" action="/anh/{{ im.id }}/xoa"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Xóa</button></form>{% endif %}
         </div>

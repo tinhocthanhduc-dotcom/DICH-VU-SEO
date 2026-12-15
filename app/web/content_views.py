@@ -255,9 +255,10 @@ def _item_page(request, session, user, item_id, **extra):
     fb_repost = fb_ready and user.is_owner and facebook.needs_repost(session, item)
     from .. import permissions, zalo_article
     zl = zalo_article.state(session, item) if item.channel == "ZALO" else None
+    zl_cover = zalo_article.cover_choice(session, item) if item.channel == "ZALO" else None
     ref = f"content:{item.id}"
     return render(request, "content_item.jinja", user, item=item, writer=content_svc.writer_of(item), fb_ready=fb_ready,
-                  fb_repost=fb_repost, zl=zl,
+                  fb_repost=fb_repost, zl=zl, zl_cover=zl_cover,
                   can_ok=permissions.can_approve(session, user, ref),
                   owner_why="" if user.is_owner else permissions.owner_reason(session, ref),
                   checks=content_svc.checks(item), draft_score=seo_score.score_draft(item), old_web=_old_web(session, item),

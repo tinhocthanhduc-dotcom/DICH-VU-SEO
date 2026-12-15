@@ -370,3 +370,91 @@ def test_dang_lam_bi_ngat_thi_bao_loi_khong_tu_dang_lai(db, owner, noi_bo, oa): 
     zart.run_due(db)
     db.refresh(a)
     assert a.status == "LOI" and a.tries == zart.AUTO_TRIES and not oa.created
+
+
+# ---------- Khung "Ảnh bìa Zalo" (anh Tuấn 15/12: "chọn ảnh bài đăng ở đâu?" → "làm thêm") ----------
+
+def _anh_kem(db, item, color):
+    from PIL import Image
+
+    from app import images
+    from app.models import ContentImage
+    rel = f"kh{item.client_id}/anh/zl-{item.id}-{color}.jpg"
+    p = images.media_root() / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (60, 60), color).save(p)
+    im = ContentImage(content_id=item.id, template="MEO", size="VUONG", headline="x", file=rel, created_by="t")
+    item.images.append(im)
+    db.commit()
+    return im
+
+
+def _mau_bia(db, item):
+    from PIL import Image
+    return Image.open(zart.cover_path(db, item.id, zart.cover_sig(item.id))).convert("RGB").getpixel((5, 5))
+
+
+def test_anh_bia_tu_chon_roi_nguoi_chon(db, owner, noi_bo, oa):  # noqa: F811
+    from app import inline_images
+    from app.models import MediaAsset
+    item = _draft(db, owner, noi_bo)
+    c = zart.cover_choice(db, item)
+    assert c["kind"] == "file" and not c["chosen"] and c["note"].startswith("máy tự chọn") and c["preview"].startswith("/media/")
+    a1 = _anh_kem(db, item, "red")
+    a2 = _anh_kem(db, item, "blue")
+    c = zart.cover_choice(db, item)
+    assert (c["kind"], c["id"], c["chosen"]) == ("anh", a1.id, False)
+    # chọn ảnh đăng kèm thứ hai
+    inline_images.set_featured(db, owner, item.id, ref=f"anh:{a2.id}")
+    c = zart.cover_choice(db, item)
+    assert (c["kind"], c["id"], c["chosen"], c["preview"]) == ("anh", a2.id, True, f"/anh/{a2.id}")
+    zart.make_cover(db, item)
+    assert _mau_bia(db, item)[2] > 200  # xanh dương
+    # chọn ảnh Thư viện thay ảnh đăng kèm
+    asset = db.query(MediaAsset).filter_by(client_id=noi_bo.id).first()
+    inline_images.set_featured(db, owner, item.id, asset_id=asset.id)
+    c = zart.cover_choice(db, item)
+    assert (c["kind"], c["id"], c["chosen"]) == ("thu-vien", asset.id, True)
+    assert zart.make_cover(db, item) == c["note"]
+    assert _mau_bia(db, item)[1] > 100  # xanh lá
+    # để app tự chọn: về ảnh đăng kèm đầu tiên
+    inline_images.set_featured(db, owner, item.id, ref="")
+    assert zart.cover_choice(db, item)["id"] == a1.id
+
+
+def test_anh_bia_nguoi_chon_duoc_dung_khi_dang(db, owner, noi_bo, oa):  # noqa: F811
+    from app import inline_images
+    item = _draft(db, owner, noi_bo)
+    _anh_kem(db, item, "red")
+    a2 = _anh_kem(db, item, "blue")
+    inline_images.set_featured(db, owner, item.id, ref=f"anh:{a2.id}")
+    item = content.approve_and_publish(db, owner, item.id, manual=True)
+    assert item.status == "PUBLISHED" and len(oa.created) == 1
+    assert _mau_bia(db, item)[2] > 200
+
+
+def test_khung_anh_bia_tren_trang_bai(db, owner, noi_bo, oa, browser):  # noqa: F811
+    from app.models import MediaAsset
+    item = _draft(db, owner, noi_bo)
+    a1 = _anh_kem(db, item, "red")
+    a2 = _anh_kem(db, item, "blue")
+    browser.login("tuan")
+    page = browser.get(f"/bai/{item.id}").text
+    assert 'id="anh-bia"' in page and "Ảnh bìa Zalo" in page and "App tự chọn (ảnh đăng kèm đầu tiên)" in page
+    assert f'value="anh:{a2.id}"' in page and "Làm ảnh bìa" in page
+    r = browser.submit(f"/bai/{item.id}/dai-dien", {"ref": f"anh:{a2.id}", "back": "anh-bia"}, page=f"/bai/{item.id}")
+    assert r.status_code == 303 and r.headers["location"].endswith("#anh-bia")
+    db.expire_all()
+    page = browser.get(f"/bai/{item.id}").text
+    assert "Anh/chị đã chọn ảnh đăng kèm." in page and "Để app tự chọn" in page
+    asset = db.query(MediaAsset).filter_by(client_id=noi_bo.id).first()
+    r = browser.submit(f"/bai/{item.id}/chen-anh", {"asset_id": str(asset.id), "action": "dai-dien", "back": "anh-bia"},
+                       page=f"/bai/{item.id}")
+    assert r.status_code == 303 and r.headers["location"].endswith("#anh-bia")
+    db.expire_all()
+    assert content.get_item(db, owner, item.id).featured_ref == f"thu-vien:{asset.id}"
+    assert f"Anh/chị đã chọn ảnh Thư viện #{asset.id}." in browser.get(f"/bai/{item.id}").text
+    # bấm Làm ảnh bìa mà chưa chọn ảnh: báo lỗi ngay trong khung
+    r = browser.submit(f"/bai/{item.id}/chen-anh", {"action": "dai-dien", "back": "anh-bia"}, page=f"/bai/{item.id}")
+    assert r.status_code == 400 and "Chọn một ảnh trong Thư viện" in r.text
+    assert a1.id  # ảnh đầu vẫn còn
