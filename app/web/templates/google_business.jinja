@@ -11,12 +11,12 @@
   <p>Trạng thái: <b>{{ GBP_STATUSES[st] }}</b>{% if conn and conn.checked_at %} <span class="muted">· kiểm lúc {{ conn.checked_at | vn_time }}</span>{% endif %}</p>
   {% if st == 'SAN_SANG' %}
   <p class="ok">Đã nối hồ sơ <b>{{ conn.location_title }}</b>{% if conn.google_email %} bằng {{ conn.google_email }}{% endif %}.</p>
-  <p class="muted">Bước tiếp theo (đang làm): app tự đọc đánh giá mới và số liệu Maps (gọi, chỉ đường, bấm web). Trả lời đánh giá vẫn do người duyệt.</p>
+  <p class="muted">Đang chạy: mỗi giờ app đọc đánh giá Google gửi về ONE › CSKH (khi đã nối ONE); câu trả lời anh/chị duyệt ở ONE thì app đăng lên Google. Bài Google ở trang Điều hành có nút "Duyệt &amp; đăng lên Google" (kèm ảnh).</p>
   {% elif st == 'CHO_DUYET' %}
   <p>Đã đăng nhập Google, đang chờ Google duyệt quyền API. Máy tự kiểm lại mỗi 12 giờ và nhắn Zalo khi được duyệt.</p>
   {% elif conn and conn.error %}<p class="error">{{ conn.error }}</p>{% endif %}
   {% if conn and conn.error and st == 'CHO_DUYET' %}<details><summary>Chi tiết từ Google</summary><p class="muted">{{ conn.error }}</p></details>{% endif %}
-  <p class="muted">Trong lúc chờ: số sao, số đánh giá vẫn ghi tay và dán đánh giá để máy soạn trả lời ở thẻ <a href="/khach-hang/{{ client.id }}/danh-gia">Đánh giá Google</a>.</p>
+  {% if st != 'SAN_SANG' %}<p class="muted">Trong lúc chờ: số sao, số đánh giá vẫn ghi tay và dán đánh giá để máy soạn trả lời ở thẻ <a href="/khach-hang/{{ client.id }}/danh-gia">Đánh giá Google</a>.</p>{% endif %}
 </section>
 
 {% if user.is_owner %}

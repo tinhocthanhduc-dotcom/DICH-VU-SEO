@@ -11,7 +11,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import audit, bundles, content, permissions, publications
+from . import audit, bundles, content, permissions, publications, zalo_article
 from . import google_business as gbp
 from .errors import BusinessError
 from .models import Action, User
@@ -20,6 +20,8 @@ MAX_SUMMARY = 1500
 PLACEHOLDER = "[điền giá]"
 # Lần gọi Google không rõ kết quả (mất mạng, hết giờ chờ, Google 5xx): Google có thể đã tạo bài. localPosts.create
 # không chống trùng nên KHÔNG cho bấm đăng qua API lại; anh kiểm tra Google rồi bấm "Đã đăng lên Google".
+NO_IMAGE = ("Bài Google cần một ảnh mà máy không tìm được ảnh hợp. Mở bài, chọn ảnh ở khung \"Ảnh bài Google\" (ảnh "
+            "Thư viện hoặc tải ảnh lên) rồi bấm đăng lại.")
 UNSURE = "CHUA_RO:"
 UNSURE_MSG = ("Chưa rõ Google đã nhận bài chưa ({why}). Không đăng lại tự động để tránh bài trùng: mở Google Maps xem "
               "hồ sơ. Có bài rồi thì bấm \"Đã đăng lên Google\"; chưa có thì chép tay lên Google rồi bấm nút đó.")
@@ -39,6 +41,10 @@ def post(session: Session, user: User, item_id: int, http: httpx.Client | None =
         raise BusinessError("GBP_LENGTH", f"Bài Google phải có nội dung và dưới {MAX_SUMMARY} ký tự: mở bài sửa.")
     if PLACEHOLDER in body:
         raise BusinessError("GBP_PRICE", "Bài còn chỗ trống \"[điền giá]\": mở bài điền giá (hoặc bỏ dòng giá) rồi đăng.")
+    # Anh Tuấn 15/12/2026: bài Google phải có hình. Cùng cách chọn ảnh bìa bài Zalo OA (ảnh anh chọn → ảnh đăng kèm →
+    # ảnh máy tự chọn như Facebook); chưa có ảnh thì chặn trước khi duyệt.
+    if zalo_article.cover_choice(session, item) is None:
+        raise BusinessError("NO_IMAGE", NO_IMAGE)
     if item.status == "DRAFT":
         if item.client.package != "NOI_BO":
             raise BusinessError("NOT_INTERNAL", "Bài của khách ngoài: duyệt ở trang bài (Nhóm duyệt rồi khách duyệt).")
@@ -55,13 +61,17 @@ def post(session: Session, user: User, item_id: int, http: httpx.Client | None =
         raise BusinessError("ALREADY_DONE", "Bài này đã đăng lên Google theo đúng bản đã duyệt rồi.")
     api = gbp.Api(http)
     try:
+        photo_note = zalo_article.make_cover(session, item, http)  # ảnh ≤1 MB ở link công khai có chữ ký
         token = gbp.access_token(conn, api)  # lỗi ở bước này: chưa gửi bài, cho bấm lại
-    except gbp.GoogleError as e:
+    except BusinessError as e:  # GoogleError (đổi mã) hoặc lỗi lấy ảnh: chưa gửi bài, cho bấm lại
         bundles.fail(session, key, e.message)
         session.commit()
-        raise BusinessError("GBP_POST", f"Google chưa nhận bài: {e.message}", status=409) from None
+        if isinstance(e, gbp.GoogleError):
+            raise BusinessError("GBP_POST", f"Google chưa nhận bài: {e.message}", status=409) from None
+        raise
     try:
-        res = gbp.create_post(api, token, gbp.location_path(conn), body, item.target_url or "")
+        res = gbp.create_post(api, token, gbp.location_path(conn), body, item.target_url or "",
+                              zalo_article.cover_url(item))
     except gbp.GoogleError as e:
         if e.unsure:
             bundles.fail(session, key, f"{UNSURE} {e.message}")
@@ -75,7 +85,7 @@ def post(session: Session, user: User, item_id: int, http: httpx.Client | None =
     item.status = "PUBLISHED"
     name = str(res.get("name") or "")[:60]
     link = str(res.get("searchUrl") or "")
-    content._event(item, user.full_name, "Đăng lên Google Business qua API", name)
+    content._event(item, user.full_name, "Đăng lên Google Business qua API", f"{name} · ảnh: {photo_note}")
     publications.for_content(session, item, "DA_DANG", user.full_name, link if link.startswith("https://") else "",
                              level=1, ext_id=name, bundle_hash=b.hash)
     bundles.finish(session, key, {"by": user.full_name, "post": name})

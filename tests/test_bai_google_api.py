@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import httpx
 import pytest
 
-from app import clients, content, google_posts, ops_center
+from app import clients, content, google_posts, ops_center, zalo_article
 from app import google_business as gbp
 from app.clients import ClientInput, create_client
 from app.errors import BusinessError
@@ -33,14 +33,31 @@ def connect(db, td):
     db.commit()
 
 
-def google_item(db, owner, td, body="Máy in báo hết mực? Thợ có mặt trong ngày. Bấm Gọi ngay để hẹn giờ.", url=""):
+def google_item(db, owner, td, body="Máy in báo hết mực? Thợ có mặt trong ngày. Bấm Gọi ngay để hẹn giờ.", url="",
+                photo=True):
     i = content.create_item(db, owner, td.id, "Nạp mực tận nơi", channel="GOOGLE", planned_date=today_vn().isoformat())
     content.set_body(db, owner, i.id, pasted=body)
     i = db.get(ContentItem, i.id)
     i.ai_status = None
     i.target_url = url
     db.commit()
+    if photo:
+        _anh_kem(db, i)
     return i
+
+
+def _anh_kem(db, item, color="red"):
+    from PIL import Image
+
+    from app import images
+    from app.models import ContentImage
+    rel = f"kh{item.client_id}/anh/gg-{item.id}-{color}.jpg"
+    p = images.media_root() / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (400, 400), color).save(p)
+    item.images.append(ContentImage(content_id=item.id, template="MEO", size="VUONG", headline="x", file=rel,
+                                    created_by="t"))
+    db.commit()
 
 
 class FakeGoogle:
@@ -65,7 +82,10 @@ def test_dang_qua_api_dung_noi_dung_mot_lan(db, owner, td):
     http = httpx.Client(transport=httpx.MockTransport(fake))
     assert "Đã đăng" in google_posts.post(db, owner, i.id, http=http)
     assert fake.posts == [{"languageCode": "vi", "summary": i.body.strip(), "topicType": "STANDARD",
-                           "callToAction": {"actionType": "CALL"}}]
+                           "callToAction": {"actionType": "CALL"},
+                           "media": [{"mediaFormat": "PHOTO", "sourceUrl": zalo_article.cover_url(i)}]}]
+    assert zalo_article.cover_url(i).startswith("https://")
+    assert zalo_article.cover_path(db, i.id, zalo_article.cover_sig(i.id)) is not None  # Google tải được ảnh
     db.expire_all()
     assert db.get(ContentItem, i.id).status == "PUBLISHED"
     pub = db.query(Publication).filter_by(content_id=i.id).one()
@@ -171,3 +191,21 @@ def test_nhan_vien_khong_duoc_dang_qua_api(db, owner, td, make_user):
     with pytest.raises(BusinessError) as e:
         google_posts.post(db, ed, i.id, http=httpx.Client(transport=httpx.MockTransport(fake)))
     assert e.value.code == "FORBIDDEN" and fake.posts == []
+
+
+def test_bai_google_khong_co_anh_thi_chan(db, owner, td, browser):
+    """Anh Tuấn 15/12/2026: bài Google đăng lên không có hình → bắt buộc có ảnh, chọn ở khung "Ảnh bài Google"."""
+    connect(db, td)
+    i = google_item(db, owner, td, photo=False)
+    fake = FakeGoogle()
+    with pytest.raises(BusinessError) as e:
+        google_posts.post(db, owner, i.id, http=httpx.Client(transport=httpx.MockTransport(fake)))
+    assert e.value.code == "NO_IMAGE" and fake.posts == []
+    db.expire_all()
+    assert db.get(ContentItem, i.id).status == "DRAFT"  # chưa duyệt vì chặn trước
+    browser.login("tuan")
+    page = browser.get(f"/bai/{i.id}").text
+    assert 'id="anh-bia"' in page and "Ảnh bài Google" in page and "Bài Google bắt buộc có ảnh" in page
+    _anh_kem(db, db.get(ContentItem, i.id), "blue")
+    google_posts.post(db, owner, i.id, http=httpx.Client(transport=httpx.MockTransport(fake)))
+    assert len(fake.posts) == 1 and fake.posts[0]["media"][0]["mediaFormat"] == "PHOTO"
