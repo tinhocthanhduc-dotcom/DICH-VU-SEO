@@ -19,6 +19,11 @@ def _int(value) -> int | None:
     return int(value) if str(value or "").isdigit() else None
 
 
+def _back(item_id: int, fields) -> str:
+    """Quay về đúng khung vừa bấm: khung "Ảnh bìa Zalo" (bài Zalo OA) hoặc "Ảnh trong bài" (bài web)."""
+    return f"/bai/{item_id}#anh-bia" if fields.get("back") == "anh-bia" else f"/bai/{item_id}#anh-trong-bai"
+
+
 @router.post("/bai/{item_id}/chen-anh")
 async def insert_image(request: Request, item_id: int, user: User = Depends(web_user),
                        session: Session = Depends(get_session)):
@@ -29,6 +34,8 @@ async def insert_image(request: Request, item_id: int, user: User = Depends(web_
     asset_id = _int(fields.get("asset_id"))
     try:
         if fields.get("action") == "dai-dien":
+            if not (asset_id or upload):  # không chọn ảnh mà bấm nút: báo lỗi, không lặng lẽ về "app tự chọn"
+                raise BusinessError("NO_IMAGE", "Chọn một ảnh trong Thư viện hoặc tải ảnh lên.")
             inline_images.set_featured(session, user, item_id, asset_id=asset_id, upload=upload,
                                        alt=fields.get("alt", ""))
         else:
@@ -40,7 +47,7 @@ async def insert_image(request: Request, item_id: int, user: User = Depends(web_
         session.rollback()
         return _item_page(request, session, user, item_id, http_status=400, inline_error=e.message,
                           inline_form=fields)
-    return RedirectResponse(f"/bai/{item_id}#anh-trong-bai", status_code=303)
+    return RedirectResponse(_back(item_id, fields), status_code=303)
 
 
 @router.post("/bai/{item_id}/bo-anh")
@@ -90,7 +97,7 @@ async def choose_featured(request: Request, item_id: int, user: User = Depends(w
             raise
         session.rollback()
         return _item_page(request, session, user, item_id, http_status=400, inline_error=e.message)
-    return RedirectResponse(f"/bai/{item_id}#anh-trong-bai", status_code=303)
+    return RedirectResponse(_back(item_id, form), status_code=303)
 
 
 @router.get("/duyet/{token}/thu-vien/{asset_id}")
