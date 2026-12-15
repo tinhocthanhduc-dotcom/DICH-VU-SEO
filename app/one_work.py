@@ -283,12 +283,15 @@ def video_rows(session: Session, client: Client, lo: datetime, hi: datetime, lab
     ONE, video dựng từ clip. id = mã video của app (VID-<id>, đúng mã đã báo ONE khi nhận kế hoạch). Metrics:
     posts_video = số lượt đăng (link) trong tháng, video_views = lượt xem đã ghi của các lượt đó. Thêm theo từng nền
     tảng (ONE-162, bảng Số liệu theo kênh): video_<mã kênh viết thường> = số lượt đăng, views_<mã> = lượt xem, ví dụ
-    video_tiktok / views_tiktok, video_shorts / views_shorts (mã trong SHORT_VIDEO_CHANNELS). Chỉ số + tên nội bộ
+    video_tiktok / views_tiktok, video_shorts / views_shorts (mã trong SHORT_VIDEO_CHANNELS). views_<mã> và video_views
+    chỉ gửi khi đã đọc được lượt xem của ít nhất một lượt (views_at có giờ hoặc views > 0): chưa có số thì ONE hiện
+    "–" thay vì 0 (review #210 M1). Chỉ số + tên nội bộ
     của video, không gửi link, caption hay tên / SĐT khách."""
     rows = []
     for v in session.scalars(select(ShortVideo).where(ShortVideo.client_id == client.id, ShortVideo.posts != [])
                              .order_by(ShortVideo.id)):
         n = views = 0
+        read = False  # review #210 M1: có ít nhất một lượt đã đọc được lượt xem (lượt mới đăng ghi views 0, views_at "")
         per: dict[str, int] = {}
         for p in v.posts or []:
             try:
@@ -299,16 +302,20 @@ def video_rows(session: Session, client: Client, lo: datetime, hi: datetime, lab
                 at = at.replace(tzinfo=timezone.utc)
             if lo <= at < hi:
                 seen = max(0, int(p.get("views") or 0))
+                known = bool(p.get("views_at")) or seen > 0
                 n += 1
                 views += seen
+                read = read or known
                 kenh = p.get("kenh")
                 if kenh in SHORT_VIDEO_CHANNELS:
                     code = kenh.lower()
                     per[f"video_{code}"] = per.get(f"video_{code}", 0) + 1
-                    per[f"views_{code}"] = per.get(f"views_{code}", 0) + seen
+                    if known:  # chưa đọc được lượt xem (Instagram, link dán tay, chưa tới lượt đọc) thì không gửi số 0 giả
+                        per[f"views_{code}"] = per.get(f"views_{code}", 0) + seen
         if n:
+            metrics = {"posts": n, "posts_video": n} | ({"video_views": views} if read else {}) | per
             row = {"id": f"VID-{v.id}", "kind": "video", "title": (v.title or f"Video #{v.id}")[:160], "month": label,
-                   "metrics": {"posts": n, "posts_video": n, "video_views": views} | per}
+                   "metrics": metrics}
             if v.one_plan_id and PLAN_ID.match(v.one_plan_id):
                 row["plan_id"] = v.one_plan_id
             rows.append(row)

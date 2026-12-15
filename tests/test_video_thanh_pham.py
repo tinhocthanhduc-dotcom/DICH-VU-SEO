@@ -312,3 +312,26 @@ def test_ket_qua_gui_one_co_so_video(db, owner, td):
     bai = {r["month"]: r for r in sent["items"] if r["id"] == "BAI-DANG"}
     assert "posts_video" not in bai["2027-01"]["metrics"]  # không đếm trùng với dòng video
     assert "t.co" not in json.dumps(sent) and "caption" not in json.dumps(sent)  # chỉ số, không link / nội dung
+
+
+def test_ket_qua_one_khong_gui_luot_xem_chua_doc(db, owner, td):
+    """Review #210 M1: lượt mới đăng (views 0, views_at rỗng) hoặc Instagram (không tự đọc) không gửi số 0 giả."""
+    at = datetime(2027, 1, 5, 3, tzinfo=timezone.utc).isoformat()
+    read_at = datetime(2027, 1, 6, 3, tzinfo=timezone.utc).isoformat()
+    db.add_all([
+        ShortVideo(client_id=td.id, title="Mới đăng", status="DA_DANG", clips=[],
+                   posts=[{"kenh": "IG", "url": "https://i.co/1", "at": at, "views": 0, "views_at": ""},
+                          {"kenh": "TIKTOK", "url": "https://t.co/2", "at": at, "views": 0, "views_at": ""}]),
+        ShortVideo(client_id=td.id, title="Đã đọc", status="DA_DANG", clips=[],
+                   posts=[{"kenh": "SHORTS", "url": "https://y.co/2", "at": at, "views": 0, "views_at": read_at},
+                          {"kenh": "TIKTOK", "url": "https://t.co/3", "at": at, "views": 0, "views_at": ""}]),
+    ])
+    db.commit()
+    fake = FakeOne()
+    one_work.run(db, owner, _http(fake), date(2027, 1, 12))
+    sent = [c[3] for c in fake.calls if c[1] == "/ext/v1/results"][0]
+    by_title = {r["title"]: r["metrics"] for r in sent["items"] if r["kind"] == "video"}
+    assert by_title["Mới đăng"] == {"posts": 2, "posts_video": 2, "video_ig": 1, "video_tiktok": 1}
+    # đã đọc thật ra 0 thì gửi 0; nền tảng chưa đọc trong cùng video vẫn không gửi
+    assert by_title["Đã đọc"] == {"posts": 2, "posts_video": 2, "video_views": 0, "video_shorts": 1, "views_shorts": 0,
+                                  "video_tiktok": 1}
