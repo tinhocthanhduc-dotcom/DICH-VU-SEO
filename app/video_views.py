@@ -5,7 +5,7 @@
 - YouTube Shorts: YouTube Data API v3 videos?part=statistics bằng khóa API (SEO_YOUTUBE_API_KEY, trống thì thử khóa Gemini).
   Không có khóa mà khách đã nối kênh YouTube (app/video_youtube.py, 14/12/2026) thì đọc bằng chính kết nối đó.
 - TikTok (14/12/2026): link tiktok.com/@tên/video/<id> của tài khoản đã nối (app/video_tiktok.py) đọc view_count qua
-  POST /v2/video/query/ (quyền video.list, Sandbox được). Link rút gọn vt.tiktok.com không có id → dán tay.
+  POST /v2/video/query/ (quyền video.list, Sandbox được). Link rút gọn (vt.tiktok.com, tiktok.com/t/) thì đọc chuyển hướng lấy mã, nhớ ở p["tt_id"] (15/12/2026).
 - Zalo OA (14/12/2026): bài app tự đăng (p["zl_id"], app/video_zalo.py) đọc total_view ở article/getdetail.
 - Instagram, link Zalo dán tay: vẫn dán tay.
 
@@ -37,6 +37,7 @@ YT_ID = (re.compile(r"youtube\.com/shorts/([A-Za-z0-9_-]{11})"), re.compile(r"yo
          re.compile(r"youtube\.com/watch\?(?:[^#]*&)?v=([A-Za-z0-9_-]{11})"))
 YT_URL = "https://www.googleapis.com/youtube/v3/videos"
 TT_ID = (re.compile(r"tiktok\.com/@[^/?#]+/video/(\d{8,})"),)
+TT_SHORT = re.compile(r"^https?://(?:vt\.tiktok\.com|vm\.tiktok\.com|(?:www\.|m\.)?tiktok\.com/t)/[A-Za-z0-9_-]+/?", re.I)
 TT_QUERY = "https://open.tiktokapis.com/v2/video/query/"
 
 
@@ -67,7 +68,7 @@ def source(post: dict) -> str:
         return "FB"
     if yt_id(url):
         return "YT"
-    if tt_id(url):
+    if tt_id(url) or post.get("tt_id") or TT_SHORT.match(url.strip()):
         return "TT"
     if post.get("kenh") == "ZALO" and post.get("zl_id"):
         return "ZL"
@@ -180,7 +181,9 @@ def refresh(session: Session, http: httpx.Client | None = None, now: datetime | 
                                 broken.add(v.client_id)
                             raise
                     elif kind == "TT":
-                        n = tt_views(session, http, v.client_id, tt_id(p["url"]), tokens)
+                        vid = tt_id(p["url"]) or str(p.get("tt_id") or "") or tt_resolve(http, p["url"])
+                        p["tt_id"] = vid
+                        n = tt_views(session, http, v.client_id, vid, tokens)
                     elif kind == "ZL":
                         n = zl_views(session, http, v.client_id, str(p["zl_id"]), tokens)
                     elif yt_key():
@@ -237,6 +240,25 @@ def _token(cache: dict, key: tuple, get) -> str:
     return got
 
 
+def tt_resolve(http: httpx.Client, url: str) -> str:
+    """Link chia sẻ rút gọn (vt.tiktok.com/…) → mã video, bằng cách đọc chuyển hướng (tối đa 4 bước)."""
+    cur = url.strip()
+    for _ in range(4):
+        found = tt_id(cur)
+        if found:
+            return found
+        try:
+            r = http.get(cur, follow_redirects=False, headers={"User-Agent": "Mozilla/5.0"})
+        except httpx.HTTPError:
+            break
+        nxt = r.headers.get("location", "")
+        if not nxt:
+            break
+        cur = str(httpx.URL(cur).join(nxt))
+    raise BusinessError("TT_LINK", "Không mở được link TikTok rút gọn để lấy mã video. Dán link đầy đủ dạng "
+                                   "tiktok.com/@tên/video/<số> (mở video trên máy tính, chép thanh địa chỉ).")
+
+
 def tt_views(session: Session, http: httpx.Client, client_id: int, video_id: str, cache: dict) -> int:
     """Lượt xem video TikTok của tài khoản đã nối (quyền video.list). Mã làm mới TikTok đổi mỗi lần: refresh() commit."""
     from . import video_tiktok as vtt
@@ -277,5 +299,5 @@ def summary(out: dict) -> str:
     if out["loi"]:
         parts.append("Chưa đọc được: " + "; ".join(dict.fromkeys(out["loi"])) + ".")
     if out["tay"]:
-        parts.append(f"{out['tay']} link vẫn dán tay (Instagram, link TikTok rút gọn, link Zalo dán tay).")
+        parts.append(f"{out['tay']} link vẫn dán tay (Instagram, link Zalo dán tay).")
     return " ".join(parts)
