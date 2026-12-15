@@ -70,19 +70,19 @@ def ready(session: Session, client_id: int) -> bool:
 
 def title_of(item: ContentItem) -> str:
     t = re.sub(r"\s+", " ", PREFIX.sub("", item.title or "")).strip() or "Bài viết"
-    return t if len(t) <= 150 else t[:149].rstrip() + "…"
+    return vzl.fit(t, 150)
 
 
 def description_of(item: ContentItem) -> str:
     t = " ".join((item.meta_description or "").split()) or " ".join(markdown.to_text(item.body or "").split())
     t = t or title_of(item)
-    return t if len(t) <= 300 else t[:299].rstrip() + "…"
+    return vzl.fit(t, 300)
 
 
 def author_of(session: Session, item: ContentItem) -> str:
     conn = vzl.connection(session, item.client_id)
     t = (conn.oa_name if conn and conn.oa_name else item.client.name) or "Biên tập"
-    return t[:50]
+    return vzl.fit(t, 50)
 
 
 def body_html(item: ContentItem) -> str:
