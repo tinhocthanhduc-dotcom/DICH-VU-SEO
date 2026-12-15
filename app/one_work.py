@@ -31,8 +31,8 @@ from sqlalchemy.orm import Session
 from . import audit, campaigns, one_sync, one_tasks, orders
 from .config import get_settings
 from .errors import BusinessError
-from .models import (COUNTED_STATUSES, Attribution, Campaign, Client, ErpOrder, Lead, Product, Publication, ShortVideo,
-                     User)
+from .models import (COUNTED_STATUSES, SHORT_VIDEO_CHANNELS, Attribution, Campaign, Client, ErpOrder, Lead, Product,
+                     Publication, ShortVideo, User)
 
 log = logging.getLogger(__name__)
 VN = ZoneInfo("Asia/Ho_Chi_Minh")
@@ -281,12 +281,15 @@ def _key(channel: str) -> str:
 def video_rows(session: Session, client: Client, lo: datetime, hi: datetime, label: str) -> list[dict]:
     """Mỗi video ngắn có lượt đăng trong tháng một dòng kind="video" (việc #6, 13/12/2026): kể cả video ngoài kế hoạch
     ONE, video dựng từ clip. id = mã video của app (VID-<id>, đúng mã đã báo ONE khi nhận kế hoạch). Metrics:
-    posts_video = số lượt đăng (link) trong tháng, video_views = lượt xem đã ghi của các lượt đó. Chỉ số + tên nội bộ
+    posts_video = số lượt đăng (link) trong tháng, video_views = lượt xem đã ghi của các lượt đó. Thêm theo từng nền
+    tảng (ONE-162, bảng Số liệu theo kênh): video_<mã kênh viết thường> = số lượt đăng, views_<mã> = lượt xem, ví dụ
+    video_tiktok / views_tiktok, video_shorts / views_shorts (mã trong SHORT_VIDEO_CHANNELS). Chỉ số + tên nội bộ
     của video, không gửi link, caption hay tên / SĐT khách."""
     rows = []
     for v in session.scalars(select(ShortVideo).where(ShortVideo.client_id == client.id, ShortVideo.posts != [])
                              .order_by(ShortVideo.id)):
         n = views = 0
+        per: dict[str, int] = {}
         for p in v.posts or []:
             try:
                 at = datetime.fromisoformat(str(p.get("at") or ""))
@@ -295,11 +298,17 @@ def video_rows(session: Session, client: Client, lo: datetime, hi: datetime, lab
             if at.tzinfo is None:
                 at = at.replace(tzinfo=timezone.utc)
             if lo <= at < hi:
+                seen = max(0, int(p.get("views") or 0))
                 n += 1
-                views += max(0, int(p.get("views") or 0))
+                views += seen
+                kenh = p.get("kenh")
+                if kenh in SHORT_VIDEO_CHANNELS:
+                    code = kenh.lower()
+                    per[f"video_{code}"] = per.get(f"video_{code}", 0) + 1
+                    per[f"views_{code}"] = per.get(f"views_{code}", 0) + seen
         if n:
             row = {"id": f"VID-{v.id}", "kind": "video", "title": (v.title or f"Video #{v.id}")[:160], "month": label,
-                   "metrics": {"posts": n, "posts_video": n, "video_views": views}}
+                   "metrics": {"posts": n, "posts_video": n, "video_views": views} | per}
             if v.one_plan_id and PLAN_ID.match(v.one_plan_id):
                 row["plan_id"] = v.one_plan_id
             rows.append(row)

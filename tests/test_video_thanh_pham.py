@@ -301,8 +301,12 @@ def test_ket_qua_gui_one_co_so_video(db, owner, td):
     vids = {(r["id"], r["month"]): r for r in sent["items"] if r["kind"] == "video"}
     a, b = (db.query(ShortVideo).filter_by(title=t).one() for t in ("A", "B"))
     # việc #6: mỗi video đã đăng (kể cả ngoài kế hoạch ONE, dựng từ clip) một dòng, id = mã VID-<id>
-    assert vids[(f"VID-{a.id}", "2027-01")]["metrics"] == {"posts": 2, "posts_video": 2, "video_views": 1500}
-    assert vids[(f"VID-{b.id}", "2026-12")]["metrics"] == {"posts": 1, "posts_video": 1, "video_views": 50}
+    # ONE-162: thêm số theo từng nền tảng (bảng Số liệu theo kênh của ONE)
+    assert vids[(f"VID-{a.id}", "2027-01")]["metrics"] == {"posts": 2, "posts_video": 2, "video_views": 1500,
+                                                          "video_tiktok": 1, "views_tiktok": 1200,
+                                                          "video_reels": 1, "views_reels": 300}
+    assert vids[(f"VID-{b.id}", "2026-12")]["metrics"] == {"posts": 1, "posts_video": 1, "video_views": 50,
+                                                          "video_shorts": 1, "views_shorts": 50}
     assert vids[(f"VID-{b.id}", "2026-12")]["plan_id"] == PLAN["id"] and "plan_id" not in vids[(f"VID-{a.id}", "2027-01")]
     assert len(vids) == 2  # video chưa đăng (C) không gửi; tháng không đăng không có dòng
     bai = {r["month"]: r for r in sent["items"] if r["id"] == "BAI-DANG"}
