@@ -378,7 +378,10 @@ def photo_source(session: Session, item: ContentItem) -> tuple[str, str] | None:
         if kw is not None:
             about = f"{about} {kw.keyword}"
     # Chỉ ảnh chụp / ảnh gốc (GOC): ảnh thành phẩm (ANH) thường in chữ của bài khác, vd. "Nạp mực QUẬN 10" cho bài Quận 7.
-    pool = [a for a in raw_choices(session, item.client_id, limit=400) if a.kind == "GOC"]
+    # Kiểm độ sát (15/12/2026): không lấy ảnh nhắc hãng / model khác bài, ảnh máy đời cũ.
+    from .inline_images import fits
+    pool = [a for a in raw_choices(session, item.client_id, limit=400)
+            if a.kind == "GOC" and fits(about, a, item.body or "")]
     a = match_slot(about, pool)
     if asset_ok(a):
         return "file", a.file, f"ảnh Thư viện #{a.id} khớp tiêu đề"
@@ -386,13 +389,8 @@ def photo_source(session: Session, item: ContentItem) -> tuple[str, str] | None:
 
 
 def has_photo(session: Session, item: ContentItem) -> bool:
-    return bool(item.images) or photo_source(session, item) is not None
-
-
-def require_photo(session: Session, item: ContentItem) -> None:
-    """Gọi trước khi duyệt bài Facebook sẽ tự lên Page: chưa có ảnh nào thì chặn ngay, bài giữ nguyên bước cũ."""
-    if item.channel == "FACEBOOK" and ready(connection(session, item.client_id)) and not has_photo(session, item):
-        raise BusinessError("NO_IMAGE", NO_IMAGE)
+    from .post_image import choose
+    return choose(session, item) is not None
 
 
 def _fallback_photo(session: Session, item: ContentItem, http: httpx.Client | None) -> tuple[str, bytes, str]:

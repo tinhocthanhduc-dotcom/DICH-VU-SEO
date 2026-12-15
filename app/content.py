@@ -590,10 +590,11 @@ def approve_on_behalf(session: Session, user: User, item_id: int, note: str) -> 
     note = (note or "").strip()
     if not note and item.client.package != "NOI_BO":
         raise BusinessError("NOTE_REQUIRED", "Ghi rõ khách duyệt bằng cách nào, ví dụ: \"Anh Nam duyệt qua Zalo 10/12\".")
-    from .facebook import require_photo
     from .zalo_article import require_ok
-    require_photo(session, item)  # bài Facebook duyệt xong tự lên Page: phải có ảnh (22/11/2026)
     require_ok(session, item)  # bài Zalo OA không ghi giá (15/12/2026)
+    from . import post_image
+    if post_image.auto_posts(session, item, True):  # mọi bài đăng phải có ảnh sát nội dung, không có thì nhờ vẽ (15/12)
+        post_image.require(session, item, user.full_name)
     item.status = "APPROVED"
     item.review_token = None
     _event(item, user.full_name, "Ghi nhận khách đã duyệt", note or "Khách nội bộ")
@@ -1013,11 +1014,13 @@ def approve_and_publish(session: Session, user: User, item_id: int, http=None, p
     bad = for_item(session, item)
     if bad:
         raise BusinessError("PROTECTED_PAGE", bad)
-    if post_social:
-        from .facebook import require_photo
-        require_photo(session, item)  # bài Facebook duyệt xong tự lên Page: phải có ảnh (22/11/2026)
     from .zalo_article import require_ok
     require_ok(session, item)  # bài Zalo OA không ghi giá (15/12/2026)
+    # Anh Tuấn 15/12/2026: mọi bài đăng phải có ảnh minh họa sát nội dung; app tự tìm ảnh hợp, không có thì nhờ vẽ rồi
+    # mới đăng (thay luật riêng "bài Facebook phải có ảnh" 22/11/2026). Chỉ khi app đăng thẳng lên kênh đó.
+    from . import post_image
+    if post_image.auto_posts(session, item, post_social and (manual or item.channel != "ZALO")):
+        post_image.require(session, item, user.full_name if manual else "Đội AI")
     item.status = "APPROVED"
     item.review_token = None
     item.ai_status, item.ai_error = None, ""  # đã duyệt bản này thì không để máy ghi đè

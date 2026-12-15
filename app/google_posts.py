@@ -20,8 +20,6 @@ MAX_SUMMARY = 1500
 PLACEHOLDER = "[điền giá]"
 # Lần gọi Google không rõ kết quả (mất mạng, hết giờ chờ, Google 5xx): Google có thể đã tạo bài. localPosts.create
 # không chống trùng nên KHÔNG cho bấm đăng qua API lại; anh kiểm tra Google rồi bấm "Đã đăng lên Google".
-NO_IMAGE = ("Bài Google cần một ảnh mà máy không tìm được ảnh hợp. Mở bài, chọn ảnh ở khung \"Ảnh bài Google\" (ảnh "
-            "Thư viện hoặc tải ảnh lên) rồi bấm đăng lại.")
 UNSURE = "CHUA_RO:"
 UNSURE_MSG = ("Chưa rõ Google đã nhận bài chưa ({why}). Không đăng lại tự động để tránh bài trùng: mở Google Maps xem "
               "hồ sơ. Có bài rồi thì bấm \"Đã đăng lên Google\"; chưa có thì chép tay lên Google rồi bấm nút đó.")
@@ -41,10 +39,10 @@ def post(session: Session, user: User, item_id: int, http: httpx.Client | None =
         raise BusinessError("GBP_LENGTH", f"Bài Google phải có nội dung và dưới {MAX_SUMMARY} ký tự: mở bài sửa.")
     if PLACEHOLDER in body:
         raise BusinessError("GBP_PRICE", "Bài còn chỗ trống \"[điền giá]\": mở bài điền giá (hoặc bỏ dòng giá) rồi đăng.")
-    # Anh Tuấn 15/12/2026: bài Google phải có hình. Cùng cách chọn ảnh bìa bài Zalo OA (ảnh anh chọn → ảnh đăng kèm →
-    # ảnh máy tự chọn như Facebook); chưa có ảnh thì chặn trước khi duyệt.
-    if zalo_article.cover_choice(session, item) is None:
-        raise BusinessError("NO_IMAGE", NO_IMAGE)
+    # Anh Tuấn 15/12/2026: mọi bài đăng phải có ảnh sát nội dung (ảnh anh chọn → ảnh đăng kèm → ảnh máy tự tìm khớp
+    # nội dung); không có thì app nhờ vẽ, vẽ xong tự đăng tiếp (post_image.after_draw).
+    from .post_image import require as require_image
+    require_image(session, item, user.full_name)
     if item.status == "DRAFT":
         if item.client.package != "NOI_BO":
             raise BusinessError("NOT_INTERNAL", "Bài của khách ngoài: duyệt ở trang bài (Nhóm duyệt rồi khách duyệt).")

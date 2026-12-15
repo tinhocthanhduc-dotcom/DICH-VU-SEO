@@ -21,6 +21,13 @@ Bản in mờ, có vệt trắng.
 """
 
 
+@pytest.fixture(autouse=True)
+def _bo_qua_quy_tac_anh(monkeypatch):
+    """Test này xét luồng duyệt / đăng, không xét ảnh: bỏ qua quy tắc "bài đăng phải có ảnh sát nội dung" (15/12/2026,
+    có test riêng ở test_anh_sat_noi_dung.py)."""
+    monkeypatch.setattr("app.post_image.require", lambda *a, **k: None)
+
+
 @pytest.fixture
 def owner(make_user):
     return make_user("tuan", "owner")

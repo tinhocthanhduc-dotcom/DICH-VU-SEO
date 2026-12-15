@@ -547,6 +547,8 @@ def submit(session: Session, job_id: int, image_b64: str, svg: str = "", by: str
     _back_to_draft(item, by, f"Vẽ ảnh nền xong, tạo {len(made)} ảnh mẫu {TEMPLATES[job.template][0]}")
     from .facebook import REDRAW_NOTE
     redraw = job.note.startswith(REDRAW_NOTE) and item.channel == "FACEBOOK"
+    from . import post_image
+    waiting_by = job.created_by if post_image.is_ours(job) else ""  # bài chờ ảnh để đăng (quy tắc 15/12/2026)
     item.image_jobs.remove(job)
     session.delete(job)
     session.commit()
@@ -554,6 +556,8 @@ def submit(session: Session, job_id: int, image_b64: str, svg: str = "", by: str
     if redraw:  # bài đăng lại Facebook kèm ảnh (22/11/2026): vẽ xong tự duyệt + hẹn đăng
         from .facebook import after_redraw
         after_redraw(session, item)
+    elif waiting_by:  # người đã bấm duyệt / đăng mà bài chưa có ảnh: vẽ xong đăng tiếp
+        post_image.after_draw(session, item, waiting_by)
     return n
 
 
