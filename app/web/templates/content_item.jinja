@@ -223,7 +223,7 @@
         {% if zc.chosen and editable %}<form method="post" action="/bai/{{ item.id }}/dai-dien"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="anh-bia"><input type="hidden" name="ref" value=""><button class="link">Để app tự chọn</button></form>{% endif %}
       </div>
     {% else %}
-      <div><b>Chưa có ảnh{{ '' if gg else ' bìa' }}.</b> <span class="muted">{{ 'Bài Google' if gg else 'Bài Zalo OA' }} bắt buộc có ảnh. Chọn ảnh Thư viện bên dưới, tải ảnh lên, hoặc tạo ảnh ở mục Ảnh đăng kèm.</span></div>
+      <div><b>Chưa có ảnh{{ '' if gg else ' bìa' }}.</b> <span class="muted">{{ 'Bài Google' if gg else 'Bài Zalo OA' }} bắt buộc có ảnh sát nội dung. {% if item.image_jobs | selectattr('status', 'in', ['QUEUED', 'RUNNING']) | rejectattr('slot') | list %}App đang nhờ vẽ ảnh minh họa theo nội dung bài, vẽ xong tự đăng tiếp.{% else %}Bấm duyệt / đăng mà vẫn chưa có ảnh thì app tự nhờ vẽ ảnh minh họa theo nội dung bài.{% endif %} Muốn dùng ảnh khác thì chọn ảnh Thư viện bên dưới, tải ảnh lên, hoặc tạo ảnh ở mục Ảnh đăng kèm.</span></div>
     {% endif %}
   </div>
   {% if editable %}

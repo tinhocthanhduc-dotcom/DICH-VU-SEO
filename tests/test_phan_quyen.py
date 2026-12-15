@@ -9,6 +9,13 @@ from tests.test_duyet_va_dang import AI_RESULT, _draft, _wp_publish, noi_bo, own
 CO_GIA = AI_RESULT.replace("Bản in mờ, có vệt trắng.", "Nạp mực giá 120.000đ một hộp, bảo hành 12 tháng.")
 
 
+@pytest.fixture(autouse=True)
+def _bo_qua_quy_tac_anh(monkeypatch):
+    """Test này xét luồng duyệt / đăng, không xét ảnh: bỏ qua quy tắc "bài đăng phải có ảnh sát nội dung" (15/12/2026,
+    có test riêng ở test_anh_sat_noi_dung.py)."""
+    monkeypatch.setattr("app.post_image.require", lambda *a, **k: None)
+
+
 @pytest.fixture
 def duyet(db, make_user, owner, noi_bo):  # noqa: F811
     u = make_user("lan", "approver")

@@ -1060,6 +1060,23 @@ def why_not_auto(session: Session, t: TeamTask | None, client: Client, item: Con
     return ""
 
 
+def _need_image(session: Session, t: TeamTask, client: Client) -> None:
+    """Phiếu bài chỉ còn vướng "chưa có ảnh": nhờ vẽ ảnh minh họa sát nội dung (anh Tuấn 15/12/2026), vẽ xong lượt sau
+    tự đăng như thường. Lỗi thì bỏ qua (phiếu vẫn ghi "chưa có ảnh" chờ anh chọn ảnh)."""
+    if t.kind not in ("BAI_MOI", "BAI_MXH") or t.status != "CHO_DUYET" or t.ready_at is None:
+        return
+    item = session.get(ContentItem, int(t.ref.split(":")[1])) if t.ref.startswith("content:") else None
+    if item is None or item.ai_status or item.status not in ("DRAFT", "TEAM_OK"):
+        return
+    if (item.qc or {}).get("status") == "KHONG_DAT" or block_reason(session, t, item, client) != "chưa có ảnh":
+        return
+    from .post_image import drawing, queue_draw
+    if drawing(item) is not None:
+        return
+    queue_draw(session, item, ACTOR)
+    session.commit()
+
+
 def due_at(session: Session, t: TeamTask, client: Client) -> datetime | None:
     h = wait_hours(session, t, client)
     return t.ready_at + timedelta(hours=h) if h is not None else None
@@ -1159,6 +1176,7 @@ def autopublish(session: Session, owner: User, now: datetime | None = None) -> A
                 break
             due = due_at(session, t, c)
             if due is None:
+                _need_image(session, t, c)
                 if _is_product(session, t):
                     from .autopublish_policy import never_reason
                     why = never_reason(session, t.ref)
