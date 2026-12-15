@@ -157,3 +157,30 @@ def test_tiktok_chua_co_quyen_doc_luot_xem(db, khach):  # noqa: F811
                                                                                     "message": "x"}})), NOW)
     assert out["doc"] == 0 and "video.list" in out["loi"][0]
     assert vtt.connection(db, khach.id).status == "SAN_SANG"  # thiếu quyền đọc không làm hỏng kết nối gửi video
+
+
+def test_tiktok_link_rut_gon(db, khach):  # noqa: F811
+    """Link chia sẻ từ app TikTok (vt.tiktok.com) đọc chuyển hướng lấy mã video (15/12/2026)."""
+    from app import video_tiktok as vtt
+    from app.models import TikTokConnection
+    db.add(TikTokConnection(client_id=khach.id, client_key="k", client_secret_enc=vtt.encrypt("s"),
+                            access_token_enc=vtt.encrypt("t"), access_expires_at=NOW + timedelta(hours=20),
+                            refresh_token_enc=vtt.encrypt("r"), open_id="O1", status="SAN_SANG"))
+    v = ShortVideo(client_id=khach.id, title="D", status="DA_DANG", clips=[], posts=[
+        {"kenh": "TIKTOK", "url": "https://vt.tiktok.com/ZSabc123/", "at": NOW.isoformat()}])
+    db.add(v)
+    db.commit()
+    assert video_views.source(v.posts[0]) == "TT"
+
+    def fake(r: httpx.Request) -> httpx.Response:
+        if r.url.host == "vt.tiktok.com":
+            return httpx.Response(301, headers={"location": "https://www.tiktok.com/@mucinthanhduc/video/7300000000000000009?_r=1"})
+        if r.url.host == "open.tiktokapis.com":
+            return httpx.Response(200, json={"data": {"videos": [{"id": "7300000000000000009", "view_count": 12}]},
+                                             "error": {"code": "ok", "message": ""}})
+        return httpx.Response(404)
+
+    assert video_views.refresh(db, _http(fake), NOW)["doc"] == 1
+    db.expire_all()
+    p = db.get(ShortVideo, v.id).posts[0]
+    assert p["views"] == 12 and p["tt_id"] == "7300000000000000009"
