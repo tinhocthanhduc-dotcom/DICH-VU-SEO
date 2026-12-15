@@ -24,6 +24,7 @@ import secrets
 import subprocess
 import tempfile
 import time
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlencode
@@ -378,14 +379,41 @@ def action(session: Session, v: ShortVideo) -> Action | None:
     return session.scalar(select(Action).where(Action.business_key == key(v)))
 
 
+def zl_len(t: str) -> int:
+    """Độ dài Zalo đếm: theo đơn vị UTF-16 (biểu tượng 📞 / 🖨️ tính 2–3), không theo số ký tự Python.
+    Bài 187 (15/12/2026): mô tả 300 ký tự có biểu tượng bị Zalo trả lỗi -201 "description allow 1 to 300"."""
+    return len(t.encode("utf-16-le")) // 2
+
+
+def fit(text: str, limit: int) -> str:
+    """Cắt gọn cho vừa giới hạn của Zalo: ưu tiên dừng ở cuối câu, không thì ở khoảng trắng, thêm "…"."""
+    t = unicodedata.normalize("NFC", text or "").strip()
+    if zl_len(t) <= limit:
+        return t
+    cut, n = [], 0
+    for ch in t:
+        n += zl_len(ch)
+        if n > limit - 1:
+            break
+        cut.append(ch)
+    head = "".join(cut)
+    ends = [m.end() for m in re.finditer(r"[.!?…](?=\s)|\n", head)]
+    if ends and ends[-1] >= len(head) // 2:
+        return head[:ends[-1]].rstrip()
+    sp = max(head.rfind(" "), head.rfind("\n"))
+    if sp >= len(head) // 2:
+        head = head[:sp]
+    return head.rstrip(" \n,;:-–") + "…"
+
+
 def title_of(v: ShortVideo) -> str:
     t = re.sub(r"\s+", " ", (v.hook or "").strip() or (v.title or "").strip()).strip() or "Video"
-    return t if len(t) <= 150 else t[:149].rstrip() + "…"
+    return fit(t, 150)
 
 
 def description_of(v: ShortVideo) -> str:
     t = re.sub(r"[ \t]+", " ", vfb.message(v)).strip() or title_of(v)
-    return t if len(t) <= 300 else t[:299].rstrip() + "…"
+    return fit(t, 300)
 
 
 STEP = {"VIDEO": "Zalo đang xử lý video", "BAI": "Zalo đang tạo bài viết", "XONG": "Đã lên Zalo OA"}

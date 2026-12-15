@@ -458,3 +458,21 @@ def test_khung_anh_bia_tren_trang_bai(db, owner, noi_bo, oa, browser):  # noqa: 
     r = browser.submit(f"/bai/{item.id}/chen-anh", {"action": "dai-dien", "back": "anh-bia"}, page=f"/bai/{item.id}")
     assert r.status_code == 400 and "Chọn một ảnh trong Thư viện" in r.text
     assert a1.id  # ảnh đầu vẫn còn
+
+
+def test_mo_ta_co_bieu_tuong_van_trong_300_theo_cach_zalo_dem(db, owner, noi_bo, oa):  # noqa: F811
+    """Bài 187 (15/12/2026): mô tả 300 ký tự có 🖨️ 📞 bị Zalo báo -201 vì Zalo đếm theo UTF-16."""
+    from app import video_zalo as vzl
+    cau = "🖨️ Máy in hết mực ngay lúc cần in tài liệu? Thợ Thành Đức có mặt trong ngày. 📞 Gọi để được tư vấn. "
+    item = _draft(db, owner, noi_bo, BAI.replace("Máy in **mờ chữ**? Thợ Thành Đức có mặt trong ngày.", cau * 6))
+    item.meta_description = ""
+    d = zart.description_of(item)
+    assert 1 <= vzl.zl_len(d) <= 300 and len(d) < 300
+    assert d.endswith((".", "?", "!", "…"))
+    item.title = "Chia sẻ: " + "📞 Nạp mực máy in tại nhà Bình Tân " * 8
+    assert vzl.zl_len(zart.title_of(item)) <= 150
+    assert vzl.fit("ngắn 📞", 300) == "ngắn 📞"
+    assert vzl.zl_len(vzl.fit("a" * 400, 300)) <= 300
+    item = content.approve_and_publish(db, owner, item.id, manual=True)
+    sent = oa.created[0]
+    assert vzl.zl_len(sent["description"]) <= 300 and vzl.zl_len(sent["title"]) <= 150
