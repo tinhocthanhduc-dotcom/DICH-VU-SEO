@@ -66,6 +66,13 @@ Anh chốt 11/12/2026: ONE là bộ não (mục tiêu, Việc, KPI, tiền), app
   ONE), đơn Shopee/TikTok (là đơn, không phải khách hỏi).
 - Cần quyền **Gửi khách hỏi mới của kênh app nối** cho khóa app (ONE › Thiết lập › App kết nối › Đổi quyền).
 
+## Đánh giá Google về ONE, trả lời anh duyệt ở ONE (code `app/one_reviews.py`, 15/12/2026, ONE-160)
+
+- Mỗi giờ: đọc đánh giá của địa điểm đã chọn ở Kết nối Google Business, gửi ONE `POST /ext/v1/reviews` (không tên
+  người đánh giá). Mỗi 10 phút + mỗi giờ: nhận câu trả lời anh duyệt ở ONE › Chăm sóc khách hàng, đăng lên Google,
+  báo ONE. App không tự viết, không tự đăng câu nào ONE không giao. Chi tiết: docs/DANH-GIA-GOOGLE.md.
+- Cần 2 quyền cho khóa app: **Gửi đánh giá Google** và **Đăng lên Google câu trả lời đánh giá anh/chị đã duyệt**.
+
 ## Cài một lần (anh làm trên Z2)
 
 1. **ONE**: cập nhật ONE (`git pull`, `docker compose up -d --build`): compose tạo mạng riêng `one_inquiry_feed` chỉ có api của
