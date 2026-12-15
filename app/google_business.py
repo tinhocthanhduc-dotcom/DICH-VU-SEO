@@ -371,9 +371,12 @@ def put_reply(api: Api, token: str, path: str, review_id: str, text: str) -> dic
     return api.put(f"{REVIEWS_API}/{path}/reviews/{review_id}/reply", token, {"comment": text})
 
 
-def create_post(api: Api, token: str, path: str, summary: str, url: str = "") -> dict:
-    """Bài "Thông tin cập nhật" (localPosts, STANDARD) với nút Gọi ngay, hoặc Tìm hiểu thêm khi có link."""
+def create_post(api: Api, token: str, path: str, summary: str, url: str = "", photo_url: str = "") -> dict:
+    """Bài "Thông tin cập nhật" (localPosts, STANDARD) với nút Gọi ngay, hoặc Tìm hiểu thêm khi có link.
+    photo_url: link ảnh công khai (Google tự tải về, JPG/PNG ≥250×250, ≥10 KB)."""
     action = {"actionType": "LEARN_MORE", "url": url} if url else {"actionType": "CALL"}
-    return api._do("POST", f"{REVIEWS_API}/{path}/localPosts", json={
-        "languageCode": "vi", "summary": summary, "topicType": "STANDARD", "callToAction": action},
-        headers={"Authorization": f"Bearer {token}"})
+    body = {"languageCode": "vi", "summary": summary, "topicType": "STANDARD", "callToAction": action}
+    if photo_url:
+        body["media"] = [{"mediaFormat": "PHOTO", "sourceUrl": photo_url}]
+    return api._do("POST", f"{REVIEWS_API}/{path}/localPosts", json=body,
+                   headers={"Authorization": f"Bearer {token}"})
