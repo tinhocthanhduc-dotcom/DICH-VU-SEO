@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import httpx
 import pytest
 
-from app import content, google_posts, ops_center
+from app import clients, content, google_posts, ops_center
 from app import google_business as gbp
 from app.clients import ClientInput, create_client
 from app.errors import BusinessError
@@ -114,3 +114,60 @@ def test_the_dieu_hanh_hien_nut_khi_da_ket_noi(db, owner, td, browser):
     [card] = [q for q in ops_center.queue(db, [td], datetime.now(timezone.utc)) if q.kind == "GOOGLE"]
     assert card.gbp_ready is True and card.id == i.id
     assert "Duyệt &amp; đăng lên Google</button>" in browser.get("/dieu-hanh").text
+
+
+@pytest.mark.parametrize("broken", ["timeout", 502])
+def test_google_khong_ro_da_nhan_thi_khong_dang_lai(db, owner, td, broken):
+    """Review #206 M1: Google có thể đã tạo bài dù app hết giờ chờ / Google 5xx. Không cho bấm đăng qua API lần hai."""
+    connect(db, td)
+    i = google_item(db, owner, td)
+    calls = []
+
+    def flaky(req):
+        if str(req.url).startswith(gbp.TOKEN_URL):
+            return httpx.Response(200, json={"access_token": "a2"})
+        calls.append(req)
+        if broken == "timeout":
+            raise httpx.ReadTimeout("slow", request=req)
+        return httpx.Response(502, json={"error": {"code": 502, "status": "UNAVAILABLE", "message": "m"}})
+    http = httpx.Client(transport=httpx.MockTransport(flaky))
+    with pytest.raises(BusinessError) as e:
+        google_posts.post(db, owner, i.id, http=http)
+    assert e.value.code == "GBP_UNSURE" and "Đã đăng lên Google" in e.value.message
+    ok = FakeGoogle()
+    with pytest.raises(BusinessError) as e:
+        google_posts.post(db, owner, i.id, http=httpx.Client(transport=httpx.MockTransport(ok)))
+    assert e.value.code == "GBP_UNSURE"
+    assert len(calls) == 1 and ok.posts == []
+    db.expire_all()
+    assert db.get(ContentItem, i.id).status == "APPROVED"
+    content.mark_published(db, owner, i.id, "Đăng tay lên Google Business")  # anh kiểm Google rồi ghi tay: vẫn được
+    db.expire_all()
+    assert db.get(ContentItem, i.id).status == "PUBLISHED"
+
+
+def test_loi_lay_ma_dang_nhap_chua_gui_bai_thi_bam_lai_duoc(db, owner, td):
+    connect(db, td)
+    i = google_item(db, owner, td)
+
+    def no_token(req):
+        raise httpx.ConnectError("down")
+    with pytest.raises(BusinessError) as e:
+        google_posts.post(db, owner, i.id, http=httpx.Client(transport=httpx.MockTransport(no_token)))
+    assert e.value.code == "GBP_POST"
+    ok = FakeGoogle()
+    google_posts.post(db, owner, i.id, http=httpx.Client(transport=httpx.MockTransport(ok)))
+    assert len(ok.posts) == 1
+
+
+def test_nhan_vien_khong_duoc_dang_qua_api(db, owner, td, make_user):
+    """Review #206 L1: server kiểm quyền duyệt, không chỉ ẩn nút."""
+    connect(db, td)
+    i = google_item(db, owner, td)
+    content.approve_and_publish(db, owner, i.id, post_social=False, manual=True)
+    ed = make_user("nhanvien", "editor")
+    clients.assign_member(db, owner, td.id, ed.id, True)
+    fake = FakeGoogle()
+    with pytest.raises(BusinessError) as e:
+        google_posts.post(db, ed, i.id, http=httpx.Client(transport=httpx.MockTransport(fake)))
+    assert e.value.code == "FORBIDDEN" and fake.posts == []

@@ -8,21 +8,28 @@ Thay bước chép tay: trên thẻ "Bài Google Maps" anh bấm "Duyệt & đă
 from __future__ import annotations
 
 import httpx
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import audit, bundles, content, publications
+from . import audit, bundles, content, permissions, publications
 from . import google_business as gbp
 from .errors import BusinessError
-from .models import User
+from .models import Action, User
 
 MAX_SUMMARY = 1500
 PLACEHOLDER = "[điền giá]"
+# Lần gọi Google không rõ kết quả (mất mạng, hết giờ chờ, Google 5xx): Google có thể đã tạo bài. localPosts.create
+# không chống trùng nên KHÔNG cho bấm đăng qua API lại; anh kiểm tra Google rồi bấm "Đã đăng lên Google".
+UNSURE = "CHUA_RO:"
+UNSURE_MSG = ("Chưa rõ Google đã nhận bài chưa ({why}). Không đăng lại tự động để tránh bài trùng: mở Google Maps xem "
+              "hồ sơ. Có bài rồi thì bấm \"Đã đăng lên Google\"; chưa có thì chép tay lên Google rồi bấm nút đó.")
 
 
 def post(session: Session, user: User, item_id: int, http: httpx.Client | None = None) -> str:
     item = content.get_item(session, user, item_id)
     if item.channel != "GOOGLE":
         raise BusinessError("NOT_FOUND", "Không phải bài Google Business.", status=404)
+    permissions.require_approve(session, user, f"content:{item.id}")
     conn = gbp.ready(session, item.client_id)
     if conn is None:
         raise BusinessError("GBP_NOT_READY", "Chưa kết nối Google Business (trang Kết nối Google Business chưa \"Sẵn "
@@ -41,12 +48,26 @@ def post(session: Session, user: User, item_id: int, http: httpx.Client | None =
         raise BusinessError("BAD_STATUS", "Bài chưa ở trạng thái đã duyệt.", status=409)
     b = bundles.require_unchanged(session, item, user.full_name)
     key = f"publish:bundle:{b.id}:GOOGLE:api"
+    prev = session.scalar(select(Action).where(Action.business_key == key))
+    if prev is not None and prev.status == "LOI" and prev.error.startswith(UNSURE):
+        raise BusinessError("GBP_UNSURE", UNSURE_MSG.format(why=prev.error[len(UNSURE):].strip()[:200]), status=409)
     if bundles.start(session, item.client_id, key, "GBP_POST") is None:
         raise BusinessError("ALREADY_DONE", "Bài này đã đăng lên Google theo đúng bản đã duyệt rồi.")
     api = gbp.Api(http)
     try:
-        res = gbp.create_post(api, gbp.access_token(conn, api), gbp.location_path(conn), body, item.target_url or "")
+        token = gbp.access_token(conn, api)  # lỗi ở bước này: chưa gửi bài, cho bấm lại
     except gbp.GoogleError as e:
+        bundles.fail(session, key, e.message)
+        session.commit()
+        raise BusinessError("GBP_POST", f"Google chưa nhận bài: {e.message}", status=409) from None
+    try:
+        res = gbp.create_post(api, token, gbp.location_path(conn), body, item.target_url or "")
+    except gbp.GoogleError as e:
+        if e.unsure:
+            bundles.fail(session, key, f"{UNSURE} {e.message}")
+            audit.log(session, user.id, "gbp.post_unsure", item.client_id, content_id=item.id)
+            session.commit()
+            raise BusinessError("GBP_UNSURE", UNSURE_MSG.format(why=e.message[:200]), status=409) from None
         bundles.fail(session, key, e.message)
         session.commit()
         raise BusinessError("GBP_POST", f"Google chưa nhận bài: {e.message}", status=409) from None

@@ -24,6 +24,6 @@ Google đã duyệt Business Profile API (dự án 893784205595). Anh chọn: ap
 
 ## Bài Google Business đăng qua API (15/12/2026)
 
-- Thẻ "Bài Google Maps" ở Điều hành: khi khách đã kết nối Google Business ("Sẵn sàng"), có thêm nút **Duyệt & đăng lên Google**: app duyệt bài (nếu còn nháp), đăng đúng bộ đã duyệt bằng localPosts (bài "Thông tin cập nhật", nút Gọi ngay; bài có link thì Tìm hiểu thêm), ghi Đã đăng (level 1). Bấm lại sau khi đã đăng bị từ chối (chống trùng theo bộ đã duyệt). Google từ chối thì bài vẫn "đã duyệt", sửa rồi bấm lại.
+- Thẻ "Bài Google Maps" ở Điều hành: khi khách đã kết nối Google Business ("Sẵn sàng"), có thêm nút **Duyệt & đăng lên Google**: app duyệt bài (nếu còn nháp), đăng đúng bộ đã duyệt bằng localPosts (bài "Thông tin cập nhật", nút Gọi ngay; bài có link thì Tìm hiểu thêm), ghi Đã đăng (level 1). Bấm lại sau khi đã đăng bị từ chối (chống trùng theo bộ đã duyệt). Google từ chối thì bài vẫn "đã duyệt", sửa rồi bấm lại. Mất mạng, hết giờ chờ hoặc Google lỗi 5xx khi gửi bài: chưa rõ Google đã tạo bài chưa (localPosts không chống trùng) nên app KHÔNG cho bấm đăng qua API lại; anh mở Google Maps kiểm tra, có bài hoặc chép tay xong thì bấm "Đã đăng lên Google". Chỉ Chủ hoặc Người duyệt bấm được (server kiểm).
 - Bài còn "[điền giá]" hoặc dài quá 1.500 ký tự: không đăng, mở bài sửa. Chưa kết nối Google: vẫn chép tay + "Đã đăng lên Google".
 - Không có đường máy tự đăng bài Google; luôn có người bấm. Ảnh vẫn thêm tay trên Google nếu muốn. Code: `app/google_posts.py`, `google_business.create_post`.
