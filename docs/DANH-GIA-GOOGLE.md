@@ -21,3 +21,9 @@ Google đã duyệt Business Profile API (dự án 893784205595). Anh chọn: ap
 - **Trả lời**: anh sửa nháp của agent CSKH ở ONE › Chăm sóc khách hàng, bấm "Duyệt và đăng lên Google". Mỗi 10 phút app nhận câu đã duyệt (`POST /ext/v1/review-replies/take`), đăng đúng chữ đó (`PUT .../reviews/{id}/reply`), báo ONE `posted` hoặc `failed` (quota, not_found, auth, api_disabled, location_changed, not_connected). Mạng lỗi thì không báo, ONE giao lại sau 15 phút; gửi lại cùng chữ chỉ ghi đè.
 - Cần ở ONE › Thiết lập › App kết nối › Đổi quyền: bật "Gửi đánh giá Google" và "Đăng lên Google câu trả lời đánh giá anh/chị đã duyệt" (khóa `ONE_FEED_KEY` giữ nguyên).
 - Phần dán tay (mục 5) vẫn dùng được cho khách khác chưa nối ONE. Code: `app/one_reviews.py`, `app/google_business.py` (list_reviews, put_reply).
+
+## Bài Google Business đăng qua API (15/12/2026)
+
+- Thẻ "Bài Google Maps" ở Điều hành: khi khách đã kết nối Google Business ("Sẵn sàng"), có thêm nút **Duyệt & đăng lên Google**: app duyệt bài (nếu còn nháp), đăng đúng bộ đã duyệt bằng localPosts (bài "Thông tin cập nhật", nút Gọi ngay; bài có link thì Tìm hiểu thêm), ghi Đã đăng (level 1). Bấm lại sau khi đã đăng bị từ chối (chống trùng theo bộ đã duyệt). Google từ chối thì bài vẫn "đã duyệt", sửa rồi bấm lại.
+- Bài còn "[điền giá]" hoặc dài quá 1.500 ký tự: không đăng, mở bài sửa. Chưa kết nối Google: vẫn chép tay + "Đã đăng lên Google".
+- Không có đường máy tự đăng bài Google; luôn có người bấm. Ảnh vẫn thêm tay trên Google nếu muốn. Code: `app/google_posts.py`, `google_business.create_post`.

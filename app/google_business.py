@@ -361,3 +361,11 @@ def list_reviews(api: Api, token: str, path: str) -> list[dict]:
 def put_reply(api: Api, token: str, path: str, review_id: str, text: str) -> dict:
     """Đăng (hoặc ghi đè) câu trả lời của doanh nghiệp. Gửi lại cùng chữ chỉ ghi đè, không thành hai câu."""
     return api.put(f"{REVIEWS_API}/{path}/reviews/{review_id}/reply", token, {"comment": text})
+
+
+def create_post(api: Api, token: str, path: str, summary: str, url: str = "") -> dict:
+    """Bài "Thông tin cập nhật" (localPosts, STANDARD) với nút Gọi ngay, hoặc Tìm hiểu thêm khi có link."""
+    action = {"actionType": "LEARN_MORE", "url": url} if url else {"actionType": "CALL"}
+    return api._do("POST", f"{REVIEWS_API}/{path}/localPosts", json={
+        "languageCode": "vi", "summary": summary, "topicType": "STANDARD", "callToAction": action},
+        headers={"Authorization": f"Bearer {token}"})
