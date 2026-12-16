@@ -1,4 +1,5 @@
 """Trang Video ngắn (Reels, TikTok, Shorts) dựng từ clip quay thật: danh sách + tạo, trang một video, file video."""
+import logging
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request
@@ -17,10 +18,10 @@ from ..db import get_session
 from ..errors import BusinessError
 from ..field_media import poster_of
 from ..images import path_of
-from ..field_media import CHUNK
 from ..models import SHORT_VIDEO_CHANNELS, SHORT_VIDEO_KINDS, SHORT_VIDEO_STATUSES, User
 from . import Page, checked_form, render, web_user
 
+log = logging.getLogger(__name__)
 router = APIRouter(include_in_schema=False)
 CTX = dict(SHORT_VIDEO_STATUSES=SHORT_VIDEO_STATUSES, SHORT_VIDEO_CHANNELS=SHORT_VIDEO_CHANNELS,
            SHORT_VIDEO_KINDS=SHORT_VIDEO_KINDS, sv=sv, vtp=vtp, vv=vviews)
@@ -92,7 +93,7 @@ async def finished_chunk(request: Request, video_id: int, user: User = Depends(w
     try:
         form = await checked_form(request)
         f = form.get("chunk")
-        data = await f.read(CHUNK + 1) if hasattr(f, "read") else b""
+        data = await f.read(vtp.CHUNK + 1) if hasattr(f, "read") else b""
         idx = _int(form.get("index"))
         out = vtp.receive_chunk(session, user, video_id, str(form.get("upload_id", "")),
                                 idx if idx is not None else -1, _int(form.get("total")) or 0,
@@ -100,6 +101,11 @@ async def finished_chunk(request: Request, video_id: int, user: User = Depends(w
     except BusinessError as e:
         session.rollback()
         return JSONResponse({"loi": e.message}, status_code=e.status if e.status >= 400 else 400)
+    except Exception as e:  # noqa: BLE001 — trình duyệt cần JSON để báo đúng lỗi, không báo nhầm "mạng chập chờn"
+        session.rollback()
+        log.exception("Nhận file video thành phẩm #%s lỗi", video_id)
+        return JSONResponse({"loi": f"Z2 lỗi khi nhận file ({type(e).__name__}: {str(e)[:150]}). Báo kỹ thuật kiểm Z2."},
+                            status_code=500)
     return JSONResponse(out)
 
 
@@ -132,7 +138,7 @@ def _page(request, session, user, video_id, http_status=200, **extra):
     extra.setdefault("zl", vzl.state(session, v))
     if vtp.is_finished(v):
         return render(request, "video_thanh_pham.jinja", user, http_status=http_status, v=v, client=v.client,
-                      price=sv.has_price(v), handoff=vtp.handoff(v), CHUNK=CHUNK, MAX_BYTES=vtp.MAX_BYTES,
+                      price=sv.has_price(v), handoff=vtp.handoff(v), CHUNK=vtp.CHUNK, MAX_BYTES=vtp.MAX_BYTES,
                       video_ok=sv.ffmpeg_ok(), **CTX, **extra)
     return render(request, "short_video.jinja", user, http_status=http_status, v=v, client=v.client, assets=assets,
                   more=more, music=sv.music_files(), total=sv.total_seconds(v), price=sv.has_price(v),
@@ -201,6 +207,8 @@ router.post("/video-ngan/{video_id}/dang-zalo")(_act(lambda s, u, i, f, p: vzl.p
 router.post("/video-ngan/{video_id}/tra-ve")(_act(lambda s, u, i, f, p: sv.send_back(s, u, i, str(f.get("note", "")))
                                                   and None, "Đã trả về để sửa."))
 router.post("/video-ngan/{video_id}/bo")(_act(lambda s, u, i, f, p: sv.drop(s, u, i) and None, "Đã bỏ video này."))
+router.post("/video-ngan/{video_id}/khoi-phuc")(_act(lambda s, u, i, f, p: sv.restore(s, u, i) and None,
+                                                     "Đã khôi phục video, làm tiếp từ bước cũ."))
 router.post("/video-ngan/{video_id}/da-dang")(_act(lambda s, u, i, f, p: sv.mark_posted(
     s, u, i, str(f.get("kenh", "")), str(f.get("url", "")), str(f.get("views", ""))) and None,
     "Đã ghi link. Vài ngày sau quay lại ghi lượt xem để đo."))

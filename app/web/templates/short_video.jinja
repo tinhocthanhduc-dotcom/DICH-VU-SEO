@@ -7,6 +7,7 @@
 <div class="page-head"><h1>{{ v.title }}</h1><span class="pill">{{ SHORT_VIDEO_STATUSES[v.status] }}</span></div>
 {% if message %}<p class="ok">{{ message }}</p>{% endif %}
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if v.status == 'BO' %}<form method="post" action="/video-ngan/{{ v.id }}/khoi-phuc" class="sv-btns"><input type="hidden" name="csrf" value="{{ csrf }}"><span class="muted small">Video này đã bị bỏ{% if v.note %} ({{ v.note }}){% endif %}.</span> <button class="secondary-btn small">↩ Khôi phục video</button></form>{% endif %}
 {% if v.note and v.status == 'NHAP' %}<p class="error">Góp ý khi trả về: {{ v.note }}</p>{% endif %}
 {% if v.ai in ('CHO', 'DANG') %}<p class="muted">🤖 Máy AI trên Z2 đang xem các clip và soạn chữ, caption (thường vài phút). Xong sẽ tự dựng video. <a href="">Tải lại trang</a></p>
 {% elif v.ai == 'LOI' %}<p class="error">Máy AI không soạn được chữ ({{ v.ai_error }}). Tự gõ chữ bên dưới rồi bấm Lưu và dựng, hoặc bấm Nhờ AI soạn lại.</p>{% endif %}
