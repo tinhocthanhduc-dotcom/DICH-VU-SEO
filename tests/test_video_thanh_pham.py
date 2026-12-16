@@ -112,7 +112,9 @@ def test_ke_hoach_kich_ban_tai_len_duyet_dang(browser, db, owner, khach, tmp_pat
     assert r.status_code == 200 and r.json()["ok"], r.text
     db.expire_all()
     v = db.get(ShortVideo, v.id)
-    assert v.caption == "Bản in mờ? Nhắn Zalo." and v.hashtags == "#mayin #napmuc" and v.status == "CHO_DUYET"
+    assert v.caption.startswith("Bản in mờ? Nhắn Zalo.\n\n🏪 Tiệm A") and v.hashtags == "#mayin #napmuc"
+    assert v.status == "CHO_DUYET" and v.hook == "Máy in sắp hết mực"
+    assert v.plan["kenh_caption"]["TIKTOK"].startswith("Bản in mờ? Nhắn Zalo.")  # TikTok đã tick: có bản riêng
     assert v.render == "" and v.clips == []  # không dựng lại
 
     assert browser.submit(f"{page}/duyet", {}, page=page).status_code == 303
@@ -395,3 +397,88 @@ def test_loi_bat_ngo_khi_nhan_file_van_tra_json(browser, db, owner, khach, monke
                      data={"csrf": csrf, "upload_id": "b" * 32, "index": "0", "total": "1", "size": "10",
                            "name": "a.mp4"}, files={"chunk": ("phan", b"0123456789", "application/octet-stream")})
     assert r.status_code == 500 and "Z2" in r.json()["loi"]
+
+
+ANSWER = {
+    "tieu_de": "Mực in Epson 003 đen: in được bao nhiêu trang?",
+    "caption": "Máy Epson L3210 sắp hết mực đen? Mực in Epson 003 (BK) chính hãng in khoảng 4.500 trang.\n"
+               "Gọi 0888 304 668 hoặc xem https://tiema.vn/muc-003 nhé.\nThành Đức giao mực tận nơi khắp TP.HCM.",
+    "ngan": "Mực in Epson 003 đen chính hãng cho L1110, L3210, L5290. Nhắn Thành Đức để được tư vấn đúng mực.",
+    "kenh": {"TIKTOK": "Mực in Epson 003 đen in khoảng 4.500 trang. Xem tiema.vn để biết thêm.",
+             "SHORTS": "Mực in Epson 003 đen dùng cho L3210, L5290. Chi tiết: https://tiema.vn/muc-003",
+             "ZALO": "Mực in Epson 003 đen chính hãng " + "rất bền màu, " * 40},
+    "hashtag": ["#mựcinEpson", "#Epson003", "#mựcin", "mực in", "#TPHCM", "#TinHocThanhDuc", "#mựcin", "#máyin"],
+}
+
+
+def _fin(db, khach, channels):  # noqa: F811
+    khach.phone, khach.website, khach.address = "0888.304.668", "https://www.tiema.vn/", "58 Mã Lò, Bình Tân"
+    v = ShortVideo(client_id=khach.id, kind="THANH", title="Mực in Epson 003", channels=channels, clips=[], plan={},
+                   file="kh1/video-ngan/x.mp4", status="CHO_DUYET", ai="DANG", dirty=False)
+    db.add(v)
+    db.commit()
+    return v
+
+
+def test_caption_theo_kenh_co_thong_tin_va_dung_luat(db, khach):  # noqa: F811
+    from app import short_video as sv
+    v = _fin(db, khach, ["TIKTOK", "REELS", "SHORTS", "ZALO"])
+    p = vtp.prompt(v, "a.jpg")
+    for s in ("Tên video: Mực in Epson 003", "GIỮ DẤU", "#mayin",
+              '"TIKTOK": "..."', '"ZALO": "..."', "KHÔNG ghi số điện thoại", "KHÔNG ghi giá"):
+        assert s in p, s
+    assert '"IG"' not in p
+    assert sv.submit(db, v.id, json.dumps(ANSWER, ensure_ascii=False))["ok"]
+    db.expire_all()
+    v = db.get(ShortVideo, v.id)
+    # bản chính (Facebook): thân bài không có SĐT máy tự ghi, khối thông tin đúng hồ sơ, 5 hashtag đầu, có dấu, bỏ trùng
+    assert "0888 304 668" not in v.caption and "📞 Gọi/Zalo: 0888.304.668" in v.caption
+    assert "🏪 Tiệm A – 58 Mã Lò, Bình Tân" in v.caption and "🌐 tiema.vn" in v.caption
+    assert v.hashtags == "#mựcinEpson #Epson003 #mựcin #TPHCM #TinHocThanhDuc"
+    assert v.hook == ANSWER["tieu_de"]
+    kc = v.plan["kenh_caption"]
+    assert set(kc) == {"TIKTOK", "SHORTS", "ZALO"}  # Reels dùng bản chính
+    # TikTok: không link, có SĐT, tối đa 5 hashtag
+    assert "tiema.vn" not in kc["TIKTOK"] and "0888.304.668" in kc["TIKTOK"] and kc["TIKTOK"].count("#") == 5
+    # YouTube: link bấm được, 3 hashtag
+    assert "https://tiema.vn" in kc["SHORTS"] and kc["SHORTS"].count("#") == 3
+    # Zalo: ≤ 300 (đếm UTF-16), vẫn giữ SĐT
+    from app.video_zalo import description_of, zl_len
+    assert zl_len(kc["ZALO"]) <= 300 and "0888.304.668" in kc["ZALO"]
+    assert description_of(v) == kc["ZALO"]
+    from app.video_youtube import description_of as yt_desc
+    assert yt_desc(v) == kc["SHORTS"]
+
+
+def test_caption_tick_them_kenh_sua_tay_va_soan_lai(db, owner, khach):  # noqa: F811
+    from app import short_video as sv
+    v = _fin(db, khach, ["TIKTOK"])
+    answer = ANSWER | {"kenh": {"TIKTOK": ANSWER["kenh"]["TIKTOK"]}}  # máy chỉ soạn kênh đã tick lúc đó
+    assert sv.submit(db, v.id, json.dumps(answer, ensure_ascii=False))["ok"]
+    db.expire_all()
+    v = db.get(ShortVideo, v.id)
+    v.status, v.approved_by = "DA_DUYET", "tuan"
+    db.commit()
+    # tick thêm Zalo OA: tự có bản Zalo từ bản rút gọn, không cần AI; đổi chữ → duyệt lại
+    vtp.save(db, owner, v.id, {"kc_TIKTOK": "Bản TikTok anh sửa tay"}, ["TIKTOK", "ZALO"])
+    db.expire_all()
+    v = db.get(ShortVideo, v.id)
+    assert v.plan["kenh_caption"]["TIKTOK"] == "Bản TikTok anh sửa tay"
+    assert v.plan["kenh_caption"]["ZALO"].startswith("Mực in Epson 003 đen chính hãng cho L1110")
+    assert v.status == "CHO_DUYET"
+    # ghi giá vào bản riêng kênh → video có giá, chỉ Chủ duyệt
+    vtp.save(db, owner, v.id, {"kc_ZALO": "Mực 003 chỉ 150.000đ"}, None)
+    db.expire_all()
+    assert sv.has_price(db.get(ShortVideo, v.id))
+    # soạn lại: xóa sạch bản chính, tiêu đề, bản từng kênh, chờ máy AI
+    sv.ask_ai(db, owner, v.id)
+    db.expire_all()
+    v = db.get(ShortVideo, v.id)
+    assert v.ai == "CHO" and not v.caption and not v.hook and "kenh_caption" not in v.plan
+
+
+def test_may_tu_ghi_gia_vao_ban_kenh_bi_tu_choi(db, khach):  # noqa: F811
+    from app import short_video as sv
+    v = _fin(db, khach, ["TIKTOK"])
+    bad = ANSWER | {"kenh": {"TIKTOK": "Mực 003 giá 150k thôi"}}
+    assert not sv.submit(db, v.id, json.dumps(bad, ensure_ascii=False))["ok"]

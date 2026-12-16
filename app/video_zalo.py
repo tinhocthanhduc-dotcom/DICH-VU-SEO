@@ -412,7 +412,8 @@ def title_of(v: ShortVideo) -> str:
 
 
 def description_of(v: ShortVideo) -> str:
-    t = re.sub(r"[ \t]+", " ", vfb.message(v)).strip() or title_of(v)
+    from .video_thanh_pham import channel_text
+    t = re.sub(r"[ \t]+", " ", channel_text(v, "ZALO") or vfb.message(v)).strip() or title_of(v)
     return fit(t, 300)
 
 
