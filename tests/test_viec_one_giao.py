@@ -35,6 +35,23 @@ def brief(**kw):
             "start_on": "2027-01-10", "due_on": "2027-01-31", "status": "sent", "app_ref": None} | kw
 
 
+# ONE (connected_apps_api.ResultItem, extra="forbid") chỉ nhận đúng các trường này; thừa trường → 422 cả lượt (16/12/2026).
+RESULT_KEYS = {"id", "kind", "title", "month", "brief_id", "metrics"}
+
+
+def one_result_error(body):
+    """Lỗi 422 kiểu ONE nếu thân gửi /ext/v1/results có trường lạ hoặc quá 20 số một dòng, không thì None."""
+    if set(body) - {"months", "items"}:
+        return [{"loc": ["body", sorted(set(body) - {"months", "items"})[0]], "type": "extra_forbidden"}]
+    for i, item in enumerate(body["items"]):
+        extra = set(item) - RESULT_KEYS
+        if extra:
+            return [{"loc": ["body", "items", i, sorted(extra)[0]], "type": "extra_forbidden"}]
+        if len(item.get("metrics") or {}) > 20:
+            return [{"loc": ["body", "items", i, "metrics"], "type": "too_long"}]
+    return None
+
+
 class FakeOne:
     def __init__(self, briefs=None, accept=200, results=200):
         self.briefs, self.accept, self.results = briefs or [], accept, results
@@ -49,6 +66,9 @@ class FakeOne:
         if request.url.path.endswith("/accept"):
             return httpx.Response(self.accept, json={"status": "accepted"})
         if request.url.path == "/ext/v1/results":
+            bad = one_result_error(body)
+            if bad:
+                return httpx.Response(422, json={"detail": bad})
             return httpx.Response(self.results, json={"months": body["months"], "items": len(body["items"])})
         return httpx.Response(404)
 
