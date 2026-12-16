@@ -61,8 +61,26 @@ def _call(http: httpx.Client, method: str, path: str, **kw) -> httpx.Response:
     except httpx.HTTPError as e:
         raise BusinessError("ONE_UNREACHABLE", f"Không gọi được ONE ({type(e).__name__}).", status=502) from None
     if r.status_code in ERRORS:
-        raise BusinessError("ONE_REFUSED", ERRORS[r.status_code], status=502)
+        raise BusinessError("ONE_REFUSED", ERRORS[r.status_code] + _why(r), status=502)
     return r
+
+
+def _why(r: httpx.Response) -> str:
+    """Lý do ngắn ONE trả khi từ chối (422), để biết trường nào sai thay vì đoán (16/12/2026)."""
+    if r.status_code != 422:
+        return ""
+    try:
+        detail = r.json().get("detail")
+    except (ValueError, AttributeError):
+        return ""
+    if isinstance(detail, str):
+        why = detail
+    elif isinstance(detail, list) and detail and isinstance(detail[0], dict):
+        why = ".".join(str(x) for x in detail[0].get("loc", [])[1:]) + " " + str(detail[0].get("type", ""))
+    else:
+        return ""
+    why = re.sub(r"[^\w .:-]", "", why)[:80].strip()
+    return f" Chi tiết: {why}." if why else ""
 
 
 def month_start(d: date) -> date:
@@ -316,8 +334,8 @@ def video_rows(session: Session, client: Client, lo: datetime, hi: datetime, lab
             metrics = {"posts": n, "posts_video": n} | ({"video_views": views} if read else {}) | per
             row = {"id": f"VID-{v.id}", "kind": "video", "title": (v.title or f"Video #{v.id}")[:160], "month": label,
                    "metrics": metrics}
-            if v.one_plan_id and PLAN_ID.match(v.one_plan_id):
-                row["plan_id"] = v.one_plan_id
+            # Không gửi plan_id: ONE chỉ nhận id, kind, title, month, brief_id, metrics (thừa trường → 422 cả lượt,
+            # lỗi 16/12/2026). ONE nối mục kế hoạch qua id = VID-<id> (app_ref đã báo khi nhận mục).
             rows.append(row)
     return rows
 

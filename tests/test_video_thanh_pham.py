@@ -15,6 +15,7 @@ from app.images import path_of
 from app.models import ShortVideo
 from app.web import short_video_views
 from tests.test_anh_trong_bai import khach, owner  # noqa: F401
+from tests.test_viec_one_giao import one_result_error
 
 KEY = {"Authorization": "Bearer khoa-may-viet-bai-test"}
 ONE_KEY = "one_app_" + "k" * 43
@@ -225,6 +226,9 @@ class FakeOne:
         if request.url.path.endswith("/accept"):
             return httpx.Response(200, json={"status": "accepted"})
         if request.url.path == "/ext/v1/results":
+            bad = one_result_error(body)
+            if bad:
+                return httpx.Response(422, json={"detail": bad})
             return httpx.Response(200, json={"items": len(body["items"])})
         return httpx.Response(404)
 
@@ -306,7 +310,8 @@ def test_ket_qua_gui_one_co_so_video(db, owner, td):
                                                           "video_reels": 1, "views_reels": 300}
     assert vids[(f"VID-{b.id}", "2026-12")]["metrics"] == {"posts": 1, "posts_video": 1, "video_views": 50,
                                                           "video_shorts": 1, "views_shorts": 50}
-    assert vids[(f"VID-{b.id}", "2026-12")]["plan_id"] == PLAN["id"] and "plan_id" not in vids[(f"VID-{a.id}", "2027-01")]
+    # 16/12/2026: không gửi plan_id (ONE từ chối trường lạ, cả lượt 422); ONE nối mục kế hoạch qua id VID-<id>
+    assert all("plan_id" not in r for r in vids.values())
     assert len(vids) == 2  # video chưa đăng (C) không gửi; tháng không đăng không có dòng
     bai = {r["month"]: r for r in sent["items"] if r["id"] == "BAI-DANG"}
     assert "posts_video" not in bai["2027-01"]["metrics"]  # không đếm trùng với dòng video
@@ -334,6 +339,21 @@ def test_ket_qua_one_khong_gui_luot_xem_chua_doc(db, owner, td):
     # đã đọc thật ra 0 thì gửi 0; nền tảng chưa đọc trong cùng video vẫn không gửi
     assert by_title["Đã đọc"] == {"posts": 2, "posts_video": 2, "video_views": 0, "video_shorts": 1, "views_shorts": 0,
                                   "video_tiktok": 1}
+
+
+def test_one_tu_choi_bao_ro_truong_sai():
+    """16/12/2026: ONE trả 422 thì thông báo nêu trường bị từ chối, không chỉ "không hợp lệ"."""
+    def refuse(request):
+        return httpx.Response(422, json={"detail": [{"loc": ["body", "items", 3, "plan_id"], "type": "extra_forbidden"}]})
+    with pytest.raises(BusinessError) as err:
+        one_work._call(_http(refuse), "POST", "/ext/v1/results", json={})
+    assert "không hợp lệ" in err.value.message and "items.3.plan_id extra_forbidden" in err.value.message
+
+    def refuse_text(request):
+        return httpx.Response(422, json={"detail": "metrics"})
+    with pytest.raises(BusinessError) as err:
+        one_work._call(_http(refuse_text), "POST", "/ext/v1/results", json={})
+    assert err.value.message.endswith("Chi tiết: metrics.")
 
 
 def test_bo_video_roi_khoi_phuc_ve_buoc_cu(browser, db, owner, khach):  # noqa: F811
