@@ -15,6 +15,7 @@ import logging
 import re
 import shutil
 import subprocess
+import unicodedata
 import uuid
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -146,16 +147,25 @@ def save(session: Session, user: User, video_id: int, form: dict, channels: list
         plan["co_gia"] = bool(form.get("co_gia"))
     caption = (form.get("caption", v.caption) or "").strip()[:2200]
     hashtags = _clean(form.get("hashtags", v.hashtags), 500)
-    changed = (caption != v.caption or hashtags != v.hashtags
+    kc = dict(plan.get("kenh_caption") or {})
+    for code, rule in CHANNEL_RULES.items():  # bản riêng từng kênh người sửa tay
+        if f"kc_{code}" in form:
+            kc[code] = _tidy(form.get(f"kc_{code}"))[:rule["max"]]
+    plan["kenh_caption"] = kc
+    hook = _clean(form.get("hook", v.hook), 100)
+    changed = (caption != v.caption or hashtags != v.hashtags or hook != (v.hook or "") or kc != ((v.plan or {}).get("kenh_caption") or {})
                or bool(plan.get("co_gia")) != bool((v.plan or {}).get("co_gia")))
     v.title = _clean(form.get("title", v.title), 200) or v.title
-    v.caption, v.hashtags, v.plan = caption, hashtags, plan
+    v.caption, v.hashtags, v.plan, v.hook = caption, hashtags, plan, hook
     v.brief = plan.get("key_message", v.brief)[:2000]
     v.cta = plan.get("cta", v.cta)[:120]
     if "planned_on" in form:
         v.planned_on = _day(form.get("planned_on"))
     if channels is not None:
         v.channels = channel_codes(channels)
+        built = build_channels(v)  # tick thêm kênh: tự dựng bản riêng từ thân bài máy đã soạn
+        if built != kc:
+            v.plan, changed = {**v.plan, "kenh_caption": built}, True
     if changed and v.status == "DA_DUYET":
         v.status, v.approved_by, v.approved_at = "CHO_DUYET", "", None
     elif v.status == "NHAP" and v.file and not v.dirty and not v.render:
@@ -366,33 +376,218 @@ def frame_times(v: ShortVideo) -> list[float]:
     return [round(d * x, 2) for x in (0.15, 0.5, 0.85)]
 
 
+# Luật từng kênh cho chữ đăng kèm (rà 16/12/2026). Facebook Reels / Facebook (video) dùng bản chính (caption + hashtag).
+# - TikTok: chữ tới 4.000 ký tự nhưng màn hình chỉ hiện ~2 dòng; link không bấm được và dễ bị hạ tiếp cận → không link.
+# - Instagram: tối đa 5 hashtag/bài (Meta siết từ cuối 2025), link trong chữ không bấm được → không link.
+# - YouTube Shorts: mô tả ≤ 5.000 byte, link bấm được; 3 hashtag đầu hiện trên tiêu đề, quá nhiều hashtag bị bỏ qua.
+# - Zalo OA (bài viết video): mô tả ≤ 300 đơn vị UTF-16 (biểu tượng tính 2), lỗi -201 nếu vượt.
+CHANNEL_RULES = {
+    "TIKTOK": {"max": 2200, "tags": 5, "link": False,
+               "luat": "TikTok: 2–4 câu ngắn, câu đầu (hiện trước chữ \"xem thêm\") có từ khóa chính + model, KHÔNG ghi link/web"},
+    "IG": {"max": 2200, "tags": 5, "link": False,
+           "luat": "Instagram Reels: 2–4 câu, câu đầu có từ khóa chính, KHÔNG ghi link/web"},
+    "SHORTS": {"max": 4900, "tags": 3, "link": True,
+               "luat": "YouTube Shorts (mô tả): 2–4 câu giải thích rõ nội dung video, có từ khóa chính + model ngay câu đầu"},
+    "ZALO": {"max": 300, "tags": 2, "link": True,
+             "luat": "Zalo OA: 1–2 câu, tối đa 180 ký tự (hệ thống tự thêm SĐT, cả bài ≤ 300 ký tự)"},
+}
+MAIN_TAGS = 5            # bản chính (Facebook): 3–5 hashtag là đủ, nhiều hơn trông như spam
+_URL = re.compile(r"(https?://\S+|www\.\S+|\b[\w-]+\.(?:com\.vn|vn|com|net)\b(?:/\S*)?)", re.I)
+
+
+def contact(client) -> dict:
+    """Thông tin Thành Đức (lấy từ hồ sơ khách + hồ sơ thương hiệu), không để máy AI tự ghi SĐT/địa chỉ."""
+    brand = client.brand
+    web = re.sub(r"^https?://(www\.)?", "", (client.website or "").strip()).rstrip("/")
+    return {"ten": (brand.short_name if brand and brand.short_name else "") or client.name,
+            "sdt": (client.phone or "").strip(), "web": web, "dia_chi": (client.address or "").strip()}
+
+
+def footer(client, code: str) -> str:
+    """Khối thông tin cuối chữ đăng kèm, theo luật kênh. code "" = bản chính (Facebook)."""
+    c = contact(client)
+    shop = c["ten"] + (f" – {c['dia_chi']}" if c["dia_chi"] else "")
+    phone = f"📞 Gọi/Zalo: {c['sdt']}" if c["sdt"] else ""
+    rule = CHANNEL_RULES.get(code, {"link": True})
+    if code == "ZALO":
+        return " · ".join(x for x in (f"📞 {c['sdt']}" if c["sdt"] else "", c["web"]) if x)
+    web = ""
+    if rule["link"] and c["web"]:
+        web = f"🌐 https://{c['web']}" if code == "SHORTS" else f"🌐 {c['web']}"
+    return "\n".join(x for x in (f"🏪 {shop}", phone, web) if x)
+
+
+def _tidy(text: str) -> str:
+    text = unicodedata.normalize("NFC", str(text or ""))
+    return "\n".join(re.sub(r"[ \t]+", " ", ln).strip() for ln in text.strip().splitlines()).strip()
+
+
+def _strip_contact(client, body: str, link: bool) -> str:
+    """Bỏ link (kênh không cho link) và dòng SĐT máy tự ghi (khối thông tin do hệ thống thêm, tránh ghi hai lần / sai số)."""
+    digits = re.sub(r"\D", "", client.phone or "")
+    out = []
+    for ln in _tidy(body).splitlines():
+        if digits and len(digits) >= 8 and digits in re.sub(r"\D", "", ln):
+            continue
+        if not link:
+            ln = re.sub(r"\s{2,}", " ", _URL.sub("", ln)).strip()
+        out.append(ln)
+    return "\n".join(out).strip()
+
+
+def compose(client, code: str, body: str, tags: list[str]) -> str:
+    """Chữ đăng kèm hoàn chỉnh của một kênh: thân bài + khối thông tin Thành Đức + hashtag theo luật kênh."""
+    rule = CHANNEL_RULES[code]
+    body = _strip_contact(client, body, rule["link"])
+    foot = footer(client, code)
+    tag_line = " ".join(tags[:rule["tags"]])
+    if code == "ZALO":
+        from .video_zalo import fit, zl_len
+        tail = "\n".join(x for x in (foot, tag_line) if x)
+        if zl_len(tail) > 120:
+            tail = foot
+        room = rule["max"] - zl_len(tail) - 1
+        return fit("\n".join(x for x in (fit(body, room), tail) if x), rule["max"])
+    text = "\n\n".join(x for x in (body, foot, tag_line) if x)
+    return text[:rule["max"]]
+
+
+CHANNEL_HINTS = {"TIKTOK": "không link, tối đa 5 hashtag; dán vào khi mở video trong Hộp thư TikTok",
+                 "IG": "không link, tối đa 5 hashtag",
+                 "SHORTS": "mô tả YouTube; 3 hashtag đầu hiện trên tiêu đề",
+                 "ZALO": "mô tả bài viết Zalo OA, tối đa 300 ký tự"}
+
+
+def channel_boxes(v: ShortVideo) -> list[dict]:
+    """Ô bản riêng từng kênh đã tick (để sửa và chép trên trang video)."""
+    return [{"code": c, "ten": SHORT_VIDEO_CHANNELS.get(c, c), "goi_y": CHANNEL_HINTS[c], "max": CHANNEL_RULES[c]["max"],
+             "text": channel_text(v, c)} for c in (v.channels or []) if c in CHANNEL_RULES]
+
+
+def channel_text(v: ShortVideo, code: str) -> str:
+    """Bản chữ riêng của kênh (đã có thông tin + hashtag); trống thì nơi đăng dùng bản chính."""
+    return str(((v.plan or {}).get("kenh_caption") or {}).get(code) or "").strip()
+
+
+def rule_channels(v: ShortVideo) -> list[str]:
+    """Kênh cần bản riêng: kênh đã tick có luật riêng; chưa tick kênh nào thì TikTok + YouTube Shorts."""
+    chans = list(v.channels or []) or ["TIKTOK", "SHORTS"]
+    return [c for c in chans if c in CHANNEL_RULES]
+
+
+def build_channels(v: ShortVideo, only_missing: bool = True) -> dict:
+    """Dựng bản riêng từng kênh từ thân bài máy AI đã soạn (plan.caption_ai). Tick thêm kênh sau thì tự có bản mới."""
+    ai = (v.plan or {}).get("caption_ai") or {}
+    have = dict((v.plan or {}).get("kenh_caption") or {})
+    if not ai.get("than"):
+        return have
+    for code in rule_channels(v):
+        if only_missing and have.get(code):
+            continue
+        body = (ai.get("kenh") or {}).get(code) or (ai.get("ngan") if code == "ZALO" else "") or ai["than"]
+        have[code] = compose(v.client, code, body, list(ai.get("tags") or []))
+    return have
+
+
+def ai_parts(answer: str) -> dict:
+    """Phần thêm của câu trả lời máy AI cho video thành phẩm: bản rút gọn + thân bài riêng từng kênh."""
+    m = re.search(r"\{.*\}", answer or "", flags=re.S)
+    try:
+        data = json.loads(m.group(0)) if m else {}
+    except ValueError:
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    kenh = data.get("kenh") if isinstance(data.get("kenh"), dict) else {}
+    return {"ngan": _tidy(data.get("ngan"))[:400],
+            "kenh": {str(k).upper(): _tidy(t)[:2000] for k, t in kenh.items()
+                     if str(k).upper() in CHANNEL_RULES and _tidy(t)}}
+
+
+def _tag_fix(tags: str) -> list[str]:
+    out = []
+    for t in unicodedata.normalize("NFC", tags or "").split():
+        t = "#" + re.sub(r"[^\w]", "", t.lstrip("#"))
+        if len(t) > 1 and t.lower() not in {x.lower() for x in out}:
+            out.append(t)
+    return out
+
+
+def fill_from_ai(v: ShortVideo, got: dict, answer: str) -> None:
+    """Ghi chữ máy soạn vào video thành phẩm: bản chính (Facebook) = thân bài + khối thông tin, hashtag 5 cái đầu;
+    bản riêng từng kênh đã tick. Ô người đã gõ thì giữ."""
+    parts = ai_parts(answer)
+    tags = _tag_fix(got["hashtags"])
+    body = _strip_contact(v.client, got["caption"], True)
+    plan = {**(v.plan or {}), "caption_ai": {"than": body, "ngan": parts["ngan"], "kenh": parts["kenh"], "tags": tags}}
+    v.plan = plan
+    v.hook = v.hook or got["hook"]
+    v.caption = v.caption or "\n\n".join(x for x in (body, footer(v.client, "")) if x)[:2200]
+    v.hashtags = v.hashtags or " ".join(tags[:MAIN_TAGS])[:500]
+    v.plan = {**plan, "kenh_caption": build_channels(v)}
+
+
+def ai_texts(answer: str) -> list[str]:
+    parts = ai_parts(answer)
+    return [parts["ngan"], *parts["kenh"].values()]
+
+
 def prompt(v: ShortVideo, file_name: str) -> str:
     client = v.client
     brand = client.brand
     p = v.plan or {}
     chans = ", ".join(SHORT_VIDEO_CHANNELS.get(c, c) for c in v.channels or []) or "TikTok, Facebook Reels, YouTube Shorts"
-    facts = [f"Chủ đề: {p.get('topic') or v.title}"]
-    for k, label in (("product", "Sản phẩm / dịch vụ"), ("keyword", "Từ khóa"), ("key_message", "Ý chính"),
-                     ("cta", "Câu kêu gọi")):
+    facts = [f"Chủ đề: {p.get('topic') or v.title}", f"Tên video: {v.title}"]
+    for k, label in (("product", "Sản phẩm / dịch vụ"), ("keyword", "Từ khóa chính"), ("audience", "Người xem"),
+                     ("key_message", "Ý chính"), ("cta", "Câu kêu gọi")):
         if p.get(k):
             facts.append(f"{label}: {p[k]}")
-    voice = f"Giọng văn của thương hiệu: {brand.voice}\n" if brand and brand.voice else ""
-    forbidden = f"Điều không được nói: {brand.forbidden}\n" if brand and brand.forbidden else ""
+    c = contact(client)
+    shop = [f"Tên: {c['ten']}"]
+    if brand:
+        if brand.areas:
+            shop.append("Khu vực phục vụ: " + ", ".join(brand.areas))
+        for val, label in ((brand.selling_points, "Điểm mạnh nên nhắc"), (brand.customers, "Khách hàng"),
+                           (brand.voice, "Giọng văn"), (brand.forbidden, "Điều không được nói")):
+            if (val or "").strip():
+                shop.append(f"{label}: {' '.join(val.split())[:400]}")
+    if c["dia_chi"]:
+        shop.append(f"Địa chỉ: {c['dia_chi']}")
     from .short_video import PRICE
     price_rule = ("- Chỉ được ghi giá đúng như Ý chính đã ghi, không thêm giá khác.\n"
                   if PRICE.search(p.get("key_message") or v.brief or "")
                   else "- KHÔNG ghi giá, không ghi số tiền, không ghi % giảm giá.\n")
+    rules = rule_channels(v)
+    kenh = "".join(f"  - {code}: {CHANNEL_RULES[code]['luat']}\n" for code in rules)
+    kenh_json = ", ".join(f'"{code}": "..."' for code in rules)
     return (
         f"Xem file {file_name}: 3 khung hình (đầu, giữa, cuối) của một video {ratio_of(v) or '9:16'} dài "
-        f"{v.duration or '?'} giây đã làm xong của {client.name} (cửa hàng máy in, mực in, sửa chữa máy in tại TP.HCM), "
-        f"sẽ đăng lên {chans}.\n" + "\n".join(facts) + "\n" + voice + forbidden
-        + "\nViệc của bạn: soạn chữ đăng kèm video, tiếng Việt có dấu, giọng tự nhiên như người bán hàng thật.\n"
-        "- tieu_de: tiêu đề ngắn cho video (YouTube Shorts dùng), tối đa 10 chữ.\n"
-        "- caption: 2–4 câu đăng kèm video, câu đầu móc người xem, câu cuối mời nhắn tin / gọi.\n"
-        "- hashtag: 5–10 hashtag tiếng Việt không dấu hoặc tiếng Anh phổ biến, có #mayin và khu vực nếu biết.\n"
+        f"{v.duration or '?'} giây đã làm xong của {client.name} (cửa hàng máy in, mực in, sửa chữa, nạp mực tại "
+        f"TP.HCM), sẽ đăng lên {chans}.\n"
+        "Kế hoạch video:\n" + "\n".join(f"- {x}" for x in facts) + "\n"
+        "Thông tin cửa hàng:\n" + "\n".join(f"- {x}" for x in shop) + "\n"
+        "\nViệc của bạn: soạn chữ đăng kèm video như một người làm nội dung chuyên nghiệp, tiếng Việt có dấu, "
+        "giọng tự nhiên, xưng \"Thành Đức\", gọi khách là \"anh/chị\", chuẩn SEO tìm kiếm trên mạng xã hội.\n"
+        "- tieu_de: tiêu đề video (YouTube dùng), 40–70 ký tự, mở đầu bằng từ khóa chính + model đúng như kế "
+        "hoạch (ví dụ \"Mực in Epson 003 đen: in được bao nhiêu trang?\"), không giật tít.\n"
+        "- caption: bản chính cho Facebook, 3–5 câu, chia 2–3 đoạn ngắn:\n"
+        "  câu 1 móc người xem VÀ chứa từ khóa chính + tên sản phẩm/model đầy đủ;\n"
+        "  giữa: 1–2 câu lợi ích hoặc thông tin hữu ích đúng như video (máy nào dùng được, in được bao nhiêu, "
+        "dấu hiệu, mẹo); nhắc khu vực TP.HCM hoặc quận một lần cho tự nhiên;\n"
+        "  câu cuối: kêu gọi nhắn tin / gọi / ghé cửa hàng.\n"
+        "  KHÔNG ghi số điện thoại, địa chỉ, web: hệ thống tự thêm khối thông tin Thành Đức ở cuối.\n"
+        "- ngan: bản rút gọn 1–2 câu, tối đa 180 ký tự, vẫn có từ khóa chính.\n"
+        + (f"- kenh: thân bài riêng cho từng kênh (cũng KHÔNG ghi SĐT/địa chỉ, hệ thống tự thêm):\n{kenh}" if rules else "")
+        + "- hashtag: 6–8 hashtag, xếp quan trọng trước, viết liền không khoảng trắng, chữ tiếng Việt GIỮ DẤU "
+        "(ví dụ #mựcin, #máyin, #nạpmực; KHÔNG viết #mayin, #mucin): 1) sản phẩm + hãng/model (#mựcinEpson, "
+        "#Epson003), 2) nhóm hàng/dịch vụ (#mựcin), 3) khu vực (#TPHCM hoặc quận), 4) thương hiệu #TinHocThanhDuc. "
+        "Không dùng hashtag rác (#fyp, #xuhuong, #viral).\n"
         "Luật:\n" + price_rule
-        + "- Không hứa bảo hành, không cam kết thời gian, không so sánh đối thủ, không dùng chữ \"rẻ nhất\", \"số 1\".\n"
-        "- Không bịa model / hãng nếu không thấy rõ trong hình hoặc kế hoạch.\n"
+        + "- Không hứa bảo hành, không cam kết thời gian, không so sánh đối thủ, không dùng chữ \"rẻ nhất\", \"số 1\", "
+        "\"tốt nhất\".\n"
+        "- Không bịa model / hãng / số liệu nếu không thấy rõ trong hình hoặc kế hoạch.\n"
+        "- Không nhồi từ khóa: mỗi từ khóa tối đa 2 lần trong caption.\n"
         "Chỉ trả về đúng một JSON, không giải thích:\n"
-        '{"tieu_de": "...", "caption": "...", "hashtag": ["#..."]}'
+        '{"tieu_de": "...", "caption": "...", "ngan": "...", '
+        + (f'"kenh": {{{kenh_json}}}, ' if rules else "") + '"hashtag": ["#..."]}'
     )

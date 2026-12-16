@@ -138,7 +138,7 @@ def _page(request, session, user, video_id, http_status=200, **extra):
     extra.setdefault("zl", vzl.state(session, v))
     if vtp.is_finished(v):
         return render(request, "video_thanh_pham.jinja", user, http_status=http_status, v=v, client=v.client,
-                      price=sv.has_price(v), handoff=vtp.handoff(v), CHUNK=vtp.CHUNK, MAX_BYTES=vtp.MAX_BYTES,
+                      price=sv.has_price(v), handoff=vtp.handoff(v), boxes=vtp.channel_boxes(v), CHUNK=vtp.CHUNK, MAX_BYTES=vtp.MAX_BYTES,
                       video_ok=sv.ffmpeg_ok(), **CTX, **extra)
     return render(request, "short_video.jinja", user, http_status=http_status, v=v, client=v.client, assets=assets,
                   more=more, music=sv.music_files(), total=sv.total_seconds(v), price=sv.has_price(v),
@@ -192,8 +192,14 @@ router.post("/video-ngan/{video_id}/them-clip")(_act(lambda s, u, i, f, p: sv.ad
                                                      "Đã thêm clip. Chỉnh đoạn cắt rồi bấm Lưu và dựng lại."))
 router.post("/video-ngan/{video_id}/dung")(_act(lambda s, u, i, f, p: sv.queue_render(s, u, i) and None,
                                                 "Z2 đang dựng video (khoảng 1–3 phút), tải lại trang để xem."))
-router.post("/video-ngan/{video_id}/ai")(_act(lambda s, u, i, f, p: sv.ask_ai(s, u, i) and None,
-                                              "Đã nhờ máy AI soạn lại chữ. Xong sẽ tự dựng lại video."))
+def _ask_ai(s, u, i, f, p):
+    v = sv.ask_ai(s, u, i)
+    if vtp.is_finished(v):
+        return "Đã nhờ máy AI soạn lại caption (bản chính + bản riêng từng kênh đã tick). Khoảng 1–3 phút, tải lại trang để xem."
+    return "Đã nhờ máy AI soạn lại chữ. Xong sẽ tự dựng lại video."
+
+
+router.post("/video-ngan/{video_id}/ai")(_act(_ask_ai, "Đã nhờ máy AI soạn lại chữ."))
 def _approve(s, u, i, f, p):
     sv.approve(s, u, i)
     return "Đã duyệt. Bấm Tải video về để đăng." + vfb.after_approve(s, u, i) + vyt.after_approve(s, u, i) + vtt.after_approve(s, u, i) + vzl.after_approve(s, u, i)

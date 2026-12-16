@@ -54,6 +54,10 @@
   <textarea id="sv-post" rows="5" readonly class="sv-copy">{{ v.caption }}
 
 {{ v.hashtags }}</textarea>
+  {% for b in boxes if b.text %}
+  <p class="sv-btns"><button type="button" class="secondary-btn small" data-copy="sv-post-{{ b.code }}">Chép bản {{ b.ten }}</button></p>
+  <textarea id="sv-post-{{ b.code }}" rows="4" readonly class="sv-copy">{{ b.text }}</textarea>
+  {% endfor %}
   {% endif %}
 </section>
 
@@ -69,6 +73,7 @@
   </details>
 
 {% if editable %}
+{% if v.file %}<form method="post" action="/video-ngan/{{ v.id }}/ai" class="sv-btns"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn small" {% if v.ai in ('CHO', 'DANG') %}disabled{% endif %} onclick="return confirm('Xóa caption hiện tại (cả bản từng kênh) và nhờ máy AI soạn lại?')">🤖 Soạn lại caption chuẩn SEO</button> <span class="muted small">Bản chính + bản riêng từng kênh đã tick, có tên, SĐT, web, địa chỉ Thành Đức.</span></form>{% endif %}
 <form method="post" action="/video-ngan/{{ v.id }}/luu-thanh-pham">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ v.version }}">
   <input type="hidden" name="has_channels" value="1"><input type="hidden" name="has_price_box" value="1">
@@ -80,9 +85,14 @@
     {% for k, lb in SHORT_VIDEO_CHANNELS.items() %}<label class="check"><input type="checkbox" name="kenh_dk" value="{{ k }}" {% if k in v.channels %}checked{% endif %}> {{ lb }}</label>{% endfor %}
   </fieldset>
   {% if v.file %}
-  <label>Caption đăng kèm {% if v.ai in ('CHO', 'DANG') %}<span class="pill">🤖 AI đang soạn</span>{% elif v.ai == 'LOI' %}<span class="pill warn" title="{{ v.ai_error }}">AI không soạn được, tự gõ</span>{% endif %}
+  <label>Tiêu đề video (YouTube, Zalo OA) <input name="hook" maxlength="100" value="{{ v.hook }}" placeholder="Từ khóa + model, 40–70 ký tự"></label>
+  <label>Caption bản chính (Facebook Reels / video) {% if v.ai in ('CHO', 'DANG') %}<span class="pill">🤖 AI đang soạn</span>{% elif v.ai == 'LOI' %}<span class="pill warn" title="{{ v.ai_error }}">AI không soạn được, tự gõ</span>{% endif %}
     <textarea name="caption" rows="5" maxlength="2200">{{ v.caption }}</textarea></label>
   <label>Hashtag <input name="hashtags" maxlength="500" value="{{ v.hashtags }}"></label>
+  {% for b in boxes %}
+  <label>Bản cho {{ b.ten }} <span class="muted small">({{ b.goi_y }})</span>
+    <textarea name="kc_{{ b.code }}" rows="4" maxlength="{{ b.max }}" placeholder="Trống: đăng bằng bản chính">{{ b.text }}</textarea></label>
+  {% endfor %}
   {% endif %}
   <label class="check"><input type="checkbox" name="co_gia" value="1" {% if v.plan.co_gia %}checked{% endif %}> Trong video có nói hoặc ghi giá (chỉ Chủ duyệt)</label>
   <details {% if not v.file %}open{% endif %}><summary class="small">Kế hoạch nội dung</summary>
@@ -100,7 +110,6 @@
   <p class="sv-btns"><button>Lưu</button></p>
 </form>
 <p class="sv-btns">
-  {% if v.file %}<form method="post" action="/video-ngan/{{ v.id }}/ai" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn small" {% if v.ai in ('CHO', 'DANG') %}disabled{% endif %} onclick="return confirm('Xóa caption hiện tại và nhờ máy AI soạn lại?')">🤖 Nhờ AI soạn lại caption</button></form>{% endif %}
   <form method="post" action="/video-ngan/{{ v.id }}/bo" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link small-link" onclick="return confirm('Bỏ mục video này?')">Bỏ video</button></form>
 </p>
 {% else %}

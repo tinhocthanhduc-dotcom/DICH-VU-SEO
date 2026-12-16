@@ -372,7 +372,8 @@ def title_of(v: ShortVideo) -> str:
 
 
 def description_of(v: ShortVideo) -> str:
-    text = _BAD.sub("", vfb.message(v))
+    from .video_thanh_pham import channel_text
+    text = _BAD.sub("", channel_text(v, "SHORTS") or vfb.message(v))
     while len(text.encode()) > 4900:
         text = text[:-50]
     return text

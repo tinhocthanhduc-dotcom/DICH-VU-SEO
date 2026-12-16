@@ -108,7 +108,8 @@ def total_seconds(v: ShortVideo) -> float:
 def has_price(v: ShortVideo) -> bool:
     if (v.plan or {}).get("co_gia"):  # video thành phẩm: người tải lên tick "Trong video có nói / ghi giá"
         return True
-    texts = [v.hook, v.cta, v.caption, *[c.get("text", "") for c in v.clips or []]]
+    texts = [v.hook, v.cta, v.caption, *[c.get("text", "") for c in v.clips or []],
+             *((v.plan or {}).get("kenh_caption") or {}).values()]
     return any(PRICE.search(t or "") for t in texts)
 
 
@@ -300,7 +301,8 @@ def ask_ai(session: Session, user: User, video_id: int, redo: bool = True) -> Sh
         from .video_thanh_pham import EDITABLE as FIN
         if v.status not in FIN or not v.file:
             raise BusinessError("NOT_READY", "Tải video thành phẩm lên trước, máy AI xem video rồi mới soạn caption.")
-        v.caption, v.hashtags = "", ""
+        v.caption, v.hashtags, v.hook = "", "", ""
+        v.plan = {k: val for k, val in (v.plan or {}).items() if k not in ("kenh_caption", "caption_ai")}
         if v.status == "DA_DUYET":
             _unapprove(v, "CHO_DUYET")
         v.ai, v.ai_tries, v.ai_error = "CHO", 0, ""
@@ -648,6 +650,9 @@ def submit(session: Session, video_id: int, answer: str) -> dict:
         got = parse(answer, len(v.clips or []))
         if (v.plan or {}).get("co_gia") is not True and not PRICE.search(v.brief or ""):
             texts = [got["hook"], got["cta"], got["caption"], *got["lines"]]
+            if v.kind == "THANH":
+                from .video_thanh_pham import ai_texts
+                texts += ai_texts(answer)
             if any(PRICE.search(t) for t in texts):
                 raise BusinessError("BAD_ANSWER", "Máy tự ghi giá trong khi Ý chính không có giá.")
     except BusinessError as e:
@@ -655,9 +660,8 @@ def submit(session: Session, video_id: int, answer: str) -> dict:
         session.commit()
         return {"ok": False, "ly_do": e.message}
     if v.kind == "THANH":  # video đã làm xong: chỉ ghi caption + hashtag, không dựng, không đổi trạng thái
-        v.hook = v.hook or got["hook"]
-        v.caption = v.caption or got["caption"]
-        v.hashtags = v.hashtags or got["hashtags"]
+        from .video_thanh_pham import fill_from_ai
+        fill_from_ai(v, got, answer)  # bản chính + bản riêng từng kênh, kèm thông tin Thành Đức
         v.ai, v.ai_at, v.ai_error = "XONG", _now(), ""
         v.version += 1
         session.commit()
