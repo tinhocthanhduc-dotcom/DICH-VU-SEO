@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from . import audit
 from .clients import get_client
 from .errors import BusinessError
-from .field_media import CHUNK, _UPLOAD_ID, _tmp_root, ffmpeg_ok, poster_of, take_part
+from .field_media import _UPLOAD_ID, _tmp_root, ffmpeg_ok, poster_of, take_part
 from .images import path_of
 from .models import SHORT_VIDEO_CHANNELS, ShortVideo, User
 
@@ -33,6 +33,9 @@ log = logging.getLogger(__name__)
 KIND = "THANH"
 EXT = {"mp4", "mov", "m4v"}
 MAX_BYTES = 600 * 1024 * 1024
+# Mỗi lần gửi 2 MB (không dùng 8 MB như Thư viện): qua Cloudflare đôi khi đứt giữa chừng, phần nhỏ thì gửi lại nhanh
+# và ít khi đứt (16/12/2026: file 5,3 MB gửi một lần bị Cloudflare cắt "context canceled" hai lần).
+CHUNK = 2 * 1024 * 1024
 MAX_SECONDS = 190              # "tối đa ~3 phút": cho dư 10 giây
 SIDE = 1920
 # Trạng thái còn sửa được: chưa có file (kế hoạch) hoặc chưa đăng.
