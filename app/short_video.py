@@ -356,9 +356,31 @@ def drop(session: Session, user: User, video_id: int) -> ShortVideo:
     v = get_video(session, user, video_id)
     if v.status == "DA_DANG":
         raise BusinessError("LOCKED", "Video đã đăng, giữ lại để đo lượt xem.")
+    if v.status != "BO":
+        v.plan = {**(v.plan or {}), "_truoc_bo": v.status}  # để Khôi phục về đúng bước cũ
     v.status = "BO"
     v.version += 1
     audit.log(session, user.id, "short_video.drop", v.client_id, video_id=v.id)
+    session.commit()
+    return v
+
+
+def restore(session: Session, user: User, video_id: int) -> ShortVideo:
+    """Hoàn tác "Bỏ video": về bước trước khi bỏ. Đã duyệt thì phải duyệt lại (không tự giữ duyệt cũ)."""
+    v = get_video(session, user, video_id)
+    if v.status != "BO":
+        raise BusinessError("NOT_DROPPED", "Video này chưa bị bỏ.")
+    plan = dict(v.plan or {})
+    before = plan.pop("_truoc_bo", "")
+    if v.kind == "THANH":
+        ok = ("CHO_KB", "CHO_LAM", "NHAP", "CHO_DUYET")
+        status = before if before in ok else ("CHO_DUYET" if v.file else "CHO_LAM")
+    else:
+        status = before if before in ("NHAP", "CHO_DUYET") else ("CHO_DUYET" if v.file else "NHAP")
+    v.plan = plan
+    v.status, v.approved_by, v.approved_at = status, "", None
+    v.version += 1
+    audit.log(session, user.id, "short_video.restore", v.client_id, video_id=v.id, status=status)
     session.commit()
     return v
 

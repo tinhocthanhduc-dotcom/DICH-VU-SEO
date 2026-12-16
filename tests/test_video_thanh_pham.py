@@ -31,7 +31,6 @@ def noi_bo(request, monkeypatch):
         db.commit()
     small = 8 * 1024  # file test nhỏ: chia nhiều phần để thử tải từng phần
     monkeypatch.setattr(vtp, "CHUNK", small)
-    monkeypatch.setattr(short_video_views, "CHUNK", small)
 
 
 def _mp4(tmp_path, size="360x640", seconds=4, name="tp.mp4"):
@@ -355,3 +354,44 @@ def test_one_tu_choi_bao_ro_truong_sai():
     with pytest.raises(BusinessError) as err:
         one_work._call(_http(refuse_text), "POST", "/ext/v1/results", json={})
     assert err.value.message.endswith("Chi tiết: metrics.")
+
+
+def test_bo_video_roi_khoi_phuc_ve_buoc_cu(browser, db, owner, khach):  # noqa: F811
+    browser.login("tuan")
+    _new(browser, khach, need_script="")
+    v = db.query(ShortVideo).one()
+    assert v.status == "CHO_LAM"
+    page = f"/video-ngan/{v.id}"
+    browser.submit(f"{page}/bo", {}, page=page)
+    db.expire_all()
+    assert db.get(ShortVideo, v.id).status == "BO"
+    assert "Khôi phục video" in browser.get(page).text
+    r = browser.submit(f"{page}/khoi-phuc", {}, page=page)
+    assert r.status_code == 303, r.text
+    db.expire_all()
+    v = db.get(ShortVideo, v.id)
+    assert v.status == "CHO_LAM" and "_truoc_bo" not in (v.plan or {})
+    assert browser.submit(f"{page}/khoi-phuc", {}, page=page).status_code == 400  # chưa bỏ thì không khôi phục
+
+
+def test_bo_truoc_ban_nay_khoi_phuc_theo_file(db, owner, khach):  # noqa: F811
+    from app import short_video as sv
+    v = ShortVideo(client_id=khach.id, kind="THANH", title="Cũ", status="BO", plan={}, channels=[])
+    db.add(v)
+    db.commit()
+    assert sv.restore(db, owner, v.id).status == "CHO_LAM"  # chưa có file: về bước Quay / làm
+
+
+def test_loi_bat_ngo_khi_nhan_file_van_tra_json(browser, db, owner, khach, monkeypatch):  # noqa: F811
+    browser.login("tuan")
+    _new(browser, khach, need_script="")
+    v = db.query(ShortVideo).one()
+
+    def hong(*a, **k):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(vtp, "take_part", hong)
+    csrf = browser.csrf(f"/video-ngan/{v.id}")
+    r = browser.post(f"/video-ngan/{v.id}/tai-len",
+                     data={"csrf": csrf, "upload_id": "b" * 32, "index": "0", "total": "1", "size": "10",
+                           "name": "a.mp4"}, files={"chunk": ("phan", b"0123456789", "application/octet-stream")})
+    assert r.status_code == 500 and "Z2" in r.json()["loi"]
