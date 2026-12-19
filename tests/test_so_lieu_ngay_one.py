@@ -73,3 +73,21 @@ def test_video_ke_hoach_one_bao_da_dang_va_so_xem(db, owner, td):  # noqa: F811
     fake.calls.clear()
     one_work.run(db, owner, _http(fake), TODAY)
     assert not _calls(fake, "/posted") and all(i["app_ref"] != f"VID-{v2.id}" for i in _calls(fake, "/stats")[0][3]["items"])
+
+
+def test_so_chi_lay_luot_da_dang_dung_kenh_va_bai_da_dang(db, owner, td):  # noqa: F811
+    # Review #223 L1: số Facebook chỉ lấy từ lượt DA_DANG đúng kênh Facebook; bài chưa PUBLISHED thì không gửi.
+    fake = FakeOne([WEB, FB, ZALO], stats=200)
+    out = _posted_items(db, owner, td, fake)
+    fb = out["facebook_page"]
+    now = datetime.now(timezone.utc)
+    wrong_channel = publications.for_content(db, fb, "DA_DANG", "app", "https://tiema.vn/x", level=1)
+    wrong_channel.channel, wrong_channel.metrics, wrong_channel.metrics_at = "WEB", {"reach": 999}, now
+    not_posted = publications.for_content(db, fb, "DA_GO", "app", "", level=1)
+    not_posted.metrics, not_posted.metrics_at = {"reach": 888}, now
+    out["zalo_oa"].status = "TEAM_OK"  # đưa về chưa đăng
+    db.commit()
+    fake.calls.clear()
+    one_work.run(db, owner, _http(fake), TODAY)
+    [call] = _calls(fake, "/stats")
+    assert {i["app_ref"]: i["metrics"]["views"] for i in call[3]["items"]} == {f"BAI-{fb.id}": 300}
