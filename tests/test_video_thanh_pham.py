@@ -482,3 +482,52 @@ def test_may_tu_ghi_gia_vao_ban_kenh_bi_tu_choi(db, khach):  # noqa: F811
     v = _fin(db, khach, ["TIKTOK"])
     bad = ANSWER | {"kenh": {"TIKTOK": "Mực 003 giá 150k thôi"}}
     assert not sv.submit(db, v.id, json.dumps(bad, ensure_ascii=False))["ok"]
+
+
+def test_tai_video_thanh_pham_qua_cong_lan(browser, db, owner, khach, tmp_path):  # noqa: F811
+    """19/12/2026: tải qua Cloudflare đứt, anh tải ở cổng 8025 (Wi-Fi cửa hàng) vào đúng mục video thành phẩm."""
+    import re
+    import uuid
+
+    from fastapi.testclient import TestClient
+
+    from app import lan_upload as lan
+    from app.clients import ClientInput, create_client
+    from app.upload_gate import app as gate_app
+
+    browser.login("tuan")
+    _new(browser, khach, topic="Video nạp mực L6370", need_script="")
+    v = db.query(ShortVideo).one()
+    lan.reset_fails()
+    _, code = lan.create_code(db, owner, "Máy cửa hàng", owner.id, khach.id)
+    with TestClient(gate_app, base_url="http://192.168.1.10:8025", client=("192.168.1.20", 50000)) as gate:
+        assert gate.post("/vao", data={"code": code}, follow_redirects=False).status_code == 303
+        page = gate.get("/").text
+        assert f'<option value="{v.id}">#{v.id} · ' in page and "video-tai-len.js" in page
+        csrf = re.search(r'name="csrf" value="([0-9a-f]+)"', page).group(1)
+        data = _mp4(tmp_path).read_bytes()
+        total = -(-len(data) // vtp.CHUNK)
+
+        def part(i, **kw):
+            f = {"csrf": csrf, "upload_id": uid, "index": i, "total": total, "size": len(data), "name": "L6370.mp4",
+                 "video_id": v.id} | kw
+            return gate.post("/video-thanh-pham/phan", data=f,
+                             files={"chunk": ("phan", data[i * vtp.CHUNK:(i + 1) * vtp.CHUNK])})
+
+        uid = uuid.uuid4().hex
+        # Mục của khách khác (mã gắn khách KH) thì không nhận.
+        kh2 = create_client(db, owner, ClientInput(name="Tiệm B", status="ACTIVE", package="NOI_BO"))
+        other = ShortVideo(client_id=kh2.id, kind="THANH", title="Khác", status="CHO_LAM")
+        db.add(other)
+        db.commit()
+        r = part(0, video_id=other.id)
+        assert r.status_code == 404 and "Chọn mục video" in r.json()["loi"]
+        assert part(0, csrf="sai").status_code == 403
+        for i in range(total):
+            r = part(i)
+            assert r.status_code == 200, r.text
+        assert r.json() == {"done": True, "video_id": v.id}
+    lan.reset_fails()
+    db.expire_all()
+    v = db.get(ShortVideo, v.id)
+    assert v.file.endswith(".mp4") and v.status == "CHO_DUYET" and v.plan["ten_file"] == "L6370.mp4", v.render_note

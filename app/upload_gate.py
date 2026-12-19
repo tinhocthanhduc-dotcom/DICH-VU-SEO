@@ -3,11 +3,13 @@
     uvicorn app.upload_gate:app --host 0.0.0.0 --port 8000      (KHÔNG bật --proxy-headers)
 
 Chỉ có: trang nhập mã / trang tải ảnh-video (GET /), nhận mã (POST /vao), nhận từng phần 8 MB (POST /phan, dùng lại
-app/field_media.receive_chunk của trang "Tải ảnh, video chụp thật"), báo xong một đợt sản phẩm / ảnh cho bài viết (POST /dot-xong), thoát (POST /thoat) và file CSS/logo. Mọi đường
+app/field_media.receive_chunk của trang "Tải ảnh, video chụp thật"), báo xong một đợt sản phẩm / ảnh cho bài viết (POST /dot-xong),
+video thành phẩm vào đúng mục Video ngắn (POST /video-thanh-pham/phan, 2 MB một phần), thoát (POST /thoat) và file CSS/logo. Mọi đường
 khác trả 404. Không có route nào của app chính ở đây, nên dù lộ mã cũng không mở được trang nào khác.
 """
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
@@ -17,12 +19,14 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from . import field_media
+from . import video_thanh_pham as vtp
 from .post_photos import batch_finish
 from . import lan_upload as lan
 from .db import get_session
 from .errors import BusinessError
 from .images import MAX_UPLOAD
 
+log = logging.getLogger(__name__)
 HERE = Path(__file__).parent / "web"
 templates = Jinja2Templates(directory=HERE / "templates")
 # Cùng mã phiên bản CSS với app chính: cập nhật Z2 là điện thoại tải CSS/JS mới.
@@ -73,7 +77,8 @@ def home(request: Request, session: Session = Depends(get_session)):
         "shots": field_media.shot_list(session, client.id),
         "SCENES": field_media.SCENES, "SERVICES": field_media.SERVICES, "DISTRICTS": field_media.DISTRICTS,
         "CHUNK": field_media.CHUNK, "PHOTO_MAX": MAX_UPLOAD, "VIDEO_MAX": field_media.VIDEO_MAX,
-        "video_ok": field_media.ffmpeg_ok()})
+        "video_ok": field_media.ffmpeg_ok(),
+        "videos": vtp.lan_choices(session, client.id), "VTP_CHUNK": vtp.CHUNK, "VTP_MAX": vtp.MAX_BYTES})
 
 
 @app.post("/vao")
@@ -119,6 +124,41 @@ async def chunk(request: Request, session: Session = Depends(get_session)):
     except BusinessError as e:
         session.rollback()
         return JSONResponse({"loi": e.message}, status_code=e.status if e.status >= 400 else 400)
+    return JSONResponse(out)
+
+
+@app.post("/video-thanh-pham/phan")
+async def finished_video_chunk(request: Request, session: Session = Depends(get_session)):
+    """Một phần (2 MB) của file video thành phẩm (CapCut, Google Flow) vào đúng mục Video ngắn đã chọn: đi thẳng
+    Wi-Fi cửa hàng, không qua Cloudflare (19/12/2026: file 11,8 MB tải qua Cloudflare đứt "Mất kết nối")."""
+    token = request.cookies.get(lan.COOKIE)
+    try:
+        who = lan.from_token(session, token)
+        if who is None:
+            raise BusinessError("LOGIN", "Mã tải lên đã hết hạn hoặc bị thu hồi. Tải lại trang, nhập mã mới.", status=401)
+        form = await request.form()
+        if not lan.csrf_ok(token, form.get("csrf")):
+            raise BusinessError("CSRF", "Trang đã cũ, tải lại trang rồi thử lại.", status=403)
+        _, user, client = who
+        f = form.get("chunk")
+        data = await f.read(vtp.CHUNK + 1) if hasattr(f, "read") else b""
+
+        def num(key: str, default: int) -> int:
+            try:
+                return int(str(form.get(key, "")))
+            except ValueError:
+                return default
+
+        out = vtp.receive_chunk_lan(session, user, client.id, num("video_id", 0), str(form.get("upload_id", "")),
+                                    num("index", -1), num("total", 0), num("size", 0), str(form.get("name", ""))[:200],
+                                    data)
+    except BusinessError as e:
+        session.rollback()
+        return JSONResponse({"loi": e.message}, status_code=e.status if e.status >= 400 else 400)
+    except Exception as e:  # noqa: BLE001 — trình duyệt cần JSON để báo đúng lỗi
+        session.rollback()
+        log.exception("Cổng 8025 nhận video thành phẩm lỗi")
+        return JSONResponse({"loi": f"Z2 lỗi khi nhận file ({type(e).__name__}). Báo kỹ thuật kiểm Z2."}, status_code=500)
     return JSONResponse(out)
 
 

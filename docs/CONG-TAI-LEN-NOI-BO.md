@@ -44,4 +44,8 @@ video chụp thật).
    đứng tên và khách (Thành Đức). Mã 8 số chỉ hiện một lần.
 2. Trên điện thoại (đang bắt Wi-Fi cửa hàng) mở `http://<IP Z2>:8025`, nhập mã, rồi lưu trang ra màn hình chính cho tiện.
 3. Chọn ảnh/video, bấm thẻ, ghi mô tả, bấm Tải lên.
-4. Mất điện thoại, nghỉ việc: Thu hồi mã đó.
+4. Video thành phẩm (CapCut, Google Flow) cho mục Video ngắn: mở ô **🎬 Tải video thành phẩm** ở cuối trang, chọn
+   đúng mục "#N · tên video", chọn file MP4/MOV. Z2 nhận từng phần 2 MB (mất mạng thì chọn lại đúng file, tải tiếp),
+   rồi kiểm + nén như tải trong app; xem và duyệt ở app › Video ngắn › #N. Chỉ hiện mục của khách gắn với mã, còn sửa
+   được (chưa đăng, chưa bỏ). Dùng khi tải qua Cloudflare hay đứt "Mất kết nối" (19/12/2026).
+5. Mất điện thoại, nghỉ việc: Thu hồi mã đó.
