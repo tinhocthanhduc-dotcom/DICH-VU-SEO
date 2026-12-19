@@ -23,6 +23,12 @@
   .gate-foot { text-align: center; margin: 18px 0 0; }
   .gate-foot button { background: none; border: 0; color: var(--muted); font-weight: 500; font-size: .82rem; }
   .gate-foot button:hover { background: none; text-decoration: underline; }
+  .vtp-up { max-width: 720px; margin: 0 auto 14px; }
+  .vtp-up select { width: 100%; margin: 6px 0 10px; }
+  .vtp-up .up-pick { display: block; border: 2px dashed var(--line); border-radius: 10px; padding: 12px; cursor: pointer; }
+  .vtp-up input[type=file] { display: block; margin-bottom: 6px; max-width: 100%; }
+  .vtp-bar { height: 10px; background: var(--line); border-radius: 99px; overflow: hidden; margin-top: 8px; }
+  .vtp-bar div { height: 100%; width: 0; background: var(--primary); transition: width .2s; }
 </style>
 </head>
 <body>
@@ -54,6 +60,26 @@
 </details>
 {% endif %}
 {{ upload_kit("/phan", done_endpoint="/dot-xong") }}
+<details class="up-card vtp-up" id="vtp-up" data-endpoint="/video-thanh-pham/phan" data-chunk="{{ VTP_CHUNK }}" data-max="{{ VTP_MAX }}" data-csrf="{{ csrf }}" data-after="o-lai">
+  <summary><b>🎬 Tải video thành phẩm (CapCut, Google Flow)</b> <span class="muted small">vào đúng mục Video ngắn trong app</span></summary>
+  {% if videos %}
+  <label for="vtp-pick" class="small">Video cho mục nào</label>
+  <select id="vtp-pick">
+    <option value="">Chọn mục video…</option>
+    {% for v in videos %}<option value="{{ v.id }}">#{{ v.id }} · {{ v.title }}{% if v.file %} (thay file cũ){% endif %}</option>{% endfor %}
+  </select>
+  <label class="up-pick">
+    <input type="file" id="vtp-file" accept="video/mp4,video/quicktime,.mp4,.mov,.m4v" {% if not video_ok %}disabled{% endif %}>
+    <span><small>MP4 / MOV, dọc 9:16 hoặc ngang 16:9, tối đa 3 phút, {{ VTP_MAX // 1048576 }} MB. Z2 chỉ kiểm và nén nhẹ, không dựng lại. Tải xong thì duyệt trong app.</small>
+      {% if not video_ok %}<br><small class="error">Máy chủ chưa cài ffmpeg nên chưa nhận video.</small>{% endif %}</span>
+  </label>
+  <div class="vtp-bar" hidden><div></div></div>
+  <p class="small vtp-msg" aria-live="polite"></p>
+  {% else %}
+  <p class="muted small">Chưa có mục video thành phẩm nào đang chờ file. Thêm mục ở app Marketing › Video ngắn rồi tải lại trang này.</p>
+  {% endif %}
+</details>
+<script src="/static/video-tai-len.js?v={{ css_version }}"></script>
 <form method="post" action="/thoat" class="gate-foot"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Thoát mã trên điện thoại này</button></form>
 {% endif %}
 </main>

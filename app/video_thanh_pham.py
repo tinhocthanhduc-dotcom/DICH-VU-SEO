@@ -265,6 +265,24 @@ def receive_chunk(session: Session, user: User, video_id: int, upload_id: str, i
     return {"done": True, "video_id": v.id}
 
 
+def lan_choices(session: Session, client_id: int, limit: int = 40) -> list[ShortVideo]:
+    """Mục video thành phẩm còn nhận file, cho ô chọn ở cổng tải lên cửa hàng (cổng 8025): mới nhất trước."""
+    from sqlalchemy import select
+    return session.scalars(select(ShortVideo).where(ShortVideo.client_id == client_id, ShortVideo.kind == KIND,
+                                                    ShortVideo.status.in_(EDITABLE))
+                           .order_by(ShortVideo.id.desc()).limit(limit)).all()
+
+
+def receive_chunk_lan(session: Session, user: User, client_id: int, video_id: int, upload_id: str, index: int,
+                      total: int, size: int, name: str, data: bytes) -> dict:
+    """Như receive_chunk, nhưng từ cổng 8025: mã tải lên gắn một khách nên chỉ nhận video của đúng khách đó."""
+    v = session.get(ShortVideo, video_id) if video_id > 0 else None
+    if v is None or v.client_id != client_id or not is_finished(v):
+        raise BusinessError("NOT_FOUND", "Chọn mục video thành phẩm trong danh sách (tải lại trang nếu vừa thêm mục mới).",
+                            status=404)
+    return receive_chunk(session, user, v.id, upload_id, index, total, size, name, data)
+
+
 def _rm(rel: str) -> None:
     try:
         path_of(rel).unlink(missing_ok=True)
