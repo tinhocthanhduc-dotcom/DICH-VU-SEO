@@ -19,6 +19,11 @@ Hai chiều, chạy cùng lượt đồng bộ mỗi giờ (/n8n/dong-bo-erp) v�
    viết" thì máy Z2 tự viết như bài thường), báo ONE accept {app_ref: "BAI-<id>"}. Bài vẫn qua anh duyệt rồi mới đăng
    như mọi bài. Đăng xong (Đã đăng), app báo ONE POST /ext/v1/content-plan/{id}/posted {app_ref, url?} kèm link lượt
    đăng (nếu có). ONE bỏ qua mục: bài chưa lên web thì app chuyển "Đã bỏ" (Lấy lại được).
+1d. Số mỗi ngày (19/12/2026, ONE-191, quyền "Gửi kết quả theo tháng"): mỗi lượt đồng bộ app gửi ONE
+   POST /ext/v1/content-plan/stats {day: hôm nay, items} số cộng dồn của từng mục ONE app đã nhận và đã đăng: bài
+   Facebook (cảm xúc, bình luận, chia sẻ, bấm, lượt tiếp cận là lượt xem), bài Zalo OA (lượt xem, chia sẻ), video ngắn
+   (tổng lượt xem các nơi đăng). Bài web không gửi (ONE tự đọc Search Console). Video theo kế hoạch ONE đăng xong
+   cũng báo .../posted kèm link nơi đăng đầu tiên. Chỉ số, không tên / SĐT khách.
 2. Kết quả (quyền "Gửi kết quả theo tháng"): tháng trước và tháng này, app gửi ONE
    - mỗi chiến dịch chạy trong tháng: khách hỏi gắn chiến dịch, đơn mức A/B và doanh thu thuần của các đơn đó;
    - một dòng "Bài đã đăng": số bài app đã đăng trong tháng, theo kênh (bài web, Facebook...);
@@ -490,6 +495,104 @@ def report_posted(session: Session, client: Client, http: httpx.Client) -> int:
     return told
 
 
+# ---------- 1d. Số mỗi ngày (ONE-191) ----------
+
+FB_STATS = {"reactions": "reactions", "comments": "comments", "shares": "shares", "clicks": "clicks", "reach": "views"}
+MAX_FIGURE = 10**12
+
+
+def _figure(v) -> int | None:
+    return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= MAX_FIGURE else None
+
+
+def _post_stats(session: Session, item) -> dict:
+    if item.channel == "FACEBOOK":
+        pub = session.scalar(select(Publication).where(
+            Publication.content_id == item.id, Publication.status == "DA_DANG", Publication.channel == "FACEBOOK",
+            Publication.metrics_at.is_not(None)).order_by(Publication.metrics_at.desc()).limit(1))
+        raw = pub.metrics if pub is not None and isinstance(pub.metrics, dict) else {}
+        return {one: _figure(raw.get(app)) for app, one in FB_STATS.items() if _figure(raw.get(app)) is not None}
+    if item.channel == "ZALO":
+        from .models import ZaloOaArticle
+        row = session.execute(select(func.sum(ZaloOaArticle.views), func.sum(ZaloOaArticle.shares)).where(
+            ZaloOaArticle.client_id == item.client_id, ZaloOaArticle.content_id == item.id)).one()
+        if row[0] is None:
+            return {}
+        return {k: v for k, v in (("views", _figure(int(row[0]))), ("shares", _figure(int(row[1] or 0))))
+                if v is not None}
+    return {}  # bài web: ONE tự đọc Search Console
+
+
+def _video_views(v) -> int | None:
+    views = [p.get("views") for p in (v.posts or []) if isinstance(p, dict) and _figure(p.get("views")) is not None]
+    return _figure(sum(views)) if views else None
+
+
+def stats_items(session: Session, client: Client) -> list[dict]:
+    """Số cộng dồn của mục ONE app đã nhận và đã đăng (bài Facebook / Zalo OA, video ngắn). Tối đa 500 mục."""
+    from .models import ContentItem
+    out: list[dict] = []
+    for item in session.scalars(select(ContentItem).where(
+            ContentItem.client_id == client.id, ContentItem.one_plan_id.is_not(None),
+            ContentItem.status == "PUBLISHED", ContentItem.channel.in_(("FACEBOOK", "ZALO")))
+            .order_by(ContentItem.id.desc()).limit(MAX_RESULTS)):
+        metrics = _post_stats(session, item)
+        if metrics:
+            out.append({"id": item.one_plan_id, "app_ref": f"BAI-{item.id}", "metrics": metrics})
+    for v in session.scalars(select(ShortVideo).where(ShortVideo.client_id == client.id,
+                                                      ShortVideo.one_plan_id.is_not(None))
+                             .order_by(ShortVideo.id.desc()).limit(MAX_RESULTS)):
+        views = _video_views(v)
+        if views is not None:
+            out.append({"id": v.one_plan_id, "app_ref": f"VID-{v.id}", "metrics": {"views": views}})
+    return out[:MAX_RESULTS]
+
+
+def send_stats(session: Session, client: Client, http: httpx.Client, today: date) -> int:
+    """Gửi ONE số hôm nay. ONE cũ chưa có đường này / khóa chưa có quyền: bỏ qua êm. Trả số mục ONE lưu."""
+    with session.begin_nested():  # chỉ đọc
+        items = stats_items(session, client)
+    if not items:
+        return 0
+    try:
+        r = http.request("POST", "/ext/v1/content-plan/stats", json={"day": today.isoformat(), "items": items})
+    except httpx.HTTPError:
+        return 0
+    if r.status_code in SKIP_STATUS:
+        return 0
+    if r.status_code != 200:
+        raise BusinessError("ONE_ERROR", f"ONE trả lỗi {r.status_code} khi nhận số mỗi ngày.", status=502)
+    return int(r.json().get("saved") or 0)
+
+
+def report_video_posted(session: Session, client: Client, http: httpx.Client) -> int:
+    """Video theo kế hoạch ONE đã có nơi đăng mà chưa báo: POST .../posted kèm link nơi đăng đầu tiên (https)."""
+    told = 0
+    for v in session.scalars(select(ShortVideo).where(ShortVideo.client_id == client.id,
+                                                      ShortVideo.one_plan_id.is_not(None)).order_by(ShortVideo.id)
+                             .limit(200)):
+        posts = [p for p in (v.posts or []) if isinstance(p, dict)]
+        if not posts:
+            continue
+        link = next((p.get("url") for p in posts if isinstance(p.get("url"), str) and POST_URL.fullmatch(p["url"])), "")
+        if v.one_posted_url is not None and (v.one_posted_url == link or not link):
+            continue
+        try:
+            r = http.request("POST", f"/ext/v1/content-plan/{v.one_plan_id}/posted",
+                             json={"app_ref": f"VID-{v.id}"} | ({"url": link} if link else {}))
+        except httpx.HTTPError:
+            return told
+        if r.status_code in (401, 403, 405, 501):
+            return told
+        if r.status_code in (200, 404, 409):
+            v.one_posted_url = link
+            told += r.status_code == 200
+            session.commit()
+        else:
+            log.warning("one_work: ONE trả %s khi báo video đã đăng %s", r.status_code, v.one_plan_id)
+    return told
+
+
 def tell_skip(v, skipped: bool, http: httpx.Client | None = None) -> bool | None:
     """Báo ONE khi anh bấm "Bỏ video" / "Khôi phục" trong app với mục từ kế hoạch ONE (19/12/2026).
     POST /ext/v1/content-plan/{id}/skip hoặc /unskip {app_ref}. Trả None nếu không phải mục ONE / chưa nối ONE,
@@ -638,7 +741,8 @@ def run(session: Session, owner: User | None, http: httpx.Client | None = None, 
             errors.append(f"kế hoạch video: {e.message}")
         try:
             out |= take_post_plan(session, owner, client, http, today)
-            out["bai_da_bao"] = report_posted(session, client, http)
+            out["bai_da_bao"] = report_posted(session, client, http) + report_video_posted(session, client, http)
+            out["so_ngay"] = send_stats(session, client, http, today)
         except BusinessError as e:
             session.rollback()
             errors.append(f"kế hoạch bài: {e.message}")
@@ -664,5 +768,7 @@ def summary(counts: dict) -> str:
     video = f" Kế hoạch video mới: {counts['video_moi']}." if counts.get("video_moi") else ""
     if counts.get("bai_moi") or counts.get("bai_da_bao"):
         video += f" Bài theo kế hoạch ONE: mới {counts.get('bai_moi', 0)}, báo đã đăng {counts.get('bai_da_bao', 0)}."
+    if counts.get("so_ngay"):
+        video += f" Số mỗi ngày gửi ONE: {counts['so_ngay']} mục."
     return (f"Việc ONE giao: mới {counts.get('moi', 0)}, đang làm {counts.get('da_nhan', 0)}{stopped}. "
             f"Kết quả gửi ONE: {counts.get('ket_qua', 0)} dòng.{video}")
