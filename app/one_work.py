@@ -13,6 +13,12 @@ Hai chiều, chạy cùng lượt đồng bộ mỗi giờ (/n8n/dong-bo-erp) v�
 1b. Kế hoạch video (13/12/2026, quyền content.read): GET /ext/v1/content-plan?month=YYYY-MM&channel=video (tháng này +
    tháng sau). Mỗi mục ONE thành một mục video "Chờ kịch bản" (app/video_thanh_pham.py, ShortVideo.one_plan_id), báo
    ONE POST /ext/v1/content-plan/{id}/accept {app_ref: "VID-<id>"}. ONE chưa có đường này / khóa chưa có quyền: bỏ qua êm.
+1c. Bài theo kế hoạch ONE (19/12/2026, ONE-190, anh chốt "ONE lên kế hoạch riêng, gửi app triển khai + đo kết quả",
+   không đụng chiến dịch): cùng quyền content.read, đọc thêm channel wordpress / facebook_page / zalo_oa. Mỗi mục ONE
+   thành một BÀI trong Lịch nội dung (Ý tưởng, đúng kênh WEB / FACEBOOK / ZALO, đúng ngày ONE đặt; khách bật "tự
+   viết" thì máy Z2 tự viết như bài thường), báo ONE accept {app_ref: "BAI-<id>"}. Bài vẫn qua anh duyệt rồi mới đăng
+   như mọi bài. Đăng xong (Đã đăng), app báo ONE POST /ext/v1/content-plan/{id}/posted {app_ref, url?} kèm link lượt
+   đăng (nếu có). ONE bỏ qua mục: bài chưa lên web thì app chuyển "Đã bỏ" (Lấy lại được).
 2. Kết quả (quyền "Gửi kết quả theo tháng"): tháng trước và tháng này, app gửi ONE
    - mỗi chiến dịch chạy trong tháng: khách hỏi gắn chiến dịch, đơn mức A/B và doanh thu thuần của các đơn đó;
    - một dòng "Bài đã đăng": số bài app đã đăng trong tháng, theo kênh (bài web, Facebook...);
@@ -360,6 +366,130 @@ def take_video_plan(session: Session, owner: User, client: Client, http: httpx.C
     return {"video_moi": made}
 
 
+# ---------- 1c. Bài theo kế hoạch ONE (ONE-190) ----------
+
+POST_CHANNELS = {"wordpress": "WEB", "facebook_page": "FACEBOOK", "zalo_oa": "ZALO"}  # kênh ONE → kênh bài app
+POST_URL = re.compile(r"^https://[^\s<>\"]{1,492}$")
+
+
+def _post_note(it: dict) -> str:
+    lines = ["Bài theo kế hoạch nội dung ONE."]
+    for key, label in (("keyword", "Từ khóa"), ("product", "Sản phẩm"), ("key_message", "Thông điệp chính"),
+                       ("cta", "Kêu gọi"), ("campaign", "Mã đo đơn ONE (ghi trong bài)")):
+        if it.get(key):
+            lines.append(f"{label}: {str(it[key])[:500]}")
+    return "\n".join(lines)[:NOTE_CHARS]
+
+
+def _post_from_plan(session: Session, owner: User, client: Client, it: dict, channel: str):
+    from . import content
+    day = str(it.get("planned_on") or "")[:10]
+    title = " ".join(str(it.get("topic") or "").split())[:300] or "Bài theo kế hoạch ONE"
+    item = content.create_item(session, owner, client.id, title, channel, day, request_note=_post_note(it))
+    item.one_plan_id = str(it["id"])
+    audit.log(session, owner.id, "one.post_plan", client.id, content_id=item.id)
+    session.commit()
+    return item
+
+
+def take_post_plan(session: Session, owner: User, client: Client, http: httpx.Client, today: date) -> dict:
+    """Đọc mục bài web / Facebook / Zalo OA trong kế hoạch ONE (tháng này + tháng sau). Mục mới thành bài Ý tưởng (một
+    mục ONE = một bài), báo ONE accept BAI-<id>. Mục ONE bỏ qua: bài chưa lên web thì "Đã bỏ". Mục ONE đã tự soạn bài
+    đăng hoặc app khác đã nhận (taken_by_other_app) thì không tạo. Trả {bai_moi}."""
+    from . import content
+    from .models import ContentItem
+    made = 0
+    first = month_start(today)
+    for one_channel, channel in POST_CHANNELS.items():
+        for m in (first, next_month(first)):
+            try:
+                r = http.request("GET", "/ext/v1/content-plan", params={"month": m.strftime("%Y-%m"),
+                                                                        "channel": one_channel})
+            except httpx.HTTPError:
+                return {"bai_moi": made}
+            if r.status_code in SKIP_STATUS or r.status_code == 422:  # 422: ONE cũ chưa nhận kênh này
+                break
+            if r.status_code != 200:
+                raise BusinessError("ONE_ERROR", f"ONE trả lỗi {r.status_code} khi đọc kế hoạch bài.", status=502)
+            try:
+                items = _plan_items(r.json())
+            except ValueError:
+                raise BusinessError("ONE_ERROR", "ONE trả kế hoạch bài không đọc được.", status=502) from None
+            for it in items:
+                item = session.scalar(select(ContentItem).where(ContentItem.client_id == client.id,
+                                                                ContentItem.one_plan_id == str(it["id"])))
+                if it.get("status") in ("skipped", "cancelled"):
+                    if item is not None and item.status in content.DROPPABLE:
+                        try:
+                            content.drop(session, owner, item.id, "ONE đã bỏ mục kế hoạch này.")
+                        except BusinessError:
+                            session.rollback()
+                    continue
+                if it.get("taken_by_other_app"):
+                    continue
+                if item is None:
+                    try:
+                        item = _post_from_plan(session, owner, client, it, channel)
+                    except (BusinessError, ValueError, TypeError) as e:
+                        session.rollback()
+                        log.warning("one_work: không tạo được bài từ kế hoạch ONE: %s", type(e).__name__)
+                        continue
+                    made += 1
+                elif it.get("app_ref") or item.status == "DROPPED":
+                    continue  # đã nhận, hoặc bài đã bỏ (ONE từ chối nhận): không hỏi lại mỗi giờ
+                try:
+                    r = http.request("POST", f"/ext/v1/content-plan/{it['id']}/accept",
+                                     json={"app_ref": f"BAI-{item.id}"})
+                except httpx.HTTPError:
+                    continue  # lượt sau báo lại
+                if r.status_code == 409 and item.status in content.DROPPABLE:
+                    # ONE đã soạn bài cho mục này hoặc app khác nhận trước: bỏ bài để không đăng trùng (review #222 L1)
+                    try:
+                        content.drop(session, owner, item.id, "ONE không giao mục này cho app (đã có bài khác).")
+                    except BusinessError:
+                        session.rollback()
+    return {"bai_moi": made}
+
+
+def _post_link(session: Session, item) -> str:
+    """Link lượt đăng mới nhất của bài trên đúng kênh của bài (https), hoặc "" khi đăng tay không có link."""
+    for url in session.scalars(select(Publication.url).where(
+            Publication.content_id == item.id, Publication.status == "DA_DANG",
+            Publication.channel == item.channel).order_by(Publication.id.desc()).limit(5)):
+        if url and POST_URL.fullmatch(url):
+            return url
+    return ""
+
+
+def report_posted(session: Session, client: Client, http: httpx.Client) -> int:
+    """Bài theo kế hoạch ONE đã đăng mà chưa báo (hoặc nay mới có link): POST .../posted. Trả số mục ONE đã nhận."""
+    from .models import ContentItem
+    told = 0
+    rows = session.scalars(select(ContentItem).where(ContentItem.client_id == client.id,
+                                                     ContentItem.one_plan_id.is_not(None),
+                                                     ContentItem.status == "PUBLISHED").order_by(ContentItem.id)
+                           .limit(200))
+    for item in rows:
+        link = _post_link(session, item)
+        if item.one_posted_url is not None and (item.one_posted_url == link or not link):
+            continue
+        try:
+            r = http.request("POST", f"/ext/v1/content-plan/{item.one_plan_id}/posted",
+                             json={"app_ref": f"BAI-{item.id}"} | ({"url": link} if link else {}))
+        except httpx.HTTPError:
+            return told
+        if r.status_code in (401, 403, 405, 501):
+            return told  # ONE cũ / khóa chưa có quyền: thôi lượt này, lượt sau báo
+        if r.status_code in (200, 404, 409):
+            # 200 ONE đã nhận; 404 mục không còn của app này, 409 ONE đã bỏ mục: khỏi báo lại.
+            item.one_posted_url = link
+            told += r.status_code == 200
+            session.commit()
+        else:
+            log.warning("one_work: ONE trả %s khi báo đã đăng mục %s", r.status_code, item.one_plan_id)
+    return told
+
+
 def tell_skip(v, skipped: bool, http: httpx.Client | None = None) -> bool | None:
     """Báo ONE khi anh bấm "Bỏ video" / "Khôi phục" trong app với mục từ kế hoạch ONE (19/12/2026).
     POST /ext/v1/content-plan/{id}/skip hoặc /unskip {app_ref}. Trả None nếu không phải mục ONE / chưa nối ONE,
@@ -507,6 +637,12 @@ def run(session: Session, owner: User | None, http: httpx.Client | None = None, 
             session.rollback()
             errors.append(f"kế hoạch video: {e.message}")
         try:
+            out |= take_post_plan(session, owner, client, http, today)
+            out["bai_da_bao"] = report_posted(session, client, http)
+        except BusinessError as e:
+            session.rollback()
+            errors.append(f"kế hoạch bài: {e.message}")
+        try:
             out["ket_qua"] = send_results(session, client, http, today)
         except BusinessError as e:
             errors.append(f"kết quả: {e.message}")
@@ -526,5 +662,7 @@ def summary(counts: dict) -> str:
         return ""
     stopped = f", ONE hủy {counts['huy']} (đã dừng)" if counts.get("huy") else ""
     video = f" Kế hoạch video mới: {counts['video_moi']}." if counts.get("video_moi") else ""
+    if counts.get("bai_moi") or counts.get("bai_da_bao"):
+        video += f" Bài theo kế hoạch ONE: mới {counts.get('bai_moi', 0)}, báo đã đăng {counts.get('bai_da_bao', 0)}."
     return (f"Việc ONE giao: mới {counts.get('moi', 0)}, đang làm {counts.get('da_nhan', 0)}{stopped}. "
             f"Kết quả gửi ONE: {counts.get('ket_qua', 0)} dòng.{video}")

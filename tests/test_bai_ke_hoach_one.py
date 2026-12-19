@@ -1,0 +1,191 @@
+"""ONE-190 (L4 M1): mục bài web / Facebook / Zalo OA trong kế hoạch ONE thành bài trong Lịch nội dung; đăng xong app
+báo ONE "đã đăng" kèm link. Không đụng chiến dịch."""
+import json
+from datetime import date
+
+import httpx
+import pytest
+
+from app import content, one_work, publications
+from app.config import get_settings
+from app.models import Campaign, ContentItem
+from tests.test_anh_trong_bai import khach, owner  # noqa: F401
+from tests.test_viec_one_giao import one_result_error
+
+ONE_KEY = "one_app_" + "k" * 43
+TODAY = date(2027, 1, 12)
+WEB = {"id": "11111111-aaaa-4bbb-8ccc-000000000001", "planned_on": "2027-01-20", "topic": "Nạp mực Bình Tân giá tốt",
+       "keyword": "nạp mực bình tân", "campaign": "ONE-12345678", "status": "planned", "app_ref": None,
+       "taken_by_other_app": False, "channel": "wordpress"}
+FB = WEB | {"id": "11111111-aaaa-4bbb-8ccc-000000000002", "topic": "Mực HP 12A có sẵn", "keyword": None,
+            "channel": "facebook_page"}
+
+
+class FakeOne:
+    def __init__(self, plan=(), posted=200, accept=200):
+        self.plan, self.posted, self.accept, self.calls = list(plan), posted, accept, []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        assert request.headers["Authorization"] == f"Bearer {ONE_KEY}"
+        body = json.loads(request.content) if request.content else None
+        self.calls.append((request.method, request.url.path, dict(request.url.params), body))
+        path = request.url.path
+        if path == "/ext/v1/briefs":
+            return httpx.Response(200, json={"briefs": []})
+        if path == "/ext/v1/content-plan":
+            month, ch = request.url.params["month"], request.url.params["channel"]
+            return httpx.Response(200, json={"items": [{k: v for k, v in x.items() if k != "channel"} for x in self.plan
+                                                       if x["channel"] == ch and x["planned_on"].startswith(month)]})
+        if path.endswith("/accept"):
+            return httpx.Response(self.accept, json={"status": "accepted"} if self.accept == 200 else
+                                  {"detail": "conflict"})
+        if path.endswith("/posted"):
+            assert set(body) <= {"app_ref", "url"} and body["app_ref"].startswith("BAI-")
+            return httpx.Response(self.posted, json={"posted_at": "2027-01-20T03:00:00+00:00"})
+        if path == "/ext/v1/results":
+            bad = one_result_error(body)
+            return httpx.Response(422 if bad else 200, json={"items": len(body["items"])})
+        return httpx.Response(404)
+
+
+def _http(fake):
+    return httpx.Client(base_url="http://one-api:8000", transport=httpx.MockTransport(fake),
+                        headers={"Authorization": f"Bearer {ONE_KEY}"})
+
+
+@pytest.fixture
+def td(db, khach, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(get_settings(), "one_feed_key", ONE_KEY)
+    monkeypatch.setattr(get_settings(), "erp_client_code", khach.code)
+    return khach
+
+
+def _calls(fake, suffix):
+    return [c for c in fake.calls if c[1].endswith(suffix)]
+
+
+def test_muc_ke_hoach_thanh_bai_dung_kenh_va_bao_nhan(db, owner, td):  # noqa: F811
+    fake = FakeOne([WEB, FB])
+    out = one_work.run(db, owner, _http(fake), TODAY)
+    assert out["bai_moi"] == 2 and db.query(Campaign).count() == 0  # không đụng chiến dịch
+    web = db.query(ContentItem).filter_by(one_plan_id=WEB["id"]).one()
+    fb = db.query(ContentItem).filter_by(one_plan_id=FB["id"]).one()
+    assert (web.channel, web.status, web.planned_date, web.title) == ("WEB", "IDEA", date(2027, 1, 20), WEB["topic"])
+    assert fb.channel == "FACEBOOK" and "ONE-12345678" in web.request_note and "nạp mực bình tân" in web.request_note
+    assert web.ai_status == "QUEUED"  # khách bật tự viết: máy Z2 viết như bài thường
+    assert {c[3]["app_ref"] for c in _calls(fake, "/accept")} == {f"BAI-{web.id}", f"BAI-{fb.id}"}
+    channels = {c[2]["channel"] for c in fake.calls if c[1] == "/ext/v1/content-plan"}
+    assert channels == {"video", "wordpress", "facebook_page", "zalo_oa"}
+    # Lượt sau: không tạo trùng; ONE đã ghi app_ref thì không báo nhận lại.
+    fake.plan = [WEB | {"app_ref": f"BAI-{web.id}"}, FB | {"app_ref": f"BAI-{fb.id}"}]
+    fake.calls.clear()
+    assert one_work.run(db, owner, _http(fake), TODAY)["bai_moi"] == 0
+    assert db.query(ContentItem).count() == 2 and not _calls(fake, "/accept")
+
+
+@pytest.mark.parametrize("extra", [{"status": "skipped"}, {"taken_by_other_app": True}])
+def test_muc_bo_qua_hoac_one_tu_lam_thi_khong_tao_bai(db, owner, td, extra):  # noqa: F811
+    fake = FakeOne([WEB | extra])
+    assert one_work.run(db, owner, _http(fake), TODAY)["bai_moi"] == 0
+    assert db.query(ContentItem).count() == 0 and not _calls(fake, "/accept")
+
+
+def test_one_bo_muc_thi_bai_chua_len_web_thanh_da_bo(db, owner, td):  # noqa: F811
+    fake = FakeOne([WEB])
+    one_work.run(db, owner, _http(fake), TODAY)
+    item = db.query(ContentItem).one()
+    fake.plan = [WEB | {"status": "skipped", "app_ref": f"BAI-{item.id}"}]
+    one_work.run(db, owner, _http(fake), TODAY)
+    db.expire_all()
+    assert db.get(ContentItem, item.id).status == "DROPPED"
+
+
+def test_dang_xong_bao_one_kem_link_mot_lan(db, owner, td):  # noqa: F811
+    fake = FakeOne([WEB, FB])
+    one_work.run(db, owner, _http(fake), TODAY)
+    web = db.query(ContentItem).filter_by(one_plan_id=WEB["id"]).one()
+    fb = db.query(ContentItem).filter_by(one_plan_id=FB["id"]).one()
+    fake.plan = [WEB | {"app_ref": f"BAI-{web.id}"}, FB | {"app_ref": f"BAI-{fb.id}"}]
+    # Bài web đăng có link; bài Facebook đăng tay không link (vẫn báo, không kèm url).
+    web.status, fb.status = "PUBLISHED", "PUBLISHED"
+    publications.for_content(db, web, "DA_DANG", "app", "https://tiema.vn/nap-muc-binh-tan", level=1)
+    publications.for_content(db, fb, "DA_DANG", "tuan", "")
+    db.commit()
+    fake.calls.clear()
+    out = one_work.run(db, owner, _http(fake), TODAY)
+    assert out["bai_da_bao"] == 2
+    told = {c[1]: c[3] for c in _calls(fake, "/posted")}
+    assert told == {f"/ext/v1/content-plan/{WEB['id']}/posted": {"app_ref": f"BAI-{web.id}",
+                                                                 "url": "https://tiema.vn/nap-muc-binh-tan"},
+                    f"/ext/v1/content-plan/{FB['id']}/posted": {"app_ref": f"BAI-{fb.id}"}}
+    fake.calls.clear()
+    assert one_work.run(db, owner, _http(fake), TODAY)["bai_da_bao"] == 0 and not _calls(fake, "/posted")
+    # Sau đó mới có link cho bài Facebook: báo thêm một lần.
+    publications.for_content(db, fb, "DA_DANG", "tuan", "https://www.facebook.com/1_2")
+    db.commit()
+    fake.calls.clear()
+    assert one_work.run(db, owner, _http(fake), TODAY)["bai_da_bao"] == 1
+    assert [c[3] for c in _calls(fake, "/posted")] == [{"app_ref": f"BAI-{fb.id}", "url": "https://www.facebook.com/1_2"}]
+    assert "Bài theo kế hoạch ONE: mới 0, báo đã đăng 1." in one_work.summary({"bai_da_bao": 1})
+
+
+@pytest.mark.parametrize("status,again", [(401, True), (500, True), (404, False), (409, False)])
+def test_one_tu_choi_bao_da_dang(db, owner, td, status, again):  # noqa: F811
+    fake = FakeOne([WEB])
+    one_work.run(db, owner, _http(fake), TODAY)
+    item = db.query(ContentItem).one()
+    item.status = "PUBLISHED"
+    db.commit()
+    fake.posted = status
+    one_work.run(db, owner, _http(fake), TODAY)
+    fake.calls.clear()
+    fake.posted = 200
+    one_work.run(db, owner, _http(fake), TODAY)
+    assert bool(_calls(fake, "/posted")) == again  # lỗi tạm thì lượt sau báo lại; mục không còn của app thì thôi
+
+
+def test_one_cu_chua_nhan_kenh_bai_thi_bo_qua_em(db, owner, td):  # noqa: F811
+    def old_one(request):
+        if request.url.path == "/ext/v1/content-plan" and request.url.params["channel"] != "video":
+            return httpx.Response(422, json={"detail": "channel"})
+        return FakeOne()(request)
+    out = one_work.run(db, owner, _http(old_one), TODAY)
+    assert out.get("bai_moi") == 0 and db.query(ContentItem).count() == 0
+
+
+def test_bai_tay_khong_tu_one_khong_bao(db, owner, td):  # noqa: F811
+    item = content.create_item(db, owner, td.id, "Bài tự viết", "WEB")
+    item.status = "PUBLISHED"
+    db.commit()
+    fake = FakeOne()
+    one_work.run(db, owner, _http(fake), TODAY)
+    assert not _calls(fake, "/posted")
+
+
+def test_one_khong_giao_muc_409_thi_bo_bai_va_thoi_hoi(db, owner, td):  # noqa: F811
+    # Review #222 L1: ONE đã soạn bài cho mục / app khác nhận trước → bài "Đã bỏ", máy không tự viết, không hỏi lại.
+    fake = FakeOne([WEB], accept=409)
+    one_work.run(db, owner, _http(fake), TODAY)
+    db.expire_all()
+    item = db.query(ContentItem).one()
+    assert item.status == "DROPPED" and item.ai_status is None
+    fake.calls.clear()
+    assert one_work.run(db, owner, _http(fake), TODAY)["bai_moi"] == 0
+    assert db.query(ContentItem).count() == 1 and not _calls(fake, "/accept")
+
+
+def test_link_bao_da_dang_chi_lay_dung_kenh_cua_bai(db, owner, td):  # noqa: F811
+    # Review #222 L2: bài web có lượt đăng Facebook mới hơn → vẫn báo link web, không lấy link Facebook.
+    fake = FakeOne([WEB])
+    one_work.run(db, owner, _http(fake), TODAY)
+    web = db.query(ContentItem).one()
+    fake.plan = [WEB | {"app_ref": f"BAI-{web.id}"}]
+    web.status = "PUBLISHED"
+    publications.for_content(db, web, "DA_DANG", "app", "https://tiema.vn/nap-muc-binh-tan", level=1)
+    pub = publications.for_content(db, web, "DA_DANG", "tuan", "https://www.facebook.com/1_9")
+    pub.channel = "FACEBOOK"
+    db.commit()
+    fake.calls.clear()
+    one_work.run(db, owner, _http(fake), TODAY)
+    assert [c[3] for c in _calls(fake, "/posted")] == [{"app_ref": f"BAI-{web.id}",
+                                                       "url": "https://tiema.vn/nap-muc-binh-tan"}]
