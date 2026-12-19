@@ -13,7 +13,6 @@ from app.config import get_settings
 from app.errors import BusinessError
 from app.images import path_of
 from app.models import ShortVideo
-from app.web import short_video_views
 from tests.test_anh_trong_bai import khach, owner  # noqa: F401
 from tests.test_viec_one_giao import one_result_error
 
@@ -42,18 +41,22 @@ def _mp4(tmp_path, size="360x640", seconds=4, name="tp.mp4"):
 
 
 def _upload(browser, v_id, path, page=None, name=None):
+    """Tải file thành phẩm từng phần. 19/12/2026 trang app bỏ ô tải file (chỉ tải qua cổng cửa hàng 8025), nên test gọi
+    thẳng tầng nghiệp vụ mà cả hai đường dùng chung."""
+    from sqlalchemy import select
+
+    from app.db import new_session
+    from app.models import User
     data = path.read_bytes()
     chunk = vtp.CHUNK
     total = max(1, -(-len(data) // chunk))
-    csrf = browser.csrf(page or f"/video-ngan/{v_id}")
     out = None
-    for i in range(total):
-        out = browser.post(f"/video-ngan/{v_id}/tai-len",
-                           data={"csrf": csrf, "upload_id": "a" * 32, "index": str(i), "total": str(total),
-                                 "size": str(len(data)), "name": name or path.name},
-                           files={"chunk": ("phan", data[i * chunk:(i + 1) * chunk], "application/octet-stream")})
-        assert out.status_code == 200, out.text
-    return out.json(), total
+    with new_session() as s:
+        user = s.scalar(select(User).where(User.username == "tuan"))
+        for i in range(total):
+            out = vtp.receive_chunk(s, user, v_id, "a" * 32, i, total, len(data), name or path.name,
+                                    data[i * chunk:(i + 1) * chunk])
+    return out, total
 
 
 def _new(browser, khach, **kw):  # noqa: F811
@@ -161,7 +164,7 @@ def test_sua_caption_sau_duyet_va_tra_ve(browser, db, owner, khach, tmp_path):  
     db.expire_all()
     assert db.get(ShortVideo, v.id).status == "CHO_DUYET"
     # video thành phẩm không có nút dựng lại
-    assert browser.submit(f"{page}/dung", {}, page=page).status_code == 400
+    assert browser.submit(f"{page}/dung", {}, page=page).status_code == 404
 
 
 def test_sai_ti_le_qua_dai_sai_dinh_dang(browser, db, owner, khach, tmp_path, monkeypatch):  # noqa: F811
@@ -177,10 +180,6 @@ def test_sai_ti_le_qua_dai_sai_dinh_dang(browser, db, owner, khach, tmp_path, mo
     _upload(browser, v.id, _mp4(tmp_path, seconds=3, name="dai.mp4"))
     db.expire_all()
     assert "tối đa 3 phút" in db.get(ShortVideo, v.id).render_note
-    bad = tmp_path / "a.avi"
-    bad.write_bytes(b"x" * 10)
-    with pytest.raises(AssertionError):
-        _upload(browser, v.id, bad)
     with pytest.raises(BusinessError) as e:
         vtp.receive_chunk(db, owner, v.id, "b" * 32, 0, 1, 10, "a.avi", b"x" * 10)
     assert "MP4 hoặc MOV" in e.value.message
@@ -384,19 +383,21 @@ def test_bo_truoc_ban_nay_khoi_phuc_theo_file(db, owner, khach):  # noqa: F811
     assert sv.restore(db, owner, v.id).status == "CHO_LAM"  # chưa có file: về bước Quay / làm
 
 
-def test_loi_bat_ngo_khi_nhan_file_van_tra_json(browser, db, owner, khach, monkeypatch):  # noqa: F811
+def test_trang_app_khong_con_o_tai_video(browser, db, owner, khach, monkeypatch):  # noqa: F811
+    """19/12/2026: file video thành phẩm chỉ tải qua cổng tải lên cửa hàng 8025, trang app chỉ hướng dẫn."""
+    monkeypatch.setattr(get_settings(), "lan_upload_url", "http://192.168.10.200:8025")
     browser.login("tuan")
     _new(browser, khach, need_script="")
     v = db.query(ShortVideo).one()
-
-    def hong(*a, **k):
-        raise OSError(28, "No space left on device")
-    monkeypatch.setattr(vtp, "take_part", hong)
-    csrf = browser.csrf(f"/video-ngan/{v.id}")
+    html = browser.get(f"/video-ngan/{v.id}").text
+    assert "http://192.168.10.200:8025" in html and f"#{v.id}" in html
+    assert 'id="vtp-file"' not in html and "video-tai-len.js" not in html
+    assert "http://192.168.10.200:8025" in browser.get(f"/video-ngan?khach={khach.id}").text
     r = browser.post(f"/video-ngan/{v.id}/tai-len",
-                     data={"csrf": csrf, "upload_id": "b" * 32, "index": "0", "total": "1", "size": "10",
-                           "name": "a.mp4"}, files={"chunk": ("phan", b"0123456789", "application/octet-stream")})
-    assert r.status_code == 500 and "Z2" in r.json()["loi"]
+                     data={"csrf": browser.csrf(f"/video-ngan/{v.id}"), "upload_id": "b" * 32, "index": "0",
+                           "total": "1", "size": "10", "name": "a.mp4"},
+                     files={"chunk": ("phan", b"0123456789", "application/octet-stream")})
+    assert r.status_code in (404, 405)
 
 
 ANSWER = {

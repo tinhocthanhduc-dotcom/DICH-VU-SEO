@@ -1,9 +1,20 @@
 # Video ngắn Reels, TikTok, Shorts (11/12/2026)
 
-Trang: menu **Ảnh › Video ngắn** (`/video-ngan?khach=`), hoặc nút "Làm video ngắn" ở Thư viện › Video chụp thật.
+Trang: menu **Ảnh › Video ngắn** (`/video-ngan?khach=`).
 Code: `app/short_video.py`, `app/web/short_video_views.py`, bảng `short_videos` (migration 0077).
 
-## Luồng
+## Gọn lại 19/12/2026 (anh Tuấn chốt)
+- **Bỏ hẳn "Dựng từ clip quay thật"**: không tạo mới, không sửa chữ / đoạn cắt, không dựng lại, không nhạc nền
+  (đã gỡ `/video-ngan/tao`, `/nhac`, `/{id}/luu`, `/{id}/dung`, `/{id}/them-clip`). Mục cũ (kind `DUNG`) giữ nguyên dữ liệu:
+  còn xem, duyệt, tải, đăng, đo lượt xem, hoặc Bỏ. Mục cũ còn đang chờ máy AI thì máy vẫn soạn + Z2 dựng nốt.
+- **File video thành phẩm chỉ tải qua cổng tải lên cửa hàng 8025** (Wi-Fi cửa hàng, `docs/CONG-TAI-LEN-NOI-BO.md`), ô
+  "🎬 Tải video thành phẩm" chọn mục #N. Trang app bỏ ô tải file và đường `/video-ngan/{id}/tai-len`; chỉ còn hướng dẫn
+  kèm địa chỉ `LAN_UPLOAD_URL`. Bộ kịch bản cho Codex vẫn tải trên trang app.
+- **Giao diện mới**: danh sách dạng lưới ảnh bìa dọc, 4 ô đếm theo bước (bấm để lọc), chip lọc; trang một video theo
+  kiểu trang bài (tiến độ 5 bước, cột phải "Bước tiếp theo" chỉ một việc chính, điện thoại có thanh nút dính đáy).
+- Quay lại: revert PR (không migration).
+
+## Luồng cũ dựng từ clip (đã bỏ 19/12/2026, giữ để hiểu dữ liệu cũ)
 1. Chọn 1–6 clip quay thật đã nén xong trong Thư viện, theo thứ tự muốn phát. Ghi "Ý chính" nếu muốn (có giá thì ghi ở đây).
 2. Máy AI trên Z2 (việc `VIDEO_NGAN`, cổng `/ai/video-ngan/viec`, `may_ai.viec_video_ngan`) xem 1 khung hình mỗi clip, soạn:
    tiêu đề 3 giây đầu, chữ trên từng clip, câu kêu gọi khung cuối, caption, hashtag. Chỉ điền ô còn trống.
@@ -108,9 +119,9 @@ Số lượt xem đi chung đường gửi ONE (dòng VID-<id>, video_views) nh�
 Code: `app/video_codex.py` (app), `scripts/dung_video_z2.py` (máy Codex, gọi từ `scripts/may_ai.py --may codex`),
 cổng máy `/ai/video-dung/*`. Không migration: trạng thái nằm trong `short_videos.plan["kb"]`.
 
-Thêm vào video thành phẩm, không thay luồng cũ (dựng từ clip thật, tải file tay vẫn như trước).
+Thêm vào video thành phẩm. Cách còn lại để có video là tải file qua cổng tải lên cửa hàng 8025.
 
-1. Trang video thành phẩm › khung **"🤖 Nhờ Codex trên Z2 dựng theo kịch bản"**: tải file kịch bản (JSON / TXT / MD,
+1. Trang video thành phẩm › khung **"🤖 Codex dựng theo kịch bản"**: tải file kịch bản (JSON / TXT / MD,
    ví dụ file JSON skill video-thanh-duc hoặc ChatGPT xuất ra) + ảnh, clip từng cảnh (Google Flow, quay thật) + nhạc.
    Tối đa 30 file, 300 MB/file, 800 MB cả bộ. Tên file được làm sạch (bỏ dấu, khoảng trắng).
    File lưu ở `media/kh*/video-ngan/kb-<id>/`.
@@ -121,6 +132,22 @@ Thêm vào video thành phẩm, không thay luồng cũ (dựng từ clip thật
 4. MP4 gửi về app → kiểm 9:16 / 16:9, ≤ ~3 phút, nén, ảnh bìa (như tải tay) → **Chờ duyệt** → máy AI soạn caption →
    duyệt → tự đăng các kênh đã tick.
 5. Lỗi: thử lại 1 lần, lần 2 vẫn lỗi thì hiện lý do ở trang video; sửa bộ file rồi bấm **Gửi Codex dựng lại**.
+
+### Thông số đầu ra (đúng theo code 19/12/2026)
+| Mục | Giá trị |
+|---|---|
+| Khung hình | Dọc 1080×1920 (9:16); ngang 1920×1080 (16:9) chỉ khi kịch bản ghi rõ. App nhận nếu lệch tỉ lệ ≤ 6% |
+| Hình | H.264 (libx264), yuv420p, 30 khung/giây, `+faststart` |
+| Tiếng | AAC; app nén lại 128 kbps stereo. Giữ tiếng gốc clip, nhạc nền nhỏ dưới lời thoại |
+| Độ dài | Nên 10–90 giây theo kịch bản; app nhận 3 giây – 190 giây |
+| Chuyển cảnh | Mờ chéo ~0,3 giây; cảnh chỉ có ảnh thì zoom/pan chậm |
+| Chữ | Be Vietnam Pro, chữ to có nền/viền; tránh đáy ~350 px và cột phải ~150 px (nút TikTok/Reels) |
+| Logo | Chỉ file logo thật trong hồ sơ thương hiệu (`vao/_logo.*`), không vẽ lại |
+| Khung cuối | 2–3 giây: tên cửa hàng, SĐT/Zalo + web lấy từ hồ sơ khách, câu kêu gọi |
+| Giá | Không lên hình, trừ khi mục video tick "có giá" (khi đó chỉ Chủ duyệt) |
+| File Codex gửi | `ra/video.mp4` 20 KB – 600 MB + `ra/ghi-chu.txt` 3–6 dòng; dựng tối đa 30 phút |
+| App nén lại | libx264 CRF 22 (preset veryfast), cạnh dài ≤ 1920, ảnh bìa JPG ở giây 1 (rộng ≤ 720) |
+| Lỗi | Thử lại 1 lần; quá 45 phút không báo thì giao lại |
 
 Luật trong lệnh cho Codex: không tạo người / cảnh / giọng bằng AI, không tải gì từ Internet; logo CHỈ lấy file logo
 thật trong hồ sơ thương hiệu (`vao/_logo.*`); SĐT / web khung cuối lấy từ hồ sơ khách (bỏ số khác trong kịch bản);
