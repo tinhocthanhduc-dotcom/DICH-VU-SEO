@@ -197,8 +197,11 @@ def default_length(v: ShortVideo) -> str:
 
 
 def handoff(v: ShortVideo) -> str:
-    """Markdown đủ ý để skill video-thanh-duc viết kịch bản. Không có tên / số điện thoại khách."""
+    """Markdown đủ ý để skill video-thanh-duc viết kịch bản. Không có tên / số điện thoại khách.
+    Mục từ kế hoạch ONE (19/12/2026, anh chọn): lấy bản giao ONE làm gốc, giữ mã đo đơn của ONE (plan["code"], vd
+    ONE-PQL8RYC5, khách đọc khi đặt hàng) thay vì VID-<id>, rồi thêm phần của app: người xem, luật giá, chỗ tải file."""
     p = v.plan or {}
+    one_code = p.get("code") if v.one_plan_id else ""
     brand = v.client.brand if v.client else None
     audience = p.get("audience") or (brand.customers.strip() if brand and brand.customers else "") or \
         "Văn phòng, cửa hàng, hộ gia đình dùng máy in tại TP.HCM"
@@ -209,12 +212,15 @@ def handoff(v: ShortVideo) -> str:
             ("Câu kêu gọi", p.get("cta") or v.cta or "Nhắn Zalo hoặc gọi để được tư vấn"),
             ("Độ dài", p.get("length") or default_length(v)), ("Kênh đăng", chans),
             ("Ngày dự kiến đăng", v.planned_on.strftime("%d/%m/%Y") if v.planned_on else "(chưa hẹn)"),
-            ("Mã nội dung", p.get("code") or f"VID-{v.id}")]
+            ("Mở đầu", "3 giây đầu nói ngay vấn đề của khách"),
+            ("Mã nội dung", f"{one_code} (khách đọc mã này khi đặt hàng để đo đơn từ video; nói hoặc ghi mã ở cuối "
+                            "video)" if one_code else p.get("code") or f"VID-{v.id}")]
     lines = [f"# Bản giao kịch bản video: {p.get('topic') or v.title}", ""]
     lines += [f"- **{k}:** {val}" for k, val in rows]
     lines += ["", "Giá: " + ("video CÓ nói giá, chỉ dùng đúng giá trong Ý chính."
                              if p.get("co_gia") else "KHÔNG nói giá, không ghi số tiền."),
               f"Thương hiệu: {v.client.name}." if v.client else "",
+              f"Mục kế hoạch ONE, mã app VID-{v.id}." if v.one_plan_id else None,
               "Làm xong: xuất MP4 (dọc 9:16 hoặc ngang 16:9, tối đa 3 phút) rồi tải lên đúng mục này trong app Marketing "
               f"(Video ngắn › #{v.id})."]
     return "\n".join(x for x in lines if x is not None).strip() + "\n"

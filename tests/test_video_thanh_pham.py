@@ -531,3 +531,72 @@ def test_tai_video_thanh_pham_qua_cong_lan(browser, db, owner, khach, tmp_path):
     db.expire_all()
     v = db.get(ShortVideo, v.id)
     assert v.file.endswith(".mp4") and v.status == "CHO_DUYET" and v.plan["ten_file"] == "L6370.mp4", v.render_note
+
+
+# ---------- 19/12/2026: mã đo đơn + bản giao ONE, Bỏ video báo ONE ----------
+
+ONE_ITEM = PLAN | {"code": None, "campaign": "ONE-PQL8RYC5", "keyword": None,
+                   "script_brief": "# Bản giao kịch bản video ONE-PQL8RYC5\n\n- Mã nội dung: ONE-PQL8RYC5"}
+
+
+class FakeOneSkip(FakeOne):
+    def __init__(self, plan=None, skip_status=200):
+        super().__init__(plan)
+        self.skip_status = skip_status
+
+    def __call__(self, request):
+        if request.url.path.endswith(("/skip", "/unskip")):
+            self.calls.append((request.method, request.url.path, {}, json.loads(request.content)))
+            return httpx.Response(self.skip_status, json={"status": "ok"})
+        return super().__call__(request)
+
+
+def test_ban_giao_dung_ma_do_don_cua_one(db, owner, td):
+    fake = FakeOne([ONE_ITEM])
+    one_work.run(db, owner, _http(fake), date(2027, 1, 12))
+    v = db.query(ShortVideo).one()
+    assert v.plan["code"] == "ONE-PQL8RYC5" and v.plan["one_brief"].startswith("# Bản giao")
+    md = vtp.handoff(v)
+    assert "ONE-PQL8RYC5 (khách đọc mã này khi đặt hàng" in md and "3 giây đầu" in md
+    assert "KHÔNG nói giá" in md and f"Video ngắn › #{v.id}" in md and f"mã app VID-{v.id}" in md
+
+
+def test_muc_da_nhan_truoc_duoc_bo_sung_ma_one(db, owner, td):
+    fake = FakeOne([PLAN])  # bản cũ: chưa đọc "campaign"
+    one_work.run(db, owner, _http(fake), date(2027, 1, 12))
+    v = db.query(ShortVideo).one()
+    assert v.plan["code"] == "V-2701-01"
+    fake.plan = [ONE_ITEM | {"app_ref": f"VID-{v.id}"}]
+    one_work.run(db, owner, _http(fake), date(2027, 1, 12))
+    db.expire_all()
+    v = db.get(ShortVideo, v.id)
+    assert v.plan["code"] == "ONE-PQL8RYC5" and "one_brief" in v.plan
+    assert "ONE-PQL8RYC5 (khách đọc" in vtp.handoff(v)
+
+
+@pytest.mark.parametrize("status,ok", [(200, True), (404, False)])
+def test_bo_video_bao_one(db, owner, td, monkeypatch, status, ok):
+    fake = FakeOneSkip([ONE_ITEM], skip_status=status)
+    one_work.run(db, owner, _http(fake), date(2027, 1, 12))
+    v = db.query(ShortVideo).one()
+    monkeypatch.setattr(one_work, "_client", lambda: _http(fake))
+    fake.calls.clear()
+    msg = short_video_views._drop(db, owner, v.id, {}, {})
+    assert fake.calls == [("POST", f"/ext/v1/content-plan/{PLAN['id']}/skip", {}, {"app_ref": f"VID-{v.id}"})]
+    assert ("báo ONE bỏ qua" in msg) if ok else ("ONE chưa nhận được" in msg and "Bỏ qua" in msg)
+    db.expire_all()
+    assert db.get(ShortVideo, v.id).status == "BO"
+    fake.calls.clear()
+    msg = short_video_views._restore(db, owner, v.id, {}, {})
+    assert fake.calls[0][1].endswith("/unskip")
+    assert ("ONE chưa nhận được" in msg) != ok
+    db.expire_all()
+    assert db.get(ShortVideo, v.id).status == "CHO_KB"
+
+
+def test_bo_video_khong_tu_one_thi_khong_goi_one(db, owner, td, monkeypatch):
+    v = ShortVideo(client_id=td.id, title="Tự tạo", kind="THANH", status="CHO_KB", clips=[])
+    db.add(v)
+    db.commit()
+    monkeypatch.setattr(one_work, "_client", lambda: pytest.fail("không được gọi ONE"))
+    assert short_video_views._drop(db, owner, v.id, {}, {}) == "Đã bỏ video này."

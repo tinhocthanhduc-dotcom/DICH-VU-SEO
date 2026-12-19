@@ -96,3 +96,14 @@ Anh chốt 11/12/2026: ONE là bộ não (mục tiêu, Việc, KPI, tiền), app
 | Không gọi được ONE | ONE đang tắt hoặc app chưa nối mạng `one_inquiry_feed`: chạy lại `len-z2.sh` sau khi ONE đã chạy |
 
 - Việc #9 (15/12/2026): dòng `BAI-DANG` có thêm `oa_posts` = số bài lên Zalo OA trong tháng (bài viết + bài video), xem `docs/ZALO-OA-BAI-VIET.md`.
+
+## Kế hoạch video ONE (cập nhật 19/12/2026)
+- App đọc `GET /ext/v1/content-plan?month=YYYY-MM&channel=video` mỗi giờ. Mỗi mục thành một video "Chờ kịch bản".
+- Mã đo đơn của ONE nằm ở trường `campaign` (vd `ONE-PQL8RYC5`, khách đọc mã khi đặt hàng). App lưu vào `plan.code`,
+  lưu bản giao gốc `script_brief` vào `plan.one_brief`. Mục nhận trước 19/12 được bổ sung ở lượt đồng bộ sau (nếu chưa làm xong).
+- "Bản giao kịch bản" của app: lấy mã ONE làm "Mã nội dung", thêm "3 giây đầu nói ngay vấn đề của khách", người xem,
+  luật giá, chỗ tải file. Mã app `VID-<id>` vẫn dùng để báo nhận và gửi số liệu.
+- Bấm "Bỏ video" / "Khôi phục" với mục từ ONE: app gọi `POST /ext/v1/content-plan/{id}/skip` / `/unskip` body
+  `{"app_ref": "VID-<id>"}` (cần quyền content.read hoặc content.write bên ONE). **ONE chưa có hai đường này (19/12)**:
+  khi ONE trả lỗi, app báo anh vào Lịch nội dung bên ONE bấm Bỏ qua. ONE thêm đường thì app tự dùng, không cần sửa app.
+- Bỏ qua bên ONE (status "skipped") thì lượt đồng bộ sau app tự bỏ video (chỉ khi còn Chờ kịch bản / Chờ làm).

@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from sqlalchemy.orm import Session
 
 from .. import clients as client_svc
+from .. import one_work
 from .. import short_video as sv
 from .. import video_codex as vcx
 from .. import video_thanh_pham as vtp
@@ -243,9 +244,24 @@ router.post("/video-ngan/{video_id}/gui-tiktok")(_act(lambda s, u, i, f, p: vtt.
 router.post("/video-ngan/{video_id}/dang-zalo")(_act(lambda s, u, i, f, p: vzl.publish_now(s, u, i), "Đã gửi."))
 router.post("/video-ngan/{video_id}/tra-ve")(_act(lambda s, u, i, f, p: sv.send_back(s, u, i, str(f.get("note", "")))
                                                   and None, "Đã trả về để sửa."))
-router.post("/video-ngan/{video_id}/bo")(_act(lambda s, u, i, f, p: sv.drop(s, u, i) and None, "Đã bỏ video này."))
-router.post("/video-ngan/{video_id}/khoi-phuc")(_act(lambda s, u, i, f, p: sv.restore(s, u, i) and None,
-                                                     "Đã khôi phục video, làm tiếp từ bước cũ."))
+def _drop(s, u, i, f, p):
+    told = one_work.tell_skip(sv.drop(s, u, i), True)
+    if told is None:
+        return "Đã bỏ video này."
+    return ("Đã bỏ video này và báo ONE bỏ qua mục kế hoạch." if told else
+            "Đã bỏ video trong app, nhưng ONE chưa nhận được. Anh vào Lịch nội dung bên ONE bấm Bỏ qua dòng này.")
+
+
+def _restore(s, u, i, f, p):
+    told = one_work.tell_skip(sv.restore(s, u, i), False)
+    if told is False:
+        return ("Đã khôi phục video. ONE chưa nhận được: nếu bên ONE dòng này đang Bỏ qua thì anh đổi lại "
+                "\"Đã lên kế hoạch\", không thì lượt đồng bộ sau app sẽ bỏ video lại.")
+    return "Đã khôi phục video, làm tiếp từ bước cũ."
+
+
+router.post("/video-ngan/{video_id}/bo")(_act(_drop, "Đã bỏ video này."))
+router.post("/video-ngan/{video_id}/khoi-phuc")(_act(_restore, "Đã khôi phục video, làm tiếp từ bước cũ."))
 router.post("/video-ngan/{video_id}/da-dang")(_act(lambda s, u, i, f, p: sv.mark_posted(
     s, u, i, str(f.get("kenh", "")), str(f.get("url", "")), str(f.get("views", ""))) and None,
     "Đã ghi link. Vài ngày sau quay lại ghi lượt xem để đo."))
