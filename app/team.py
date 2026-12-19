@@ -76,6 +76,10 @@ NOTICE_MIN_HOURS = 4    # Zalo báo (gửi thành công) rồi ít nhất 4 gi�
 # 10/12/2026: bài sửa 3 → 4/ngày (tăng tốc bài điểm thấp + bài trùng), chuyển hướng 301 tối đa 2/ngày.
 DAILY_CAP = {"BAI_MOI": 1, "BAI_SUA": 4, "ANH_DD": 5, "LINK": 5, "BAI_MXH": 1, "SAN_PHAM": 1,  # SAN_PHAM: bài có thông số
              "CHUYEN_301": 2}
+# 19/12/2026 anh chốt: việc do ONE giao KHÔNG bị trần số lượng (DAILY_CAP). Phiếu mang cờ data["one"] (id mục ONE) là
+# việc ONE giao: không bị chặn "chờ lượt" và không tính vào trần của việc thường. Rào an toàn khác giữ nguyên
+# (Hoãn, báo Zalo trước, công tắc Dừng, tự dừng khi lỗi, việc phải duyệt tay).
+ONE_FLAG = "one"
 ADOPT_DAYS = 14         # bài sửa từ "Nên tối ưu" chưa có phiếu: chỉ nhận bài tạo trong chừng này ngày
 UNDO_DAYS = 7           # việc Đội AI tự đăng: Chủ bấm Gỡ được trong chừng này ngày
 RESCAN_HOURS = 20
@@ -1128,6 +1132,11 @@ class AutoRun:
     stopped: str = ""                                          # đang Dừng tự đăng: lý do
 
 
+def from_one(t: TeamTask) -> bool:
+    """Phiếu là việc ONE giao (miễn trần mỗi ngày)."""
+    return bool((t.data or {}).get(ONE_FLAG))
+
+
 def _done_today(session: Session, client_id: int, now: datetime) -> dict[str, int]:
     """Số việc đã TỰ đăng hôm nay (ngày giờ VN) theo loại, để giữ trần mỗi ngày."""
     from zoneinfo import ZoneInfo
@@ -1136,7 +1145,7 @@ def _done_today(session: Session, client_id: int, now: datetime) -> dict[str, in
     out: dict[str, int] = {}
     for t in session.scalars(select(TeamTask).where(TeamTask.client_id == client_id, TeamTask.status == "XONG",
                                                     TeamTask.done_at >= start)):
-        if (t.data or {}).get("auto"):
+        if (t.data or {}).get("auto") and not from_one(t):
             out[t.kind] = out.get(t.kind, 0) + 1
             if _is_product(session, t):
                 out["SAN_PHAM"] = out.get("SAN_PHAM", 0) + 1
@@ -1153,7 +1162,7 @@ def autopublish(session: Session, owner: User, now: datetime | None = None) -> A
     """Gọi mỗi lần n8n nhắn Zalo (8:00, 16:00): đăng việc đã đến hạn mà lần nhắn trước đã báo, rồi báo trước việc
     sẽ đến hạn trước lần nhắn sau. Chỉ khách nội bộ, bật Đội AI và bật Tự đăng. Bấm Hoãn là không bao giờ tự đăng.
 
-    Rào chắn (Đợt 1 tự đăng hoàn toàn): công tắc Dừng chung; trần mỗi ngày DAILY_CAP; lỗi MAX_FAILS lần liên tiếp thì
+    Rào chắn (Đợt 1 tự đăng hoàn toàn): công tắc Dừng chung; trần mỗi ngày DAILY_CAP (trừ việc ONE giao); lỗi MAX_FAILS lần liên tiếp thì
     tự Dừng. Mốc "đã báo" ghi ở đây là TẠM: người gọi (n8n_api.notify) xóa đi nếu Zalo không gửi được."""
     from . import autopublish_switch as sw
     now = now or datetime.now(timezone.utc)
@@ -1188,16 +1197,18 @@ def autopublish(session: Session, owner: User, now: datetime | None = None) -> A
                 # Chính sách đổi sau khi đã báo trước: báo lại theo phiên bản mới rồi mới được tự đăng.
                 t.notified_at = None
             if due <= now and t.notified_at and t.notified_at <= now - timedelta(hours=NOTICE_MIN_HOURS):
-                if today.get(t.kind, 0) >= DAILY_CAP.get(t.kind, 1) or (
-                        _is_product(session, t) and today.get("SAN_PHAM", 0) >= DAILY_CAP["SAN_PHAM"]):
+                one = from_one(t)  # việc ONE giao: không trần, không ăn lượt của việc thường
+                if not one and (today.get(t.kind, 0) >= DAILY_CAP.get(t.kind, 1) or (
+                        _is_product(session, t) and today.get("SAN_PHAM", 0) >= DAILY_CAP["SAN_PHAM"])):
                     out.capped.append(t)
                     continue
                 try:
                     _publish(session, owner, t, wait_hours(session, t, c), version, now)
                     out.published.append(t)
-                    today[t.kind] = today.get(t.kind, 0) + 1
-                    if _is_product(session, t):
-                        today["SAN_PHAM"] = today.get("SAN_PHAM", 0) + 1
+                    if not one:
+                        today[t.kind] = today.get(t.kind, 0) + 1
+                        if _is_product(session, t):
+                            today["SAN_PHAM"] = today.get("SAN_PHAM", 0) + 1
                     sw.record_ok(session)
                     session.commit()
                 except BusinessError as e:

@@ -33,6 +33,7 @@ REEL_MIN, REEL_MAX = 3, 90          # giây, theo Reels Publishing API
 LATE_DAYS = 2                        # ngày dự kiến đã qua quá chừng này thì không tự đăng
 AUTO_TRIES = 3                       # lỗi quá chừng này lần thì thôi tự thử, chờ bấm tay
 PER_RUN = 3                          # mỗi lượt giờ đăng tối đa 3 video (Facebook giới hạn 30 video/Trang/24 giờ)
+# Video từ kế hoạch ONE (one_plan_id) không bị trần PER_RUN và không tính vào trần (anh chốt 19/12/2026); vẫn phải duyệt.
 BY = "Tự đăng (app)"
 LABEL = {"REELS": "Facebook Reels", "FB": "video trên Trang Facebook"}
 
@@ -294,6 +295,7 @@ def _check(session: Session, g: facebook.Graph, v: ShortVideo) -> bool:
 def run_due(session: Session, http: httpx.Client | None = None, now: datetime | None = None) -> dict:
     now = now or _now()
     done = {"dang": 0, "loi": 0, "xong_xu_ly": 0}
+    used = 0  # lượt đăng/lỗi của video thường trong lượt này (video ONE không tính)
     owner = facebook._owner_user(session)
     if owner is None:
         return done
@@ -309,14 +311,16 @@ def run_due(session: Session, http: httpx.Client | None = None, now: datetime | 
             except BusinessError:
                 session.rollback()
             continue
-        if done["dang"] + done["loi"] >= PER_RUN or not facebook.ready(facebook.connection(session, v.client_id)):
+        if (not v.one_plan_id and used >= PER_RUN) or not facebook.ready(facebook.connection(session, v.client_id)):
             continue
         if not due(session, v, now):
             continue
         try:
             publish(session, owner, v.id, http=http, actor=BY)
             done["dang"] += 1
+            used += 0 if v.one_plan_id else 1
         except BusinessError:
             session.rollback()
             done["loi"] += 1
+            used += 0 if v.one_plan_id else 1
     return done
