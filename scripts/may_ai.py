@@ -30,9 +30,10 @@ from datetime import datetime
 from pathlib import Path
 
 try:  # chạy bằng `python3 scripts/may_ai.py` hoặc import trong test
+    import dung_video_z2
     import ve_anh_z2
 except ImportError:
-    from scripts import ve_anh_z2
+    from scripts import dung_video_z2, ve_anh_z2
 
 HOME = Path.home()
 CHO_GIAY = int(os.environ.get("SEO_CODEX_TIMEOUT", "600"))   # một bài tối đa 10 phút
@@ -81,6 +82,45 @@ def call(method, path, body=None, claim=""):
         raise LoiApp(exc.code, message) from exc
     except urllib.error.URLError as exc:
         raise LoiApp(0, f"Không kết nối được app ở {url}: {exc.reason}") from exc
+
+
+def _url(path):
+    return os.environ.get("SEO_AI_URL", "http://127.0.0.1:8020").rstrip("/") + path
+
+
+def _loi_http(exc):
+    try:
+        message = json.loads(exc.read()).get("message", exc.reason)
+    except ValueError:
+        message = exc.reason
+    return LoiApp(exc.code, message)
+
+
+def tai_file(path, dest):
+    """Tải một file (bộ kịch bản dựng video) từ app về dest, đọc từng khúc, không giữ cả file trong bộ nhớ."""
+    req = urllib.request.Request(_url(path), headers={"Authorization": "Bearer " + _key()})
+    try:
+        with urllib.request.urlopen(req, timeout=300) as resp, open(dest, "wb") as f:
+            shutil.copyfileobj(resp, f, 1024 * 1024)
+    except urllib.error.HTTPError as exc:
+        raise _loi_http(exc) from exc
+    except urllib.error.URLError as exc:
+        raise LoiApp(0, f"Không kết nối được app: {exc.reason}") from exc
+
+
+def gui_file(path, file, claim=""):
+    """Gửi file thô (MP4 đã dựng) về app, kèm mã giữ chỗ."""
+    headers = {"Authorization": "Bearer " + _key(), "Content-Type": "video/mp4", "Accept": "application/json"}
+    if claim:
+        headers["X-Claim"] = claim
+    req = urllib.request.Request(_url(path), data=Path(file).read_bytes(), method="POST", headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=900) as resp:
+            return json.loads(resp.read() or b"null")
+    except urllib.error.HTTPError as exc:
+        raise _loi_http(exc) from exc
+    except urllib.error.URLError as exc:
+        raise LoiApp(0, f"Không kết nối được app: {exc.reason}") from exc
 
 
 def _tim(ten, bien):
@@ -382,6 +422,7 @@ def main(argv=None) -> int:
             viec_nhan_xet(may)
             if may == "codex":  # chỉ Codex vẽ được ảnh (image_gen của gói ChatGPT)
                 ve_anh_z2.mot_luot(call, codex_bin(), log, GiuCho)
+                dung_video_z2.mot_luot(call, tai_file, gui_file, codex_bin(), log, GiuCho)
         except LoiApp as exc:
             log(str(exc))
             if exc.code in (401, 404):
