@@ -47,6 +47,7 @@ CLIENT_ID_TAIL = ".apps.googleusercontent.com"
 SHORTS_MAX = 180                     # giây: video dọc tới 3 phút YouTube xếp vào Shorts
 AUTO_TRIES = 3
 PER_RUN = 3
+# Video từ kế hoạch ONE (one_plan_id) không bị trần PER_RUN và không tính vào trần (anh chốt 19/12/2026); vẫn phải duyệt.
 CATEGORY = "22"                      # People & Blogs (mặc định YouTube cho kênh cửa hàng)
 BY = "Tự đăng (app)"
 LABEL = {"SHORTS": "YouTube Shorts", "VIDEO": "YouTube"}
@@ -546,6 +547,7 @@ def _check(session: Session, api: Api, token: str, v: ShortVideo) -> bool:
 def run_due(session: Session, http: httpx.Client | None = None, now: datetime | None = None) -> dict:
     now = now or _now()
     done = {"dang": 0, "loi": 0, "xong_xu_ly": 0}
+    used = 0  # lượt đăng/lỗi của video thường trong lượt này (video ONE không tính)
     owner = facebook._owner_user(session)
     if owner is None:
         return done
@@ -569,14 +571,16 @@ def run_due(session: Session, http: httpx.Client | None = None, now: datetime | 
                 _broken(connection(session, v.client_id), e)
                 session.commit()
             continue
-        if done["dang"] + done["loi"] >= PER_RUN or not ready(connection(session, v.client_id)):
+        if (not v.one_plan_id and used >= PER_RUN) or not ready(connection(session, v.client_id)):
             continue
         if not due(session, v, now):
             continue
         try:
             publish(session, owner, v.id, http=http, actor=BY)
             done["dang"] += 1
+            used += 0 if v.one_plan_id else 1
         except BusinessError:
             session.rollback()
             done["loi"] += 1
+            used += 0 if v.one_plan_id else 1
     return done
