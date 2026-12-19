@@ -25,8 +25,6 @@
   .gate-foot button:hover { background: none; text-decoration: underline; }
   .vtp-up { max-width: 720px; margin: 0 auto 14px; }
   .vtp-up select { width: 100%; margin: 6px 0 10px; }
-  .vtp-up .up-pick { display: block; border: 2px dashed var(--line); border-radius: 10px; padding: 12px; cursor: pointer; }
-  .vtp-up input[type=file] { display: block; margin-bottom: 6px; max-width: 100%; }
   .vtp-bar { height: 10px; background: var(--line); border-radius: 99px; overflow: hidden; margin-top: 8px; }
   .vtp-bar div { height: 100%; width: 0; background: var(--primary); transition: width .2s; }
 </style>
@@ -70,7 +68,8 @@
   </select>
   <label class="up-pick">
     <input type="file" id="vtp-file" accept="video/mp4,video/quicktime,.mp4,.mov,.m4v" {% if not video_ok %}disabled{% endif %}>
-    <span><small>MP4 / MOV, dọc 9:16 hoặc ngang 16:9, tối đa 3 phút, {{ VTP_MAX // 1048576 }} MB. Z2 chỉ kiểm và nén nhẹ, không dựng lại. Tải xong thì duyệt trong app.</small>
+    <span class="up-pick-icon" aria-hidden="true">⬆</span>
+    <span><b>Chọn file video thành phẩm</b><small>MP4 / MOV, dọc 9:16 hoặc ngang 16:9, tối đa 3 phút, {{ VTP_MAX // 1048576 }} MB. Z2 chỉ kiểm và nén nhẹ, không dựng lại. Tải xong thì duyệt trong app.</small>
       {% if not video_ok %}<br><small class="error">Máy chủ chưa cài ffmpeg nên chưa nhận video.</small>{% endif %}</span>
   </label>
   <div class="vtp-bar" hidden><div></div></div>
