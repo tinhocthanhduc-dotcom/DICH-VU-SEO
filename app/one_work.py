@@ -8,6 +8,8 @@ Hai chiều, chạy cùng lượt đồng bộ mỗi giờ (/n8n/dong-bo-erp) v�
    báo ONE mã chiến dịch (ONE ghi "App đã nhận"). Một yêu cầu chỉ thành một chiến dịch (Campaign.auto["one_brief"]).
    ONE hủy yêu cầu đã gửi: chiến dịch được đánh dấu (auto["one_cancelled"]), đang chạy thì tạm dừng, nháp thì không
    duyệt được và rời hàng "Cần anh quyết". Không xóa gì.
+   Yêu cầu đã nhận (19/12/2026, ONE-181): app báo ONE trạng thái chiến dịch mỗi khi đổi (lập kế hoạch, đang chạy, tạm
+   dừng, kết thúc, đã đánh giá). Khi app báo kết thúc, ONE chấm đạt/không đạt so mục tiêu và mở Việc cho anh xem.
 1b. Kế hoạch video (13/12/2026, quyền content.read): GET /ext/v1/content-plan?month=YYYY-MM&channel=video (tháng này +
    tháng sau). Mỗi mục ONE thành một mục video "Chờ kịch bản" (app/video_thanh_pham.py, ShortVideo.one_plan_id), báo
    ONE POST /ext/v1/content-plan/{id}/accept {app_ref: "VID-<id>"}. ONE chưa có đường này / khóa chưa có quyền: bỏ qua êm.
@@ -167,9 +169,42 @@ def cancelled_by_one(c: Campaign) -> bool:
     return bool((c.auto or {}).get("one_cancelled"))
 
 
+def one_state(c: Campaign) -> str:
+    """Trạng thái chiến dịch theo cách ONE hiểu (ONE-181): planning, running, paused, ended, reviewed."""
+    if c.status == "DA_DANH_GIA":
+        return "reviewed"
+    if c.status == "KET_THUC":
+        return "ended"
+    if c.status == "DANG_CHAY":
+        return "paused" if c.paused else "running"
+    return "planning"
+
+
+def _report_state(session: Session, c: Campaign, http: httpx.Client, brief_id: str) -> bool:
+    """Báo ONE chiến dịch của yêu cầu đang ở đâu, chỉ khi đổi so với lần báo trước (auto["one_state"]). ONE dùng
+    "ended"/"reviewed" để chấm đạt/không đạt sớm, không phải chờ hết hạn (19/12/2026). ONE cũ chưa có đường này
+    (404/405) thì bỏ qua êm; lỗi khác chỉ ghi log, lượt sau báo lại. Trả True khi ONE đã ghi trạng thái mới."""
+    state = one_state(c)
+    if (c.auto or {}).get("one_state") == state:
+        return False
+    try:
+        r = http.post(f"/ext/v1/briefs/{brief_id}/state", json={"state": state})
+    except httpx.HTTPError as e:
+        log.info("one_work: chưa báo được trạng thái chiến dịch: %s", type(e).__name__)
+        return False
+    if r.status_code != 200:
+        if r.status_code not in SKIP_STATUS:
+            log.info("one_work: ONE trả %s khi báo trạng thái chiến dịch", r.status_code)
+        return False
+    c.auto = {**(c.auto or {}), "one_state": state}
+    session.commit()
+    return True
+
+
 def take_briefs(session: Session, owner: User, client: Client, http: httpx.Client, today: date) -> dict:
     """Đọc yêu cầu ONE đã gửi; yêu cầu mới thành chiến dịch nháp rồi báo ONE mã chiến dịch; yêu cầu ONE đã hủy thì
-    dừng chiến dịch của nó (_stop). Trả {moi, da_nhan, huy}."""
+    dừng chiến dịch của nó (_stop). Yêu cầu đã nhận: báo ONE trạng thái chiến dịch khi đổi (_report_state, 19/12/2026).
+    Trả {moi, da_nhan, huy, trang_thai}."""
     r = _call(http, "GET", "/ext/v1/briefs")
     if r.status_code != 200:
         raise BusinessError("ONE_ERROR", f"ONE trả lỗi {r.status_code} khi đọc việc giao.", status=502)
@@ -177,13 +212,16 @@ def take_briefs(session: Session, owner: User, client: Client, http: httpx.Clien
         briefs = [b for b in r.json()["briefs"] if isinstance(b, dict) and BRIEF_ID.match(str(b.get("id", "")))]
     except (ValueError, KeyError, TypeError):
         raise BusinessError("ONE_ERROR", "ONE trả dữ liệu việc giao không đọc được.", status=502) from None
-    made = taken = stopped = 0
+    made = taken = stopped = states = 0
     for b in briefs:
         if b.get("status") == "cancelled":
             stopped += _stop(session, owner, client, b["id"], today)
             continue
         if b.get("status") != "sent":
             taken += 1
+            c = _brief_campaign(session, client, b["id"]) if b.get("status") == "accepted" else None
+            if c is not None and c.code == b.get("app_ref"):
+                states += _report_state(session, c, http, b["id"])
             continue
         c = _brief_campaign(session, client, b["id"])
         if c is None:
@@ -197,10 +235,11 @@ def take_briefs(session: Session, owner: User, client: Client, http: httpx.Clien
         a = _call(http, "POST", f"/ext/v1/briefs/{b['id']}/accept", json={"app_ref": c.code})
         if a.status_code == 200:
             taken += 1
+            states += _report_state(session, c, http, b["id"])
     if made:
         audit.log(session, owner.id, "one.briefs", client.id, moi=made)
         session.commit()
-    return {"moi": made, "da_nhan": taken, "huy": stopped}
+    return {"moi": made, "da_nhan": taken, "huy": stopped, "trang_thai": states}
 
 
 # ---------- 1b. Kế hoạch video ONE → mục video (13/12/2026) ----------

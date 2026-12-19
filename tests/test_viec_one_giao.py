@@ -53,8 +53,8 @@ def one_result_error(body):
 
 
 class FakeOne:
-    def __init__(self, briefs=None, accept=200, results=200):
-        self.briefs, self.accept, self.results = briefs or [], accept, results
+    def __init__(self, briefs=None, accept=200, results=200, state=200):
+        self.briefs, self.accept, self.results, self.state = briefs or [], accept, results, state
         self.calls = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -65,6 +65,10 @@ class FakeOne:
             return httpx.Response(200, json={"briefs": self.briefs})
         if request.url.path.endswith("/accept"):
             return httpx.Response(self.accept, json={"status": "accepted"})
+        if request.url.path.endswith("/state"):
+            if set(body) != {"state"} or body["state"] not in ("planning", "running", "paused", "ended", "reviewed"):
+                return httpx.Response(422, json={"detail": "state"})
+            return httpx.Response(self.state, json={"state": body["state"]})
         if request.url.path == "/ext/v1/results":
             bad = one_result_error(body)
             if bad:
@@ -225,3 +229,43 @@ def test_trang_chien_dich_bao_one_da_huy(db, td, owner, no_ai, browser):
     browser.login("tuan")
     html = browser.get(f"/chien-dich/{c.id}").text
     assert "ONE đã hủy yêu cầu giao chiến dịch này ngày 2027-01-12" in html
+
+
+def _states(fake):
+    return [(x[1].split("/")[4], x[2]["state"]) for x in fake.calls if x[1].endswith("/state")]
+
+
+def test_bao_one_trang_thai_chien_dich_khi_doi(db, td, owner, no_ai):
+    """ONE-181: app báo ONE chiến dịch của yêu cầu đã nhận đang ở đâu, chỉ khi đổi; ONE chấm khi app báo kết thúc."""
+    fake = FakeOne([brief()])
+    out = one_work.run(db, owner, _http(fake), TODAY)
+    c = db.query(Campaign).one()
+    assert out["trang_thai"] == 1 and _states(fake) == [(BRIEF, "planning")]
+    assert c.auto["one_state"] == "planning"
+    fake.briefs = [brief(status="accepted", app_ref=c.code)]
+    fake.calls.clear()
+    assert one_work.run(db, owner, _http(fake), TODAY)["trang_thai"] == 0 and _states(fake) == []  # không đổi
+    for status, paused, want in (("DANG_CHAY", False, "running"), ("DANG_CHAY", True, "paused"),
+                                 ("KET_THUC", False, "ended"), ("DA_DANH_GIA", False, "reviewed")):
+        c.status, c.paused = status, paused
+        db.commit()
+        fake.calls.clear()
+        one_work.run(db, owner, _http(fake), TODAY)
+        assert _states(fake) == [(BRIEF, want)]
+        db.refresh(c)
+        assert c.auto["one_state"] == want
+
+
+def test_trang_thai_one_cu_hoac_ma_khac_bo_qua_em(db, td, owner, no_ai):
+    fake = FakeOne([brief()], state=404)  # ONE chưa có đường /state
+    out = one_work.run(db, owner, _http(fake), TODAY)
+    c = db.query(Campaign).one()
+    assert out["moi"] == 1 and out["trang_thai"] == 0 and "one_state" not in c.auto
+    fake.state = 200
+    fake.briefs = [brief(status="accepted", app_ref="C-KHAC")]  # ONE ghi mã khác: không phải chiến dịch này
+    fake.calls.clear()
+    one_work.run(db, owner, _http(fake), TODAY)
+    assert _states(fake) == []
+    fake.briefs = [brief(status="accepted", app_ref=c.code)]  # lượt sau ONE đã có đường: báo bù
+    one_work.run(db, owner, _http(fake), TODAY)
+    assert _states(fake) == [(BRIEF, "planning")]
