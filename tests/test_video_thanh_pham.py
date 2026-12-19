@@ -223,7 +223,9 @@ class FakeOne:
             if self.plan_status != 200:
                 return httpx.Response(self.plan_status)
             month = request.url.params["month"]
-            return httpx.Response(200, json={"items": [x for x in self.plan if x["planned_on"].startswith(month)]})
+            ch = request.url.params["channel"]  # ONE-190: app đọc cả bài web / Facebook / Zalo OA
+            return httpx.Response(200, json={"items": [x for x in self.plan if x["planned_on"].startswith(month)
+                                                       and x.get("channel", "video") == ch]})
         if request.url.path.endswith("/accept"):
             return httpx.Response(200, json={"status": "accepted"})
         if request.url.path == "/ext/v1/results":
@@ -254,7 +256,7 @@ def test_nhan_ke_hoach_video_tu_one(db, owner, td):
     assert v.kind == "THANH" and v.status == "CHO_KB" and v.one_plan_id == PLAN["id"] and v.created_by == "ONE"
     assert v.channels == ["TIKTOK", "SHORTS", "FB"] and v.planned_on == date(2027, 1, 20)
     assert v.plan["keyword"] == PLAN["keyword"] and v.plan["code"] == "V-2701-01" and not v.plan["co_gia"]
-    gets = [c[2] for c in fake.calls if c[1] == "/ext/v1/content-plan"]
+    gets = [c[2] for c in fake.calls if c[1] == "/ext/v1/content-plan" and c[2]["channel"] == "video"]
     assert gets == [{"month": "2027-01", "channel": "video"}, {"month": "2027-02", "channel": "video"}]
     accepts = [c for c in fake.calls if c[1].endswith("/accept")]
     assert accepts == [("POST", f"/ext/v1/content-plan/{PLAN['id']}/accept", {}, {"app_ref": f"VID-{v.id}"})]

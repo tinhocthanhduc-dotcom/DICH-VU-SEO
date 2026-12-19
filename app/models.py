@@ -206,6 +206,10 @@ class ContentItem(Base):
     ai_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Soát chéo (app/cross_check.py): {status, by, tries, notes, score, at}; {} = chưa soát
     qc: Mapped[dict] = mapped_column(JSONB, default=dict)
+    # Bài sinh từ mục kế hoạch nội dung của ONE (ONE-190): id mục bên ONE; link đã báo ONE "đã đăng" ("" = đã báo
+    # nhưng không có link, None = chưa báo).
+    one_plan_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    one_posted_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now())
