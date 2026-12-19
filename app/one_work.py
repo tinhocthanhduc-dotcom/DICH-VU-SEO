@@ -219,6 +219,7 @@ def _video_from_plan(session: Session, owner: User, client: Client, it: dict):
     from .models import ShortVideo
     form = {k: str(it.get(k) or "") for k in vtp.PLAN_FIELDS}
     plan = vtp.plan_values(form)
+    plan |= plan_from_one(it)
     plan["co_gia"] = bool(vtp_price(it))
     try:
         day = date.fromisoformat(str(it.get("planned_on") or "")[:10])
@@ -235,9 +236,38 @@ def _video_from_plan(session: Session, owner: User, client: Client, it: dict):
     return v
 
 
+def plan_from_one(it: dict) -> dict:
+    """Mã đo đơn + bản giao của ONE (19/12/2026). ONE ghi mã đo đơn ở "campaign" (vd ONE-PQL8RYC5, khách đọc mã khi đặt
+    hàng), bản giao ở "script_brief" (Markdown). Bản giao của app lấy hai thứ này làm gốc (vtp.handoff)."""
+    out = {}
+    code = str(it.get("campaign") or it.get("code") or "").strip()
+    if ONE_CODE.match(code):
+        out["code"] = code
+    brief = it.get("script_brief")
+    if isinstance(brief, str) and brief.strip():
+        out["one_brief"] = brief.strip()[:4000]
+    return out
+
+
+ONE_CODE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,39}$")
+
+
 def vtp_price(it: dict) -> bool:
     from .short_video import PRICE
     return bool(PRICE.search(str(it.get("key_message") or "")))
+
+
+def _refresh_plan(session: Session, v, it: dict) -> None:
+    """Mục đã nhận trước 19/12 chưa có mã đo đơn / bản giao ONE: bổ sung (chỉ khi video chưa làm xong)."""
+    extra = plan_from_one(it)
+    if v.status not in ("CHO_KB", "CHO_LAM") or not extra:
+        return
+    plan = dict(v.plan or {})
+    if all(plan.get(k) == val for k, val in extra.items()):
+        return
+    v.plan = plan | extra
+    v.version += 1
+    session.commit()
 
 
 def take_video_plan(session: Session, owner: User, client: Client, http: httpx.Client, today: date) -> dict:
@@ -282,12 +312,32 @@ def take_video_plan(session: Session, owner: User, client: Client, http: httpx.C
                     continue
                 made += 1
             elif it.get("app_ref"):
+                _refresh_plan(session, v, it)
                 continue
             try:
                 http.request("POST", f"/ext/v1/content-plan/{it['id']}/accept", json={"app_ref": f"VID-{v.id}"})
             except httpx.HTTPError:
                 pass  # lượt sau báo lại
     return {"video_moi": made}
+
+
+def tell_skip(v, skipped: bool, http: httpx.Client | None = None) -> bool | None:
+    """Báo ONE khi anh bấm "Bỏ video" / "Khôi phục" trong app với mục từ kế hoạch ONE (19/12/2026).
+    POST /ext/v1/content-plan/{id}/skip hoặc /unskip {app_ref}. Trả None nếu không phải mục ONE / chưa nối ONE,
+    True nếu ONE nhận, False nếu ONE chưa có đường này hoặc lỗi mạng (khi đó anh bấm Bỏ qua bên ONE)."""
+    if not getattr(v, "one_plan_id", None) or not enabled():
+        return None
+    own = http is None
+    http = http or _client()
+    try:
+        r = http.request("POST", f"/ext/v1/content-plan/{v.one_plan_id}/{'skip' if skipped else 'unskip'}",
+                         json={"app_ref": f"VID-{v.id}"})
+        return r.status_code == 200
+    except httpx.HTTPError:
+        return False
+    finally:
+        if own:
+            http.close()
 
 
 # ---------- 2. Kết quả → ONE ----------
