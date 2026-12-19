@@ -22,8 +22,8 @@ FB = WEB | {"id": "11111111-aaaa-4bbb-8ccc-000000000002", "topic": "Mực HP 12A
 
 
 class FakeOne:
-    def __init__(self, plan=(), posted=200, accept=200):
-        self.plan, self.posted, self.accept, self.calls = list(plan), posted, accept, []
+    def __init__(self, plan=(), posted=200, stats=None, accept=200):
+        self.plan, self.posted, self.stats, self.accept, self.calls = list(plan), posted, stats, accept, []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         assert request.headers["Authorization"] == f"Bearer {ONE_KEY}"
@@ -40,8 +40,14 @@ class FakeOne:
             return httpx.Response(self.accept, json={"status": "accepted"} if self.accept == 200 else
                                   {"detail": "conflict"})
         if path.endswith("/posted"):
-            assert set(body) <= {"app_ref", "url"} and body["app_ref"].startswith("BAI-")
+            assert set(body) <= {"app_ref", "url"} and body["app_ref"].startswith(("BAI-", "VID-"))
             return httpx.Response(self.posted, json={"posted_at": "2027-01-20T03:00:00+00:00"})
+        if path == "/ext/v1/content-plan/stats" and self.stats is not None:
+            assert set(body) == {"day", "items"} and len(body["items"]) <= 500
+            for it in body["items"]:
+                assert set(it) == {"id", "app_ref", "metrics"}
+                assert set(it["metrics"]) <= {"views", "reactions", "comments", "shares", "clicks"}
+            return httpx.Response(self.stats, json={"day": body["day"], "saved": len(body["items"]), "ignored": 0})
         if path == "/ext/v1/results":
             bad = one_result_error(body)
             return httpx.Response(422 if bad else 200, json={"items": len(body["items"])})
