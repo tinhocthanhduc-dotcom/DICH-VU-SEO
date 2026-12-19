@@ -1,4 +1,8 @@
-"""Trang Video ngắn (Reels, TikTok, Shorts) dựng từ clip quay thật: danh sách + tạo, trang một video, file video."""
+"""Trang Video ngắn (Reels, TikTok, Shorts): danh sách + thêm mục video thành phẩm, trang một video, file video.
+
+19/12/2026: bỏ hẳn dựng từ clip quay thật (mục cũ chỉ xem/duyệt/đăng); file video thành phẩm chỉ tải qua cổng tải lên
+cửa hàng 8025 (app/upload_gate.py), trang app không còn ô tải file video.
+"""
 import logging
 from urllib.parse import quote
 
@@ -16,6 +20,7 @@ from .. import video_youtube as vyt
 from .. import video_tiktok as vtt
 from .. import video_zalo as vzl
 from .. import video_views as vviews
+from ..config import get_settings
 from ..db import get_session
 from ..errors import BusinessError
 from ..field_media import poster_of
@@ -33,41 +38,31 @@ def _int(value) -> int | None:
     return int(value) if str(value or "").isdigit() else None
 
 
-def _list(request, session, user, khach, http_status=200, **extra):
+# Nhóm bước trên trang danh sách (thiết kế lại 19/12/2026): chip lọc + số đếm.
+GROUPS = {"lam": ("Cần làm", ("CHO_KB", "CHO_LAM", "NHAP")), "duyet": ("Chờ duyệt", ("CHO_DUYET",)),
+          "dang": ("Chờ đăng", ("DA_DUYET",)), "xong": ("Đã đăng", ("DA_DANG",)), "bo": ("Đã bỏ", ("BO",))}
+
+
+def _list(request, session, user, khach, http_status=200, buoc="", **extra):
     clients = client_svc.list_clients(session, user)
     client_id = _int(khach) or (clients[0].id if clients else None)
     client = client_svc.get_client(session, user, client_id) if client_id else None
     rows = sv.list_videos(session, user, client.id) if client else []
     if any(v.render in ("CHO", "DANG") for v in rows):
-        sv.kick()  # máy khởi động lại giữa lúc dựng thì dựng tiếp
+        sv.kick()  # máy khởi động lại giữa lúc kiểm / nén thì làm tiếp
+    counts = {k: sum(v.status in sts for v in rows) for k, (_, sts) in GROUPS.items()}
+    buoc = buoc if buoc in GROUPS else ""
+    shown = [v for v in rows if v.status in GROUPS[buoc][1]] if buoc else [v for v in rows if v.status != "BO"]
     return render(request, "short_videos.jinja", user, http_status=http_status, clients=clients, client=client,
-                  rows=Page(request, rows, 30), clips=sv.clip_choices(session, client.id) if client else [],
-                  music=sv.music_files(), **CTX, **extra)
+                  rows=Page(request, shown, 24), counts=counts, total=len(rows) - counts["bo"], buoc=buoc,
+                  GROUPS=GROUPS, views=sum(sv.views_total(v) for v in rows), lan_url=get_settings().lan_upload_url,
+                  **CTX, **extra)
 
 
 @router.get("/video-ngan", response_class=HTMLResponse)
-def video_list(request: Request, khach: str = "", ok: str = "", loi: str = "", user: User = Depends(web_user),
-               session: Session = Depends(get_session)):
-    return _list(request, session, user, khach, message=ok[:500] or None, error=loi[:500] or None)
-
-
-@router.post("/video-ngan/tao")
-async def video_create(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
-    form = await checked_form(request)
-    client_id = _int(form.get("client_id")) or 0
-    ids = [i for i in (_int(x) for x in form.getlist("ids")) if i]
-    clicked = [i for i in (_int(x) for x in str(form.get("order", "")).split(",")) if i in ids]
-    ids = clicked + [i for i in ids if i not in clicked]  # đúng thứ tự anh bấm chọn
-    try:
-        v = sv.create(session, user, client_id, ids, str(form.get("title", "")), str(form.get("brief", "")))
-    except BusinessError as e:
-        if e.status != 400:
-            raise
-        session.rollback()
-        return _list(request, session, user, str(client_id), http_status=400, error=e.message,
-                     form={k: v for k, v in form.items() if isinstance(v, str)}, picked=ids)
-    return RedirectResponse(f"/video-ngan/{v.id}?ok=" + quote("Đã tạo. Máy AI đang soạn chữ, xong sẽ tự dựng video."),
-                            status_code=303)
+def video_list(request: Request, khach: str = "", buoc: str = "", ok: str = "", loi: str = "",
+               user: User = Depends(web_user), session: Session = Depends(get_session)):
+    return _list(request, session, user, khach, buoc=buoc, message=ok[:500] or None, error=loi[:500] or None)
 
 
 @router.post("/video-ngan/tao-thanh-pham")
@@ -86,29 +81,6 @@ async def finished_create(request: Request, user: User = Depends(web_user), sess
     msg = ("Đã thêm. Bấm \"Chép bản giao kịch bản\" để dán vào skill video-thanh-duc." if v.status == "CHO_KB"
            else "Đã thêm. Làm xong video thì tải file lên ở đây.")
     return RedirectResponse(f"/video-ngan/{v.id}?ok=" + quote(msg), status_code=303)
-
-
-@router.post("/video-ngan/{video_id}/tai-len")
-async def finished_chunk(request: Request, video_id: int, user: User = Depends(web_user),
-                         session: Session = Depends(get_session)):
-    """Nhận một phần (tối đa 8 MB) của file video thành phẩm. Lỗi trả JSON {"loi"}."""
-    try:
-        form = await checked_form(request)
-        f = form.get("chunk")
-        data = await f.read(vtp.CHUNK + 1) if hasattr(f, "read") else b""
-        idx = _int(form.get("index"))
-        out = vtp.receive_chunk(session, user, video_id, str(form.get("upload_id", "")),
-                                idx if idx is not None else -1, _int(form.get("total")) or 0,
-                                _int(form.get("size")) or 0, str(form.get("name", ""))[:200], data)
-    except BusinessError as e:
-        session.rollback()
-        return JSONResponse({"loi": e.message}, status_code=e.status if e.status >= 400 else 400)
-    except Exception as e:  # noqa: BLE001 — trình duyệt cần JSON để báo đúng lỗi, không báo nhầm "mạng chập chờn"
-        session.rollback()
-        log.exception("Nhận file video thành phẩm #%s lỗi", video_id)
-        return JSONResponse({"loi": f"Z2 lỗi khi nhận file ({type(e).__name__}: {str(e)[:150]}). Báo kỹ thuật kiểm Z2."},
-                            status_code=500)
-    return JSONResponse(out)
 
 
 @router.post("/video-ngan/{video_id}/kich-ban/tai-len")
@@ -134,40 +106,20 @@ async def script_chunk(request: Request, video_id: int, user: User = Depends(web
     return JSONResponse(out)
 
 
-@router.post("/video-ngan/nhac")
-async def music_upload(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
-    form = await checked_form(request)
-    back = f"/video-ngan?khach={_int(form.get('client_id')) or ''}"
-    f = form.get("file")
-    try:
-        if f is None or isinstance(f, str):
-            raise BusinessError("NO_FILE", "Chọn file nhạc.")
-        name = sv.save_music(user, f.filename or "", await f.read())
-    except BusinessError as e:
-        if e.status != 400:
-            raise
-        return RedirectResponse(f"{back}&loi=" + quote(e.message), status_code=303)
-    return RedirectResponse(f"{back}&ok=" + quote(f"Đã thêm nhạc nền \"{name}\"."), status_code=303)
-
-
 def _page(request, session, user, video_id, http_status=200, **extra):
     v = sv.get_video(session, user, video_id)
     if v.render in ("CHO", "DANG"):
         sv.kick()
-    assets = sv.assets_of(session, v)
-    have = {int(c["asset"]) for c in v.clips or []}
-    more = [a for a in sv.clip_choices(session, v.client_id) if a.id not in have]
     extra.setdefault("fb", vfb.state(session, v))
     extra.setdefault("yt", vyt.state(session, v))
     extra.setdefault("tt", vtt.state(session, v))
     extra.setdefault("zl", vzl.state(session, v))
     if vtp.is_finished(v):
         return render(request, "video_thanh_pham.jinja", user, http_status=http_status, v=v, client=v.client,
-                      price=sv.has_price(v), handoff=vtp.handoff(v), boxes=vtp.channel_boxes(v), CHUNK=vtp.CHUNK, MAX_BYTES=vtp.MAX_BYTES,
-                      video_ok=sv.ffmpeg_ok(), **CTX, **extra)
-    return render(request, "short_video.jinja", user, http_status=http_status, v=v, client=v.client, assets=assets,
-                  more=more, music=sv.music_files(), total=sv.total_seconds(v), price=sv.has_price(v),
-                  handoff=vtp.handoff(v), **CTX, **extra)
+                      price=sv.has_price(v), handoff=vtp.handoff(v), boxes=vtp.channel_boxes(v), CHUNK=vtp.CHUNK,
+                      lan_url=get_settings().lan_upload_url, **CTX, **extra)
+    return render(request, "short_video.jinja", user, http_status=http_status, v=v, client=v.client,
+                  assets=sv.assets_of(session, v), total=sv.total_seconds(v), price=sv.has_price(v), **CTX, **extra)
 
 
 @router.get("/video-ngan/{video_id}", response_class=HTMLResponse)
@@ -191,23 +143,10 @@ def _act(fn, done: str):
     return handler
 
 
-def _ids(form) -> list[int]:
-    return [i for i in (_int(x) for x in form.getlist("ids")) if i]
-
-
 def _str(form) -> dict:
     return {k: v for k, v in form.items() if isinstance(v, str)}
 
 
-def _save(s, u, i, f, p):
-    v = sv.save(s, u, i, _str(f), f.getlist("kenh_dk") if "has_channels" in f else None)
-    if f.get("dung") and v.dirty:
-        sv.queue_render(s, u, i)
-        return "Đã lưu. Z2 đang dựng lại video (khoảng 1–3 phút), tải lại trang để xem."
-    return "Đã lưu." + (" Bấm Dựng lại để video có chữ mới." if v.dirty and v.file else "")
-
-
-router.post("/video-ngan/{video_id}/luu")(_act(_save, "Đã lưu."))
 router.post("/video-ngan/{video_id}/luu-thanh-pham")(_act(
     lambda s, u, i, f, p: vtp.save(s, u, i, _str(f), f.getlist("kenh_dk") if "has_channels" in f else None) and None,
     "Đã lưu."))
@@ -220,15 +159,9 @@ router.post("/video-ngan/{video_id}/kich-ban/huy")(_act(lambda s, u, i, f, p: vc
                                                         "Đã hủy việc dựng."))
 router.post("/video-ngan/{video_id}/da-co-kich-ban")(_act(lambda s, u, i, f, p: vtp.script_done(s, u, i) and None,
                                                           "Đã chuyển sang Chờ quay / làm. Làm xong thì tải video lên."))
-router.post("/video-ngan/{video_id}/them-clip")(_act(lambda s, u, i, f, p: sv.add_clips(s, u, i, _ids(f)) and None,
-                                                     "Đã thêm clip. Chỉnh đoạn cắt rồi bấm Lưu và dựng lại."))
-router.post("/video-ngan/{video_id}/dung")(_act(lambda s, u, i, f, p: sv.queue_render(s, u, i) and None,
-                                                "Z2 đang dựng video (khoảng 1–3 phút), tải lại trang để xem."))
 def _ask_ai(s, u, i, f, p):
-    v = sv.ask_ai(s, u, i)
-    if vtp.is_finished(v):
-        return "Đã nhờ máy AI soạn lại caption (bản chính + bản riêng từng kênh đã tick). Khoảng 1–3 phút, tải lại trang để xem."
-    return "Đã nhờ máy AI soạn lại chữ. Xong sẽ tự dựng lại video."
+    sv.ask_ai(s, u, i)
+    return "Đã nhờ máy AI soạn lại caption (bản chính + bản riêng từng kênh đã tick). Khoảng 1–3 phút, tải lại trang để xem."
 
 
 router.post("/video-ngan/{video_id}/ai")(_act(_ask_ai, "Đã nhờ máy AI soạn lại chữ."))
