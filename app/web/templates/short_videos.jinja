@@ -1,126 +1,85 @@
 {% extends "base.jinja" %}
 {% block title %}Video ngắn{% endblock %}
 {% block content %}
-<div class="page-head"><h1>Video ngắn Reels, TikTok, Shorts</h1>
-  {% if client %}<a class="button secondary" href="/thu-vien/tai-nhanh?khach={{ client.id }}">📷 Tải clip quay thật</a>{% endif %}</div>
-<form method="get" class="filters">
-  <select name="khach" aria-label="Khách" onchange="this.form.submit()">{% for c in clients %}<option value="{{ c.id }}" {% if client and c.id == client.id %}selected{% endif %}>{{ c.code }} {{ c.name }}</option>{% endfor %}</select>
-</form>
-<p class="muted">Chọn 1–{{ sv.MAX_CLIPS }} clip quay thật → máy AI soạn tiêu đề, chữ trên hình, caption + hashtag → Z2 tự dựng video dọc 9:16 (chữ tiếng Việt, logo, khung cuối có số điện thoại) → duyệt → tải về đăng tay lên TikTok, Facebook Reels, YouTube Shorts → dán link đã đăng để đo lượt xem.</p>
+{# Thiết kế lại 19/12/2026: số đếm theo bước (bấm để lọc), lưới video dọc có ảnh bìa, mỗi thẻ ghi rõ việc tiếp theo.
+   Không còn dựng từ clip quay thật; file video chỉ tải qua cổng tải lên cửa hàng (Wi-Fi cửa hàng). #}
+{% set NEXT = {'CHO_KB': 'Viết kịch bản', 'CHO_LAM': 'Làm video, tải qua cổng cửa hàng', 'NHAP': 'Sửa theo góp ý',
+               'CHO_DUYET': 'Chờ duyệt', 'DA_DUYET': 'Đăng lên kênh', 'DA_DANG': '', 'BO': 'Đã bỏ'} %}
+{% set base = '/video-ngan?khach=' ~ (client.id if client else '') %}
+<div class="page-head"><h1>Video ngắn</h1>
+  {% if clients | length > 1 %}<form method="get" class="filters"><select name="khach" aria-label="Khách" onchange="this.form.submit()">{% for c in clients %}<option value="{{ c.id }}" {% if client and c.id == client.id %}selected{% endif %}>{{ c.code }} {{ c.name }}</option>{% endfor %}</select></form>{% endif %}
+</div>
+<p class="vn-sub">Video thành phẩm cho TikTok, Facebook Reels, YouTube Shorts, Zalo OA. Thêm mục → làm video → duyệt → app đăng các kênh đã tick → đo lượt xem.</p>
 {% if message %}<p class="ok">{{ message }}</p>{% endif %}
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 
 {% if client %}
+<nav class="vn-stats" aria-label="Số video theo bước">
+  <a href="{{ base }}&buoc=lam" class="{{ 'on' if buoc == 'lam' }}"><b>{{ counts.lam }}</b><span>Cần làm</span></a>
+  <a href="{{ base }}&buoc=duyet" class="{{ 'on' if buoc == 'duyet' }} {{ 'hot' if counts.duyet }}"><b>{{ counts.duyet }}</b><span>Chờ duyệt</span></a>
+  <a href="{{ base }}&buoc=dang" class="{{ 'on' if buoc == 'dang' }}"><b>{{ counts.dang }}</b><span>Chờ đăng</span></a>
+  <a href="{{ base }}&buoc=xong" class="{{ 'on' if buoc == 'xong' }}"><b>{{ counts.xong }}</b><span>Đã đăng<span class="vn-v"> · {{ '{:,}'.format(views).replace(',', '.') }} lượt xem</span></span></a>
+</nav>
+
+
 {% set ff = fin_form or {} %}
-<details class="card" {% if fin_form %}open{% endif %}>
-  <summary><b>🎞 Video thành phẩm (Google Flow, CapCut) / kế hoạch video</b></summary>
-  <p class="muted small">Thêm một mục video theo kế hoạch → chép "Bản giao kịch bản" dán vào skill video-thanh-duc → làm video → tải file MP4 đã xong lên mục đó → duyệt → đăng. Kế hoạch video ONE gửi sang cũng tự thành mục ở đây.</p>
-  <form method="post" action="/video-ngan/tao-thanh-pham">
+<div class="vn-add-wrap">
+<details class="vn-add" {% if fin_form or not total %}open{% endif %}>
+  <summary>＋ Thêm mục video</summary>
+  <form method="post" action="/video-ngan/tao-thanh-pham" class="card">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="client_id" value="{{ client.id }}">
     <label>Chủ đề <input name="topic" maxlength="200" value="{{ ff.topic or '' }}" required placeholder="Ví dụ: 3 dấu hiệu máy in sắp hết mực"></label>
     <label>Sản phẩm / dịch vụ <input name="product" maxlength="200" value="{{ ff.product or '' }}" placeholder="Ví dụ: Nạp mực HP 107a"></label>
     <label>Ý chính (có giá thì ghi ở đây) <textarea name="key_message" rows="2" maxlength="1000">{{ ff.key_message or '' }}</textarea></label>
-    <span class="sv-nums">
-      <label>Ngày dự kiến đăng <input type="date" name="planned_on" value="{{ ff.planned_on or '' }}"></label>
-    </span>
-    <fieldset class="vtp-chans"><legend class="small">Kênh đăng</legend>
+    <label>Ngày dự kiến đăng <input type="date" name="planned_on" value="{{ ff.planned_on or '' }}"></label>
+    <fieldset class="vn-chans"><legend class="small">Kênh đăng</legend>
       {% for k, lb in SHORT_VIDEO_CHANNELS.items() %}<label class="check"><input type="checkbox" name="kenh_dk" value="{{ k }}" {% if k in ('TIKTOK', 'REELS', 'SHORTS') %}checked{% endif %}> {{ lb }}</label>{% endfor %}
     </fieldset>
-    <label class="check"><input type="checkbox" name="need_script" value="1" checked> Cần viết kịch bản (bỏ tick nếu đã có video, tải lên ngay)</label>
+    <label class="check"><input type="checkbox" name="need_script" value="1" checked> Cần viết kịch bản (bỏ tick nếu đã có video sẵn)</label>
+    <p class="muted small">Kế hoạch video ONE gửi sang cũng tự thành mục ở đây.</p>
     <button>Thêm mục video</button>
   </form>
 </details>
+</div>
 
-<details class="card" {% if (not rows and not fin_form) or (error and not fin_form) %}open{% endif %}>
-  <summary><b>Dựng video từ clip quay thật</b></summary>
-  {% if clips %}
-  <form method="post" action="/video-ngan/tao">
-    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="client_id" value="{{ client.id }}">
-    <input type="hidden" name="order" id="sv-order" value="">
-    <p class="muted small">Bấm chọn clip theo đúng thứ tự muốn phát (đổi thứ tự sau cũng được). Mỗi clip mặc định lấy 5 giây đầu, chỉnh ở bước sau.</p>
-    <div class="lib-grid sv-pick">{% for a in clips %}
-      <label class="lib-card sv-clip">
-        <span class="lib-tick"><input type="checkbox" name="ids" value="{{ a.id }}" {% if picked and a.id in picked %}checked{% endif %}></span>
-        <img src="/media/{{ a.id }}/nho" alt="{{ a.description }}" loading="lazy">
-        <span class="sv-order" aria-hidden="true"></span>
-        <figcaption><span class="lib-title">{{ a.headline or a.description or 'Clip #' ~ a.id }}</span>
-          <span class="muted">#{{ a.id }}{% if a.duration %} · {{ a.duration // 60 }}:{{ '%02d' % (a.duration % 60) }}{% endif %}</span></figcaption>
-      </label>{% endfor %}</div>
-    <label>Tên video (nội bộ) <input name="title" maxlength="200" value="{{ form.title if form else '' }}" placeholder="Ví dụ: Sửa máy in kẹt giấy tại văn phòng Bình Tân"></label>
-    <label>Ý chính muốn nói (không bắt buộc) <textarea name="brief" rows="3" maxlength="2000" placeholder="Ví dụ: Thợ tới trong ngày, sửa tại chỗ, nạp mực 2900 giá 120k. Có giá thì ghi ở đây, máy không tự đoán giá.">{{ form.brief if form else '' }}</textarea></label>
-    <button>Tạo video</button>
-  </form>
-  {% else %}
-  <p>Chưa có clip quay thật nào đã nén xong. <a href="/thu-vien/tai-nhanh?khach={{ client.id }}">Tải clip từ điện thoại</a> (hoặc qua cổng Wi-Fi cửa hàng), đợi Z2 nén xong vài phút rồi quay lại.</p>
-  {% endif %}
+<details class="vn-lan">
+  <summary><span aria-hidden="true">📶</span> <b>Tải file video lên</b>{% if lan_url %} · <code>{{ lan_url }}</code>{% endif %}</summary>
+  <p>Chỉ tải qua cổng tải lên cửa hàng: bắt Wi-Fi cửa hàng, mở {% if lan_url %}<code>{{ lan_url }}</code>{% else %}cổng tải lên cửa hàng (menu tài khoản › Cổng tải lên cửa hàng){% endif %} → nhập mã 8 số → ô "🎬 Tải video thành phẩm" → chọn đúng mục #số → chọn file.
+    <span class="muted">MP4/MOV dọc 9:16 hoặc ngang 16:9, tối đa 3 phút.</span></p>
 </details>
 
-<div class="card table-wrap"><table>
-  <thead><tr><th></th><th>Video</th><th>Trạng thái</th><th>Đã đăng · lượt xem</th></tr></thead>
-  <tbody>
+<nav class="vn-chips" aria-label="Lọc theo bước">
+  <a class="chip {{ 'on' if not buoc }}" href="{{ base }}">Tất cả <b>{{ total }}</b></a>
+  {% for k, (lb, _) in GROUPS.items() %}{% if counts[k] or buoc == k %}<a class="chip {{ 'on' if buoc == k }}" href="{{ base }}&buoc={{ k }}">{{ lb }} <b>{{ counts[k] }}</b></a>{% endif %}{% endfor %}
+</nav>
+
+{% if rows %}
+<div class="vn-grid">
   {% for v in rows %}
-  <tr><td style="width:64px">{% if v.file %}<img src="/video-ngan/{{ v.id }}/bia" alt="" style="width:54px;border-radius:6px" loading="lazy">{% endif %}</td>
-    <td><a href="/video-ngan/{{ v.id }}"><b>{{ v.title }}</b></a><br><span class="muted small">#{{ v.id }} · {% if v.kind == 'THANH' %}{{ 'Kế hoạch ONE' if v.one_plan_id else 'Thành phẩm' }}{% if v.duration %} · {{ v.duration }} giây{% endif %}{% else %}{{ v.clips | length }} clip · {{ sv.total_seconds(v) | round(0) | int }} giây{% endif %}{% if v.planned_on %} · dự kiến {{ v.planned_on.strftime('%d/%m') }}{% endif %} · {{ v.created_by }} {{ v.created_at | vn_time }}</span></td>
-    <td>{{ 'Đã tải lên, chờ duyệt' if v.kind == 'THANH' and v.status == 'CHO_DUYET' else SHORT_VIDEO_STATUSES[v.status] }}
-      {% if v.ai in ('CHO', 'DANG') %}<br><span class="pill">AI đang soạn chữ</span>{% elif v.ai == 'LOI' %}<br><span class="pill warn" title="{{ v.ai_error }}">AI không soạn được</span>{% endif %}
-      {% if v.render in ('CHO', 'DANG') %}<br><span class="pill">Z2 đang dựng</span>{% elif v.render == 'LOI' %}<br><span class="pill warn" title="{{ v.render_note }}">Dựng lỗi</span>{% endif %}</td>
-    <td>{% for p in v.posts %}<a href="{{ p.url }}" target="_blank" rel="noopener">{{ sv.channel_label(p.kenh) }}</a> {{ '{:,}'.format(p.views or 0).replace(',', '.') }}{% if not loop.last %}<br>{% endif %}{% else %}<span class="muted">—</span>{% endfor %}</td></tr>
-  {% else %}<tr><td colspan="4" class="muted">Chưa có video ngắn nào.</td></tr>{% endfor %}
-  </tbody>
-</table></div>
+  <a class="vn-card" href="/video-ngan/{{ v.id }}">
+    <span class="vn-thumb">
+      {% if v.file %}<img src="/video-ngan/{{ v.id }}/bia" alt="" loading="lazy">{% else %}<span class="vn-ph" aria-hidden="true">🎬</span>{% endif %}
+      <span class="vn-badge vn-st st-{{ v.status | lower }}">{{ 'Chờ duyệt' if v.status == 'CHO_DUYET' else SHORT_VIDEO_STATUSES[v.status] }}</span>
+      {% if v.duration %}<span class="vn-dur">{{ v.duration // 60 }}:{{ '%02d' % (v.duration % 60) }}</span>{% endif %}
+    </span>
+    <span class="vn-body">
+      <span class="vn-title">{{ v.title }}</span>
+      <span class="vn-meta">#{{ v.id }}{% if v.one_plan_id %} · ONE{% endif %}{% if v.kind == 'DUNG' %} · dựng từ clip (cũ){% endif %}{% if v.planned_on %} · đăng {{ v.planned_on.strftime('%d/%m') }}{% endif %}</span>
+      {% if v.render in ('CHO', 'DANG') %}<span class="vn-next">⏳ Z2 đang xử lý video</span>
+      {% elif v.render == 'LOI' %}<span class="vn-next error">Lỗi file, tải lại</span>
+      {% elif v.ai in ('CHO', 'DANG') %}<span class="vn-next">🤖 AI đang soạn caption</span>
+      {% elif v.status == 'DA_DANG' %}<span class="vn-next">👁 {{ '{:,}'.format(sv.views_total(v)).replace(',', '.') }} lượt xem · {{ v.posts | length }} kênh</span>
+      {% elif vcx.busy(v) %}<span class="vn-next">🤖 Codex đang dựng</span>
+      {% else %}<span class="vn-next">→ {{ NEXT[v.status] }}</span>{% endif %}
+    </span>
+  </a>
+  {% endfor %}
+</div>
 {% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
-
-<details class="card">
-  <summary><b>Nhạc nền</b> ({{ music | length }} bản trên Z2)</summary>
-  {% if music %}<ul>{% for m in music %}<li>{{ m }}</li>{% endfor %}</ul>{% endif %}
-  <p class="muted small">Chỉ dùng nhạc miễn phí bản quyền: YouTube Audio Library (studio.youtube.com › Thư viện âm thanh, chọn bài không cần ghi nguồn) hoặc Pixabay Music. Đăng TikTok thì nên chọn "Không nhạc" ở đây rồi thêm nhạc đang thịnh hành ngay trong app TikTok, video dễ lên xu hướng hơn.</p>
-  {% if user.is_owner %}
-  <form method="post" action="/video-ngan/nhac" enctype="multipart/form-data" class="filters">
-    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="client_id" value="{{ client.id }}">
-    <input type="file" name="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg" class="file-inline">
-    <button class="secondary-btn">Thêm nhạc (tối đa 20 MB)</button>
-  </form>
-  {% endif %}
-</details>
-
-<details class="card">
-  <summary><b>Cách quay clip để video đẹp</b></summary>
-  <ul>
-    <li>Cầm điện thoại <b>dọc</b>, quay ở chế độ video thường 1080p (không cần 4K). Lau ống kính trước khi quay.</li>
-    <li>Mỗi cảnh quay <b>5–10 giây</b>, giữ tay yên, đứng gần (máy in chiếm gần hết khung). Quay nhiều cảnh ngắn tốt hơn một cảnh dài.</li>
-    <li>Nên có: cảnh lỗi trước khi sửa (kẹt giấy, bản in mờ), tay thợ đang làm, bản in đẹp sau khi sửa, cảnh giao máy / lắp đặt, cửa hàng.</li>
-    <li>Đủ sáng (gần cửa sổ, bật đèn), tránh quay ngược sáng. Không quay mặt khách, hóa đơn, màn hình có thông tin khách.</li>
-    <li>Quay xong tải lên ngay bằng cổng Wi-Fi cửa hàng hoặc nút Tải clip quay thật ở trên, ghi một dòng mô tả.</li>
-  </ul>
-</details>
+{% else %}
+<div class="card vn-empty"><p>{% if buoc %}Không có video nào ở bước này.{% else %}Chưa có video ngắn nào.{% endif %}</p>
+  {% if buoc %}<a class="button secondary" href="{{ base }}">Xem tất cả</a>{% endif %}</div>
 {% endif %}
-<style>
-.sv-clip { position: relative; cursor: pointer; }
-.sv-clip img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
-.sv-order { position: absolute; top: 6px; right: 6px; min-width: 30px; height: 30px; border-radius: 99px; background: var(--primary); color: #fff; font-weight: 700; display: grid; place-items: center; }
-.sv-order:empty { display: none; }
-.vtp-chans { border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
-.sv-nums { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: end; }
-</style>
-<script>
-(function () {
-  var boxes = Array.prototype.slice.call(document.querySelectorAll('.sv-pick input[name=ids]')), order = [];
-  boxes.forEach(function (b) { if (b.checked) order.push(b); });
-  function draw() {
-    boxes.forEach(function (b) {
-      var i = order.indexOf(b), tag = b.closest('.sv-clip').querySelector('.sv-order');
-      tag.textContent = i >= 0 ? (i + 1) : ''; b.closest('.sv-clip').classList.toggle('picked', i >= 0);
-    });
-  }
-  boxes.forEach(function (b) {
-    b.addEventListener('change', function () {
-      order = order.filter(function (x) { return x !== b; });
-      if (b.checked) order.push(b);
-      document.getElementById('sv-order').value = order.map(function (x) { return x.value; }).join(',');
-      draw();
-    });
-  });
-  draw();
-})();
-</script>
+{% endif %}
+{% include "_video_css.jinja" %}
 {% endblock %}

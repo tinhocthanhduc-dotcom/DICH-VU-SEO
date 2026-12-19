@@ -1,164 +1,167 @@
 {% extends "base.jinja" %}
-{% block title %}{{ v.title }} · Video thành phẩm{% endblock %}
+{% block title %}{{ v.title }} · Video ngắn{% endblock %}
 {% block content %}
+{# Trang một video (thiết kế lại 19/12/2026, theo kiểu trang bài): tiến độ 5 bước, máy tính 2 cột, cột phải dính
+   "Bước tiếp theo" chỉ một việc chính; điện thoại nút chính hiện ở thanh dính đáy (giao-dien.js).
+   File video chỉ tải qua cổng tải lên cửa hàng 8025 (Wi-Fi cửa hàng); trang này không còn ô tải file video. #}
 {% set editable = v.status in vtp.EDITABLE %}
 {% set busy = v.render in ('CHO', 'DANG') %}
-<p class="muted small"><a href="/video-ngan?khach={{ client.id }}">← Video ngắn {{ client.code }}</a></p>
-<div class="page-head"><h1>{{ v.title }}</h1><span class="pill">{{ SHORT_VIDEO_STATUSES[v.status] if not (v.status == 'CHO_DUYET') else 'Đã tải lên, chờ duyệt' }}</span></div>
+{% set kb = vcx.kb(v) %}
+{% set can_approve = user.role in ('owner', 'approver') %}
+{% set ready = v.status == 'CHO_DUYET' and v.file and not busy and not v.dirty %}
+{% set STEP_NOW = {'CHO_KB': 0, 'CHO_LAM': 1, 'NHAP': 1 if not v.file else 2, 'CHO_DUYET': 2, 'DA_DUYET': 3, 'DA_DANG': 4, 'BO': -1}[v.status] %}
+<p class="muted small"><a href="/video-ngan?khach={{ client.id }}">← Video ngắn</a></p>
+<div class="art-head">
+  <h1>{{ v.title }}</h1>
+  <p class="art-meta"><span class="vn-st st-{{ v.status | lower }}">{{ 'Đã tải lên, chờ duyệt' if v.status == 'CHO_DUYET' else SHORT_VIDEO_STATUSES[v.status] }}</span>
+    <span>#{{ v.id }}{% if v.plan.code %} · {{ v.plan.code }}{% endif %}</span>
+    {% if v.planned_on %}<span>Đăng {{ v.planned_on.strftime('%d/%m/%Y') }}</span>{% endif %}
+    {% if v.channels %}<span>{% for k in v.channels %}{{ SHORT_VIDEO_CHANNELS.get(k, k) }}{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}
+    {% if v.one_plan_id %}<span>Từ kế hoạch ONE</span>{% endif %}</p>
+  <ol class="art-steps" aria-label="Tiến độ video">
+    {% for label in ['Kịch bản', 'Làm video', 'Duyệt', 'Đăng', 'Đo lượt xem'] %}
+    <li class="{{ 'done' if loop.index0 < STEP_NOW else 'now' if loop.index0 == STEP_NOW else '' }}"{% if loop.index0 == STEP_NOW %} aria-current="step"{% endif %}>{{ label }}</li>
+    {% endfor %}
+  </ol>
+</div>
+<nav class="jump" aria-label="Các phần của video">
+  <a href="#buoc-tiep" class="jump-next">Bước tiếp theo</a>
+  <a href="#video">Video</a>
+  {% if editable or kb.files %}<a href="#codex">Codex dựng</a>{% endif %}
+  <a href="#caption">Caption, kênh</a>
+  {% if v.status in ('DA_DUYET', 'DA_DANG') %}<a href="#dang">Đăng, lượt xem</a>{% endif %}
+</nav>
 {% if message %}<p class="ok">{{ message }}</p>{% endif %}
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
-{% if v.status == 'BO' %}<form method="post" action="/video-ngan/{{ v.id }}/khoi-phuc" class="sv-btns"><input type="hidden" name="csrf" value="{{ csrf }}"><span class="muted small">Video này đã bị bỏ{% if v.note %} ({{ v.note }}){% endif %}.</span> <button class="secondary-btn small">↩ Khôi phục video</button></form>{% endif %}
-{% if v.note and v.status in ('NHAP', 'CHO_DUYET') %}<p class="error">Góp ý khi trả về: {{ v.note }}</p>{% endif %}
-{% if v.one_plan_id %}<p class="muted small">Mục này từ kế hoạch nội dung ONE{% if v.plan.code %} (mã {{ v.plan.code }}){% endif %}.</p>{% endif %}
 
-<ol class="vtp-steps">
-  {% for code, label in [('CHO_KB', 'Kịch bản'), ('CHO_LAM', 'Quay / làm'), ('CHO_DUYET', 'Tải lên, duyệt'), ('DA_DUYET', 'Đăng'), ('DA_DANG', 'Đo lượt xem')] %}
-  {% set order = ['CHO_KB', 'CHO_LAM', 'NHAP', 'CHO_DUYET', 'DA_DUYET', 'DA_DANG'] %}
-  <li class="{% if v.status == code or (code == 'CHO_DUYET' and v.status == 'NHAP') %}now{% elif v.status in order and order.index(v.status) > order.index(code) %}done{% endif %}">{{ label }}</li>
-  {% endfor %}
-</ol>
+<div class="art-grid">
+<div class="art-main">
 
-<div class="sv-layout">
-<section class="card sv-preview">
-  {% if busy %}<div class="sv-empty">🎬 Z2 đang kiểm và nén video (vài phút).<br><a href="">Tải lại trang</a></div>
-  {% elif v.file %}
-  <video src="/video-ngan/{{ v.id }}/xem" controls playsinline preload="metadata" poster="/video-ngan/{{ v.id }}/bia" class="{{ 'ngang' if vtp.ratio_of(v) == '16:9' else '' }}"></video>
-  <p class="muted small">{{ v.duration }} giây · {{ (v.nbytes / 1048576) | round(1) }} MB · khung {{ vtp.ratio_of(v) or '?' }}{% if v.plan.ten_file %} · file {{ v.plan.ten_file }}{% endif %}</p>
-  {% else %}<div class="sv-empty">Chưa có video.</div>{% endif %}
-  {% if v.render == 'LOI' %}<p class="error">Không nhận được file vừa tải: {{ v.render_note }}</p>{% endif %}
+<section class="card vn-sec" id="video">
+  <div class="vn-mid">
+    <div class="vn-preview">
+      {% if busy %}<div class="vn-none"><div>⏳<b>Z2 đang kiểm và nén video</b>vài phút<br><a href="" style="color:#fff">Tải lại trang</a></div></div>
+      {% elif v.file %}<video src="/video-ngan/{{ v.id }}/xem" controls playsinline preload="metadata" poster="/video-ngan/{{ v.id }}/bia" class="{{ 'ngang' if vtp.ratio_of(v) == '16:9' else '' }}"></video>
+        <p class="vn-info"><span>{{ v.duration }} giây</span><span>{{ (v.nbytes / 1048576) | round(1) }} MB</span><span>khung {{ vtp.ratio_of(v) or '?' }}</span>{% if v.plan.ten_file %}<span>{{ v.plan.ten_file }}</span>{% endif %}</p>
+      {% else %}<div class="vn-none"><div>🎬<b>Chưa có video</b>Tải file qua cổng cửa hàng<br>hoặc nhờ Codex dựng</div></div>{% endif %}
+    </div>
+    <div>
+      {% if v.render == 'LOI' %}<p class="error">Không nhận được file vừa tải: {{ v.render_note }}</p>{% endif %}
+      {% if v.note and v.status in ('NHAP', 'CHO_DUYET') %}<p class="error">Góp ý khi trả về: {{ v.note }}</p>{% endif %}
+      {% if editable %}
+      <h2 style="margin-top:0">{{ 'Thay video khác' if v.file else 'Có video bằng một trong hai cách' }}</h2>
+      <div class="vn-ways">
+        <div class="vn-way">
+          <h3>📶 Tải file qua cổng cửa hàng</h3>
+          <ol>
+            <li>Điện thoại / máy tính bắt Wi-Fi cửa hàng.</li>
+            <li>Mở {% if lan_url %}<code>{{ lan_url }}</code>{% else %}cổng tải lên cửa hàng (menu tài khoản › Cổng tải lên cửa hàng){% endif %}, nhập mã 8 số.</li>
+            <li>Ô "🎬 Tải video thành phẩm" → chọn <b>#{{ v.id }} · {{ v.title[:40] }}</b> → chọn file MP4/MOV.</li>
+          </ol>
+          <p class="muted small" style="margin:6px 0 0">Dọc 9:16 hoặc ngang 16:9, 3 giây tới 3 phút, tối đa 600 MB. Z2 chỉ kiểm và nén nhẹ, không dựng lại.</p>
+        </div>
+        <div class="vn-way">
+          <h3>🤖 Nhờ Codex trên Z2 dựng</h3>
+          <p class="small" style="margin:0">Có kịch bản JSON + ảnh, clip từng cảnh thì để Codex ghép thành video. <a href="#codex">Mở phần Codex dựng ↓</a></p>
+        </div>
+      </div>
+      {% endif %}
+      {% if sv.can_download(v) %}
+      <h2 style="margin-top:0">Caption để đăng tay</h2>
+      <textarea id="sv-post" rows="5" readonly class="vn-copy">{{ v.caption }}
 
-  {% if editable %}
-  <div class="vtp-up" id="vtp-up" data-endpoint="/video-ngan/{{ v.id }}/tai-len" data-chunk="{{ CHUNK }}" data-max="{{ MAX_BYTES }}" data-csrf="{{ csrf }}">
+{{ v.hashtags }}</textarea>
+      <p class="vn-btns"><button type="button" class="secondary-btn small" data-copy="sv-post">Chép caption + hashtag</button>
+      {% for b in boxes if b.text %}<button type="button" class="secondary-btn small" data-copy="sv-post-{{ b.code }}">Chép bản {{ b.ten }}</button>{% endfor %}</p>
+      {% for b in boxes if b.text %}<textarea id="sv-post-{{ b.code }}" rows="1" readonly class="vn-copy" hidden>{{ b.text }}</textarea>{% endfor %}
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+{% if editable or kb.files %}
+<details class="card vn-sec" id="codex" {% if kb.files or kb.st or (v.status == 'CHO_LAM' and not v.file) %}open{% endif %}>
+  <summary>🤖 Codex dựng theo kịch bản</summary>
+  <p class="muted small">Tải file kịch bản JSON (skill video-thanh-duc hoặc ChatGPT) + ảnh, clip từng cảnh (Google Flow, quay thật), nhạc nếu có.
+    Codex ghép cảnh, chữ, logo thật, khung cuối Thành Đức rồi đưa video vào Chờ duyệt. Codex không tự tạo nhân vật bằng AI.</p>
+  {% if kb.st == 'CHO' %}<p class="ok">⏳ Đang chờ máy Codex trên Z2 nhận việc (máy hỏi việc 5 phút/lần).</p>
+  {% elif kb.st == 'DANG' %}<p class="ok">🎬 Codex đang dựng (thường 5–20 phút). <a href="">Tải lại trang</a></p>
+  {% elif kb.st == 'LOI' %}<p class="error">Codex không dựng được: {{ kb.loi }}</p>
+  {% elif kb.st == 'XONG' %}<p class="muted small">✔ Codex đã dựng xong video ở trên.{% if kb.ghi_chu %}<br>Ghi chú của Codex: {{ kb.ghi_chu }}{% endif %}</p>
+  {% elif kb.tries and kb.loi %}<p class="muted small">Lần trước lỗi: {{ kb.loi }}. Đang thử lại.</p>{% endif %}
+  {% if kb.files %}
+  <ul class="vn-kb-files">
+    {% for f in kb.files %}<li><span>{{ f.name }} <span class="muted small">{{ (f.bytes / 1048576) | round(1) }} MB</span></span>
+      {% if editable and not vcx.busy(v) %}<form method="post" action="/video-ngan/{{ v.id }}/kich-ban/xoa" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ f.name }}"><button class="secondary-btn small">Bỏ</button></form>{% endif %}</li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% if editable and not vcx.busy(v) %}
+  <div class="vn-up" id="vtp-kb-up" data-endpoint="/video-ngan/{{ v.id }}/kich-ban/tai-len" data-chunk="{{ CHUNK }}" data-csrf="{{ csrf }}">
     <label class="up-pick">
-      <input type="file" id="vtp-file" accept="video/mp4,video/quicktime,.mp4,.mov,.m4v" {% if busy or not video_ok %}disabled{% endif %}>
-      <span><b>{{ 'Tải video khác thay thế' if v.file else '⬆ Tải video đã làm xong' }}</b><br>
-        <small>MP4 / MOV xuất từ CapCut, Google Flow. Dọc 9:16 hoặc ngang 16:9, tối đa 3 phút, {{ MAX_BYTES // 1048576 }} MB. Z2 chỉ kiểm và nén nhẹ, không dựng lại.</small>
-        {% if not video_ok %}<small class="error">Máy chủ chưa cài ffmpeg nên chưa nhận video.</small>{% endif %}</span>
+      <input type="file" id="vtp-kb-file" multiple accept=".json,.txt,.md,image/jpeg,image/png,image/webp,video/mp4,video/quicktime,.mov,.m4v,.mp3,.m4a,.wav,.aac">
+      <span><b>⬆ Thêm file vào bộ kịch bản</b><br><small>Chọn nhiều file một lần. Đặt tên theo cảnh (canh1.mp4, canh2.jpg…) để Codex ghép đúng thứ tự. Tối đa 30 file, mỗi file 300 MB, cả bộ 800 MB.</small></span>
     </label>
     <div class="vtp-bar" hidden><div></div></div>
     <p class="small vtp-msg" aria-live="polite"></p>
   </div>
+  {% if kb.files %}
+  <form method="post" action="/video-ngan/{{ v.id }}/kich-ban/gui"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Ghi chú cho Codex (không bắt buộc)<textarea name="note" rows="2" placeholder="Ví dụ: thay logo trên áo nhân vật bằng logo Thành Đức; video 15 giây">{{ kb.note or '' }}</textarea></label>
+    <button>🎬 {{ 'Gửi Codex dựng lại' if kb.st in ('XONG', 'LOI') else 'Gửi Codex dựng' }}</button>
+  </form>
   {% endif %}
-
-  {% set kb = vcx.kb(v) %}
-  {% if editable or kb.files %}
-  <details class="vtp-kb" id="vtp-kb" {% if kb.files or kb.st or (v.status == 'CHO_LAM' and not v.file) %}open{% endif %}>
-    <summary><b>🤖 Nhờ Codex trên Z2 dựng theo kịch bản</b></summary>
-    <p class="muted small">Tải file kịch bản JSON (từ skill video-thanh-duc hoặc ChatGPT) + ảnh, clip từng cảnh (Google Flow, quay thật), nhạc nếu có.
-      Codex ghép cảnh, chữ, logo thật, khung cuối Thành Đức rồi đưa video vào Chờ duyệt. Codex không tự tạo nhân vật bằng AI.</p>
-    {% if kb.st == 'CHO' %}<p class="ok">⏳ Đang chờ máy Codex trên Z2 nhận việc (máy hỏi việc 5 phút/lần).</p>
-    {% elif kb.st == 'DANG' %}<p class="ok">🎬 Codex đang dựng (thường 5–20 phút). <a href="">Tải lại trang</a></p>
-    {% elif kb.st == 'LOI' %}<p class="error">Codex không dựng được: {{ kb.loi }}</p>
-    {% elif kb.st == 'XONG' %}<p class="muted small">✔ Codex đã dựng xong video ở trên.{% if kb.ghi_chu %}<br>Ghi chú của Codex: {{ kb.ghi_chu }}{% endif %}</p>
-    {% elif kb.tries and kb.loi %}<p class="muted small">Lần trước lỗi: {{ kb.loi }}. Đang thử lại.</p>{% endif %}
-    {% if kb.files %}
-    <ul class="vtp-kb-files">
-      {% for f in kb.files %}<li><span>{{ f.name }} <span class="muted small">{{ (f.bytes / 1048576) | round(1) }} MB</span></span>
-        {% if editable and not vcx.busy(v) %}<form method="post" action="/video-ngan/{{ v.id }}/kich-ban/xoa" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ f.name }}"><button class="secondary-btn small">Bỏ</button></form>{% endif %}</li>{% endfor %}
-    </ul>
-    {% endif %}
-    {% if editable and not vcx.busy(v) %}
-    <div class="vtp-up" id="vtp-kb-up" data-endpoint="/video-ngan/{{ v.id }}/kich-ban/tai-len" data-chunk="{{ CHUNK }}" data-csrf="{{ csrf }}">
-      <label class="up-pick">
-        <input type="file" id="vtp-kb-file" multiple accept=".json,.txt,.md,image/jpeg,image/png,image/webp,video/mp4,video/quicktime,.mov,.m4v,.mp3,.m4a,.wav,.aac">
-        <span><b>⬆ Thêm file vào bộ kịch bản</b><br><small>Chọn được nhiều file một lần. Đặt tên file theo cảnh (canh1.mp4, canh2.jpg…) cho Codex dễ ghép đúng thứ tự.</small></span>
-      </label>
-      <div class="vtp-bar" hidden><div></div></div>
-      <p class="small vtp-msg" aria-live="polite"></p>
-    </div>
-    {% if kb.files %}
-    <form method="post" action="/video-ngan/{{ v.id }}/kich-ban/gui"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <label>Ghi chú cho Codex (không bắt buộc)<textarea name="note" rows="2" placeholder="Ví dụ: thay logo trên áo nhân vật bằng logo Thành Đức; video 15 giây">{{ kb.note or '' }}</textarea></label>
-      <button>🎬 {{ 'Gửi Codex dựng lại' if kb.st in ('XONG', 'LOI') else 'Gửi Codex dựng' }}</button>
-    </form>
-    {% endif %}
-    {% elif vcx.busy(v) %}
-    <form method="post" action="/video-ngan/{{ v.id }}/kich-ban/huy"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn small">Hủy việc dựng</button></form>
-    {% endif %}
-  </details>
+  {% elif vcx.busy(v) %}
+  <form method="post" action="/video-ngan/{{ v.id }}/kich-ban/huy"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn small">Hủy việc dựng</button></form>
   {% endif %}
+</details>
+{% endif %}
 
-  {% if v.status == 'CHO_DUYET' and v.file and not busy and not v.dirty %}
-    {% if user.role in ('owner', 'approver') %}
-    <form method="post" action="/video-ngan/{{ v.id }}/duyet"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <button>✔ Duyệt video + caption</button>{% if price %} <span class="muted small">Có giá: chỉ Chủ duyệt.</span>{% endif %}</form>
-    <details><summary class="small">Trả về để sửa</summary>
-      <form method="post" action="/video-ngan/{{ v.id }}/tra-ve"><input type="hidden" name="csrf" value="{{ csrf }}">
-        <textarea name="note" rows="2" placeholder="Cần sửa gì?"></textarea><button class="secondary-btn small">Trả về</button></form></details>
-    {% else %}<p class="muted small">Chờ Người duyệt hoặc Chủ duyệt.</p>{% endif %}
-  {% endif %}
-  {% if sv.can_download(v) %}
-  <p><a class="button" href="/video-ngan/{{ v.id }}/tai">⬇ Tải video về</a> <button type="button" class="secondary-btn" data-copy="sv-post">Chép caption + hashtag</button></p>
-  <textarea id="sv-post" rows="5" readonly class="sv-copy">{{ v.caption }}
-
-{{ v.hashtags }}</textarea>
-  {% for b in boxes if b.text %}
-  <p class="sv-btns"><button type="button" class="secondary-btn small" data-copy="sv-post-{{ b.code }}">Chép bản {{ b.ten }}</button></p>
-  <textarea id="sv-post-{{ b.code }}" rows="4" readonly class="sv-copy">{{ b.text }}</textarea>
-  {% endfor %}
-  {% endif %}
-</section>
-
-<section class="card sv-form">
-  <details class="vtp-handoff" {% if v.status == 'CHO_KB' %}open{% endif %}>
-    <summary><b>📋 Bản giao kịch bản</b></summary>
-    <p class="muted small">Chép rồi dán vào skill video-thanh-duc (Claude) để viết kịch bản, prompt cảnh Google Flow, lời thoại.</p>
-    <textarea id="vtp-md" rows="12" readonly class="sv-copy">{{ handoff }}</textarea>
-    <p class="sv-btns"><button type="button" class="secondary-btn" data-copy="vtp-md">Chép bản giao kịch bản</button>
-    {% if v.status == 'CHO_KB' %}
-      <form method="post" action="/video-ngan/{{ v.id }}/da-co-kich-ban" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Đã có kịch bản → chờ quay / làm</button></form>
-    {% endif %}</p>
-  </details>
-
+<section class="card vn-sec" id="caption">
+  <h2>Caption và kênh đăng</h2>
 {% if editable %}
-{% if v.file %}<form method="post" action="/video-ngan/{{ v.id }}/ai" class="sv-btns"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn small" {% if v.ai in ('CHO', 'DANG') %}disabled{% endif %} onclick="return confirm('Xóa caption hiện tại (cả bản từng kênh) và nhờ máy AI soạn lại?')">🤖 Soạn lại caption chuẩn SEO</button> <span class="muted small">Bản chính + bản riêng từng kênh đã tick, có tên, SĐT, web, địa chỉ Thành Đức.</span></form>{% endif %}
-<form method="post" action="/video-ngan/{{ v.id }}/luu-thanh-pham">
-  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ v.version }}">
-  <input type="hidden" name="has_channels" value="1"><input type="hidden" name="has_price_box" value="1">
-  <label>Tên video (nội bộ) <input name="title" maxlength="200" value="{{ v.title }}"></label>
-  <span class="sv-nums">
+  {% if v.file %}<form method="post" action="/video-ngan/{{ v.id }}/ai" class="vn-btns" style="margin-bottom:10px"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn small" {% if v.ai in ('CHO', 'DANG') %}disabled{% endif %} onclick="return confirm('Xóa caption hiện tại (cả bản từng kênh) và nhờ máy AI soạn lại?')">🤖 Soạn lại caption chuẩn SEO</button> <span class="muted small">Bản chính + bản riêng từng kênh đã tick, có tên, SĐT, web, địa chỉ Thành Đức.</span></form>{% endif %}
+  <form method="post" action="/video-ngan/{{ v.id }}/luu-thanh-pham">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ v.version }}">
+    <input type="hidden" name="has_channels" value="1"><input type="hidden" name="has_price_box" value="1">
+    <label>Tên video (nội bộ) <input name="title" maxlength="200" value="{{ v.title }}"></label>
     <label>Ngày dự kiến đăng <input type="date" name="planned_on" value="{{ v.planned_on or '' }}"></label>
-  </span>
-  <fieldset class="vtp-chans"><legend class="small">Kênh đăng (tick Facebook Reels hoặc Facebook (video): duyệt xong app tự đăng lên Page)</legend>
-    {% for k, lb in SHORT_VIDEO_CHANNELS.items() %}<label class="check"><input type="checkbox" name="kenh_dk" value="{{ k }}" {% if k in v.channels %}checked{% endif %}> {{ lb }}</label>{% endfor %}
-  </fieldset>
-  {% if v.file %}
-  <label>Tiêu đề video (YouTube, Zalo OA) <input name="hook" maxlength="100" value="{{ v.hook }}" placeholder="Từ khóa + model, 40–70 ký tự"></label>
-  <label>Caption bản chính (Facebook Reels / video) {% if v.ai in ('CHO', 'DANG') %}<span class="pill">🤖 AI đang soạn</span>{% elif v.ai == 'LOI' %}<span class="pill warn" title="{{ v.ai_error }}">AI không soạn được, tự gõ</span>{% endif %}
-    <textarea name="caption" rows="5" maxlength="2200">{{ v.caption }}</textarea></label>
-  <label>Hashtag <input name="hashtags" maxlength="500" value="{{ v.hashtags }}"></label>
-  {% for b in boxes %}
-  <label>Bản cho {{ b.ten }} <span class="muted small">({{ b.goi_y }})</span>
-    <textarea name="kc_{{ b.code }}" rows="4" maxlength="{{ b.max }}" placeholder="Trống: đăng bằng bản chính">{{ b.text }}</textarea></label>
-  {% endfor %}
-  {% endif %}
-  <label class="check"><input type="checkbox" name="co_gia" value="1" {% if v.plan.co_gia %}checked{% endif %}> Trong video có nói hoặc ghi giá (chỉ Chủ duyệt)</label>
-  <details {% if not v.file %}open{% endif %}><summary class="small">Kế hoạch nội dung</summary>
-    <label>Chủ đề <input name="topic" maxlength="200" value="{{ v.plan.topic or '' }}"></label>
-    <label>Sản phẩm / dịch vụ <input name="product" maxlength="200" value="{{ v.plan.product or '' }}"></label>
-    <label>Từ khóa <input name="keyword" maxlength="120" value="{{ v.plan.keyword or '' }}"></label>
-    <label>Đối tượng xem <input name="audience" maxlength="300" value="{{ v.plan.audience or '' }}" placeholder="Để trống: lấy theo hồ sơ thương hiệu"></label>
-    <label>Ý chính (có giá thì ghi ở đây) <textarea name="key_message" rows="3" maxlength="1000">{{ v.plan.key_message or '' }}</textarea></label>
-    <label>Câu kêu gọi <input name="cta" maxlength="200" value="{{ v.plan.cta or '' }}"></label>
-    <span class="sv-nums">
-      <label>Độ dài <input name="length" maxlength="40" value="{{ v.plan.length or '' }}" placeholder="30–60 giây"></label>
-      <label>Mã nội dung <input name="code" maxlength="40" value="{{ v.plan.code or '' }}" placeholder="VID-{{ v.id }}"></label>
-    </span>
-  </details>
-  <p class="sv-btns"><button>Lưu</button></p>
-</form>
-<p class="sv-btns">
-  <form method="post" action="/video-ngan/{{ v.id }}/bo" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link small-link" onclick="return confirm('Bỏ mục video này?')">Bỏ video</button></form>
-</p>
+    <fieldset class="vn-chans"><legend class="small">Kênh đăng (tick Facebook Reels hoặc Facebook (video): duyệt xong app tự đăng lên Page)</legend>
+      {% for k, lb in SHORT_VIDEO_CHANNELS.items() %}<label class="check"><input type="checkbox" name="kenh_dk" value="{{ k }}" {% if k in v.channels %}checked{% endif %}> {{ lb }}</label>{% endfor %}
+    </fieldset>
+    {% if v.file %}
+    <label>Tiêu đề video (YouTube, Zalo OA) <input name="hook" maxlength="100" value="{{ v.hook }}" placeholder="Từ khóa + model, 40–70 ký tự"></label>
+    <label>Caption bản chính (Facebook Reels / video) {% if v.ai in ('CHO', 'DANG') %}<span class="pill">🤖 AI đang soạn</span>{% elif v.ai == 'LOI' %}<span class="pill warn" title="{{ v.ai_error }}">AI không soạn được, tự gõ</span>{% endif %}
+      <textarea name="caption" rows="5" maxlength="2200">{{ v.caption }}</textarea></label>
+    <label>Hashtag <input name="hashtags" maxlength="500" value="{{ v.hashtags }}"></label>
+    {% if boxes %}<details><summary class="small">Bản riêng từng kênh ({{ boxes | selectattr('text') | list | length }}/{{ boxes | length }} đã có)</summary>
+    {% for b in boxes %}
+    <label>Bản cho {{ b.ten }} <span class="muted small">({{ b.goi_y }})</span>
+      <textarea name="kc_{{ b.code }}" rows="4" maxlength="{{ b.max }}" placeholder="Trống: đăng bằng bản chính">{{ b.text }}</textarea></label>
+    {% endfor %}</details>{% endif %}
+    {% endif %}
+    <label class="check"><input type="checkbox" name="co_gia" value="1" {% if v.plan.co_gia %}checked{% endif %}> Trong video có nói hoặc ghi giá (chỉ Chủ duyệt)</label>
+    <details {% if not v.file %}open{% endif %}><summary class="small">Kế hoạch nội dung</summary>
+      <label>Chủ đề <input name="topic" maxlength="200" value="{{ v.plan.topic or '' }}"></label>
+      <label>Sản phẩm / dịch vụ <input name="product" maxlength="200" value="{{ v.plan.product or '' }}"></label>
+      <label>Từ khóa <input name="keyword" maxlength="120" value="{{ v.plan.keyword or '' }}"></label>
+      <label>Đối tượng xem <input name="audience" maxlength="300" value="{{ v.plan.audience or '' }}" placeholder="Để trống: lấy theo hồ sơ thương hiệu"></label>
+      <label>Ý chính (có giá thì ghi ở đây) <textarea name="key_message" rows="3" maxlength="1000">{{ v.plan.key_message or '' }}</textarea></label>
+      <label>Câu kêu gọi <input name="cta" maxlength="200" value="{{ v.plan.cta or '' }}"></label>
+      <span class="vn-nums">
+        <label>Độ dài <input name="length" maxlength="40" value="{{ v.plan.length or '' }}" placeholder="30–60 giây"></label>
+        <label>Mã nội dung <input name="code" maxlength="40" value="{{ v.plan.code or '' }}" placeholder="VID-{{ v.id }}"></label>
+      </span>
+    </details>
+    <p class="vn-btns"><button>Lưu</button></p>
+  </form>
 {% else %}
-  <p style="white-space:pre-line"><b>Caption:</b> {{ v.caption }}</p><p>{{ v.hashtags }}</p>
+  <p style="white-space:pre-line">{{ v.caption or '—' }}</p><p class="muted">{{ v.hashtags }}</p>
 {% endif %}
 </section>
-</div>
 
 {% if v.status in ('DA_DUYET', 'DA_DANG') %}
-<section class="card">
-  <h2>Đã đăng ở đâu</h2>
+<section class="card vn-sec" id="dang">
+  <h2>Đăng và lượt xem</h2>
   {% include '_video_fb.jinja' %}
   {% include '_video_yt.jinja' %}
   {% include '_video_tt.jinja' %}
@@ -176,8 +179,9 @@
   <form method="post" action="/video-ngan/{{ v.id }}/lay-luot-xem"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn small">🔄 Lấy lượt xem ngay</button>
     <span class="muted small">App tự lấy mỗi ngày (Facebook, YouTube, TikTok và Zalo OA đã nối); Instagram vẫn dán tay.</span></form>
   {% endif %}
-  <p class="muted small">Tổng lượt xem: <b>{{ '{:,}'.format(sv.views_total(v)).replace(',', '.') }}</b>. Sau 3 và 7 ngày mở bài trên app, xem lượt xem rồi ghi vào đây.</p>
+  <p class="muted small">Tổng lượt xem: <b>{{ '{:,}'.format(sv.views_total(v)).replace(',', '.') }}</b>.</p>
   {% endif %}
+  <h3 class="small">Đăng tay ở kênh khác? Dán link vào đây</h3>
   <form method="post" action="/video-ngan/{{ v.id }}/da-dang" class="filters">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <select name="kenh" aria-label="Kênh">{% for k, lb in SHORT_VIDEO_CHANNELS.items() %}<option value="{{ k }}" {% if v.channels and k == v.channels[0] %}selected{% endif %}>{{ lb }}</option>{% endfor %}</select>
@@ -188,43 +192,72 @@
 </section>
 {% endif %}
 
-<style>
-.vfb { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin: 0 0 12px; }
-.sv-layout { display: grid; grid-template-columns: minmax(240px, 360px) 1fr; gap: 16px; align-items: start; }
-@media (max-width: 760px) { .sv-layout { grid-template-columns: 1fr; } }
-.sv-preview video { width: 100%; aspect-ratio: 9 / 16; background: #000; border-radius: 10px; }
-.sv-preview video.ngang { aspect-ratio: 16 / 9; }
-.sv-empty { aspect-ratio: 9 / 16; background: var(--line); border-radius: 10px; display: grid; place-items: center; color: var(--muted); text-align: center; padding: 12px; }
-.sv-copy { width: 100%; font-size: .85rem; }
-.sv-nums { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: end; }
-.sv-btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-form.inline { display: inline; }
-.vtp-steps { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 0 0 12px; counter-reset: b; }
-.vtp-steps li { counter-increment: b; padding: 4px 10px; border-radius: 99px; background: var(--line); font-size: .85rem; color: var(--muted); }
-.vtp-steps li::before { content: counter(b) ". "; }
-.vtp-steps li.done { background: #e6f4ea; color: #1e6b34; }
-.vtp-steps li.now { background: var(--primary); color: #fff; font-weight: 700; }
-.vtp-chans { border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
-.vtp-up { margin: 12px 0; }
-.vtp-up .up-pick { display: block; border: 2px dashed var(--line); border-radius: 10px; padding: 12px; cursor: pointer; }
-.vtp-up input[type=file] { display: block; margin-bottom: 6px; max-width: 100%; }
-.vtp-kb { margin: 12px 0; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
-.vtp-kb-files { list-style: none; padding: 0; margin: 8px 0; }
-.vtp-kb-files li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); word-break: break-all; }
-.vtp-bar { height: 10px; background: var(--line); border-radius: 99px; overflow: hidden; margin-top: 8px; }
-.vtp-bar div { height: 100%; width: 0; background: var(--primary); transition: width .2s; }
-</style>
-<script src="/static/video-tai-len.js?v={{ css_version }}"></script>
+{% if editable %}
+<form method="post" action="/video-ngan/{{ v.id }}/bo" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link small-link" onclick="return confirm('Bỏ mục video này?')">Bỏ video này</button></form>
+{% endif %}
+</div>
+
+<aside class="art-side">
+  <section id="buoc-tiep" class="card next-step{{ ' warn-box' if v.render == 'LOI' or kb.st == 'LOI' or v.status == 'BO' }}">
+    <h2>Bước tiếp theo</h2>
+    {% if v.status == 'BO' %}
+      <p>Video này đã bị bỏ{% if v.note %} ({{ v.note }}){% endif %}.</p>
+      <form method="post" action="/video-ngan/{{ v.id }}/khoi-phuc"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">↩ Khôi phục video</button></form>
+    {% elif busy %}
+      <p>⏳ Z2 đang kiểm và nén video vừa nhận (vài phút). Xong video tự sang Chờ duyệt.</p>
+    {% elif vcx.busy(v) %}
+      <p>🤖 Codex trên Z2 đang dựng video (thường 5–20 phút). Xong video tự vào Chờ duyệt.</p>
+    {% elif v.status == 'CHO_KB' %}
+      <p>Viết kịch bản: chép bản giao bên dưới, dán vào skill video-thanh-duc. Có kịch bản rồi thì bấm nút.</p>
+      <form method="post" action="/video-ngan/{{ v.id }}/da-co-kich-ban"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Đã có kịch bản → làm video</button></form>
+    {% elif ready %}
+      {% if can_approve %}
+      <p>Xem video và caption{% if v.ai in ('CHO', 'DANG') %} (AI đang soạn caption, đợi vài phút){% endif %}, đúng thì duyệt. Duyệt xong app tự đăng các kênh đã nối.</p>
+      <form method="post" action="/video-ngan/{{ v.id }}/duyet"><input type="hidden" name="csrf" value="{{ csrf }}"><button>✔ Duyệt video + caption</button></form>
+      {% if price %}<p class="muted small">Có giá: chỉ Chủ duyệt.</p>{% endif %}
+      <details><summary class="small">Trả về để sửa</summary>
+        <form method="post" action="/video-ngan/{{ v.id }}/tra-ve"><input type="hidden" name="csrf" value="{{ csrf }}">
+          <textarea name="note" rows="2" placeholder="Cần sửa gì?"></textarea><button class="secondary-btn small">Trả về</button></form></details>
+      {% else %}<p>Video đã sẵn sàng, chờ Người duyệt hoặc Chủ duyệt.</p>{% endif %}
+    {% elif v.status == 'NHAP' and v.file %}
+      <p>Sửa theo góp ý ở phần Caption rồi bấm Lưu, hoặc tải video mới qua cổng cửa hàng. Video sẽ sang Chờ duyệt lại.</p>
+      <p><a class="button secondary" href="#caption">Sửa caption ↓</a></p>
+    {% elif v.status in ('CHO_LAM', 'NHAP') %}
+      <p>Làm video bằng CapCut / Google Flow rồi tải file qua <b>cổng tải lên cửa hàng</b>{% if lan_url %} <code>{{ lan_url }}</code>{% endif %}, chọn mục <b>#{{ v.id }}</b>. Hoặc nhờ Codex dựng theo kịch bản.</p>
+      <p class="vn-btns"><a class="button secondary" href="#video">Cách tải file</a> <a class="button secondary" href="#codex">Codex dựng</a></p>
+    {% elif v.status == 'DA_DUYET' %}
+      <p>Đã duyệt. Kênh đã nối app tự đăng; kênh khác tải video về đăng tay rồi dán link ở phần Đăng.</p>
+      <p class="vn-btns"><a class="button" href="/video-ngan/{{ v.id }}/tai">⬇ Tải video về</a> <a class="button secondary" href="#dang">Đăng ↓</a></p>
+    {% elif v.status == 'DA_DANG' %}
+      <p>Đã đăng {{ v.posts | length }} kênh, tổng <b>{{ '{:,}'.format(sv.views_total(v)).replace(',', '.') }}</b> lượt xem. App tự lấy lượt xem mỗi ngày.</p>
+      <p class="vn-btns"><a class="button secondary" href="/video-ngan/{{ v.id }}/tai">⬇ Tải video về</a> <a class="button secondary" href="#dang">Xem từng kênh ↓</a></p>
+    {% else %}
+      <p>Đợi Z2 xử lý xong rồi tải lại trang.</p>
+    {% endif %}
+  </section>
+
+  <details class="card vn-sec" {% if v.status == 'CHO_KB' %}open{% endif %}>
+    <summary>📋 Bản giao kịch bản</summary>
+    <p class="muted small">Chép rồi dán vào skill video-thanh-duc (Claude) để viết kịch bản, prompt cảnh Google Flow, lời thoại.</p>
+    <textarea id="vtp-md" rows="10" readonly class="vn-copy">{{ handoff }}</textarea>
+    <p class="vn-btns"><button type="button" class="secondary-btn small" data-copy="vtp-md">Chép bản giao kịch bản</button></p>
+  </details>
+</aside>
+</div>
+
+{% include "_video_css.jinja" %}
 <script>
 document.querySelectorAll('[data-copy]').forEach(function (b) {
   b.addEventListener('click', function () {
-    var t = document.getElementById(b.dataset.copy); t.select();
-    (navigator.clipboard ? navigator.clipboard.writeText(t.value) : Promise.reject()).then(function () { b.textContent = 'Đã chép ✓'; },
-      function () { document.execCommand('copy'); b.textContent = 'Đã chép ✓'; });
+    var t = document.getElementById(b.dataset.copy), old = b.textContent;
+    function ok() { b.textContent = 'Đã chép ✓'; setTimeout(function () { b.textContent = old; }, 1800); }
+    (navigator.clipboard ? navigator.clipboard.writeText(t.value) : Promise.reject()).then(ok, function () {
+      t.hidden = false; t.select(); document.execCommand('copy'); if (t.rows === 1) t.hidden = true; ok();
+    });
   });
 });
 (function () {
-  /* Bộ kịch bản cho Codex: gửi lần lượt từng file, mỗi file chia phần như video thành phẩm (thử lại khi mất mạng). */
+  /* Bộ kịch bản cho Codex: gửi lần lượt từng file, mỗi file chia phần 2 MB (thử lại khi mất mạng). */
   var box = document.getElementById('vtp-kb-up'), input = document.getElementById('vtp-kb-file');
   if (!box || !input) return;
   var CHUNK = +box.dataset.chunk, bar = box.querySelector('.vtp-bar'), msg = box.querySelector('.vtp-msg');

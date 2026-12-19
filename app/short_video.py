@@ -5,6 +5,10 @@ clip, câu kêu gọi cuối, caption + hashtag → Z2 dựng bằng ffmpeg (c�
 cuối màu thương hiệu, nhạc nền tùy chọn) → người duyệt → tải về đăng tay lên TikTok / Reels / Shorts → bấm "Đã đăng" dán
 link, ghi lượt xem để đo. Chưa nối API đăng (đăng tay trước).
 
+19/12/2026 anh Tuấn BỎ HẲN luồng dựng từ clip (không tạo mới, không sửa/dựng lại). Mục cũ kind DUNG còn xem, duyệt, tải,
+đăng, đo lượt xem. Module này giờ là phần dùng chung của mọi video ngắn (duyệt, đăng, lượt xem, máy AI soạn caption,
+luồng nền kiểm/nén video thành phẩm), video mới đi qua app/video_thanh_pham.py và app/video_codex.py.
+
 - Chữ vẽ bằng Pillow (font Be Vietnam Pro có dấu, tự xuống dòng) thành ảnh trong suốt rồi ffmpeg đè lên: không phụ thuộc
   drawtext, không lo ký tự đặc biệt.
 - Vùng an toàn: TikTok / Reels che đáy ~350px và cột phải ~150px, nên chữ nằm trong 60..940 ngang, trên 1500 dọc.
@@ -34,7 +38,7 @@ from sqlalchemy.orm import Session
 from . import audit, permissions
 from .clients import get_client
 from .errors import BusinessError
-from .field_media import ffmpeg_ok, poster_of
+from .field_media import poster_of
 from .images import media_root, path_of
 from .models import SHORT_VIDEO_CHANNELS, Client, MediaAsset, ShortVideo, User
 
@@ -43,9 +47,6 @@ log = logging.getLogger(__name__)
 KIND = "VIDEO_NGAN"            # loại việc AI (ai_runs)
 W, H, FPS = 1080, 1920, 30
 MAX_CLIPS = 6
-CLIP_DEFAULT = 5.0             # giây lấy mỗi clip khi mới chọn
-CLIP_MAX = 15.0
-TOTAL_MIN, TOTAL_MAX = 5.0, 60.0
 END_CARD = 2.5                 # khung cuối: logo + câu kêu gọi + số điện thoại
 HOOK_SECONDS = 3.0
 AI_MAX_TRIES = 3
@@ -53,7 +54,6 @@ AI_STUCK = timedelta(minutes=20)
 RENDER_STUCK = timedelta(minutes=40)
 MUSIC_DIR = "_nhac"
 MUSIC_EXT = {"mp3", "m4a", "aac", "wav", "ogg"}
-MUSIC_MAX = 20 * 1024 * 1024
 FONTS = Path(__file__).parent / "fonts"
 RED, NAVY = "#E31B23", "#102A4C"
 PRICE = re.compile(r"\d[\d.,]*\s*(k|đ|đồng|vnđ|vnd|nghìn|ngàn|triệu|tr)(?![a-zà-ỹ])", re.I)
@@ -82,13 +82,6 @@ def list_videos(session: Session, user: User, client_id: int) -> list[ShortVideo
     client = get_client(session, user, client_id)
     return session.scalars(select(ShortVideo).where(ShortVideo.client_id == client.id)
                            .order_by(ShortVideo.id.desc()).limit(300)).all()
-
-
-def clip_choices(session: Session, client_id: int, limit: int = 120) -> list[MediaAsset]:
-    """Video chụp thật đã nén xong, chọn được làm clip."""
-    return session.scalars(select(MediaAsset).where(MediaAsset.client_id == client_id, MediaAsset.kind == "VID",
-                                                    MediaAsset.status == "READY", MediaAsset.proc == "")
-                           .order_by(MediaAsset.id.desc()).limit(limit)).all()
 
 
 def assets_of(session: Session, v: ShortVideo) -> dict[int, MediaAsset]:
@@ -127,172 +120,15 @@ def views_total(v: ShortVideo) -> int:
 
 # ---------- Tạo, sửa ----------
 
-def _fit(a: MediaAsset, start: float, length: float) -> tuple[float, float]:
-    dur = float(a.duration or 0) or CLIP_DEFAULT
-    start = min(max(0.0, start), max(0.0, dur - 1))
-    length = min(max(1.0, length), CLIP_MAX, max(1.0, dur - start))
-    return round(start, 1), round(length, 1)
-
-
-def _check_total(clips: list[dict]) -> None:
-    total = sum(c["len"] for c in clips)
-    if total + END_CARD > TOTAL_MAX:
-        raise BusinessError("TOO_LONG", f"Video dài {total + END_CARD:.0f} giây, tối đa {TOTAL_MAX:.0f} giây. "
-                                        "Rút ngắn bớt clip (Reels, TikTok hay nhất 15–30 giây).")
-    if total < 3:
-        raise BusinessError("TOO_SHORT", "Video quá ngắn, chọn thêm clip hoặc lấy dài hơn.")
-
-
-def create(session: Session, user: User, client_id: int, asset_ids: list[int], title: str = "",
-           brief: str = "") -> ShortVideo:
-    client = get_client(session, user, client_id)
-    if not ffmpeg_ok():
-        raise BusinessError("NO_FFMPEG", "Máy chủ chưa cài ffmpeg nên chưa dựng được video. Cập nhật Z2 bản mới.")
-    ids = list(dict.fromkeys(i for i in asset_ids if i))
-    if not ids:
-        raise BusinessError("NO_CLIP", "Chọn ít nhất 1 clip quay thật trong danh sách.")
-    if len(ids) > MAX_CLIPS:
-        raise BusinessError("TOO_MANY", f"Tối đa {MAX_CLIPS} clip mỗi video.")
-    found = {a.id: a for a in clip_choices(session, client.id, 1000) if a.id in ids}
-    missing = [i for i in ids if i not in found]
-    if missing:
-        raise BusinessError("NO_CLIP", f"Clip #{missing[0]} không còn trong Thư viện hoặc chưa nén xong.")
-    each = min(CLIP_DEFAULT, max(2.0, 28.0 / len(ids)))  # mặc định cả video ~30 giây
-    clips = []
-    for i in ids:
-        start, length = _fit(found[i], 0, each)
-        clips.append({"asset": i, "start": start, "len": length, "text": ""})
-    _check_total(clips)
-    v = ShortVideo(client_id=client.id, title=_clean(title, 200) or (found[ids[0]].headline or "Video ngắn")[:200],
-                   brief=(brief or "").strip()[:2000], clips=clips, created_by=user.full_name,
-                   cta=_default_cta(client), ai="CHO", status="NHAP", dirty=True)
-    session.add(v)
-    session.flush()
-    audit.log(session, user.id, "short_video.create", client.id, video_id=v.id, clips=ids)
-    session.commit()
-    return v
-
-
 def _default_cta(client: Client) -> str:
     return "Gọi / Zalo để được tư vấn"  # số điện thoại in to riêng ở khung cuối
-
-
-def _need_clips(v: ShortVideo) -> None:
-    if v.kind == "THANH":
-        raise BusinessError("WRONG_KIND", "Video thành phẩm không dựng lại trên Z2. Sửa trong CapCut rồi tải file mới lên.")
-
-
-def _need_editable(v: ShortVideo) -> None:
-    _need_clips(v)
-    if v.status not in EDITABLE:
-        raise BusinessError("LOCKED", "Video đã đăng hoặc đã bỏ, không sửa được nữa. Tạo video mới nếu cần.")
-
-
-def _check_version(v: ShortVideo, form: dict) -> None:
-    raw = str(form.get("version", "")).strip()
-    if raw and raw.isdigit() and int(raw) != v.version:
-        raise BusinessError("VERSION_CONFLICT", "Video vừa được người khác (hoặc máy AI) sửa. Tải lại trang rồi sửa lại.")
-
-
-def save(session: Session, user: User, video_id: int, form: dict, channels: list | None = None) -> ShortVideo:
-    """Lưu chữ, đoạn cắt, thứ tự clip, nhạc. Đổi thứ nằm trong video thì phải dựng lại và duyệt lại."""
-    v = get_video(session, user, video_id)
-    _need_editable(v)
-    _check_version(v, form)
-    assets = assets_of(session, v)
-    rows = []
-    for n, c in enumerate(v.clips or []):
-        if form.get(f"bo_{n}"):
-            continue
-        a = assets.get(int(c["asset"]))
-        try:
-            start = float(str(form.get(f"start_{n}", c["start"])).replace(",", "."))
-            length = float(str(form.get(f"len_{n}", c["len"])).replace(",", "."))
-            order = float(str(form.get(f"thu_tu_{n}", n + 1)).replace(",", "."))
-        except ValueError:
-            raise BusinessError("BAD_NUMBER", f"Clip {n + 1}: giây bắt đầu / độ dài phải là số.")
-        if a is not None:
-            start, length = _fit(a, start, length)
-        rows.append((order, n, {"asset": int(c["asset"]), "start": start, "len": length,
-                                "text": _clean(form.get(f"text_{n}", c.get("text", "")), 120)}))
-    clips = [r[2] for r in sorted(rows, key=lambda r: (r[0], r[1]))]
-    if not clips:
-        raise BusinessError("NO_CLIP", "Video phải còn ít nhất 1 clip.")
-    _check_total(clips)
-    music = str(form.get("music", v.music) or "")
-    if music and music not in music_files():
-        raise BusinessError("BAD_MUSIC", "Không thấy bản nhạc này trên Z2, chọn lại.")
-    new = {"title": _clean(form.get("title", v.title), 200) or v.title, "hook": _clean(form.get("hook", v.hook), 120),
-           "cta": _clean(form.get("cta", v.cta), 120), "music": music,
-           "keep_sound": bool(form.get("keep_sound")) if "has_sound" in form else v.keep_sound,
-           "clips": clips}
-    post = {"caption": (form.get("caption", v.caption) or "").strip()[:2200],
-            "hashtags": _clean(form.get("hashtags", v.hashtags), 500),
-            "brief": (form.get("brief", v.brief) or "").strip()[:2000]}
-    if "planned_on" in form:
-        from .video_thanh_pham import _day
-        v.planned_on = _day(form.get("planned_on"))
-    if channels is not None:  # kênh đăng (tick Facebook Reels / Facebook (video) thì app tự đăng lên Page)
-        from .video_thanh_pham import channel_codes
-        v.channels = channel_codes(channels)
-    video_changed = any(getattr(v, k) != val for k, val in new.items() if k != "title")
-    text_changed = any(getattr(v, k) != val for k, val in post.items())
-    for k, val in {**new, **post}.items():
-        setattr(v, k, val)
-    if video_changed:
-        v.dirty = True
-        _unapprove(v, "NHAP")
-    elif text_changed and v.status == "DA_DUYET":
-        _unapprove(v, "CHO_DUYET")
-    v.version += 1
-    audit.log(session, user.id, "short_video.save", v.client_id, video_id=v.id, video_changed=video_changed)
-    session.commit()
-    return v
 
 
 def _unapprove(v: ShortVideo, status: str) -> None:
     v.status, v.approved_by, v.approved_at = status, "", None
 
 
-def add_clips(session: Session, user: User, video_id: int, asset_ids: list[int]) -> ShortVideo:
-    v = get_video(session, user, video_id)
-    _need_editable(v)
-    have = {int(c["asset"]) for c in v.clips or []}
-    ids = [i for i in dict.fromkeys(asset_ids) if i and i not in have]
-    if not ids:
-        raise BusinessError("NO_CLIP", "Chọn clip chưa có trong video.")
-    if len(v.clips or []) + len(ids) > MAX_CLIPS:
-        raise BusinessError("TOO_MANY", f"Tối đa {MAX_CLIPS} clip mỗi video.")
-    found = {a.id: a for a in clip_choices(session, v.client_id, 1000) if a.id in ids}
-    clips = list(v.clips or [])
-    for i in ids:
-        if i not in found:
-            raise BusinessError("NO_CLIP", f"Clip #{i} không còn trong Thư viện hoặc chưa nén xong.")
-        start, length = _fit(found[i], 0, 3)
-        clips.append({"asset": i, "start": start, "len": length, "text": ""})
-    _check_total(clips)
-    v.clips, v.dirty = clips, True
-    _unapprove(v, "NHAP")
-    v.version += 1
-    session.commit()
-    return v
-
-
 # ---------- Duyệt, đăng ----------
-
-def queue_render(session: Session, user: User, video_id: int) -> ShortVideo:
-    v = get_video(session, user, video_id)
-    _need_editable(v)
-    if v.render in ("CHO", "DANG"):
-        raise BusinessError("BUSY", "Z2 đang dựng video này, đợi một lát rồi tải lại trang.")
-    if not ffmpeg_ok():
-        raise BusinessError("NO_FFMPEG", "Máy chủ chưa cài ffmpeg nên chưa dựng được video.")
-    v.render, v.render_note, v.dirty = "CHO", "", True
-    _unapprove(v, "NHAP")
-    session.commit()
-    kick()
-    return v
-
 
 def ask_ai(session: Session, user: User, video_id: int, redo: bool = True) -> ShortVideo:
     """Nhờ máy AI soạn lại toàn bộ chữ (xóa chữ cũ, giữ Ý chính và đoạn cắt). Video thành phẩm: chỉ soạn lại caption."""
@@ -309,17 +145,8 @@ def ask_ai(session: Session, user: User, video_id: int, redo: bool = True) -> Sh
         v.version += 1
         session.commit()
         return v
-    _need_editable(v)
-    if redo:
-        v.hook, v.caption, v.hashtags = "", "", ""
-        v.clips = [{**c, "text": ""} for c in v.clips or []]
-        v.cta = _default_cta(v.client)
-        v.dirty = True
-        _unapprove(v, "NHAP")
-    v.ai, v.ai_tries, v.ai_error = "CHO", 0, ""
-    v.version += 1
-    session.commit()
-    return v
+    raise BusinessError("REMOVED", "Đã bỏ chức năng dựng video từ clip quay thật. Video cũ chỉ còn xem, duyệt, đăng "
+                                   "và đo lượt xem.")
 
 
 def approve(session: Session, user: User, video_id: int) -> ShortVideo:
@@ -342,8 +169,9 @@ def send_back(session: Session, user: User, video_id: int, note: str) -> ShortVi
     """Trả về để sửa. Video thành phẩm về Nháp: sửa caption rồi Lưu, hoặc tải file mới, là thành Chờ duyệt lại."""
     v = get_video(session, user, video_id)
     if v.kind != "THANH":
-        _need_editable(v)
-    elif v.status not in ("CHO_DUYET", "DA_DUYET"):
+        raise BusinessError("REMOVED", "Đã bỏ chức năng dựng video từ clip quay thật, video cũ không sửa lại được. "
+                                       "Duyệt hoặc Bỏ video này.")
+    if v.status not in ("CHO_DUYET", "DA_DUYET"):
         raise BusinessError("LOCKED", "Video này không ở bước duyệt.")
     permissions.require_approve(session, user, "")
     v.note = (note or "").strip()[:1000] or "Cần sửa lại."
@@ -439,39 +267,6 @@ def set_views(session: Session, user: User, video_id: int, index: int, views) ->
 
 def music_dir() -> Path:
     return media_root() / MUSIC_DIR
-
-
-def music_files() -> list[str]:
-    d = music_dir()
-    if not d.is_dir():
-        return []
-    return sorted(p.name for p in d.iterdir() if p.is_file() and p.suffix.lower().lstrip(".") in MUSIC_EXT)
-
-
-def save_music(user: User, name: str, data: bytes) -> str:
-    """Chủ tải một bản nhạc miễn phí bản quyền (YouTube Audio Library, Pixabay Music…) lên Z2 để chọn làm nhạc nền."""
-    if not user.is_owner:
-        raise BusinessError("FORBIDDEN", "Chỉ Chủ thêm nhạc nền.", status=403)
-    ext = (name or "").rsplit(".", 1)[-1].lower() if "." in (name or "") else ""
-    if ext not in MUSIC_EXT:
-        raise BusinessError("BAD_TYPE", "Chọn file nhạc MP3, M4A, AAC, WAV hoặc OGG.")
-    if not data or len(data) > MUSIC_MAX:
-        raise BusinessError("TOO_BIG", f"File nhạc rỗng hoặc quá {MUSIC_MAX // 1048576} MB.")
-    stem = re.sub(r"[^a-z0-9-]+", "-", _ascii(name.rsplit(".", 1)[0]).lower()).strip("-")[:60] or "nhac"
-    d = music_dir()
-    d.mkdir(parents=True, exist_ok=True)
-    out = d / f"{stem}.{ext}"
-    n = 2
-    while out.exists():
-        out = d / f"{stem}-{n}.{ext}"
-        n += 1
-    out.write_bytes(data)
-    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=codec_type",
-                        "-of", "csv=p=0", str(out)], capture_output=True, text=True, timeout=60, check=False)
-    if "audio" not in (r.stdout or ""):
-        out.unlink(missing_ok=True)
-        raise BusinessError("BAD_MUSIC", "File này không đọc được tiếng, chọn file nhạc khác.")
-    return out.name
 
 
 def _ascii(s: str) -> str:

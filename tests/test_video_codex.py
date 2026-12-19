@@ -55,7 +55,7 @@ def _video(browser, db, khach):  # noqa: F811
 def test_bo_kich_ban_codex_dung_vao_cho_duyet(browser, db, owner, khach, tmp_path):  # noqa: F811
     v = _video(browser, db, khach)
     page = f"/video-ngan/{v.id}"
-    assert "Nhờ Codex trên Z2 dựng theo kịch bản" in browser.get(page).text
+    assert "Codex dựng theo kịch bản" in browser.get(page).text
     # Chưa có kịch bản thì không gửi được
     r = browser.submit(f"{page}/kich-ban/gui", {}, page=page)
     assert r.status_code == 400 and "file kịch bản" in r.text

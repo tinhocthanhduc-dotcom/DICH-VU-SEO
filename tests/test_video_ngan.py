@@ -1,4 +1,5 @@
-"""Video ngắn Reels/TikTok/Shorts dựng từ clip quay thật (11/12/2026)."""
+"""Video ngắn dựng từ clip quay thật (11/12/2026). 19/12/2026 bỏ hẳn luồng này: không tạo mới, không sửa / dựng lại;
+mục cũ còn được máy AI soạn + Z2 dựng nốt, xem, duyệt, tải, đăng, đo lượt xem."""
 import json
 import subprocess
 
@@ -63,18 +64,16 @@ def _probe(path):
 
 
 def _make(browser, db, khach, tmp_path, brief=""):  # noqa: F811
+    """Một mục cũ "dựng từ clip" còn chờ máy AI (tạo trước 19/12/2026)."""
     a1 = _clip(db, khach, tmp_path, "ngang")
     a2 = _clip(db, khach, tmp_path, "doc", size="360x640", audio=False)
+    v = ShortVideo(client_id=khach.id, kind="DUNG", title="Sửa máy in", brief=brief, created_by="Tuấn",
+                   clips=[{"asset": a2.id, "start": 0, "len": 4, "text": ""},
+                          {"asset": a1.id, "start": 0, "len": 4, "text": ""}],
+                   cta="Gọi / Zalo để được tư vấn", ai="CHO", status="NHAP", dirty=True)
+    db.add(v)
+    db.commit()
     browser.login("tuan")
-    page = browser.get(f"/video-ngan?khach={khach.id}")
-    assert page.status_code == 200 and f'value="{a1.id}"' in page.text and "Cách quay clip" in page.text
-    r = browser.submit("/video-ngan/tao", {"client_id": khach.id, "ids": [str(a1.id), str(a2.id)],
-                                           "order": f"{a2.id},{a1.id}", "title": "Sửa máy in", "brief": brief},
-                       page=f"/video-ngan?khach={khach.id}")
-    assert r.status_code == 303, r.text
-    v = db.query(ShortVideo).one()
-    assert [c["asset"] for c in v.clips] == [a2.id, a1.id]  # đúng thứ tự bấm chọn
-    assert v.ai == "CHO" and v.cta == "Gọi / Zalo để được tư vấn"
     return v
 
 
@@ -120,36 +119,25 @@ def test_tron_luong_ai_dung_duyet_tai_dang(browser, db, owner, khach, tmp_path):
     v = db.get(ShortVideo, v.id)
     assert v.status == "DA_DANG" and sv.views_total(v) == 3400
     assert "3.400" in browser.get(f"/video-ngan?khach={khach.id}").text
-    assert browser.submit(f"{page}/luu", {"hook": "Khác"}, page=page).status_code == 400  # đã đăng thì khóa
 
 
-def test_sua_sau_duyet_phai_dung_lai_va_duyet_lai(browser, db, owner, khach, tmp_path):  # noqa: F811
+def test_da_bo_dung_tu_clip(browser, db, owner, khach, tmp_path):  # noqa: F811
+    """Không còn tạo / sửa / dựng lại / nhạc nền; trang mục cũ chỉ xem, duyệt, bỏ."""
     v = _make(browser, db, khach, tmp_path)
     _ai(browser, v, _answer())
     page = f"/video-ngan/{v.id}"
-    browser.submit(f"{page}/duyet", {}, page=page)
-    db.expire_all()
-    v = db.get(ShortVideo, v.id)
-    old_file = v.file
-    # chỉ sửa caption: không cần dựng lại, nhưng phải duyệt lại
-    r = browser.submit(f"{page}/luu", {"version": v.version, "caption": "Caption mới", "has_sound": "1",
-                                       "keep_sound": "1", "music": ""}, page=page)
-    assert r.status_code == 303
-    db.expire_all()
-    v = db.get(ShortVideo, v.id)
-    assert v.status == "CHO_DUYET" and not v.dirty and v.approved_by == ""
-    # sửa chữ trên hình + đoạn cắt + thứ tự: dựng lại
-    r = browser.submit(f"{page}/luu", {"version": v.version, "text_0": "Chữ mới", "len_0": "2", "thu_tu_0": "5",
-                                       "has_sound": "1", "dung": "1"}, page=page)
-    assert r.status_code == 303
-    db.expire_all()
-    v = db.get(ShortVideo, v.id)
-    assert v.clips[-1]["text"] == "Chữ mới" and v.clips[-1]["len"] == 2 and v.file != old_file
-    assert v.status == "CHO_DUYET" and not v.dirty and not v.keep_sound
-    assert not path_of(old_file).exists()
-    # trang cũ (version cũ) lưu đè: báo xung đột
-    r = browser.submit(f"{page}/luu", {"version": "1", "hook": "x"}, page=page)
-    assert r.status_code == 400 and "vừa được người khác" in r.text
+    html = browser.get(page).text
+    assert "luồng cũ" in html and "Lưu và dựng lại" not in html and "/them-clip" not in html
+    lst = browser.get(f"/video-ngan?khach={khach.id}").text
+    assert "Dựng video từ clip" not in lst and "/video-ngan/tao\"" not in lst and "Nhạc nền" not in lst
+    csrf = browser.csrf(page)
+    for path in ("/video-ngan/tao", "/video-ngan/nhac", f"{page}/luu", f"{page}/dung", f"{page}/them-clip"):
+        assert browser.post(path, data={"csrf": csrf}, follow_redirects=False).status_code in (404, 405), path
+    r = browser.submit(f"{page}/ai", {}, page=page)
+    assert r.status_code == 400 and "Đã bỏ chức năng dựng video" in r.text
+    r = browser.submit(f"{page}/tra-ve", {"note": "sửa"}, page=page)
+    assert r.status_code == 400 and "Đã bỏ chức năng dựng video" in r.text
+    assert browser.submit(f"{page}/bo", {}, page=page).status_code == 303
 
 
 def test_khong_tu_doan_gia(browser, db, owner, khach, make_user, tmp_path):  # noqa: F811
@@ -207,43 +195,3 @@ def test_chu_tren_hinh_va_khung_cuoi(db, owner, khach, tmp_path):  # noqa: F811
         sv.parse('{"tieu_de": ""}', 1)
     assert sv.PRICE.search("giá 1.200.000đ") and sv.PRICE.search("120k") and not sv.PRICE.search("HP 107a")
     assert section("/video-ngan") == "anh" and section("/video-ngan/3") == "anh"
-
-
-def test_nhac_nen(browser, db, owner, khach, tmp_path):  # noqa: F811
-    mp3 = tmp_path / "Nhạc Vui.mp3"
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", str(mp3)],
-                   check=True)
-    v = _make(browser, db, khach, tmp_path)
-    r = browser.post("/video-ngan/nhac", data={"csrf": browser.csrf(f"/video-ngan?khach={khach.id}"),
-                                               "client_id": khach.id},
-                     files={"file": ("Nhạc Vui.mp3", mp3.read_bytes(), "audio/mpeg")}, follow_redirects=False)
-    assert r.status_code == 303 and "ok=" in r.headers["location"]
-    assert sv.music_files() == ["nhac-vui.mp3"]
-    bad = browser.post("/video-ngan/nhac", data={"csrf": browser.csrf(f"/video-ngan?khach={khach.id}"),
-                                                 "client_id": khach.id},
-                       files={"file": ("x.mp3", b"khong phai nhac", "audio/mpeg")}, follow_redirects=False)
-    assert "loi=" in bad.headers["location"]
-    db.expire_all()
-    v = db.get(ShortVideo, v.id)
-    page = f"/video-ngan/{v.id}"
-    r = browser.submit(f"{page}/luu", {"version": v.version, "music": "nhac-vui.mp3", "has_sound": "1",
-                                       "keep_sound": "1", "hook": "Nhạc", "caption": "Có nhạc", "dung": "1"},
-                       page=page)
-    assert r.status_code == 303
-    db.expire_all()
-    v = db.get(ShortVideo, v.id)
-    assert v.file and v.render == "", v.render_note
-    w, h, dur, audio = _probe(path_of(v.file))
-    assert audio and abs(dur - sv.total_seconds(v)) < 0.6
-
-
-def test_chon_clip_sai(browser, db, owner, khach, tmp_path):  # noqa: F811
-    browser.login("tuan")
-    r = browser.submit("/video-ngan/tao", {"client_id": khach.id}, page=f"/video-ngan?khach={khach.id}")
-    assert r.status_code == 400 and "Chọn ít nhất 1 clip" in r.text
-    a = _clip(db, khach, tmp_path, "dai", seconds=4)
-    ids = [str(a.id)] * 1
-    long = [_clip(db, khach, tmp_path, f"c{i}", seconds=4) for i in range(6)]
-    r = browser.submit("/video-ngan/tao", {"client_id": khach.id, "ids": ids + [str(x.id) for x in long]},
-                       page=f"/video-ngan?khach={khach.id}")
-    assert r.status_code == 400 and "Tối đa 6 clip" in r.text
