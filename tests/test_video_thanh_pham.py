@@ -8,6 +8,7 @@ import pytest
 
 from app import field_media, kenh, one_work
 from app import video_thanh_pham as vtp
+from app.web import short_video_views
 from app.clients import assign_member
 from app.config import get_settings
 from app.errors import BusinessError

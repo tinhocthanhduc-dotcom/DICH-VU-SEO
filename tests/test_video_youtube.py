@@ -201,3 +201,14 @@ def test_trang_ket_noi_va_nut_dang(db, owner, noi_bo, yt, browser, monkeypatch):
     assert r.status_code == 303, r.text
     page = browser.get(f"/video-ngan/{v.id}").text
     assert "YouTube đang xử lý" in page and "Đăng lên YouTube ngay" not in page
+
+
+def test_video_ke_hoach_one_khong_bi_tran_moi_luot(db, owner, noi_bo, yt, monkeypatch):  # noqa: F811
+    """Video từ kế hoạch ONE không bị trần PER_RUN và không tính vào trần của video thường (19/12/2026)."""
+    for k in range(9):
+        db.add(ShortVideo(client_id=noi_bo.id, title=f"V{k}", kind="THANH", status="DA_DUYET", file="", dirty=False,
+                          render="", channels=["YOUTUBE"], one_plan_id=f"p{k}" if k < 5 else None))
+    db.commit()
+    monkeypatch.setattr(vyt, "due", lambda s, v, now=None: True)
+    monkeypatch.setattr(vyt, "publish", lambda s, u, vid, http=None, actor="": None)
+    assert vyt.run_due(db)["dang"] == 5 + vyt.PER_RUN

@@ -234,3 +234,17 @@ def test_go_bai_facebook_va_qua_7_ngay(db, owner, td):  # noqa: F811
     with pytest.raises(BusinessError) as e:
         team.undo_auto(db, owner, t2.id)
     assert "7 ngày" in e.value.message
+
+
+def test_viec_one_giao_khong_bi_tran(db, owner, td, on, monkeypatch):  # noqa: F811
+    """19/12/2026 anh chốt: việc do ONE giao không bị trần mỗi ngày, cũng không ăn lượt của việc thường."""
+    tasks = _fix(db, owner, td, n=9)
+    for t in tasks[:5]:
+        t.data = {**(t.data or {}), team.ONE_FLAG: f"one-{t.id}"}
+    db.commit()
+    monkeypatch.setattr("app.content.approve_and_publish", lambda s, u, i, http=None, **kw: None)
+    team.autopublish(db, owner, NOW)
+    r = team.autopublish(db, owner, NOW + timedelta(hours=8))
+    assert {x.id for x in r.published} == {t.id for t in tasks[:5]} | {t.id for t in tasks[5:5 + team.DAILY_CAP["BAI_SUA"]]}
+    assert r.capped == []
+    assert team._done_today(db, td.id, NOW + timedelta(hours=8)) == {"BAI_SUA": 4}

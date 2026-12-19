@@ -173,3 +173,19 @@ def test_trang_video_co_o_facebook_va_nut(db, owner, noi_bo, connected, browser,
     assert r.status_code == 303, r.text
     page = browser.get(f"/video-ngan/{v.id}").text
     assert "Facebook đang xử lý" in page and "Đăng lên Facebook ngay" not in page
+
+
+def test_video_ke_hoach_one_khong_bi_tran_moi_luot(db, owner, noi_bo, connected, monkeypatch):  # noqa: F811
+    """Video từ kế hoạch ONE không bị trần PER_RUN và không tính vào trần của video thường (19/12/2026)."""
+    made = []
+    for k in range(9):
+        v = ShortVideo(client_id=noi_bo.id, title=f"V{k}", kind="THANH", status="DA_DUYET", file="", dirty=False,
+                       render="", channels=["REELS"], one_plan_id=f"p{k}" if k < 5 else None)
+        db.add(v)
+        made.append(v)
+    db.commit()
+    done = []
+    monkeypatch.setattr(vfb, "due", lambda s, v, now=None: True)
+    monkeypatch.setattr(vfb, "publish", lambda s, u, vid, http=None, actor="": done.append(vid))
+    assert vfb.run_due(db)["dang"] == 5 + vfb.PER_RUN
+    assert {v.id for v in made[:5]} <= set(done)

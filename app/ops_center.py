@@ -291,7 +291,7 @@ def split_auto(cards: list[QueueCard], now: datetime,
     for q in sorted((q for q in cards if q.auto_due is not None and not (q.task and q.task.hold)
                      and q.auto_due <= now + timedelta(hours=AUTO_SOON_HOURS)), key=lambda q: q.auto_due):
         kind = q.task.kind if q.task is not None else ""
-        cap = team.DAILY_CAP.get(kind)
+        cap = None if q.task is not None and team.from_one(q.task) else team.DAILY_CAP.get(kind)  # ONE giao: không trần
         if cap:
             day = max(q.auto_due, now).astimezone(vn).date()
             n = used.setdefault((q.client.id, day), dict((done_today or {}).get(q.client.id, {})) if day == today else {})
