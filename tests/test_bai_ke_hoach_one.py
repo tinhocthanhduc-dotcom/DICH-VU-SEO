@@ -22,8 +22,8 @@ FB = WEB | {"id": "11111111-aaaa-4bbb-8ccc-000000000002", "topic": "Mực HP 12A
 
 
 class FakeOne:
-    def __init__(self, plan=(), posted=200):
-        self.plan, self.posted, self.calls = list(plan), posted, []
+    def __init__(self, plan=(), posted=200, accept=200):
+        self.plan, self.posted, self.accept, self.calls = list(plan), posted, accept, []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         assert request.headers["Authorization"] == f"Bearer {ONE_KEY}"
@@ -37,7 +37,8 @@ class FakeOne:
             return httpx.Response(200, json={"items": [{k: v for k, v in x.items() if k != "channel"} for x in self.plan
                                                        if x["channel"] == ch and x["planned_on"].startswith(month)]})
         if path.endswith("/accept"):
-            return httpx.Response(200, json={"status": "accepted"})
+            return httpx.Response(self.accept, json={"status": "accepted"} if self.accept == 200 else
+                                  {"detail": "conflict"})
         if path.endswith("/posted"):
             assert set(body) <= {"app_ref", "url"} and body["app_ref"].startswith("BAI-")
             return httpx.Response(self.posted, json={"posted_at": "2027-01-20T03:00:00+00:00"})
@@ -159,3 +160,32 @@ def test_bai_tay_khong_tu_one_khong_bao(db, owner, td):  # noqa: F811
     fake = FakeOne()
     one_work.run(db, owner, _http(fake), TODAY)
     assert not _calls(fake, "/posted")
+
+
+def test_one_khong_giao_muc_409_thi_bo_bai_va_thoi_hoi(db, owner, td):  # noqa: F811
+    # Review #222 L1: ONE đã soạn bài cho mục / app khác nhận trước → bài "Đã bỏ", máy không tự viết, không hỏi lại.
+    fake = FakeOne([WEB], accept=409)
+    one_work.run(db, owner, _http(fake), TODAY)
+    db.expire_all()
+    item = db.query(ContentItem).one()
+    assert item.status == "DROPPED" and item.ai_status is None
+    fake.calls.clear()
+    assert one_work.run(db, owner, _http(fake), TODAY)["bai_moi"] == 0
+    assert db.query(ContentItem).count() == 1 and not _calls(fake, "/accept")
+
+
+def test_link_bao_da_dang_chi_lay_dung_kenh_cua_bai(db, owner, td):  # noqa: F811
+    # Review #222 L2: bài web có lượt đăng Facebook mới hơn → vẫn báo link web, không lấy link Facebook.
+    fake = FakeOne([WEB])
+    one_work.run(db, owner, _http(fake), TODAY)
+    web = db.query(ContentItem).one()
+    fake.plan = [WEB | {"app_ref": f"BAI-{web.id}"}]
+    web.status = "PUBLISHED"
+    publications.for_content(db, web, "DA_DANG", "app", "https://tiema.vn/nap-muc-binh-tan", level=1)
+    pub = publications.for_content(db, web, "DA_DANG", "tuan", "https://www.facebook.com/1_9")
+    pub.channel = "FACEBOOK"
+    db.commit()
+    fake.calls.clear()
+    one_work.run(db, owner, _http(fake), TODAY)
+    assert [c[3] for c in _calls(fake, "/posted")] == [{"app_ref": f"BAI-{web.id}",
+                                                       "url": "https://tiema.vn/nap-muc-binh-tan"}]

@@ -435,12 +435,19 @@ def take_post_plan(session: Session, owner: User, client: Client, http: httpx.Cl
                         log.warning("one_work: không tạo được bài từ kế hoạch ONE: %s", type(e).__name__)
                         continue
                     made += 1
-                elif it.get("app_ref"):
-                    continue
+                elif it.get("app_ref") or item.status == "DROPPED":
+                    continue  # đã nhận, hoặc bài đã bỏ (ONE từ chối nhận): không hỏi lại mỗi giờ
                 try:
-                    http.request("POST", f"/ext/v1/content-plan/{it['id']}/accept", json={"app_ref": f"BAI-{item.id}"})
+                    r = http.request("POST", f"/ext/v1/content-plan/{it['id']}/accept",
+                                     json={"app_ref": f"BAI-{item.id}"})
                 except httpx.HTTPError:
-                    pass  # lượt sau báo lại
+                    continue  # lượt sau báo lại
+                if r.status_code == 409 and item.status in content.DROPPABLE:
+                    # ONE đã soạn bài cho mục này hoặc app khác nhận trước: bỏ bài để không đăng trùng (review #222 L1)
+                    try:
+                        content.drop(session, owner, item.id, "ONE không giao mục này cho app (đã có bài khác).")
+                    except BusinessError:
+                        session.rollback()
     return {"bai_moi": made}
 
 
