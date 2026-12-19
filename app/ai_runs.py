@@ -35,7 +35,8 @@ KINDS = {"VIET_BAI": "Viết bài", "SOAT_CHEO": "Soát chéo", "ALT": "Alt ản
          "CHU_ANH": "Soạn chữ ảnh", "TRA_LOI_DANH_GIA": "Trả lời đánh giá", "KE_HOACH_CD": "Soạn kế hoạch chiến dịch",
          "LANDING_CD": "Soạn landing page", "NHAN_XET_TUAN": "Nhận xét tuần", "NHAN_XET_CD": "Nhận xét cuối kỳ",
          "TRA_LOI_FB": "Trả lời bình luận Facebook", "TRA_LOI_TIN": "Trả lời tin nhắn Messenger", "PHAN_LOAI_TRUNG": "Xem cặp bài trùng",
-         "GAN_THE": "Gắn thẻ ảnh/video chụp thật", "VIDEO_NGAN": "Soạn chữ video ngắn"}
+         "GAN_THE": "Gắn thẻ ảnh/video chụp thật", "VIDEO_NGAN": "Soạn chữ video ngắn",
+         "DUNG_VIDEO": "Dựng video theo kịch bản (Codex)"}
 PROMPT_VERSION = "v1"  # lệnh đang viết trong code; đổi lệnh thì tăng để so sánh lượt trước/sau
 SCHEMA_VERSION = "v1"  # mẫu kết quả máy phải trả; đổi mẫu thì tăng
 LEASE_MINUTES = 10  # máy báo sống mỗi phút; quá 10 phút không báo coi như máy chết
@@ -85,7 +86,7 @@ def _client_of(session: Session, kind: str, ref_id: int) -> int | None:
     if kind == "GAN_THE":
         from .models import MediaAsset
         return session.scalar(select(MediaAsset.client_id).where(MediaAsset.id == ref_id))
-    if kind == "VIDEO_NGAN":
+    if kind in ("VIDEO_NGAN", "DUNG_VIDEO"):
         from .models import ShortVideo
         return session.scalar(select(ShortVideo.client_id).where(ShortVideo.id == ref_id))
     if kind == "PHAN_LOAI_TRUNG":

@@ -102,3 +102,34 @@ Quay lại: `alembic downgrade 0082` xóa bảng `zalo_oa_connections`.
   `video.list`, thêm ở tab Sandbox rồi Kết nối TikTok lại). Thiếu quyền thì ghi lý do, không làm hỏng kết nối gửi video.
 - Zalo OA: bài app tự đăng (có `zl_id`) đọc `total_view` ở `article/getdetail`. Link Zalo dán tay vẫn nhập tay.
 Số lượt xem đi chung đường gửi ONE (dòng VID-<id>, video_views) như cũ.
+
+## Dựng theo kịch bản bằng Codex trên Z2 (19/12/2026)
+
+Code: `app/video_codex.py` (app), `scripts/dung_video_z2.py` (máy Codex, gọi từ `scripts/may_ai.py --may codex`),
+cổng máy `/ai/video-dung/*`. Không migration: trạng thái nằm trong `short_videos.plan["kb"]`.
+
+Thêm vào video thành phẩm, không thay luồng cũ (dựng từ clip thật, tải file tay vẫn như trước).
+
+1. Trang video thành phẩm › khung **"🤖 Nhờ Codex trên Z2 dựng theo kịch bản"**: tải file kịch bản (JSON / TXT / MD,
+   ví dụ file JSON skill video-thanh-duc hoặc ChatGPT xuất ra) + ảnh, clip từng cảnh (Google Flow, quay thật) + nhạc.
+   Tối đa 30 file, 300 MB/file, 800 MB cả bộ. Tên file được làm sạch (bỏ dấu, khoảng trắng).
+   File lưu ở `media/kh*/video-ngan/kb-<id>/`.
+2. Ghi chú cho Codex (không bắt buộc) → **Gửi Codex dựng**. Chỉ khách nội bộ (gói đăng nhập trên Z2).
+3. Máy Codex hỏi việc 5 phút/lần, tải bộ file vào thư mục riêng `~/.dichvuseo-dung-video/dung-<id>-*/vao/`, chép font
+   Be Vietnam Pro, chạy `codex exec --sandbox workspace-write` (chỉ ghi trong thư mục việc, không mạng), tối đa 30 phút
+   (`SEO_CODEX_DUNG_TIMEOUT`). Codex viết lệnh ffmpeg / Python, ra `ra/video.mp4` + `ra/ghi-chu.txt`.
+4. MP4 gửi về app → kiểm 9:16 / 16:9, ≤ ~3 phút, nén, ảnh bìa (như tải tay) → **Chờ duyệt** → máy AI soạn caption →
+   duyệt → tự đăng các kênh đã tick.
+5. Lỗi: thử lại 1 lần, lần 2 vẫn lỗi thì hiện lý do ở trang video; sửa bộ file rồi bấm **Gửi Codex dựng lại**.
+
+Luật trong lệnh cho Codex: không tạo người / cảnh / giọng bằng AI, không tải gì từ Internet; logo CHỈ lấy file logo
+thật trong hồ sơ thương hiệu (`vao/_logo.*`); SĐT / web khung cuối lấy từ hồ sơ khách (bỏ số khác trong kịch bản);
+không đưa giá nếu video không đánh dấu "có giá".
+
+Cài trên Z2 (máy thật, ngoài Docker), một lần: `sudo apt install -y ffmpeg python3-pil python3-opencv`.
+Thiếu ffmpeg thì việc báo lỗi "Z2 (máy thật) chưa cài ffmpeg".
+
+Lưu ý: trong lúc Codex dựng (đến 30 phút), máy Codex không nhận việc khác (viết bài, vẽ ảnh) cho tới khi xong.
+
+Quay lại bản cũ: bỏ dòng `dung_video_z2.mot_luot(...)` trong `scripts/may_ai.py` (máy thôi nhận việc) hoặc revert PR;
+không có migration. Xóa tay `media/kh*/video-ngan/kb-*` nếu cần.

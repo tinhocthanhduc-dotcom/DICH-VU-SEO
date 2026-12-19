@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from .. import clients as client_svc
 from .. import short_video as sv
+from .. import video_codex as vcx
 from .. import video_thanh_pham as vtp
 from .. import video_facebook as vfb
 from .. import video_youtube as vyt
@@ -24,7 +25,7 @@ from . import Page, checked_form, render, web_user
 log = logging.getLogger(__name__)
 router = APIRouter(include_in_schema=False)
 CTX = dict(SHORT_VIDEO_STATUSES=SHORT_VIDEO_STATUSES, SHORT_VIDEO_CHANNELS=SHORT_VIDEO_CHANNELS,
-           SHORT_VIDEO_KINDS=SHORT_VIDEO_KINDS, sv=sv, vtp=vtp, vv=vviews)
+           SHORT_VIDEO_KINDS=SHORT_VIDEO_KINDS, sv=sv, vtp=vtp, vv=vviews, vcx=vcx)
 
 
 def _int(value) -> int | None:
@@ -109,6 +110,29 @@ async def finished_chunk(request: Request, video_id: int, user: User = Depends(w
     return JSONResponse(out)
 
 
+@router.post("/video-ngan/{video_id}/kich-ban/tai-len")
+async def script_chunk(request: Request, video_id: int, user: User = Depends(web_user),
+                       session: Session = Depends(get_session)):
+    """Nhận một phần của một file trong bộ kịch bản cho Codex dựng (JSON, ảnh, clip, nhạc). Lỗi trả JSON {"loi"}."""
+    try:
+        form = await checked_form(request)
+        f = form.get("chunk")
+        data = await f.read(vtp.CHUNK + 1) if hasattr(f, "read") else b""
+        idx = _int(form.get("index"))
+        out = vcx.receive_chunk(session, user, video_id, str(form.get("upload_id", "")),
+                                idx if idx is not None else -1, _int(form.get("total")) or 0,
+                                _int(form.get("size")) or 0, str(form.get("name", ""))[:200], data)
+    except BusinessError as e:
+        session.rollback()
+        return JSONResponse({"loi": e.message}, status_code=e.status if e.status >= 400 else 400)
+    except Exception as e:  # noqa: BLE001
+        session.rollback()
+        log.exception("Nhận file bộ kịch bản video #%s lỗi", video_id)
+        return JSONResponse({"loi": f"Z2 lỗi khi nhận file ({type(e).__name__}: {str(e)[:150]}). Báo kỹ thuật kiểm Z2."},
+                            status_code=500)
+    return JSONResponse(out)
+
+
 @router.post("/video-ngan/nhac")
 async def music_upload(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
     form = await checked_form(request)
@@ -186,6 +210,13 @@ router.post("/video-ngan/{video_id}/luu")(_act(_save, "Đã lưu."))
 router.post("/video-ngan/{video_id}/luu-thanh-pham")(_act(
     lambda s, u, i, f, p: vtp.save(s, u, i, _str(f), f.getlist("kenh_dk") if "has_channels" in f else None) and None,
     "Đã lưu."))
+router.post("/video-ngan/{video_id}/kich-ban/xoa")(_act(
+    lambda s, u, i, f, p: vcx.remove_file(s, u, i, str(f.get("name", ""))) and None, "Đã bỏ file khỏi bộ kịch bản."))
+router.post("/video-ngan/{video_id}/kich-ban/gui")(_act(
+    lambda s, u, i, f, p: vcx.queue(s, u, i, str(f.get("note", ""))) and None,
+    "Đã gửi Codex trên Z2 dựng (thường 5–20 phút). Dựng xong video tự vào Chờ duyệt."))
+router.post("/video-ngan/{video_id}/kich-ban/huy")(_act(lambda s, u, i, f, p: vcx.cancel(s, u, i) and None,
+                                                        "Đã hủy việc dựng."))
 router.post("/video-ngan/{video_id}/da-co-kich-ban")(_act(lambda s, u, i, f, p: vtp.script_done(s, u, i) and None,
                                                           "Đã chuyển sang Chờ quay / làm. Làm xong thì tải video lên."))
 router.post("/video-ngan/{video_id}/them-clip")(_act(lambda s, u, i, f, p: sv.add_clips(s, u, i, _ids(f)) and None,

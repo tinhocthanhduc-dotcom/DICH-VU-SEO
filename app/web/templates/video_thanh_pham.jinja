@@ -40,6 +40,44 @@
   </div>
   {% endif %}
 
+  {% set kb = vcx.kb(v) %}
+  {% if editable or kb.files %}
+  <details class="vtp-kb" id="vtp-kb" {% if kb.files or kb.st or (v.status == 'CHO_LAM' and not v.file) %}open{% endif %}>
+    <summary><b>🤖 Nhờ Codex trên Z2 dựng theo kịch bản</b></summary>
+    <p class="muted small">Tải file kịch bản JSON (từ skill video-thanh-duc hoặc ChatGPT) + ảnh, clip từng cảnh (Google Flow, quay thật), nhạc nếu có.
+      Codex ghép cảnh, chữ, logo thật, khung cuối Thành Đức rồi đưa video vào Chờ duyệt. Codex không tự tạo nhân vật bằng AI.</p>
+    {% if kb.st == 'CHO' %}<p class="ok">⏳ Đang chờ máy Codex trên Z2 nhận việc (máy hỏi việc 5 phút/lần).</p>
+    {% elif kb.st == 'DANG' %}<p class="ok">🎬 Codex đang dựng (thường 5–20 phút). <a href="">Tải lại trang</a></p>
+    {% elif kb.st == 'LOI' %}<p class="error">Codex không dựng được: {{ kb.loi }}</p>
+    {% elif kb.st == 'XONG' %}<p class="muted small">✔ Codex đã dựng xong video ở trên.{% if kb.ghi_chu %}<br>Ghi chú của Codex: {{ kb.ghi_chu }}{% endif %}</p>
+    {% elif kb.tries and kb.loi %}<p class="muted small">Lần trước lỗi: {{ kb.loi }}. Đang thử lại.</p>{% endif %}
+    {% if kb.files %}
+    <ul class="vtp-kb-files">
+      {% for f in kb.files %}<li><span>{{ f.name }} <span class="muted small">{{ (f.bytes / 1048576) | round(1) }} MB</span></span>
+        {% if editable and not vcx.busy(v) %}<form method="post" action="/video-ngan/{{ v.id }}/kich-ban/xoa" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ f.name }}"><button class="secondary-btn small">Bỏ</button></form>{% endif %}</li>{% endfor %}
+    </ul>
+    {% endif %}
+    {% if editable and not vcx.busy(v) %}
+    <div class="vtp-up" id="vtp-kb-up" data-endpoint="/video-ngan/{{ v.id }}/kich-ban/tai-len" data-chunk="{{ CHUNK }}" data-csrf="{{ csrf }}">
+      <label class="up-pick">
+        <input type="file" id="vtp-kb-file" multiple accept=".json,.txt,.md,image/jpeg,image/png,image/webp,video/mp4,video/quicktime,.mov,.m4v,.mp3,.m4a,.wav,.aac">
+        <span><b>⬆ Thêm file vào bộ kịch bản</b><br><small>Chọn được nhiều file một lần. Đặt tên file theo cảnh (canh1.mp4, canh2.jpg…) cho Codex dễ ghép đúng thứ tự.</small></span>
+      </label>
+      <div class="vtp-bar" hidden><div></div></div>
+      <p class="small vtp-msg" aria-live="polite"></p>
+    </div>
+    {% if kb.files %}
+    <form method="post" action="/video-ngan/{{ v.id }}/kich-ban/gui"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Ghi chú cho Codex (không bắt buộc)<textarea name="note" rows="2" placeholder="Ví dụ: thay logo trên áo nhân vật bằng logo Thành Đức; video 15 giây">{{ kb.note or '' }}</textarea></label>
+      <button>🎬 {{ 'Gửi Codex dựng lại' if kb.st in ('XONG', 'LOI') else 'Gửi Codex dựng' }}</button>
+    </form>
+    {% endif %}
+    {% elif vcx.busy(v) %}
+    <form method="post" action="/video-ngan/{{ v.id }}/kich-ban/huy"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn small">Hủy việc dựng</button></form>
+    {% endif %}
+  </details>
+  {% endif %}
+
   {% if v.status == 'CHO_DUYET' and v.file and not busy and not v.dirty %}
     {% if user.role in ('owner', 'approver') %}
     <form method="post" action="/video-ngan/{{ v.id }}/duyet"><input type="hidden" name="csrf" value="{{ csrf }}">
@@ -170,6 +208,9 @@ form.inline { display: inline; }
 .vtp-up { margin: 12px 0; }
 .vtp-up .up-pick { display: block; border: 2px dashed var(--line); border-radius: 10px; padding: 12px; cursor: pointer; }
 .vtp-up input[type=file] { display: block; margin-bottom: 6px; max-width: 100%; }
+.vtp-kb { margin: 12px 0; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.vtp-kb-files { list-style: none; padding: 0; margin: 8px 0; }
+.vtp-kb-files li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); word-break: break-all; }
 .vtp-bar { height: 10px; background: var(--line); border-radius: 99px; overflow: hidden; margin-top: 8px; }
 .vtp-bar div { height: 100%; width: 0; background: var(--primary); transition: width .2s; }
 </style>
@@ -240,6 +281,53 @@ document.querySelectorAll('[data-copy]').forEach(function (b) {
         });
     }
     send(0);
+  });
+})();
+(function () {
+  /* Bộ kịch bản cho Codex: gửi lần lượt từng file, mỗi file chia phần như video thành phẩm (thử lại khi mất mạng). */
+  var box = document.getElementById('vtp-kb-up'), input = document.getElementById('vtp-kb-file');
+  if (!box || !input) return;
+  var CHUNK = +box.dataset.chunk, bar = box.querySelector('.vtp-bar'), msg = box.querySelector('.vtp-msg');
+  function say(t, bad) { msg.textContent = t; msg.className = 'small vtp-msg ' + (bad ? 'error' : 'muted'); }
+  function uid() { var a = new Uint8Array(16); crypto.getRandomValues(a); return Array.prototype.map.call(a, function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); }
+  function one(f, label, done, bad) {
+    var id = uid(), total = Math.max(1, Math.ceil(f.size / CHUNK)), tries = 0;
+    function send(i) {
+      var fd = new FormData();
+      fd.append('csrf', box.dataset.csrf); fd.append('upload_id', id); fd.append('index', i); fd.append('total', total);
+      fd.append('size', f.size); fd.append('name', f.name);
+      fd.append('chunk', f.slice(i * CHUNK, Math.min(f.size, (i + 1) * CHUNK)), 'phan');
+      var ctl = window.AbortController ? new AbortController() : null, timer = ctl && setTimeout(function () { ctl.abort(); }, 120000);
+      fetch(box.dataset.endpoint, { method: 'POST', body: fd, credentials: 'same-origin', signal: ctl ? ctl.signal : undefined })
+        .then(function (r) { clearTimeout(timer); return r.text().then(function (t) { var j = null; try { j = JSON.parse(t); } catch (e) { j = null; } return { http: r.status, ok: r.ok, j: j, redirected: r.redirected }; }); },
+              function () { clearTimeout(timer); return { net: true }; })
+        .then(function (res) {
+          var j = res.j;
+          if (res.net || (!j && res.http >= 500)) {
+            if (++tries > 8) { bad(res.net ? 'Mất kết nối tới máy chủ, chọn lại file rồi thử lại.' : 'Máy chủ trả lỗi ' + res.http + ' nhiều lần.'); return; }
+            say(label + ': ' + (res.net ? 'mất kết nối' : 'máy chủ lỗi ' + res.http) + ', thử lại lần ' + tries + '/8…');
+            setTimeout(function () { send(i); }, Math.min(15000, 2000 * tries)); return;
+          }
+          if (!j) { bad(res.redirected || res.http === 200 ? 'Phiên đăng nhập đã hết, tải lại trang (F5) rồi chọn lại file.' : 'Máy chủ trả lỗi ' + res.http + '.'); return; }
+          if (!res.ok || j.loi) { bad(f.name + ': ' + (j.loi || 'không tải lên được.')); return; }
+          tries = 0;
+          if (j.done) { done(); return; }
+          bar.firstElementChild.style.width = Math.round(100 * j.next / total) + '%';
+          say(label + ' ' + Math.round(100 * j.next / total) + '%');
+          send(j.next);
+        });
+    }
+    send(0);
+  }
+  input.addEventListener('change', function () {
+    var list = Array.prototype.slice.call(input.files || []); if (!list.length) return;
+    input.disabled = true; bar.hidden = false;
+    (function next(k) {
+      if (k >= list.length) { say('Xong ' + list.length + ' file.'); setTimeout(function () { location.reload(); }, 800); return; }
+      bar.firstElementChild.style.width = '0%';
+      one(list[k], 'Đang tải ' + list[k].name + ' (' + (k + 1) + '/' + list.length + ')', function () { next(k + 1); },
+          function (t) { say(t, true); input.value = ''; input.disabled = false; });
+    })(0);
   });
 })();
 </script>
