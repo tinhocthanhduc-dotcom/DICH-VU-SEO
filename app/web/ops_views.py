@@ -40,18 +40,7 @@ async def act(kind: str, item_id: int, action: str, request: Request, user: User
     form = await form_data(request)
     try:
         if kind == "bai" and action == "duyet":
-            item = content.get_item(session, user, item_id)
-            from ..seo_score import score_draft
-            scored = score_draft(item)
-            if scored and scored[0] < ops_center.QUICK_MIN_SEO:
-                raise BusinessError("LOW_SEO", f"\"{item.title}\" mới {scored[0]}/100 điểm SEO: mở bài sửa trước "
-                                    "(hoặc duyệt ở trang bài nếu anh vẫn muốn đăng).")
-            if item.client.package == "NOI_BO":
-                content.approve_and_publish(session, user, item_id, manual=True)
-                msg = f"Đã duyệt và đăng \"{item.title}\"."
-            else:
-                content.team_approve(session, user, item_id, manual=True)
-                msg = f"Nhóm đã duyệt \"{item.title}\", chờ gửi khách."
+            msg = ops_center.quick_approve_post(session, user, item_id)
         elif kind == "google" and action == "da-dang":
             msg = _google_posted(session, user, item_id)
         elif kind == "google" and action == "dang-api":

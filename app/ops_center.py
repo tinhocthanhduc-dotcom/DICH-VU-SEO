@@ -456,3 +456,21 @@ def build(session: Session, user: User, now: datetime | None = None, base_url: s
     from . import campaign_review
     out.reviews = campaign_review.pending_for(session, clients)
     return out
+
+
+def quick_approve_post(session: Session, user, item_id: int) -> str:
+    """Nút "Duyệt" nhanh của bài nháp trên thẻ hàng chờ (Điều hành, Dọn 15 phút) và nút "Duyệt ngay trên ONE"
+    (ADR-0009 chỗ 7): cùng kiểm tra. Bài điểm SEO dưới QUICK_MIN_SEO phải mở bài sửa trước."""
+    from . import content
+    from .errors import BusinessError
+    from .seo_score import score_draft
+    item = content.get_item(session, user, item_id)
+    scored = score_draft(item)
+    if scored and scored[0] < QUICK_MIN_SEO:
+        raise BusinessError("LOW_SEO", f"\"{item.title}\" mới {scored[0]}/100 điểm SEO: mở bài sửa trước "
+                            "(hoặc duyệt ở trang bài nếu anh vẫn muốn đăng).")
+    if item.client.package == "NOI_BO":
+        content.approve_and_publish(session, user, item_id, manual=True)
+        return f"Đã duyệt và đăng \"{item.title}\"."
+    content.team_approve(session, user, item_id, manual=True)
+    return f"Nhóm đã duyệt \"{item.title}\", chờ gửi khách."
