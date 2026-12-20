@@ -37,6 +37,8 @@ class FakeOne:
         self.status, self.body, self.sent = status, body, []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/ext/v1/task-decisions/take":  # ONE cũ chưa có duyệt trên ONE (ADR-0009 chỗ 7)
+            return httpx.Response(404)
         assert request.method == "POST" and request.url.path == "/ext/v1/tasks/sync"
         assert request.headers["Authorization"] == f"Bearer {KEY}"
         import json
