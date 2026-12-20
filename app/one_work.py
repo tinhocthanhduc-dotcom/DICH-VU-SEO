@@ -713,6 +713,34 @@ def send_results(session: Session, client: Client, http: httpx.Client, today: da
     return len(rows)
 
 
+# ---------- Nhận xét tuần về ONE (ADR-0009 chỗ 6) ----------
+
+def send_week_note(session: Session, client: Client, http: httpx.Client) -> int:
+    """Lời nhận xét tuần của trợ lý phân tích (đã XONG) gửi về bản tin sáng ONE, mỗi tuần một lần. Anh xem điều hành ở
+    ONE; trang Điều hành của app giữ số chi tiết cho người làm. Đã gửi (hoặc ONE từ chối vì tuần quá cũ) thì ghi
+    ai.one_sent = tuần để không gửi lại. Trả 1 khi vừa gửi xong, 0 khi không có gì để gửi."""
+    from .analyst_ai import _state
+    st = _state(session, client.id)
+    if st is None:
+        return 0
+    ai, week = st.value.get("ai") or {}, (st.value.get("so") or {}).get("tuan")
+    if ai.get("status") != "XONG" or not ai.get("text") or not week or ai.get("one_sent") == week:
+        return 0
+    try:
+        r = http.request("POST", "/ext/v1/notes", json={"kind": "week", "period": week, "text": ai["text"]})
+    except httpx.HTTPError as e:
+        raise BusinessError("ONE_UNREACHABLE", f"Không gọi được ONE ({type(e).__name__}).", status=502) from None
+    if r.status_code == 404:  # ONE chưa lên bản có nhận xét tuần (ONE-206): thử lại lượt sau, không báo lỗi
+        return 0
+    if r.status_code in (401, 429):
+        raise BusinessError("ONE_REFUSED", ERRORS[r.status_code], status=502)
+    if r.status_code not in (200, 422):
+        raise BusinessError("ONE_ERROR", f"ONE trả lỗi {r.status_code} khi nhận nhận xét tuần.", status=502)
+    st.value = {**st.value, "ai": {**ai, "one_sent": week, "one_refused": r.status_code == 422}}
+    session.commit()
+    return 1 if r.status_code == 200 else 0
+
+
 # ---------- Một lượt ----------
 
 def run(session: Session, owner: User | None, http: httpx.Client | None = None, today: date | None = None) -> dict:
@@ -747,6 +775,11 @@ def run(session: Session, owner: User | None, http: httpx.Client | None = None, 
             session.rollback()
             errors.append(f"kế hoạch bài: {e.message}")
         try:
+            out["nhan_xet"] = send_week_note(session, client, http)
+        except BusinessError as e:
+            session.rollback()
+            errors.append(f"nhận xét tuần: {e.message}")
+        try:
             out["ket_qua"] = send_results(session, client, http, today)
         except BusinessError as e:
             errors.append(f"kết quả: {e.message}")
@@ -770,5 +803,7 @@ def summary(counts: dict) -> str:
         video += f" Bài theo kế hoạch ONE: mới {counts.get('bai_moi', 0)}, báo đã đăng {counts.get('bai_da_bao', 0)}."
     if counts.get("so_ngay"):
         video += f" Số mỗi ngày gửi ONE: {counts['so_ngay']} mục."
+    if counts.get("nhan_xet"):
+        video += " Đã gửi nhận xét tuần về bản tin sáng ONE."
     return (f"Việc ONE giao: mới {counts.get('moi', 0)}, đang làm {counts.get('da_nhan', 0)}{stopped}. "
             f"Kết quả gửi ONE: {counts.get('ket_qua', 0)} dòng.{video}")
