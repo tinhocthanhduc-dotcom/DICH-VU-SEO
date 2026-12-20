@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
 from .. import clients as client_svc
-from .. import review_replies, reviews
+from .. import one_reviews, one_sync, review_replies, reviews
 from ..db import get_session
 from ..errors import BusinessError
 from ..models import REPLY_STATUSES, User
@@ -23,7 +23,9 @@ def _page(request, session, user, client_id, **extra):
                   messages=reviews.messages(client) if client.review_link else [],
                   qr=reviews.qr_data_uri(client.review_link, 6) if client.review_link else "",
                   today=datetime.now(reviews.VN).date().isoformat(),
-                  replies=Page(request, review_replies.list_for(session, client.id, limit=None), 20), REPLY_STATUSES=REPLY_STATUSES, **extra)
+                  replies=Page(request, review_replies.list_for(session, client.id, limit=None), 20), REPLY_STATUSES=REPLY_STATUSES,
+                  one_replies=one_reviews.flowing(session, client),
+                  one_broken=one_sync.manual_off(client) and not one_reviews.flowing(session, client), **extra)
 
 
 def _back(client_id: int, msg: str) -> RedirectResponse:

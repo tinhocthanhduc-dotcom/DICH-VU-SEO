@@ -281,3 +281,4 @@ def test_nguon_kenh_noi_dung_moi_cua_one(db, td):
     assert one_sync.run(db, http=_http(FakeOne([(rows, False)]))).new == 3
     got = {lead.ext_id: lead.channel for lead in db.query(Lead).filter_by(source_system="ONE")}
     assert [got[r["id"]] for r in rows] == ["ZALO", "TIKTOK", "YOUTUBE"]
+
