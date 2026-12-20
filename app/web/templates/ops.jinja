@@ -11,6 +11,7 @@
 {% block content %}
 <div class="head"><h1>Điều hành</h1><span class="muted">{{ now | vn_time }}</span>{% if not one_on %}<a class="button" href="/ghi-goi">Ghi cuộc gọi</a>{% endif %}</div>
 {% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if one_on and user.is_owner %}<p class="muted" data-one-board>Điều hành chung anh xem ở ONE (bản tin sáng có nhận xét tuần của trợ lý phân tích). Trang này giữ số chi tiết cho người làm marketing.</p>{% endif %}
 {% if monday and don_n and user.can_review %}<p class="warn-box don-hint">Hôm nay Thứ 2: <a href="/dieu-hanh/don-15-phut"><b>dọn 15 phút</b></a> ({{ don_n }} việc đang chờ anh, mỗi việc 1–2 chạm).</p>{% endif %}
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 
