@@ -187,3 +187,42 @@ def test_chua_tung_noi_google_thi_khong_hoi_one(db, td):
     one = FakeOne([{"id": "u1", "review_id": "rev1", "location": PATH, "text": "Cảm ơn", "queued_at": "x"}])
     assert one_reviews.post_replies(db, http=_one(one), google=_google(FakeGoogle())) == {}
     assert one.results == []
+
+
+# ---- ADR-0009 ONE chỗ chồng 4: đánh giá đang chảy sang ONE thì app tắt dán tay ----
+
+def _sent(db, td, hours_ago=1):
+    from datetime import datetime, timedelta, timezone
+
+    from app.models import AuditLog
+    db.add(AuditLog(client_id=td.id, action="one.reviews_out", detail={},
+                    at=datetime.now(timezone.utc) - timedelta(hours=hours_ago)))
+    db.commit()
+
+
+def test_dan_tay_chi_tat_khi_danh_gia_dang_sang_one(db, owner, td, connected):
+    from app import review_replies
+    assert not one_reviews.flowing(db, td)  # chưa có lượt gửi thành công nào: vẫn dán được
+    assert review_replies.add(db, owner, td.id, "An", "5", "Tốt").client_id == td.id
+    _sent(db, td, hours_ago=one_reviews.FLOWING_HOURS + 1)
+    assert not one_reviews.flowing(db, td)  # lượt gửi cuối quá cũ: coi như đứt
+    _sent(db, td)
+    assert one_reviews.flowing(db, td)
+    with pytest.raises(BusinessError) as e:
+        review_replies.add(db, owner, td.id, "Bình", "4", "Ổn")
+    assert e.value.code == "ONE_REVIEWS"
+    connected.status = "LOI"  # kết nối Google hỏng: mở lại dán tay để không sót đánh giá
+    db.commit()
+    assert not one_reviews.flowing(db, td)
+    assert review_replies.add(db, owner, td.id, "Bình", "4", "Ổn").client_id == td.id
+    other = create_client(db, owner, ClientInput(name="Khách B", status="ACTIVE", package="SEO_DIA_PHUONG", weekly_posts="1"))
+    assert review_replies.add(db, owner, other.id, "An", "5", "Tốt").client_id == other.id
+
+
+def test_trang_danh_gia_theo_trang_thai(browser, db, owner, td, connected):
+    browser.login("tuan")
+    r = browser.get(f"/khach-hang/{td.id}/danh-gia")
+    assert "Đánh giá Google chưa sang được ONE" in r.text and "Nhờ máy soạn trả lời" in r.text
+    _sent(db, td)
+    r = browser.get(f"/khach-hang/{td.id}/danh-gia")
+    assert r.status_code == 200 and "Trả lời đánh giá duyệt ở ONE" in r.text and "Nhờ máy soạn trả lời" not in r.text

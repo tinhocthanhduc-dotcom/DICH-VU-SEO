@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import re
+from datetime import datetime, timedelta, timezone
 
 import httpx
 from sqlalchemy import select
@@ -24,7 +25,7 @@ from . import audit, one_sync
 from . import google_business as gbp
 from .config import get_settings
 from .errors import BusinessError
-from .models import Client
+from .models import AuditLog, Client
 
 log = logging.getLogger(__name__)
 STARS = {"ONE": 1, "TWO": 2, "THREE": 3, "FOUR": 4, "FIVE": 5}
@@ -44,6 +45,20 @@ ERRORS = {401: "Khóa ONE chưa có quyền đánh giá Google. Vào ONE › Thi
 
 def enabled() -> bool:
     return one_sync.enabled()
+
+
+FLOWING_HOURS = 6  # lượt gửi đánh giá chạy mỗi giờ; quá 6 giờ không gửi được coi là đứt
+
+
+def flowing(session: Session, client: Client) -> bool:
+    """Đánh giá Google của khách này đang chảy sang ONE: đã nối ONE, kết nối Google sẵn sàng và có lượt gửi thành công
+    trong FLOWING_HOURS giờ qua. Chỉ khi đó app mới tắt dán tay (ADR-0009 ONE chỗ 4); kết nối Google hỏng/hết hạn thì
+    dán tay mở lại để không sót đánh giá."""
+    if not one_sync.manual_off(client) or gbp.ready(session, client.id) is None:
+        return False
+    since = datetime.now(timezone.utc) - timedelta(hours=FLOWING_HOURS)
+    return session.scalar(select(AuditLog.id).where(AuditLog.client_id == client.id, AuditLog.action == "one.reviews_out",
+                                                    AuditLog.at >= since).limit(1)) is not None
 
 
 def _client_row(session: Session) -> Client | None:

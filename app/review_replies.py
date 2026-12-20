@@ -1,7 +1,7 @@
 """Trả lời đánh giá Google: người dán đánh giá, máy AI trên Z2 soạn câu trả lời, người đọc/sửa rồi tự chép lên Google.
 
-Khách đã nối ONE (ADR-0009 ONE, chỗ chồng 4, TUẤN 20/12/2026): trả lời duyệt ở ONE, app đăng (one_reviews.py), nên không
-dán đánh giá mới ở đây nữa để khỏi trả lời hai lần. Các câu đã dán trước đó vẫn xem, sửa, đánh dấu đã đăng được.
+Khách đã nối ONE (ADR-0009 ONE, chỗ chồng 4, TUẤN 20/12/2026): trả lời duyệt ở ONE, app đăng (one_reviews.py), nên khi đánh giá
+đang chảy sang ONE (one_reviews.flowing) không dán đánh giá mới ở đây để khỏi trả lời hai lần; kết nối Google đứt thì dán lại được. Các câu đã dán trước đó vẫn xem, sửa, đánh dấu đã đăng được.
 
 App không đăng thẳng (Business Profile API cần xin duyệt) nên luôn có người duyệt trước khi khách thấy.
 """
@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from . import audit, one_sync
+from . import audit, one_reviews
 from .clients import get_client
 from .errors import BusinessError
 from .models import Client, ReviewReply, User
@@ -28,7 +28,7 @@ def _now() -> datetime:
 
 def add(session: Session, user: User, client_id: int, author: str, stars: str, text: str) -> ReviewReply:
     client = get_client(session, user, client_id)
-    if one_sync.manual_off(client):
+    if one_reviews.flowing(session, client):
         raise BusinessError("ONE_REVIEWS", "Đánh giá Google của khách này trả lời ở ONE (Khách hàng › Chăm sóc khách): anh/chị "
                             "duyệt câu trả lời ở ONE, app tự đăng lên Google. Không dán ở đây để khỏi trả lời hai lần.", status=400)
     try:

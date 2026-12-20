@@ -282,18 +282,3 @@ def test_nguon_kenh_noi_dung_moi_cua_one(db, td):
     got = {lead.ext_id: lead.channel for lead in db.query(Lead).filter_by(source_system="ONE")}
     assert [got[r["id"]] for r in rows] == ["ZALO", "TIKTOK", "YOUTUBE"]
 
-
-def test_da_noi_one_thi_tat_dan_danh_gia(db, owner, td):
-    """ADR-0009 ONE chỗ chồng 4: trả lời đánh giá duyệt ở ONE, app không nhận dán tay nữa (khách ngoài vẫn dán được)."""
-    from app import review_replies
-    with pytest.raises(BusinessError) as e:
-        review_replies.add(db, owner, td.id, "An", "5", "Tốt")
-    assert e.value.code == "ONE_REVIEWS" and "ONE" in e.value.message
-    other = create_client(db, owner, ClientInput(name="Khách B", status="ACTIVE", package="SEO_DIA_PHUONG", weekly_posts="1"))
-    assert review_replies.add(db, owner, other.id, "An", "5", "Tốt").client_id == other.id
-
-
-def test_trang_danh_gia_an_form_dan(browser, owner, db, td):
-    browser.login("tuan")
-    r = browser.get(f"/khach-hang/{td.id}/danh-gia")
-    assert r.status_code == 200 and "Trả lời đánh giá duyệt ở ONE" in r.text and "Nhờ máy soạn trả lời" not in r.text
