@@ -65,9 +65,10 @@ def too_long(item: ContentItem) -> bool:
 
 
 def _mark(session: Session, item: ContentItem, b, result: dict) -> None:
+    """Ghi dấu duyệt; người bấm lại bài máy đã duyệt thì thành bài người duyệt."""
     session.execute(insert(Action).values(client_id=item.client_id, business_key=ok_key(b), kind=OK_KIND, status="XONG",
                                           result=result, done_at=datetime.now(timezone.utc))
-                    .on_conflict_do_nothing(index_elements=["business_key"]))
+                    .on_conflict_do_update(index_elements=["business_key"], set_={"result": result}))
 
 
 def approve_by_policy(session: Session, owner: User, item: ContentItem) -> None:
@@ -105,7 +106,7 @@ def state(session: Session, item: ContentItem, now: datetime | None = None) -> d
     a = session.scalar(select(Action).where(Action.business_key == post_key(b))) if b is not None else None
     return {"hen": f"{at.astimezone(facebook.VN):%H:%M ngày %d/%m}" if at else "",
             "da_hen": item.status == "APPROVED" and human_ok(session, item) and not zalo_article.too_late(item, now)
-            and not bundles.changed(session, item, b),
+            and not bundles.changed(session, item, b) and not autopublish_switch.held(session, item, ok_key(b)),
             "loi": a.error if a is not None and a.status == "LOI" else "",
             "het_thu": a is not None and a.status == "LOI" and (a.tries >= AUTO_TRIES or a.error.startswith(UNSURE))}
 
@@ -137,8 +138,6 @@ def run_due(session: Session, http: httpx.Client | None = None, now: datetime | 
             continue
         b = bundles.current(session, item)
         by_machine = autopublish_switch.machine_ok(session, ok_key(b))
-        if by_machine and autopublish_switch.stopped(session):
-            continue  # anh bấm Dừng tự đăng: bài máy duyệt nằm lại, bài anh duyệt vẫn lên
         key = post_key(b)
         prev = session.scalar(select(Action).where(Action.business_key == key))
         tries = prev.tries if prev is not None else 0

@@ -214,9 +214,10 @@ def mark_human(session: Session, user: User, item: ContentItem, result: dict | N
     b = bundles.current(session, item)
     if b is None:
         return
+    result = result or {"by": user.full_name[:120]}  # người bấm lại bài máy đã duyệt: thành bài người duyệt
     session.execute(insert(Action).values(client_id=item.client_id, business_key=ok_key(b), kind=OK_KIND, status="XONG",
-                                          result=result or {"by": user.full_name[:120]}, done_at=_now())
-                    .on_conflict_do_nothing(index_elements=["business_key"]))
+                                          result=result, done_at=_now())
+                    .on_conflict_do_update(index_elements=["business_key"], set_={"result": result}))
 
 
 def approve_by_policy(session: Session, owner: User, item: ContentItem) -> None:
@@ -281,8 +282,10 @@ def state(session: Session, item: ContentItem) -> dict:
     out = {"noi": ready(session, item.client_id), "xu_ly": a is not None and a.status == "XONG" and res.get("buoc") == "BAI",
            "link": res.get("link", "") if res.get("buoc") == "XONG" else "",
            "loi": a.error if a is not None and a.status == "LOI" else "", "tries": a.tries if a is not None else 0,
-           "nguoi": human_ok(session, item) if item.status == "APPROVED" else False, "hen": "", "qua_han": False}
+           "nguoi": human_ok(session, item) if item.status == "APPROVED" else False, "hen": "", "qua_han": False, "giu": ""}
     if item.status == "APPROVED" and not out["xu_ly"]:
+        if out["nguoi"]:
+            out["giu"] = autopublish_switch.held(session, item, ok_key(bundles.current(session, item)))
         if too_late(item):
             out["qua_han"] = True
         else:
@@ -523,9 +526,10 @@ def run_due(session: Session, http: httpx.Client | None = None, now: datetime | 
         item = session.get(ContentItem, cid)
         if not ready(session, item.client_id) or not due(session, item, now):
             continue
-        by_machine = autopublish_switch.machine_ok(session, ok_key(bundles.current(session, item)))
-        if by_machine and autopublish_switch.stopped(session):
-            continue  # anh bấm Dừng tự đăng: bài máy duyệt nằm lại, bài anh duyệt vẫn lên
+        ok = ok_key(bundles.current(session, item))
+        if autopublish_switch.held(session, item, ok):
+            continue  # anh Dừng / tắt tự đăng: bài máy duyệt nằm lại, bài anh duyệt vẫn lên
+        by_machine = autopublish_switch.machine_ok(session, ok)
         try:
             publish(session, owner, cid, http=http, actor=BY, wait=1)  # Zalo thường xong sau vài giây
             done["dang"] += 1

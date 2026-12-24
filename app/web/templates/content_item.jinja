@@ -495,6 +495,7 @@
         {% if zl.loi %}<p class="error">Lần đăng trước lỗi: {{ zl.loi }}</p>{% endif %}
         {% if not zl.nguoi %}<p class="warn">Bài này chưa có dấu duyệt của Chủ / Người duyệt (vd. khách duyệt qua link) nên không tự lên Zalo OA. Chủ / Người duyệt đọc lại rồi bấm nút bên dưới để đăng.</p>
         {% elif zl.qua_han %}<p class="muted">Ngày đăng đã qua hơn 2 ngày nên app không tự đăng. Muốn đăng thì bấm nút.</p>
+        {% elif zl.giu %}<p class="warn">Bài do máy duyệt, chưa tự lên Zalo OA vì {{ zl.giu }}. Muốn đăng thì bấm nút.</p>
         {% elif zl.hen and zl.hen != 'ngay' %}<p class="muted">Bài sẽ tự lên Zalo OA lúc {{ zl.hen }}.</p>{% endif %}
         {% if can_ok %}
       <form method="post" action="/bai/{{ item.id }}/len-zalo" onsubmit="return confirm('Đăng bài này lên Zalo OA ngay?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Đăng lên Zalo OA ngay</button></form>

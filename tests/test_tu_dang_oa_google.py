@@ -209,3 +209,41 @@ def test_trang_tu_dong_luu_hai_o_moi(db, owner, noi_bo, browser):  # noqa: F811
         .detail["social_oa"] is True
     autopublish_policy.save(db, None, noi_bo, True, 24, 24, 75, new_posts=False)   # chỗ gọi cũ không làm mất ô đã bật
     assert team.auto(noi_bo)["tu_dang_oa"] == 1
+
+
+OFF = {"o_kenh": lambda db, c: autopublish_policy.save(db, None, c, True, 24, 24, 75, social_oa=False, social_google=False),
+       "ca_tu_dang": lambda db, c: autopublish_policy.save(db, None, c, False, 24, 24, 75),
+       "doi_ai": lambda db, c: setattr(c, "team_on", False)}
+
+
+@pytest.mark.parametrize("how", sorted(OFF))
+def test_tat_sau_khi_may_da_duyet_thi_bai_nam_lai(db, owner, noi_bo, oa, how):  # noqa: F811
+    """Review #229 M1: xét công tắc ngay lúc đăng; bài người duyệt giữ lịch; bật lại thì đăng tiếp."""
+    connect(db, noi_bo)
+    _policy(db, noi_bo, social_oa=True, social_google=True)
+    z, g = _item(db, owner, noi_bo), _item(db, owner, noi_bo, "GOOGLE", plan="p2")
+    human = _item(db, owner, noi_bo, plan=None)
+    assert len(_auto(db, owner).published) == 2
+    content.approve_and_publish(db, owner, human.id, manual=True)
+    OFF[how](db, noi_bo)
+    db.commit()
+    fake, when = FakeGoogle(), _at(z.planned_date)
+    http = httpx.Client(transport=httpx.MockTransport(fake))
+    assert google_posts.run_due(db, http, when)["dang"] == 0 and fake.posts == []
+    assert zart.run_due(db, now=when)["dang"] == 1 and db.get(ContentItem, human.id).status != "APPROVED"
+    z, g = db.get(ContentItem, z.id), db.get(ContentItem, g.id)
+    assert z.status == g.status == "APPROVED" and zart.state(db, z)["giu"]
+    assert not google_posts.waiting(db, g)                      # thẻ Google hiện lại cho người
+    google_posts.approve(db, owner, g.id)                       # người bấm hẹn lại: thành bài người duyệt
+    assert google_posts.run_due(db, http, when)["dang"] == 1
+    _policy(db, noi_bo, social_oa=True)
+    assert zart.run_due(db, now=when)["dang"] == 1
+
+
+def test_tat_o_sau_khi_nhan_phieu_thi_may_khong_duyet(db, owner, noi_bo, oa):  # noqa: F811
+    _policy(db, noi_bo, social_oa=True)
+    i = _item(db, owner, noi_bo)
+    team.refresh(db, [noi_bo.id])
+    _policy(db, noi_bo, social_oa=False)
+    assert _task(db, i) is not None and _auto(db, owner).published == []
+    assert team.why_not_auto(db, _task(db, i), noi_bo) == "chưa bật tự đăng Zalo OA"

@@ -122,7 +122,8 @@ Anh Tuấn 24/12/2026: "app tự duyệt và tự đăng giống facebook". Hai 
   thứ Bảy tối đa 1 bài/ngày, đếm riêng với Facebook.
 - **Đăng**: hết giờ chờ thì máy duyệt và ghi dấu cho đúng bộ xuất bản (`approve_by_policy`, dấu có `auto`). Lượt mỗi giờ của kênh đăng
   đúng ngày, giờ đăng Facebook của khách. Trễ quá 2 ngày thì không đăng.
-- **Dừng tự đăng** giữ lại cả bài máy đã duyệt mà chưa tới giờ; bài anh tự bấm duyệt vẫn lên. Bài máy duyệt đăng lỗi hết 3 lượt thử
+- **Dừng tự đăng, tắt tự đăng của khách, tắt ô của kênh hoặc tạm dừng Đội AI** đều giữ lại cả bài máy đã duyệt mà chưa tới giờ
+  (`autopublish_switch.held`, xét ngay lúc đăng); bài anh tự bấm duyệt vẫn lên. Bài Google bị giữ hiện lại ở Điều hành. Bài máy duyệt đăng lỗi hết 3 lượt thử
   tính là một lần lỗi, 2 lần liên tiếp thì tự Dừng.
 - **Gỡ** trên phiếu: chưa tới giờ thì gỡ hẹn, bài về Nháp. Đã lên Zalo OA / Google thì ẩn hoặc xóa trên kênh đó.
 - **Số bài** Zalo OA và Google mỗi tuần: chỉnh ở ONE › Lịch nội dung › Số bài mỗi tuần.
