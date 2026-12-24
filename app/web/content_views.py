@@ -256,9 +256,11 @@ def _item_page(request, session, user, item_id, **extra):
     from .. import permissions, zalo_article
     zl = zalo_article.state(session, item) if item.channel == "ZALO" else None
     zl_cover = zalo_article.cover_choice(session, item) if item.channel in ("ZALO", "GOOGLE") else None
+    from .. import google_business
+    gbp_ready = item.channel == "GOOGLE" and google_business.ready(session, item.client_id) is not None
     ref = f"content:{item.id}"
     return render(request, "content_item.jinja", user, item=item, writer=content_svc.writer_of(item), fb_ready=fb_ready,
-                  fb_repost=fb_repost, zl=zl, zl_cover=zl_cover,
+                  fb_repost=fb_repost, zl=zl, zl_cover=zl_cover, gbp_ready=gbp_ready,
                   can_ok=permissions.can_approve(session, user, ref),
                   owner_why="" if user.is_owner else permissions.owner_reason(session, ref),
                   checks=content_svc.checks(item), draft_score=seo_score.score_draft(item), old_web=_old_web(session, item),
@@ -293,7 +295,8 @@ def _guard(fn):
                 raise
             session.rollback()
             return _item_page(request, session, user, item_id, http_status=400, error=e.message, form=form)
-        return _back(f"/bai/{item_id}")
+        # "Sửa bài" ở Bước tiếp theo: về nháp rồi mở sẵn khung Sửa tay
+        return _back(f"/bai/{item_id}" + ("#sua-tay" if form.get("sau") == "sua" else ""))
     return handler
 
 
@@ -323,6 +326,21 @@ def _zalo_now(s, u, i, f):
 
 
 router.post("/bai/{item_id}/len-zalo")(_guard(_zalo_now))
+
+
+def _google_now(s, u, i, f):
+    """Trang bài Google (24/12/2026): anh bấm duyệt/đăng ngay tại trang bài, không phải sang thẻ Điều hành.
+    google_posts báo lỗi 409 (chưa nối, Google chưa nhận...) thì hiện ngay trên trang bài như lỗi thường."""
+    from .. import google_posts
+    try:
+        return google_posts.post(s, u, i)
+    except BusinessError as e:
+        if e.status == 409:
+            raise BusinessError(e.code, e.message) from None
+        raise
+
+
+router.post("/bai/{item_id}/len-google")(_guard(_google_now))
 router.post("/bai/{item_id}/facebook-dang-lai")(_guard(lambda s, u, i, f: facebook.repost_with_photo(
     s, u, i, draw=f.get("draw") == "1")))
 router.post("/bai/{item_id}/doi-bai-cu")(_guard(lambda s, u, i, f: content_svc.retarget(s, u, i, str(f.get("url", "")))))

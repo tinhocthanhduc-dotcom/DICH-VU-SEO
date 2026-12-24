@@ -100,7 +100,7 @@ def require_unchanged(session: Session, item: ContentItem, actor: str) -> Publis
     diff = changed(session, item, b)
     if diff:
         raise BusinessError("BUNDLE_CHANGED", f"Bài đã đổi sau khi duyệt ({', '.join(diff)}) nên chưa đăng. "
-                            "Bấm \"Đưa về nháp để sửa\", xem lại rồi duyệt lại.")
+                            "Bấm \"Sửa bài\", xem lại rồi duyệt lại.")
     return b
 
 

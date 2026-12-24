@@ -822,7 +822,7 @@ def push_to_web(session: Session, user: User, item_id: int, http=None) -> Conten
                 if lost:
                     _event(item, "Web", "Web lọc mất định dạng mô tả danh mục: " + ", ".join(lost),
                            "Cần plugin thanhduc-tools từ 1.8.5.4 (giữ tiêu đề phụ, danh sách, ảnh khi app ghi mô tả "
-                           "danh mục). Cập nhật plugin xong: bấm Đưa về nháp để sửa rồi Duyệt và đăng lại.")
+                           "danh mục). Cập nhật plugin xong: bấm Sửa bài rồi Duyệt và đăng lại.")
         else:
             post = wp.publish_post(item.wp_post_id, item.title, web_html(session, wp, item), item.meta_description,
                                    featured, item.planned_date, meta=meta)
