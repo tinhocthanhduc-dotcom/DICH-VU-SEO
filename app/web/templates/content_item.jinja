@@ -83,7 +83,7 @@
   {% elif product.stale %}<div class="warn-box card"><p class="warn">Sản phẩm trên web đã đổi sau khi tạo bài (tên, mã, ảnh hoặc thông số). Bản nháp này có thể đã cũ. Bài và ảnh không tự đổi, không tự đăng lại.</p>
     {% if editable %}<form method="post" action="/bai/{{ item.id }}/theo-san-pham-moi"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary-btn">Cập nhật thông số và ảnh theo dữ liệu mới</button>
       <span class="muted">Phải kiểm lại thông số; bài đã qua nhóm duyệt thì phải duyệt lại.</span></form>
-    {% else %}<p class="muted">Bài đã duyệt / đã đăng giữ nguyên. Muốn làm theo dữ liệu mới thì bấm "Đưa về nháp để sửa".</p>{% endif %}</div>{% endif %}
+    {% else %}<p class="muted">Bài đã duyệt / đã đăng giữ nguyên. Muốn làm theo dữ liệu mới thì bấm "Sửa bài" ở Bước tiếp theo.</p>{% endif %}</div>{% endif %}
   {% if item.purpose == 'CAP_NHAT' and not item.update_ref %}<p class="card muted">Đây là <b>bản đề xuất cập nhật trang sản phẩm</b>. App không ghi đè trang sản phẩm trên web: duyệt xong anh chép nội dung vào trang sản phẩm trong wp-admin rồi bấm "Đánh dấu đã đăng".</p>{% endif %}
   {% if product.found and not product.found.data_ok %}<p class="warn">{{ product.found.note }}</p>{% endif %}
   {% if product.found and product.found.same_purpose %}<p class="warn">Có bài khác cùng sản phẩm, cùng mục đích chưa đăng:
@@ -95,7 +95,7 @@
     <label class="check"><input type="checkbox" name="checked" value="1" {{ 'checked' if item.specs_checked }} {{ '' if editable else 'disabled' }}> Đã kiểm thông số (đúng model, không thiếu chữ, không có giá / bảo hành tự thêm)</label>
     {% if editable %}<button class="secondary-btn">Lưu thông số</button>
     <span class="muted">Đổi thông số thì ảnh mẫu Thông số tự ghép lại và bài phải duyệt lại.</span>
-    {% else %}<p class="muted">Muốn sửa thông số thì bấm "Đưa về nháp để sửa".</p>{% endif %}
+    {% else %}<p class="muted">Muốn sửa thông số thì bấm "Sửa bài" ở Bước tiếp theo.</p>{% endif %}
   </form>
 </section>
 {% endif %}
@@ -122,7 +122,8 @@
   <article class="preview">{{ item.body | md | safe }}</article>
   {% endif %}
   {% if item.channel != 'WEB' %}
-  <details><summary>Bản để chép</summary><textarea rows="10" readonly onclick="this.select()">{{ item.body | plain_text }}</textarea></details>
+  <details><summary>Bản để chép</summary><textarea rows="10" readonly onclick="this.select()">{{ item.body | plain_text }}</textarea>
+    <p class="muted small">Ô này chỉ để chép, không gõ sửa được.{% if editable %} Muốn sửa thì vào <a href="#sua-tay">Sửa tay</a>.{% elif item.status in ('TEAM_OK', 'CLIENT_REVIEW', 'APPROVED') %} Muốn sửa thì bấm "Sửa bài" ở Bước tiếp theo.{% endif %}</p></details>
   {% endif %}
 </section>
 {% endif %}
@@ -205,7 +206,7 @@
     <button class="link">Chưa có ảnh hợp? Tạo phiếu Xưởng ảnh từ bài này</button>
   </form>
   <span class="muted">Ảnh làm xong và duyệt ở Xưởng sẽ vào Thư viện, hiện ở danh sách trên để chèn.</span>
-  {% elif not editable %}<p class="muted">Muốn đổi ảnh trong bài thì bấm "Đưa về nháp để sửa" ở trên.</p>{% endif %}
+  {% elif not editable %}<p class="muted">Muốn đổi ảnh trong bài thì bấm "Sửa bài" ở Bước tiếp theo.</p>{% endif %}
 </section>
 {% endif %}
 
@@ -247,7 +248,7 @@
     <div class="wide actions wrap"><button name="action" value="dai-dien">Làm ảnh bìa</button></div>
     <p class="wide muted">Đổi ảnh là sửa bài nên bài quay lại chờ duyệt. Ảnh được thu nhỏ dưới 1 MB trước khi gửi {{ 'Google' if gg else 'Zalo' }}.</p>
   </form>
-  {% else %}<p class="muted">Muốn đổi ảnh thì bấm "Đưa về nháp để sửa" ở trên.</p>{% endif %}
+  {% else %}<p class="muted">Muốn đổi ảnh thì bấm "Sửa bài" ở Bước tiếp theo.</p>{% endif %}
 </section>
 {% endif %}
 
@@ -323,7 +324,7 @@
       Ảnh vẽ không có chữ; chữ, logo, hotline do app ghép. Màu và logo lấy từ <a href="/khach-hang/{{ item.client_id }}/thuong-hieu">hồ sơ thương hiệu</a>.</p>
   </form>
   {% else %}
-  <p class="muted">Muốn sửa ảnh thì bấm "Đưa về nháp để sửa" ở trên.</p>
+  <p class="muted">Muốn sửa ảnh thì bấm "Sửa bài" ở Bước tiếp theo.</p>
   {% endif %}
 </details>
 
@@ -436,7 +437,12 @@
     {% if item.client.package == 'NOI_BO' %}
     <p>Đọc lại bài và ảnh, sửa nếu cần.{% if can_ok %} Ổn thì bấm Duyệt và đăng: {{ publish_when }}{% elif owner_why %} Bài này chờ Chủ duyệt ({{ owner_why }}).{% else %} Người duyệt hoặc Chủ sẽ duyệt.{% endif %}</p>
     {% if can_ok and item.status == 'DRAFT' and not update_bad %}
+    {% if item.channel == 'GOOGLE' and gbp_ready %}
+    {% if '[điền giá]' in (item.body or '') %}<p class="warn">Bài còn chỗ trống [điền giá]: mở <a href="#sua-tay">Sửa tay</a> điền giá (hoặc bỏ dòng giá), Lưu rồi mới đăng được.</p>{% endif %}
+    <form method="post" action="/bai/{{ item.id }}/len-google" onsubmit="return confirm('Duyệt và đăng bài này lên Google Business ngay?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Duyệt &amp; đăng lên Google</button></form>
+    {% else %}
     <form method="post" action="/bai/{{ item.id }}/duyet-dang"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Duyệt và đăng</button></form>
+    {% endif %}
     {% endif %}
     {% else %}
     <p>Đọc lại bài, sửa nếu cần.{% if can_ok %} Ổn thì bấm Nhóm duyệt.{% elif owner_why %} Bài này chờ Chủ duyệt ({{ owner_why }}).{% else %} Người duyệt hoặc Chủ sẽ duyệt.{% endif %}</p>
@@ -494,12 +500,19 @@
       <p class="muted">Bài viết thường trên trang OA: tiêu đề, mô tả ngắn, ảnh bìa (ảnh đăng kèm đầu tiên hoặc ảnh máy chọn), nội dung và link về bài web. Không ghi giá. Xem các bài ở <a href="/khach-hang/{{ item.client_id }}/zalo-oa/bai-viet">Bài viết OA</a>.</p>
         {% endif %}
       {% endif %}
+    {% elif item.channel == 'GOOGLE' and gbp_ready and item.status == 'APPROVED' and can_ok %}
+      {% if '[điền giá]' in (item.body or '') %}
+      <p class="warn">Bài còn chỗ trống [điền giá] nên chưa đăng lên Google được. Bấm "Sửa bài" bên dưới, điền giá thật (hoặc bỏ dòng giá), Lưu rồi bấm Duyệt &amp; đăng lên Google.</p>
+      {% else %}
+      <p class="muted">Bài đã duyệt nhưng chưa lên Google. Bấm để app đăng đúng bản đã duyệt lên hồ sơ Google Maps (kèm ảnh ở khung Ảnh bài Google).</p>
+      <form method="post" action="/bai/{{ item.id }}/len-google" onsubmit="return confirm('Đăng bài này lên Google Business ngay?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Đăng lên Google ngay</button></form>
+      {% endif %}
     {% elif item.channel == 'FACEBOOK' and fb_ready and item.status == 'APPROVED' and can_ok %}
       <p class="muted">Bài đã duyệt nhưng chưa lên Facebook (ngày đăng còn xa thì app tự hẹn khi gần ngày; lần trước lỗi thì xem Lịch sử). Muốn đăng ngay thì bấm nút.</p>
       <form method="post" action="/bai/{{ item.id }}/len-facebook" onsubmit="return confirm('Đăng bài này lên Facebook Page ngay?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Đăng lên Facebook ngay</button></form>
       <p class="muted">Đăng ngay lên Page, kèm {{ item.images | length }} ảnh của bài (tối đa 10; bài chưa có ảnh thì máy tự lấy ảnh hợp, không có thì chặn). App lưu link bài và mỗi ngày đọc số tương tác.</p>
     {% else %}
-      <p>Chép bài ở mục "Bản để chép" rồi đăng lên {{ CHANNELS[item.channel] }}.{% if item.channel == 'FACEBOOK' and not fb_ready %} <a href="/khach-hang/{{ item.client_id }}/facebook">Nối Facebook Page</a> để app đăng thẳng.{% endif %}{% if item.channel == 'ZALO' %} <a href="/khach-hang/{{ item.client_id }}/zalo-oa">Nối Zalo OA</a> để app đăng thẳng.{% endif %}</p>
+      <p>Chép bài ở mục "Bản để chép" rồi đăng lên {{ CHANNELS[item.channel] }}.{% if item.channel == 'GOOGLE' %} <a href="/khach-hang/{{ item.client_id }}/google-business">Nối Google Business</a> để app đăng thẳng.{% endif %}{% if item.channel == 'FACEBOOK' and not fb_ready %} <a href="/khach-hang/{{ item.client_id }}/facebook">Nối Facebook Page</a> để app đăng thẳng.{% endif %}{% if item.channel == 'ZALO' %} <a href="/khach-hang/{{ item.client_id }}/zalo-oa">Nối Zalo OA</a> để app đăng thẳng.{% endif %}</p>
     {% endif %}
     <form method="post" action="/bai/{{ item.id }}/da-dang" class="filters">
       <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -523,7 +536,8 @@
     {% if item.update_ref and can_ok %}<form method="post" action="/bai/{{ item.id }}/ve-nhap" class="inline-block"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Đưa về nháp để sửa rồi thay lại</button></form>{% endif %}
   {% endif %}
   {% if item.status in ('TEAM_OK', 'CLIENT_REVIEW', 'APPROVED', 'ON_WEB_DRAFT') %}
-  <form method="post" action="/bai/{{ item.id }}/ve-nhap" class="inline-block"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Đưa về nháp để sửa</button></form>
+  <form method="post" action="/bai/{{ item.id }}/ve-nhap" class="inline-block"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="sau" value="sua"><button class="secondary-btn">Sửa bài (đưa về nháp)</button>
+    <span class="muted small">Bài về nháp, mở sẵn khung Sửa tay. Sửa xong bấm duyệt lại.</span></form>
   {% endif %}
   {% if item.status in ('IDEA', 'DRAFT', 'TEAM_OK', 'CLIENT_REVIEW', 'CHANGES') %}
   <details class="bo-bai" id="bo-bai"><summary>Bỏ bài này (bài trùng, không dùng nữa)</summary>

@@ -209,3 +209,60 @@ def test_bai_google_khong_co_anh_thi_chan(db, owner, td, browser):
     _anh_kem(db, db.get(ContentItem, i.id), "blue")
     google_posts.post(db, owner, i.id, http=httpx.Client(transport=httpx.MockTransport(fake)))
     assert len(fake.posts) == 1 and fake.posts[0]["media"][0]["mediaFormat"] == "PHOTO"
+
+
+def test_trang_bai_google_dang_va_sua_ngay_tai_trang(db, owner, td, browser, monkeypatch):
+    """Anh Tuấn 24/12/2026: trang bài Google (đã duyệt) không có nút đăng, ô "Bản để chép" không gõ sửa được.
+    Nay trang bài có nút Đăng lên Google ngay / Duyệt & đăng lên Google, và nút "Sửa bài" mở sẵn khung Sửa tay."""
+    connect(db, td)
+    i = google_item(db, owner, td, body="Nạp mực Ricoh. Giá: [điền giá] đ. Bấm Gọi ngay.")
+    content.approve_and_publish(db, owner, i.id, post_social=False, manual=True)
+    browser.login("tuan")
+    page = browser.get(f"/bai/{i.id}").text
+    assert "Sửa bài (đưa về nháp)" in page and "Ô này chỉ để chép" in page
+    assert "Đăng lên Google ngay</button>" not in page and "chỗ trống [điền giá]" in page  # còn chỗ trống giá: chưa cho đăng
+    # Bấm Sửa bài: về nháp, quay lại trang mở sẵn Sửa tay
+    r = browser.post(f"/bai/{i.id}/ve-nhap", data={"csrf": browser.csrf(f"/bai/{i.id}"), "sau": "sua"},
+                     follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].endswith(f"/bai/{i.id}#sua-tay")
+    db.expire_all()
+    assert db.get(ContentItem, i.id).status == "DRAFT"
+    r = browser.post(f"/bai/{i.id}/noi-dung", data={"csrf": browser.csrf(f"/bai/{i.id}"), "title": i.title,
+                                                    "body": "Nạp mực Ricoh. Giá: 350.000 đ. Bấm Gọi ngay."},
+                     follow_redirects=False)
+    assert r.status_code == 303
+    page = browser.get(f"/bai/{i.id}").text
+    assert "Duyệt &amp; đăng lên Google</button>" in page and f'action="/bai/{i.id}/duyet-dang"' not in page
+    fake = FakeGoogle()
+    real = google_posts.post
+    monkeypatch.setattr(google_posts, "post", lambda s, u, item_id: real(
+        s, u, item_id, http=httpx.Client(transport=httpx.MockTransport(fake))))
+    r = browser.post(f"/bai/{i.id}/len-google", data={"csrf": browser.csrf(f"/bai/{i.id}")}, follow_redirects=False)
+    assert r.status_code == 303, r.text
+    assert len(fake.posts) == 1 and "350.000" in fake.posts[0]["summary"]
+    db.expire_all()
+    assert db.get(ContentItem, i.id).status == "PUBLISHED"
+
+
+def test_trang_bai_google_da_duyet_co_nut_dang_loi_hien_tai_trang(db, owner, td, browser, monkeypatch):
+    connect(db, td)
+    i = google_item(db, owner, td)
+    content.approve_and_publish(db, owner, i.id, post_social=False, manual=True)
+    browser.login("tuan")
+    assert "Đăng lên Google ngay</button>" in browser.get(f"/bai/{i.id}").text
+    fake = FakeGoogle(400)
+    real = google_posts.post
+    monkeypatch.setattr(google_posts, "post", lambda s, u, item_id: real(
+        s, u, item_id, http=httpx.Client(transport=httpx.MockTransport(fake))))
+    r = browser.post(f"/bai/{i.id}/len-google", data={"csrf": browser.csrf(f"/bai/{i.id}")}, follow_redirects=False)
+    assert r.status_code == 400 and "Google chưa nhận bài" in r.text  # lỗi hiện ngay trên trang bài
+    db.expire_all()
+    assert db.get(ContentItem, i.id).status == "APPROVED"
+
+
+def test_trang_bai_google_chua_noi_thi_chep_tay(db, owner, td, browser):
+    i = google_item(db, owner, td)
+    content.approve_and_publish(db, owner, i.id, post_social=False, manual=True)
+    browser.login("tuan")
+    page = browser.get(f"/bai/{i.id}").text
+    assert "Đăng lên Google ngay</button>" not in page and "Nối Google Business" in page and "Đánh dấu đã đăng" in page

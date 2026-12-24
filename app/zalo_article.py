@@ -346,7 +346,7 @@ def publish(session: Session, user: User, item_id: int, http: httpx.Client | Non
         raise BusinessError("ZL_BAD_POST", bad)
     if not human_ok(session, item):
         raise BusinessError("NEED_HUMAN", "Bài Zalo OA phải do Chủ / Người duyệt bấm duyệt (máy duyệt không đăng). "
-                                          "Bấm \"Đưa về nháp để sửa\" rồi duyệt lại.")
+                                          "Bấm \"Sửa bài\" rồi duyệt lại.")
     if not ready(session, item.client_id):
         raise BusinessError("NO_ZALO", "Khách chưa nối Zalo OA. Vào thẻ Zalo OA của khách để kết nối, hoặc chép bài đăng tay.")
     if get_settings().is_staging:
