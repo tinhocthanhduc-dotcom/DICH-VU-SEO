@@ -258,8 +258,10 @@ def _item_page(request, session, user, item_id, **extra):
     zl_cover = zalo_article.cover_choice(session, item) if item.channel in ("ZALO", "GOOGLE") else None
     from .. import google_business
     gbp_ready = item.channel == "GOOGLE" and google_business.ready(session, item.client_id) is not None
+    from .. import google_posts
+    gg_dang = google_posts.state(session, item) if gbp_ready else {}
     ref = f"content:{item.id}"
-    return render(request, "content_item.jinja", user, item=item, writer=content_svc.writer_of(item), fb_ready=fb_ready,
+    return render(request, "content_item.jinja", user, item=item, gg_dang=gg_dang, writer=content_svc.writer_of(item), fb_ready=fb_ready,
                   fb_repost=fb_repost, zl=zl, zl_cover=zl_cover, gbp_ready=gbp_ready,
                   can_ok=permissions.can_approve(session, user, ref),
                   owner_why="" if user.is_owner else permissions.owner_reason(session, ref),
@@ -340,7 +342,18 @@ def _google_now(s, u, i, f):
         raise
 
 
+def _google_schedule(s, u, i, f):
+    from .. import google_posts
+    try:
+        return google_posts.approve(s, u, i)
+    except BusinessError as e:
+        if e.status == 409:
+            raise BusinessError(e.code, e.message) from None
+        raise
+
+
 router.post("/bai/{item_id}/len-google")(_guard(_google_now))
+router.post("/bai/{item_id}/duyet-google")(_guard(_google_schedule))
 router.post("/bai/{item_id}/facebook-dang-lai")(_guard(lambda s, u, i, f: facebook.repost_with_photo(
     s, u, i, draw=f.get("draw") == "1")))
 router.post("/bai/{item_id}/doi-bai-cu")(_guard(lambda s, u, i, f: content_svc.retarget(s, u, i, str(f.get("url", "")))))

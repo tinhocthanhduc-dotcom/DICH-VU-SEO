@@ -3,18 +3,33 @@
 Thay bước chép tay: trên thẻ "Bài Google Maps" anh bấm "Duyệt & đăng lên Google" → app duyệt bài (nếu còn nháp), đăng
 đúng bộ đã duyệt bằng localPosts (bài "Thông tin cập nhật", nút Gọi ngay hoặc Tìm hiểu thêm khi bài có link) rồi ghi
 Đã đăng (level 1 = app đăng qua API). Chống bấm hai lần theo bộ đã duyệt (bundles). Chưa kết nối Google thì vẫn dùng
-"Đã đăng lên Google" (chép tay) như cũ. Không có đường máy tự đăng bài Google: luôn có người bấm.
+"Đã đăng lên Google" (chép tay) như cũ. Không có đường máy tự đăng bài Google: luôn có người bấm duyệt.
+
+Duyệt trước, tự đăng đúng ngày (24/12/2026, anh Tuấn: Zalo OA và Google mỗi ngày phải có bài): bài có ngày đăng chưa tới
+thì anh bấm "Duyệt, tự đăng đúng ngày" (hoặc "Duyệt ngay trên ONE"); app ghi dấu người duyệt cho đúng bộ xuất bản
+("google:duyet:<bộ>"), lượt mỗi giờ (run_due) đăng khi tới ngày và giờ đăng của khách. Không có dấu này thì không bao giờ
+tự đăng. Lỗi rõ ràng tự thử lại tối đa 3 lần; không rõ Google đã nhận chưa thì dừng, chờ anh xem.
 """
 from __future__ import annotations
 
+import logging
+from datetime import datetime, timedelta, timezone
+
 import httpx
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from . import audit, bundles, content, permissions, publications, zalo_article
+from . import audit, bundles, content, facebook, permissions, publications, zalo_article
 from . import google_business as gbp
 from .errors import BusinessError
-from .models import Action, User
+from .models import Action, ContentItem, User
+
+log = logging.getLogger(__name__)
+OK_KIND = "GOOGLE_DUYET"
+AUTO_TRIES = 3
+PER_RUN = 3
+BY = "Tự đăng (app)"
 
 MAX_SUMMARY = 1500
 PLACEHOLDER = "[điền giá]"
@@ -25,13 +40,122 @@ UNSURE_MSG = ("Chưa rõ Google đã nhận bài chưa ({why}). Không đăng l�
               "hồ sơ. Có bài rồi thì bấm \"Đã đăng lên Google\"; chưa có thì chép tay lên Google rồi bấm nút đó.")
 
 
-def post(session: Session, user: User, item_id: int, http: httpx.Client | None = None) -> str:
+def ok_key(b) -> str:
+    return f"google:duyet:{b.id}"
+
+
+def post_key(b) -> str:
+    return f"publish:bundle:{b.id}:GOOGLE:api"
+
+
+def human_ok(session: Session, item: ContentItem) -> bool:
+    """Người duyệt đã bấm "Duyệt, tự đăng đúng ngày" cho đúng bộ xuất bản đang có hiệu lực."""
+    b = bundles.current(session, item)
+    return b is not None and session.scalar(select(Action.id).where(Action.business_key == ok_key(b),
+                                                                    Action.status == "XONG")) is not None
+
+
+def schedulable(item: ContentItem, now: datetime | None = None) -> datetime | None:
+    """Giờ bài sẽ tự lên Google nếu duyệt bây giờ; None khi không có ngày hoặc đã tới giờ (thì đăng ngay)."""
+    return zalo_article.when(item, now)
+
+
+def approve(session: Session, user: User, item_id: int, now: datetime | None = None) -> str:
+    """Duyệt trước bài Google: chưa tới ngày thì hẹn tự đăng, tới ngày rồi thì đăng luôn."""
     item = content.get_item(session, user, item_id)
     if item.channel != "GOOGLE":
         raise BusinessError("NOT_FOUND", "Không phải bài Google Business.", status=404)
+    if schedulable(item, now) is None:
+        return post(session, user, item_id)
+    item = _ready_item(session, user, item)
+    b = bundles.require_unchanged(session, item, user.full_name)
+    session.execute(insert(Action).values(client_id=item.client_id, business_key=ok_key(b), kind=OK_KIND, status="XONG",
+                                          result={"by": user.full_name[:120]}, done_at=datetime.now(timezone.utc))
+                    .on_conflict_do_nothing(index_elements=["business_key"]))
+    at = schedulable(item, now)
+    text = f"{at.astimezone(facebook.VN):%H:%M ngày %d/%m}" if at else "ở lượt kế tiếp"
+    content._event(item, user.full_name, "Duyệt, hẹn tự đăng lên Google", text)
+    audit.log(session, user.id, "gbp.schedule", item.client_id, content_id=item.id)
+    session.commit()
+    return f"Đã duyệt \"{item.title}\", tự lên Google lúc {text}."
+
+
+def state(session: Session, item: ContentItem, now: datetime | None = None) -> dict:
+    """Cho trang bài và thẻ Điều hành: giờ sẽ tự đăng nếu duyệt bây giờ (`hen`), đã duyệt hẹn chưa (`da_hen`), lỗi lần
+    trước, quá ngày."""
+    at = schedulable(item, now)
+    b = bundles.current(session, item) if item.status == "APPROVED" else None
+    a = session.scalar(select(Action).where(Action.business_key == post_key(b))) if b is not None else None
+    return {"hen": f"{at.astimezone(facebook.VN):%H:%M ngày %d/%m}" if at else "",
+            "da_hen": item.status == "APPROVED" and human_ok(session, item) and not zalo_article.too_late(item, now)
+            and not bundles.changed(session, item, b),
+            "loi": a.error if a is not None and a.status == "LOI" else "",
+            "het_thu": a is not None and a.status == "LOI" and (a.tries >= AUTO_TRIES or a.error.startswith(UNSURE))}
+
+
+def waiting(session: Session, item: ContentItem, now: datetime | None = None) -> bool:
+    """Bài đã duyệt hẹn ngày và app còn tự lo được: không phải việc chờ người. Mất kết nối Google thì hiện lại cho người."""
+    st = state(session, item, now)
+    return st["da_hen"] and not st["het_thu"] and gbp.ready(session, item.client_id) is not None
+
+
+def run_due(session: Session, http: httpx.Client | None = None, now: datetime | None = None) -> dict:
+    """Lượt mỗi giờ: bài Google người đã duyệt hẹn, tới ngày giờ đăng (trễ tối đa zalo_article.LATE_DAYS ngày) thì đăng."""
+    from .config import get_settings
+    now = now or datetime.now(timezone.utc)
+    done = {"dang": 0, "loi": 0}
+    owner = facebook._owner_user(session)
+    if owner is None or get_settings().is_staging:
+        return done
+    today = now.astimezone(facebook.VN).date()
+    ids = session.scalars(select(ContentItem.id).where(
+        ContentItem.channel == "GOOGLE", ContentItem.status == "APPROVED",
+        ContentItem.planned_date.between(today - timedelta(days=zalo_article.LATE_DAYS), today))
+        .order_by(ContentItem.planned_date, ContentItem.id)).all()
+    for cid in ids:
+        if done["dang"] + done["loi"] >= PER_RUN:
+            break
+        item = session.get(ContentItem, cid)
+        if schedulable(item, now) is not None or not waiting(session, item, now):
+            continue
+        key = post_key(bundles.current(session, item))
+        prev = session.scalar(select(Action).where(Action.business_key == key))
+        tries = prev.tries if prev is not None else 0
+        if prev is not None and prev.status in ("XONG", "DANG_LAM"):
+            continue  # đang đăng, hoặc máy chết giữa lúc gửi (không rõ Google đã nhận chưa): không tự đăng lại
+        try:
+            post(session, owner, cid, http=http, actor=BY)
+            done["dang"] += 1
+        except Exception as e:  # noqa: BLE001  một bài lỗi không chặn cả lượt
+            session.rollback()
+            if isinstance(e, BusinessError) and e.code in ("IN_PROGRESS", "ALREADY_DONE"):
+                continue  # người vừa bấm đăng cùng lúc
+            done["loi"] += 1
+            message = e.message if isinstance(e, BusinessError) else f"Lỗi lạ khi đăng ({type(e).__name__})."
+            log.warning("google_posts: chưa đăng được bài %s: %s", cid, type(e).__name__)
+            _count_fail(session, cid, key, tries, message)
+    return done
+
+
+def _count_fail(session: Session, content_id: int, key: str, tries: int, message: str) -> None:
+    """Ghi lỗi vào hành động đăng để đếm số lần thử, kể cả lỗi xảy ra trước khi giành quyền đăng (thiếu ảnh...):
+    khi đó `tries` (số lần trước lượt này) chưa tăng."""
+    item = session.get(ContentItem, content_id)
+    a = session.scalar(select(Action).where(Action.business_key == key))
+    if a is None:
+        session.add(Action(client_id=item.client_id, business_key=key, kind="GBP_POST", status="LOI", error=message[:2000]))
+    elif a.status == "LOI" and a.tries == tries:
+        a.error, a.tries = message[:2000], tries + 1
+    elif a.status == "DANG_LAM":  # lỗi lạ giữa chừng: có thể Google đã nhận bài
+        a.status, a.error = "LOI", f"{UNSURE} {message}"[:2000]
+    content._event(item, BY, "Chưa tự đăng được lên Google", message)
+    session.commit()
+
+
+def _ready_item(session: Session, user: User, item: ContentItem) -> ContentItem:
+    """Kiểm quyền, kết nối, nội dung, ảnh; bài nháp thì duyệt. Trả bài ở bước Đã duyệt."""
     permissions.require_approve(session, user, f"content:{item.id}")
-    conn = gbp.ready(session, item.client_id)
-    if conn is None:
+    if gbp.ready(session, item.client_id) is None:
         raise BusinessError("GBP_NOT_READY", "Chưa kết nối Google Business (trang Kết nối Google Business chưa \"Sẵn "
                                              "sàng\"). Chép tay rồi bấm \"Đã đăng lên Google\".", status=409)
     body = (item.body or "").strip()
@@ -46,12 +170,23 @@ def post(session: Session, user: User, item_id: int, http: httpx.Client | None =
     if item.status == "DRAFT":
         if item.client.package != "NOI_BO":
             raise BusinessError("NOT_INTERNAL", "Bài của khách ngoài: duyệt ở trang bài (Nhóm duyệt rồi khách duyệt).")
-        content.approve_and_publish(session, user, item_id, post_social=False, manual=True)
-        item = content.get_item(session, user, item_id)
+        content.approve_and_publish(session, user, item.id, post_social=False, manual=True)
+        item = content.get_item(session, user, item.id)
     if item.status != "APPROVED":
         raise BusinessError("BAD_STATUS", "Bài chưa ở trạng thái đã duyệt.", status=409)
+    return item
+
+
+def post(session: Session, user: User, item_id: int, http: httpx.Client | None = None, actor: str = "") -> str:
+    item = content.get_item(session, user, item_id)
+    if item.channel != "GOOGLE":
+        raise BusinessError("NOT_FOUND", "Không phải bài Google Business.", status=404)
+    item = _ready_item(session, user, item)
+    conn = gbp.ready(session, item.client_id)
+    by = actor or user.full_name
+    body = item.body.strip()
     b = bundles.require_unchanged(session, item, user.full_name)
-    key = f"publish:bundle:{b.id}:GOOGLE:api"
+    key = post_key(b)
     prev = session.scalar(select(Action).where(Action.business_key == key))
     if prev is not None and prev.status == "LOI" and prev.error.startswith(UNSURE):
         raise BusinessError("GBP_UNSURE", UNSURE_MSG.format(why=prev.error[len(UNSURE):].strip()[:200]), status=409)
@@ -83,10 +218,10 @@ def post(session: Session, user: User, item_id: int, http: httpx.Client | None =
     item.status = "PUBLISHED"
     name = str(res.get("name") or "")[:60]
     link = str(res.get("searchUrl") or "")
-    content._event(item, user.full_name, "Đăng lên Google Business qua API", f"{name} · ảnh: {photo_note}")
-    publications.for_content(session, item, "DA_DANG", user.full_name, link if link.startswith("https://") else "",
+    content._event(item, by, "Đăng lên Google Business qua API", f"{name} · ảnh: {photo_note}")
+    publications.for_content(session, item, "DA_DANG", by, link if link.startswith("https://") else "",
                              level=1, ext_id=name, bundle_hash=b.hash)
-    bundles.finish(session, key, {"by": user.full_name, "post": name})
+    bundles.finish(session, key, {"by": by, "post": name})
     audit.log(session, user.id, "gbp.post", item.client_id, content_id=item.id, post=name)
     session.commit()
     return f"Đã đăng \"{item.title}\" lên Google Business."

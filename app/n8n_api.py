@@ -383,6 +383,11 @@ def erp_sync(session: Session = Depends(get_session)):
         zalo_article.run_due(session)
     except Exception:  # noqa: BLE001
         session.rollback()
+    try:  # đi nhờ lượt mỗi giờ: bài Google Business người đã duyệt hẹn, tới ngày giờ thì đăng, 24/12/2026
+        from . import google_posts
+        google_posts.run_due(session)
+    except Exception:  # noqa: BLE001
+        session.rollback()
     try:  # đi nhờ lượt mỗi giờ: lượt xem video ngắn đã đăng Facebook / YouTube (mỗi link ~1 lần/ngày), 13/12/2026
         from . import video_views
         video_views.refresh(session)

@@ -53,6 +53,18 @@ def test_bat_lai_bai_google_thu_7(db, owner, td):
     assert "không ghi số điện thoại" in prompt and "Gọi ngay" in prompt and "[điền giá]" in prompt
 
 
+def test_one_da_giao_bai_google_ngay_do_thi_khong_soan_them(db, owner, td):
+    """24/12/2026: ONE giao Google mỗi ngày một bài, thứ Bảy không thêm bài chia sẻ thứ hai."""
+    td.weekly_posts = 0
+    db.add(ContentItem(client_id=td.id, title="Bài ONE giao", channel="GOOGLE", planned_date=MON + timedelta(days=5),
+                       one_plan_id="11111111-aaaa-4bbb-8ccc-000000000009"))
+    db.commit()
+    _web(db, td)
+    team.run_client(db, owner, td.id, SAT)
+    items = [db.get(ContentItem, int(t.ref.split(":")[1])) for t in _mxh(db, td)]
+    assert [i.channel for i in items] == ["FACEBOOK", "FACEBOOK"]
+
+
 def test_giao_bai_mxh_theo_han_muc_va_khong_trung(db, owner, td, monkeypatch):
     td.weekly_posts = 0
     db.commit()

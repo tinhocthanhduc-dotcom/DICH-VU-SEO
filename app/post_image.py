@@ -201,7 +201,7 @@ def after_draw(session: Session, item: ContentItem, by: str) -> None:
     try:
         if item.channel == "GOOGLE":
             from . import google_posts
-            google_posts.post(session, user, item.id)
+            google_posts.approve(session, user, item.id)  # chưa tới ngày đăng thì hẹn, tới rồi thì đăng
         else:
             approve_and_publish(session, user, item.id, manual=True)
     except BusinessError as e:

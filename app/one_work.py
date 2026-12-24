@@ -14,8 +14,8 @@ Hai chiều, chạy cùng lượt đồng bộ mỗi giờ (/n8n/dong-bo-erp) v�
    tháng sau). Mỗi mục ONE thành một mục video "Chờ kịch bản" (app/video_thanh_pham.py, ShortVideo.one_plan_id), báo
    ONE POST /ext/v1/content-plan/{id}/accept {app_ref: "VID-<id>"}. ONE chưa có đường này / khóa chưa có quyền: bỏ qua êm.
 1c. Bài theo kế hoạch ONE (19/12/2026, ONE-190, anh chốt "ONE lên kế hoạch riêng, gửi app triển khai + đo kết quả",
-   không đụng chiến dịch): cùng quyền content.read, đọc thêm channel wordpress / facebook_page / zalo_oa. Mỗi mục ONE
-   thành một BÀI trong Lịch nội dung (Ý tưởng, đúng kênh WEB / FACEBOOK / ZALO, đúng ngày ONE đặt; khách bật "tự
+   không đụng chiến dịch): cùng quyền content.read, đọc thêm channel wordpress / facebook_page / zalo_oa / google_business. Mỗi mục ONE
+   thành một BÀI trong Lịch nội dung (Ý tưởng, đúng kênh WEB / FACEBOOK / ZALO / GOOGLE, đúng ngày ONE đặt; khách bật "tự
    viết" thì máy Z2 tự viết như bài thường), báo ONE accept {app_ref: "BAI-<id>"}. Bài vẫn qua anh duyệt rồi mới đăng
    như mọi bài. Đăng xong (Đã đăng), app báo ONE POST /ext/v1/content-plan/{id}/posted {app_ref, url?} kèm link lượt
    đăng (nếu có). ONE bỏ qua mục: bài chưa lên web thì app chuyển "Đã bỏ" (Lấy lại được).
@@ -373,7 +373,8 @@ def take_video_plan(session: Session, owner: User, client: Client, http: httpx.C
 
 # ---------- 1c. Bài theo kế hoạch ONE (ONE-190) ----------
 
-POST_CHANNELS = {"wordpress": "WEB", "facebook_page": "FACEBOOK", "zalo_oa": "ZALO"}  # kênh ONE → kênh bài app
+# kênh ONE → kênh bài app. google_business để cuối: ONE cũ chưa có kênh này trả 422 thì các kênh trước vẫn đọc đủ.
+POST_CHANNELS = {"wordpress": "WEB", "facebook_page": "FACEBOOK", "zalo_oa": "ZALO", "google_business": "GOOGLE"}
 POST_URL = re.compile(r"^https://[^\s<>\"]{1,492}$")
 
 
@@ -392,6 +393,10 @@ def _post_from_plan(session: Session, owner: User, client: Client, it: dict, cha
     title = " ".join(str(it.get("topic") or "").split())[:300] or "Bài theo kế hoạch ONE"
     item = content.create_item(session, owner, client.id, title, channel, day, request_note=_post_note(it))
     item.one_plan_id = str(it["id"])
+    if channel in ("ZALO", "GOOGLE") and item.dup_note and client.auto_write and item.ai_status is None:
+        # Bài ngắn Zalo OA / Google cố ý nói về sản phẩm, từ khóa đã có trang trên web: trùng chủ đề là bình thường,
+        # không dừng chờ người như bài web (24/12/2026, mỗi ngày phải có bài).
+        content.queue_ai(session, owner, item.id)
     audit.log(session, owner.id, "one.post_plan", client.id, content_id=item.id)
     session.commit()
     return item

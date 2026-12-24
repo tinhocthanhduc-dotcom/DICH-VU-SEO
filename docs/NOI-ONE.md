@@ -66,6 +66,13 @@ Anh chốt 11/12/2026: ONE là bộ não (mục tiêu, Việc, KPI, tiền), app
   ONE), đơn Shopee/TikTok (là đơn, không phải khách hỏi).
 - Cần quyền **Gửi khách hỏi mới của kênh app nối** cho khóa app (ONE › Thiết lập › App kết nối › Đổi quyền).
 
+## Bài Zalo OA và Google Business mỗi ngày (24/12/2026, ONE-214)
+
+- App đọc thêm `GET /ext/v1/content-plan?channel=google_business`. Mỗi mục thành một bài kênh Google đúng ngày; ONE cũ chưa có
+  kênh này trả 422 thì app bỏ qua. Bài Zalo OA / Google trùng chủ đề với bài web vẫn cho AI viết (bài ngắn, không phải bài SEO).
+- Bài Google ONE giao: AI không ghi giá, không để `[điền giá]`. Anh duyệt trước nhiều bài, tới ngày app tự đăng: xem
+  `DANH-GIA-GOOGLE.md` (Google) và `ZALO-OA-BAI-VIET.md` (Zalo OA).
+
 ## Đánh giá Google về ONE, trả lời anh duyệt ở ONE (code `app/one_reviews.py`, 15/12/2026, ONE-160)
 
 - Mỗi giờ: đọc đánh giá của địa điểm đã chọn ở Kết nối Google Business, gửi ONE `POST /ext/v1/reviews` (không tên

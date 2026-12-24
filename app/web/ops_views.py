@@ -46,6 +46,9 @@ async def act(kind: str, item_id: int, action: str, request: Request, user: User
         elif kind == "google" and action == "dang-api":
             from .. import google_posts
             msg = google_posts.post(session, user, item_id)
+        elif kind == "google" and action == "duyet":
+            from .. import google_posts
+            msg = google_posts.approve(session, user, item_id)
         elif kind == "phieu" and action in ("hoan", "bo-hoan"):
             team.set_hold(session, user, item_id, action == "hoan")
             msg = "Đã hoãn: việc này không tự đăng." if action == "hoan" else "Đã bỏ hoãn: Zalo sẽ báo lại trước khi tự đăng."

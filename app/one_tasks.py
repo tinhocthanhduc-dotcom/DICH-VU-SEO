@@ -24,7 +24,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import audit, ops_center, one_sync
+from . import audit, google_posts, ops_center, one_sync
 from .config import get_settings
 from .errors import BusinessError
 from .models import Client, User
@@ -34,7 +34,7 @@ VN = ZoneInfo("Asia/Ho_Chi_Minh")
 MAX_ITEMS = 300          # ONE nhận tối đa 300 việc một lượt
 OWNER_KINDS = {"KE_HOACH", "NHAP_CD", "CO_HOI"}  # kế hoạch, ngân sách, mở chiến dịch: chủ quyết
 SKIP_KINDS = {"KHACH_HOI"}                        # khách hỏi ghi ở ONE rồi
-APPROVE_KINDS = {"BAI"}                           # duyệt được ngay trên ONE (ADR-0009 chỗ 7)
+APPROVE_KINDS = {"BAI", "GOOGLE"}                 # duyệt được ngay trên ONE (ADR-0009 chỗ 7; bài Google 24/12/2026)
 DECISION_ERRORS = {"LOW_SEO": "low_seo", "NOT_FOUND": "not_found", "FORBIDDEN": "not_allowed"}
 PLANNED_AT = time(17, 0)  # bài có ngày đăng trong lịch: hạn 17:00 hôm đó
 ERRORS = {401: "Khóa ONE không có quyền gửi việc. Tạo khóa app ở ONE › Thiết lập › App kết nối (chọn cả 2 quyền), "
@@ -76,7 +76,8 @@ def items(session: Session, client: Client, now: datetime, actions: bool = False
         row = {"id": f"{q.kind}:{q.id}", "kind": q.kind, "title": (q.title or q.kind)[:500], "path": path[:300],
                "due_at": due.astimezone(timezone.utc).isoformat() if due else None,
                "owner_needed": bool(q.need_owner) or q.kind in OWNER_KINDS}
-        if actions and q.kind in APPROVE_KINDS and q.quick_ok:
+        if actions and q.kind in APPROVE_KINDS and q.quick_ok and (
+                q.kind != "GOOGLE" or (q.gbp_ready and google_posts.PLACEHOLDER not in q.text)):
             row["actions"] = ["approve"]
         out.append(row)
     return out[:MAX_ITEMS], complete and len(out) <= MAX_ITEMS
@@ -98,7 +99,7 @@ def _apply(session: Session, owner: User, d: dict) -> tuple[bool, str | None]:
     if d.get("action") != "approve" or kind not in APPROVE_KINDS or not ref.isdigit():
         return False, "not_allowed"
     try:
-        msg = ops_center.quick_approve_post(session, owner, int(ref))
+        msg = (google_posts.approve if kind == "GOOGLE" else ops_center.quick_approve_post)(session, owner, int(ref))
         session.commit()
     except BusinessError as e:
         session.rollback()
