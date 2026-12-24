@@ -81,7 +81,7 @@ def test_muc_ke_hoach_thanh_bai_dung_kenh_va_bao_nhan(db, owner, td):  # noqa: F
     assert web.ai_status == "QUEUED"  # khách bật tự viết: máy Z2 viết như bài thường
     assert {c[3]["app_ref"] for c in _calls(fake, "/accept")} == {f"BAI-{web.id}", f"BAI-{fb.id}"}
     channels = {c[2]["channel"] for c in fake.calls if c[1] == "/ext/v1/content-plan"}
-    assert channels == {"video", "wordpress", "facebook_page", "zalo_oa"}
+    assert channels == {"video", "wordpress", "facebook_page", "zalo_oa", "google_business"}
     # Lượt sau: không tạo trùng; ONE đã ghi app_ref thì không báo nhận lại.
     fake.plan = [WEB | {"app_ref": f"BAI-{web.id}"}, FB | {"app_ref": f"BAI-{fb.id}"}]
     fake.calls.clear()

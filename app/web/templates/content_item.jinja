@@ -439,7 +439,8 @@
     {% if can_ok and item.status == 'DRAFT' and not update_bad %}
     {% if item.channel == 'GOOGLE' and gbp_ready %}
     {% if '[điền giá]' in (item.body or '') %}<p class="warn">Bài còn chỗ trống [điền giá]: mở <a href="#sua-tay">Sửa tay</a> điền giá (hoặc bỏ dòng giá), Lưu rồi mới đăng được.</p>{% endif %}
-    <form method="post" action="/bai/{{ item.id }}/len-google" onsubmit="return confirm('Duyệt và đăng bài này lên Google Business ngay?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Duyệt &amp; đăng lên Google</button></form>
+    {% if gg_dang.hen %}<form method="post" action="/bai/{{ item.id }}/duyet-google"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Duyệt, tự đăng {{ gg_dang.hen }}</button></form>{% endif %}
+    <form method="post" action="/bai/{{ item.id }}/len-google" onsubmit="return confirm('Duyệt và đăng bài này lên Google Business ngay?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button{% if gg_dang.hen %} class="secondary-btn"{% endif %}>Duyệt &amp; đăng lên Google</button></form>
     {% else %}
     <form method="post" action="/bai/{{ item.id }}/duyet-dang"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Duyệt và đăng</button></form>
     {% endif %}
@@ -504,6 +505,9 @@
       {% if '[điền giá]' in (item.body or '') %}
       <p class="warn">Bài còn chỗ trống [điền giá] nên chưa đăng lên Google được. Bấm "Sửa bài" bên dưới, điền giá thật (hoặc bỏ dòng giá), Lưu rồi bấm Duyệt &amp; đăng lên Google.</p>
       {% else %}
+      {% if gg_dang.loi %}<p class="error">Lần đăng trước lỗi: {{ gg_dang.loi | replace("CHUA_RO:", "") }}</p>{% endif %}
+      {% if gg_dang.da_hen and gg_dang.hen and not gg_dang.het_thu %}<p class="muted">Bài sẽ tự lên Google lúc {{ gg_dang.hen }}. Muốn lên sớm thì bấm nút dưới.</p>
+      {% elif gg_dang.hen %}<form method="post" action="/bai/{{ item.id }}/duyet-google"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Hẹn tự đăng {{ gg_dang.hen }}</button></form>{% endif %}
       <p class="muted">Bài đã duyệt nhưng chưa lên Google. Bấm để app đăng đúng bản đã duyệt lên hồ sơ Google Maps (kèm ảnh ở khung Ảnh bài Google).</p>
       <form method="post" action="/bai/{{ item.id }}/len-google" onsubmit="return confirm('Đăng bài này lên Google Business ngay?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Đăng lên Google ngay</button></form>
       {% endif %}

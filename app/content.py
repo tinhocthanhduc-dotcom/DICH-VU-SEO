@@ -182,7 +182,9 @@ GOOGLE_PRICE = ("- GIÁ: nên có 1 dòng giá. Chỉ ghi con số có sẵn tro
                 "viết đúng chỗ trống \"Giá: [điền giá] đ\" để người đăng điền, KHÔNG tự đoán giá.")
 
 
-def google_rules(client) -> list[str]:
+def google_rules(client, from_plan: bool = False) -> list[str]:
+    if from_plan:  # mỗi ngày một bài do ONE giao: để chỗ trống giá thì ngày nào anh cũng phải điền tay (24/12/2026)
+        return GOOGLE_RULES + ["- KHÔNG ghi giá, không để chỗ trống giá: mời khách bấm Gọi ngay để được báo giá."]
     return GOOGLE_RULES + ([GOOGLE_PRICE] if price_ok(client) else ["- Không ghi giá (thương hiệu cấm nói giá)."])
 
 
@@ -267,7 +269,7 @@ def build_prompt(item: ContentItem) -> str:
             "đánh dấu 1–2 chỗ [ẢNH: mô tả] dưới tiêu đề phụ liên quan.",
         ]
     elif item.channel == "GOOGLE":
-        lines += google_rules(item.client)
+        lines += google_rules(item.client, bool(item.one_plan_id))
     elif item.channel == "ZALO":
         lines += ["- Bài viết trên trang Zalo OA của cửa hàng: rút gọn ý chính, câu ngắn dễ đọc trên điện thoại, "
                   "có thể chia 2–3 đoạn hoặc gạch đầu dòng, 1–2 biểu tượng cảm xúc là đủ.",

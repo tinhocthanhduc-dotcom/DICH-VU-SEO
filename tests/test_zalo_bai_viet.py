@@ -476,3 +476,23 @@ def test_mo_ta_co_bieu_tuong_van_trong_300_theo_cach_zalo_dem(db, owner, noi_bo,
     item = content.approve_and_publish(db, owner, item.id, manual=True)
     sent = oa.created[0]
     assert vzl.zl_len(sent["description"]) <= 300 and vzl.zl_len(sent["title"]) <= 150
+
+
+def test_one_bo_muc_da_duyet_hen_thi_khong_tu_len_oa(db, owner, noi_bo, oa, monkeypatch):  # noqa: F811
+    """Review #228 M1 (24/12/2026): anh bấm Bỏ qua trên ONE sau khi bài OA đã duyệt hẹn ngày thì app phải dừng."""
+    from tests.test_bai_ke_hoach_one import ONE_KEY, WEB, FakeOne
+    from tests.test_bai_ke_hoach_one import _http as one_http
+    monkeypatch.setattr(get_settings(), "one_feed_key", ONE_KEY)
+    monkeypatch.setattr(get_settings(), "erp_client_code", noi_bo.code)
+    day = today_vn() + timedelta(days=3)
+    item = _draft(db, owner, noi_bo, planned=day.isoformat())
+    content.approve_and_publish(db, owner, item.id, manual=True)
+    item.one_plan_id = WEB["id"]
+    db.commit()
+    assert zart.human_ok(db, item) and item.status == "APPROVED"
+    plan = WEB | {"channel": "zalo_oa", "planned_on": day.isoformat(), "status": "skipped", "app_ref": f"BAI-{item.id}"}
+    one_work.run(db, owner, one_http(FakeOne([plan])), today_vn())
+    db.expire_all()
+    assert item.status == "DROPPED"
+    late = datetime(day.year, day.month, day.day, 21, tzinfo=zart.facebook.VN)
+    assert zart.run_due(db, now=late)["dang"] == 0 and not oa.created

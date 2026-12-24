@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from . import ai_gate, campaigns, dashboard, orders, team
@@ -65,6 +65,7 @@ class QueueCard:
     text: str = ""                     # bài Google: nội dung đầy đủ để chép
     link: str = ""                     # bài Google: link cho nút "Tìm hiểu thêm"
     gbp_ready: bool = False            # bài Google: khách đã kết nối Google Business, đăng được qua API (15/12/2026)
+    hen: str = ""                      # bài Google: chưa tới ngày thì giờ sẽ tự đăng nếu duyệt bây giờ (24/12/2026)
     capped: int = 0                    # đến hạn nhưng ngày đó đã đủ trần loại việc này (số bài/ngày): chờ lượt sau
 
     @property
@@ -158,6 +159,7 @@ def _bai_card(session: Session, i: ContentItem, client: Client, t: TeamTask | No
                      late=bool(i.planned_date and i.planned_date < today), not_auto=stop)
 
 
+AHEAD_DAYS = 7           # bài Zalo OA / Google ONE giao cho cả tháng: chỉ hiện bài đăng trong 7 ngày tới để duyệt dần
 GOOGLE_FRESH_DAYS = 14   # bài Google cũ hơn (soạn trước khi anh tắt 09/12) không hiện lại
 
 
@@ -168,13 +170,30 @@ def google_cards(session: Session, ids: list[int], by_id: dict, today: date,
     rows = session.scalars(select(ContentItem).where(
         ContentItem.client_id.in_(ids), ContentItem.channel == "GOOGLE", ContentItem.status.in_(("DRAFT", "APPROVED")),
         ContentItem.ai_status.is_(None), ContentItem.body != "",
-        func.coalesce(ContentItem.planned_date, func.date(ContentItem.created_at)) >= since)
+        func.coalesce(ContentItem.planned_date, func.date(ContentItem.created_at)) >= since, _soon(today))
         .order_by(ContentItem.planned_date.nulls_last(), ContentItem.id).limit(limit)).all()
+    from . import google_posts
     from .google_business import ready
+    # Bài đã duyệt, app tự đăng đúng ngày: không còn là việc chờ người.
+    rows = [i for i in rows if i.status == "DRAFT" or not google_posts.waiting(session, i)]
     linked = {cid: ready(session, cid) is not None for cid in {i.client_id for i in rows}}
+    states = {i.id: google_posts.state(session, i) for i in rows}
     return [QueueCard("GOOGLE", i.id, by_id[i.client_id], i.title, "", f"/bai/{i.id}", i.updated_at,
                       planned=i.planned_date, late=bool(i.planned_date and i.planned_date < today),
-                      text=i.body.strip(), link=i.target_url or "", gbp_ready=linked[i.client_id]) for i in rows]
+                      text=i.body.strip(), link=i.target_url or "", gbp_ready=linked[i.client_id],
+                      hen=states[i.id]["hen"], why=_google_error(states[i.id]))
+            for i in rows]
+
+
+def _google_error(st: dict) -> str:
+    err = st["loi"].removeprefix("CHUA_RO:").strip()
+    return f"Tự đăng chưa được: {err}"[:300] if err else ""
+
+
+def _soon(today: date):
+    """Bài ONE giao cho ngày còn xa hơn AHEAD_DAYS thì chưa hiện (cả tháng một lúc sẽ ngập hàng chờ)."""
+    return or_(ContentItem.one_plan_id.is_(None), ContentItem.planned_date.is_(None),
+               ContentItem.planned_date <= today + timedelta(days=AHEAD_DAYS))
 
 
 def _cd_due(session: Session, c: Campaign) -> datetime | None:
@@ -210,7 +229,8 @@ def queue(session: Session, clients: list[Client], now: datetime, user: User | N
     # Bài Google Business: thẻ riêng "đăng tay" (chép + Đã đăng lên Google), không nằm trong hàng duyệt bài thường.
     drafts = session.scalars(select(ContentItem).where(ContentItem.client_id.in_(ids), ContentItem.status == "DRAFT",
                                                        ContentItem.ai_status.is_(None), ContentItem.body != "",
-                                                       ContentItem.channel != "GOOGLE")
+                                                       ContentItem.channel != "GOOGLE",
+                                                       or_(ContentItem.channel != "ZALO", _soon(today)))
                              .order_by(ContentItem.updated_at).limit(limit)).all()
     for i in drafts:
         out.append(_bai_card(session, i, by_id[i.client_id], task_of_content.pop(i.id, None), today))

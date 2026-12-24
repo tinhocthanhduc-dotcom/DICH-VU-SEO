@@ -14,11 +14,11 @@ Hai chiều, chạy cùng lượt đồng bộ mỗi giờ (/n8n/dong-bo-erp) v�
    tháng sau). Mỗi mục ONE thành một mục video "Chờ kịch bản" (app/video_thanh_pham.py, ShortVideo.one_plan_id), báo
    ONE POST /ext/v1/content-plan/{id}/accept {app_ref: "VID-<id>"}. ONE chưa có đường này / khóa chưa có quyền: bỏ qua êm.
 1c. Bài theo kế hoạch ONE (19/12/2026, ONE-190, anh chốt "ONE lên kế hoạch riêng, gửi app triển khai + đo kết quả",
-   không đụng chiến dịch): cùng quyền content.read, đọc thêm channel wordpress / facebook_page / zalo_oa. Mỗi mục ONE
-   thành một BÀI trong Lịch nội dung (Ý tưởng, đúng kênh WEB / FACEBOOK / ZALO, đúng ngày ONE đặt; khách bật "tự
+   không đụng chiến dịch): cùng quyền content.read, đọc thêm channel wordpress / facebook_page / zalo_oa / google_business. Mỗi mục ONE
+   thành một BÀI trong Lịch nội dung (Ý tưởng, đúng kênh WEB / FACEBOOK / ZALO / GOOGLE, đúng ngày ONE đặt; khách bật "tự
    viết" thì máy Z2 tự viết như bài thường), báo ONE accept {app_ref: "BAI-<id>"}. Bài vẫn qua anh duyệt rồi mới đăng
    như mọi bài. Đăng xong (Đã đăng), app báo ONE POST /ext/v1/content-plan/{id}/posted {app_ref, url?} kèm link lượt
-   đăng (nếu có). ONE bỏ qua mục: bài chưa lên web thì app chuyển "Đã bỏ" (Lấy lại được).
+   đăng (nếu có). ONE bỏ qua mục: bài chưa đăng, kể cả đã duyệt hẹn ngày, thì app chuyển "Đã bỏ" (Lấy lại được).
 1d. Số mỗi ngày (19/12/2026, ONE-191, quyền "Gửi kết quả theo tháng"): mỗi lượt đồng bộ app gửi ONE
    POST /ext/v1/content-plan/stats {day: hôm nay, items} số cộng dồn của từng mục ONE app đã nhận và đã đăng: bài
    Facebook (cảm xúc, bình luận, chia sẻ, bấm, lượt tiếp cận là lượt xem), bài Zalo OA (lượt xem, chia sẻ), video ngắn
@@ -38,7 +38,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from . import audit, campaigns, one_sync, one_tasks, orders
@@ -373,7 +373,8 @@ def take_video_plan(session: Session, owner: User, client: Client, http: httpx.C
 
 # ---------- 1c. Bài theo kế hoạch ONE (ONE-190) ----------
 
-POST_CHANNELS = {"wordpress": "WEB", "facebook_page": "FACEBOOK", "zalo_oa": "ZALO"}  # kênh ONE → kênh bài app
+# kênh ONE → kênh bài app. google_business để cuối: ONE cũ chưa có kênh này trả 422 thì các kênh trước vẫn đọc đủ.
+POST_CHANNELS = {"wordpress": "WEB", "facebook_page": "FACEBOOK", "zalo_oa": "ZALO", "google_business": "GOOGLE"}
 POST_URL = re.compile(r"^https://[^\s<>\"]{1,492}$")
 
 
@@ -392,14 +393,32 @@ def _post_from_plan(session: Session, owner: User, client: Client, it: dict, cha
     title = " ".join(str(it.get("topic") or "").split())[:300] or "Bài theo kế hoạch ONE"
     item = content.create_item(session, owner, client.id, title, channel, day, request_note=_post_note(it))
     item.one_plan_id = str(it["id"])
+    if channel in ("ZALO", "GOOGLE") and item.dup_note and client.auto_write and item.ai_status is None:
+        # Bài ngắn Zalo OA / Google cố ý nói về sản phẩm, từ khóa đã có trang trên web: trùng chủ đề là bình thường,
+        # không dừng chờ người như bài web (24/12/2026, mỗi ngày phải có bài).
+        content.queue_ai(session, owner, item.id)
     audit.log(session, owner.id, "one.post_plan", client.id, content_id=item.id)
     session.commit()
     return item
 
 
+def _stoppable(session: Session, item) -> bool:
+    """Bài Zalo OA / Google / Facebook đã duyệt, đang chờ tới ngày tự đăng (review #228 M1). Đang gửi thì lượt sau
+    xét lại; app đã thôi tự thử (hết số lần, hoặc có thể bài đã lên) thì để nguyên cho người xem."""
+    from . import bundles, google_posts
+    from .models import Action
+    if item.status != "APPROVED" or item.channel == "WEB":
+        return False
+    b = bundles.current(session, item)
+    return b is None or session.scalar(select(Action.id).where(
+        Action.business_key.startswith(f"publish:bundle:{b.id}:"),
+        or_(Action.status == "DANG_LAM", (Action.status == "LOI") & or_(
+            Action.tries >= google_posts.AUTO_TRIES, Action.error.startswith(google_posts.UNSURE))))) is None
+
+
 def take_post_plan(session: Session, owner: User, client: Client, http: httpx.Client, today: date) -> dict:
     """Đọc mục bài web / Facebook / Zalo OA trong kế hoạch ONE (tháng này + tháng sau). Mục mới thành bài Ý tưởng (một
-    mục ONE = một bài), báo ONE accept BAI-<id>. Mục ONE bỏ qua: bài chưa lên web thì "Đã bỏ". Mục ONE đã tự soạn bài
+    mục ONE = một bài), báo ONE accept BAI-<id>. Mục ONE bỏ qua: bài chưa đăng (kể cả đã duyệt hẹn ngày) thì "Đã bỏ". Mục ONE đã tự soạn bài
     đăng hoặc app khác đã nhận (taken_by_other_app) thì không tạo. Trả {bai_moi}."""
     from . import content
     from .models import ContentItem
@@ -424,8 +443,10 @@ def take_post_plan(session: Session, owner: User, client: Client, http: httpx.Cl
                 item = session.scalar(select(ContentItem).where(ContentItem.client_id == client.id,
                                                                 ContentItem.one_plan_id == str(it["id"])))
                 if it.get("status") in ("skipped", "cancelled"):
-                    if item is not None and item.status in content.DROPPABLE:
+                    if item is not None and (item.status in content.DROPPABLE or _stoppable(session, item)):
                         try:
+                            if item.status == "APPROVED":  # đã duyệt hẹn mà chưa đăng: gỡ hẹn, không thì tới ngày vẫn tự lên
+                                content.back_to_draft(session, owner, item.id)
                             content.drop(session, owner, item.id, "ONE đã bỏ mục kế hoạch này.")
                         except BusinessError:
                             session.rollback()

@@ -535,6 +535,10 @@ def _social(session: Session, user: User, run: Run, n: int) -> None:
         if channel == "GOOGLE" and not GOOGLE_POSTS:
             continue
         day = run.week + timedelta(days=weekday)
+        if channel == "GOOGLE" and session.scalar(select(ContentItem.id).where(
+                ContentItem.client_id == c.id, ContentItem.channel == "GOOGLE", ContentItem.one_plan_id.is_not(None),
+                ContentItem.planned_date == day, ContentItem.status != "DROPPED").limit(1)) is not None:
+            continue  # ONE đã giao bài Google ngày đó (24/12/2026, mỗi ngày một bài): không soạn thêm bài thứ hai
         order = [source, "product" if source == "share" else "share"]
         t = None
         for src in order:
