@@ -77,10 +77,13 @@ def for_client(session: Session, c: Client) -> ClientAuto:
     parts.append(f"bài web mới sau {a['cho_moi']} giờ khi từ {a['diem_moi']} điểm" if a.get("tu_dang_moi")
                  else "bài web mới luôn chờ anh duyệt")
     parts.append(f"bài Facebook lên Page {facebook.post_time_text(c)}" if a.get("tu_dang_mxh") else "bài Facebook chờ anh duyệt")
+    for key, name in team.APP_CHANNELS.values():
+        parts.append(f"bài {name} tự lên đúng ngày trong lịch, {facebook.post_time_text(c)}" if a.get(key)
+                     else f"bài {name} chờ anh duyệt")
     out.switches.append(Switch(
         "tu_dang", "Tự đăng khi anh chưa duyệt kịp",
         "Việc Đội AI làm xong mà anh chưa duyệt thì tự đăng sau số giờ chờ. Zalo báo trước từng việc kèm link Hoãn.",
-        bool(a["tu_dang"]) if internal else None, "; ".join(parts) + ". Tối đa mỗi ngày 1 bài mới, 3 bài sửa, 1 bài Facebook.",
+        bool(a["tu_dang"]) if internal else None, "; ".join(parts) + f". Tối đa mỗi ngày 1 bài mới, {team.DAILY_CAP['BAI_SUA']} bài sửa, 1 bài Facebook; bài ONE giao theo số ONE đặt.",
         f"Lần tự đăng gần nhất {_vn(last.at)}" if last else "Chưa tự đăng lần nào",
         why_off="" if internal else "Chỉ khách nội bộ. Khách ngoài luôn qua nhóm duyệt và khách duyệt."))
 

@@ -52,7 +52,7 @@ Bật ở trang Đội AI (ô "Cho Đội AI tự đăng", chỉ khách nội b�
 | Ảnh đại diện bài | 24 giờ | Ảnh đã ghép xong |
 | Link nội bộ (phiếu tuần) | 24 giờ | |
 | Bài web mới | 48 giờ | Đạt soát chéo **và** điểm SEO ≥ mức tối thiểu (mặc định 70) |
-| Bộ ảnh có thông số, tin gửi khách, bài mạng xã hội, trả lời đánh giá | Không bao giờ | Luôn chờ anh duyệt tay |
+| Bộ ảnh có thông số, tin gửi khách, trả lời đánh giá | Không bao giờ | Luôn chờ anh duyệt tay |
 
 Giờ chờ và điểm tối thiểu chỉnh ở trang Đội AI. Tự đăng chạy cùng tin Zalo 8:00 và 16:00 (workflow n8n
 "nhắn việc chờ duyệt" có sẵn): mỗi lần nhắn, app **báo trước** các việc sẽ đến hạn trước lần nhắn sau, kèm link
@@ -75,7 +75,7 @@ Hạn mức "Bài mạng xã hội" (mặc định 3 bài/tuần, chỉnh ở tr
 3. **Chia sẻ bài web lên Google Business**.
 
 Hết nguồn này thì lấy nguồn kia. Bài được giao máy trên Z2 viết (gói có sẵn, không tốn API) rồi chờ anh duyệt, chép
-lên Facebook/Zalo/Google và bấm Đã đăng. **Không bao giờ tự đăng**, kể cả khi bật tự đăng có hẹn giờ.
+lên Facebook/Zalo/Google và bấm Đã đăng. Bật ô tự đăng của kênh thì máy tự đăng: Facebook (Đợt 2), Zalo OA và Google (24/12/2026).
 
 **Trả lời đánh giá Google**: mỗi đánh giá anh dán vào app (14 ngày gần nhất, chưa đăng trả lời) có một phiếu để theo
 dõi: máy đang soạn → chờ anh duyệt → xong khi anh bấm Đã đăng. Đánh giá 1–3 sao ghi rõ để trả lời sớm. Không tính
@@ -107,6 +107,25 @@ link Hoãn. Giá / bảo hành / thông số và tin gửi khách hàng loạt v
 - Migration 0059 thêm phiên bản chính sách mới cho khách đang chờ bài mới hơn 24 giờ hoặc điểm dưới 75.
 - **Gỡ bài** (`team.undo_auto`, nút trên phiếu ở Đội AI, chỉ Chủ, trong 7 ngày): bài web mới về nháp trên WordPress,
   bài sửa trả lại bản cũ, bài Facebook bị xóa khỏi Page. Bài trong app về Nháp, phiếu ghi Đã gỡ, không tự đăng lại.
+
+## Zalo OA và Google tự duyệt, tự đăng như Facebook (24/12/2026)
+
+Anh Tuấn 24/12/2026: "app tự duyệt và tự đăng giống facebook". Hai ô riêng ở trang Tự động (cột `autopublish_policies.social_oa`,
+`social_google`, migration 0087), mặc định tắt.
+
+- **Bài nào**: bài Zalo OA / Google ONE giao (`one_plan_id`), và bài Google thứ Bảy Đội AI tự soạn. Bài Zalo OA / Google anh tạo tay
+  vẫn chờ duyệt tay. Bài Facebook ONE giao cũng vẫn chờ duyệt tay (chỉ bài Facebook Đội AI soạn tự lên Page).
+- **Vào Đội AI**: ONE giao cả tháng một lúc nên chỉ nhận bài khi còn (giờ chờ + 2 ngày) tới ngày đăng (`team.adopt_ahead`). Bài đã qua
+  ngày thì để người xem.
+- **Rào giống Facebook**: chờ đủ giờ `cho_moi`, Zalo báo trước ít nhất 4 giờ kèm link Hoãn, giá / bảo hành / thông số luôn chờ anh,
+  phải có ảnh (thiếu thì nhờ vẽ), kênh đang kết nối. Bài ONE giao không tính trần (anh chốt 19/12), số bài do ONE đặt; bài Google
+  thứ Bảy tối đa 1 bài/ngày, đếm riêng với Facebook.
+- **Đăng**: hết giờ chờ thì máy duyệt và ghi dấu cho đúng bộ xuất bản (`approve_by_policy`, dấu có `auto`). Lượt mỗi giờ của kênh đăng
+  đúng ngày, giờ đăng Facebook của khách. Trễ quá 2 ngày thì không đăng.
+- **Dừng tự đăng** giữ lại cả bài máy đã duyệt mà chưa tới giờ; bài anh tự bấm duyệt vẫn lên. Bài máy duyệt đăng lỗi hết 3 lượt thử
+  tính là một lần lỗi, 2 lần liên tiếp thì tự Dừng.
+- **Gỡ** trên phiếu: chưa tới giờ thì gỡ hẹn, bài về Nháp. Đã lên Zalo OA / Google thì ẩn hoặc xóa trên kênh đó.
+- **Số bài** Zalo OA và Google mỗi tuần: chỉnh ở ONE › Lịch nội dung › Số bài mỗi tuần.
 
 ## Tự vẽ ảnh giữa bài (17/11/2026)
 

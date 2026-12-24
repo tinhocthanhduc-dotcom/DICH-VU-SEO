@@ -82,12 +82,12 @@ def _auto_lines(base: str, ar) -> list[str]:
         out.append(f"Tự đăng đang DỪNG: {ar.stopped} Bật lại ở {base}/dieu-hanh")
     if ar.published:
         out.append(f"Đội AI đã tự đăng ({len(ar.published)}):")
-        out += [f"- {t.client.code} · {t.title}{_link(base, t)}" for t in ar.published[:MAX_LINES]]
+        out += [f"- {t.client.code} · {team.short_kind(t)}{t.title}{_live(t)}{_link(base, t)}" for t in ar.published[:MAX_LINES]]
         out.append(f"Không ổn thì bấm Gỡ (trong {team.UNDO_DAYS} ngày) ở trang Đội AI: {base}/doi-ai")
     if ar.upcoming:
         out.append(f"Đội AI sẽ tự đăng nếu anh không bấm Hoãn ({len(ar.upcoming)}):")
         for t, at in ar.upcoming[:MAX_LINES]:
-            out.append(f"- {t.client.code} · {team.KINDS_SHORT.get(t.kind, '')}{t.title}, sau {at.astimezone(VN):%H:%M %d/%m}: "
+            out.append(f"- {t.client.code} · {team.short_kind(t)}{t.title}, sau {at.astimezone(VN):%H:%M %d/%m}{_live(t)}: "
                        f"{base}/doi-ai?khach={t.client_id}#phieu-{t.id}")
             out.append(f"  Hoãn việc này: {sw.hold_link(base, t.id)}")
         if len(ar.upcoming) > MAX_LINES:
@@ -103,6 +103,11 @@ def _auto_lines(base: str, ar) -> list[str]:
     if (ar.upcoming or ar.published) and not ar.stopped:
         out.append(f"Dừng hết tự đăng: {sw.stop_link(base)}")
     return out
+
+
+def _live(t) -> str:
+    text = team.goes_live(t)
+    return f" ({text})" if text else ""
 
 
 def _auto_waiting_lines(session: Session, base: str) -> list[str]:

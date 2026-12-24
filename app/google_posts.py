@@ -3,7 +3,7 @@
 Thay bước chép tay: trên thẻ "Bài Google Maps" anh bấm "Duyệt & đăng lên Google" → app duyệt bài (nếu còn nháp), đăng
 đúng bộ đã duyệt bằng localPosts (bài "Thông tin cập nhật", nút Gọi ngay hoặc Tìm hiểu thêm khi bài có link) rồi ghi
 Đã đăng (level 1 = app đăng qua API). Chống bấm hai lần theo bộ đã duyệt (bundles). Chưa kết nối Google thì vẫn dùng
-"Đã đăng lên Google" (chép tay) như cũ. Không có đường máy tự đăng bài Google: luôn có người bấm duyệt.
+"Đã đăng lên Google" (chép tay) như cũ. Máy chỉ tự duyệt khi anh bật ô "Bài Google" ở trang Tự động (approve_by_policy).
 
 Duyệt trước, tự đăng đúng ngày (24/12/2026, anh Tuấn: Zalo OA và Google mỗi ngày phải có bài): bài có ngày đăng chưa tới
 thì anh bấm "Duyệt, tự đăng đúng ngày" (hoặc "Duyệt ngay trên ONE"); app ghi dấu người duyệt cho đúng bộ xuất bản
@@ -20,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from . import audit, bundles, content, facebook, permissions, publications, zalo_article
+from . import audit, autopublish_switch, bundles, content, facebook, permissions, publications, zalo_article
 from . import google_business as gbp
 from .errors import BusinessError
 from .models import Action, ContentItem, User
@@ -60,6 +60,25 @@ def schedulable(item: ContentItem, now: datetime | None = None) -> datetime | No
     return zalo_article.when(item, now)
 
 
+def too_long(item: ContentItem) -> bool:
+    return len((item.body or "").strip()) > MAX_SUMMARY
+
+
+def _mark(session: Session, item: ContentItem, b, result: dict) -> None:
+    session.execute(insert(Action).values(client_id=item.client_id, business_key=ok_key(b), kind=OK_KIND, status="XONG",
+                                          result=result, done_at=datetime.now(timezone.utc))
+                    .on_conflict_do_nothing(index_elements=["business_key"]))
+
+
+def approve_by_policy(session: Session, owner: User, item: ContentItem) -> None:
+    """Đội AI duyệt thay anh khi anh đã bật ô "Bài Google cũng tự lên Google" (24/12/2026) và phiếu qua hết rào của
+    team.autopublish (chờ đủ giờ, Zalo đã báo, không Hoãn). Đường DUY NHẤT máy được ghi dấu duyệt; run_due đăng."""
+    item = _ready_item(session, owner, item, by_machine=True)
+    _mark(session, item, bundles.require_unchanged(session, item, "Đội AI"), {"by": "Đội AI", "auto": True})
+    audit.log(session, owner.id, "gbp.schedule", item.client_id, content_id=item.id, auto=True)
+    session.commit()
+
+
 def approve(session: Session, user: User, item_id: int, now: datetime | None = None) -> str:
     """Duyệt trước bài Google: chưa tới ngày thì hẹn tự đăng, tới ngày rồi thì đăng luôn."""
     item = content.get_item(session, user, item_id)
@@ -69,9 +88,7 @@ def approve(session: Session, user: User, item_id: int, now: datetime | None = N
         return post(session, user, item_id)
     item = _ready_item(session, user, item)
     b = bundles.require_unchanged(session, item, user.full_name)
-    session.execute(insert(Action).values(client_id=item.client_id, business_key=ok_key(b), kind=OK_KIND, status="XONG",
-                                          result={"by": user.full_name[:120]}, done_at=datetime.now(timezone.utc))
-                    .on_conflict_do_nothing(index_elements=["business_key"]))
+    _mark(session, item, b, {"by": user.full_name[:120]})
     at = schedulable(item, now)
     text = f"{at.astimezone(facebook.VN):%H:%M ngày %d/%m}" if at else "ở lượt kế tiếp"
     content._event(item, user.full_name, "Duyệt, hẹn tự đăng lên Google", text)
@@ -118,7 +135,11 @@ def run_due(session: Session, http: httpx.Client | None = None, now: datetime | 
         item = session.get(ContentItem, cid)
         if schedulable(item, now) is not None or not waiting(session, item, now):
             continue
-        key = post_key(bundles.current(session, item))
+        b = bundles.current(session, item)
+        by_machine = autopublish_switch.machine_ok(session, ok_key(b))
+        if by_machine and autopublish_switch.stopped(session):
+            continue  # anh bấm Dừng tự đăng: bài máy duyệt nằm lại, bài anh duyệt vẫn lên
+        key = post_key(b)
         prev = session.scalar(select(Action).where(Action.business_key == key))
         tries = prev.tries if prev is not None else 0
         if prev is not None and prev.status in ("XONG", "DANG_LAM"):
@@ -126,6 +147,9 @@ def run_due(session: Session, http: httpx.Client | None = None, now: datetime | 
         try:
             post(session, owner, cid, http=http, actor=BY)
             done["dang"] += 1
+            if by_machine:
+                autopublish_switch.record_ok(session)
+                session.commit()
         except Exception as e:  # noqa: BLE001  một bài lỗi không chặn cả lượt
             session.rollback()
             if isinstance(e, BusinessError) and e.code in ("IN_PROGRESS", "ALREADY_DONE"):
@@ -134,6 +158,8 @@ def run_due(session: Session, http: httpx.Client | None = None, now: datetime | 
             message = e.message if isinstance(e, BusinessError) else f"Lỗi lạ khi đăng ({type(e).__name__})."
             log.warning("google_posts: chưa đăng được bài %s: %s", cid, type(e).__name__)
             _count_fail(session, cid, key, tries, message)
+            if by_machine and state(session, session.get(ContentItem, cid), now)["het_thu"]:  # hết lượt thử: một lần lỗi
+                autopublish_switch.record_fail(session, message)
     return done
 
 
@@ -152,25 +178,25 @@ def _count_fail(session: Session, content_id: int, key: str, tries: int, message
     session.commit()
 
 
-def _ready_item(session: Session, user: User, item: ContentItem) -> ContentItem:
+def _ready_item(session: Session, user: User, item: ContentItem, by_machine: bool = False) -> ContentItem:
     """Kiểm quyền, kết nối, nội dung, ảnh; bài nháp thì duyệt. Trả bài ở bước Đã duyệt."""
     permissions.require_approve(session, user, f"content:{item.id}")
     if gbp.ready(session, item.client_id) is None:
         raise BusinessError("GBP_NOT_READY", "Chưa kết nối Google Business (trang Kết nối Google Business chưa \"Sẵn "
                                              "sàng\"). Chép tay rồi bấm \"Đã đăng lên Google\".", status=409)
     body = (item.body or "").strip()
-    if not body or len(body) > MAX_SUMMARY:
+    if not body or too_long(item):
         raise BusinessError("GBP_LENGTH", f"Bài Google phải có nội dung và dưới {MAX_SUMMARY} ký tự: mở bài sửa.")
     if PLACEHOLDER in body:
         raise BusinessError("GBP_PRICE", "Bài còn chỗ trống \"[điền giá]\": mở bài điền giá (hoặc bỏ dòng giá) rồi đăng.")
     # Anh Tuấn 15/12/2026: mọi bài đăng phải có ảnh sát nội dung (ảnh anh chọn → ảnh đăng kèm → ảnh máy tự tìm khớp
     # nội dung); không có thì app nhờ vẽ, vẽ xong tự đăng tiếp (post_image.after_draw).
     from .post_image import require as require_image
-    require_image(session, item, user.full_name)
-    if item.status == "DRAFT":
+    require_image(session, item, "Đội AI" if by_machine else user.full_name)
+    if item.status in ("DRAFT", "TEAM_OK"):
         if item.client.package != "NOI_BO":
             raise BusinessError("NOT_INTERNAL", "Bài của khách ngoài: duyệt ở trang bài (Nhóm duyệt rồi khách duyệt).")
-        content.approve_and_publish(session, user, item.id, post_social=False, manual=True)
+        content.approve_and_publish(session, user, item.id, post_social=False, manual=not by_machine)
         item = content.get_item(session, user, item.id)
     if item.status != "APPROVED":
         raise BusinessError("BAD_STATUS", "Bài chưa ở trạng thái đã duyệt.", status=409)

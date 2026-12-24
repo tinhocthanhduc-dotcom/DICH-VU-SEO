@@ -248,7 +248,7 @@ class Level:
 
 def levels(session: Session, client: Client) -> list[Level]:
     """Mức hiện tại đọc từ cài đặt thật (chính sách tự đăng, kết nối), không phải số ghi tay."""
-    from . import email_brevo, facebook, google_business, marketplace, team
+    from . import email_brevo, facebook, google_business, marketplace, team, zalo_article
     a = team.auto(client)
     out: list[Level] = []
 
@@ -275,6 +275,15 @@ def levels(session: Session, client: Client) -> list[Level]:
                          else "Máy soạn, anh duyệt.", "" if fb.auto_reply else "Bật ở trang Tự động."))
     else:
         out.append(Level("FACEBOOK", "Facebook", "M0", "M3", "Chưa nối Page.", "Nối Page ở Uy tín → Facebook."))
+
+    linked = {"ZALO": zalo_article.ready(session, client.id), "GOOGLE": google_business.ready(session, client.id) is not None}
+    for ch, (key, name) in team.APP_CHANNELS.items():
+        if not linked[ch]:
+            continue  # chưa nối: dòng kênh bên dưới đã ghi cách nối
+        on = bool(a.get("tu_dang") and a.get(key))
+        out.append(Level(f"{ch}_BAI", f"{name}: bài đăng", "M3" if on else "M2", "M3",
+                         f"Tự duyệt sau {a['cho_moi']} giờ, tự lên {name} đúng ngày, Zalo báo trước." if on
+                         else "Anh duyệt, app tự đăng đúng ngày.", "" if on else f"Bật ô bài {name} ở trang Tự động."))
 
     gbp = google_business.connection(session, client.id)
     if gbp is not None and gbp.status == "SAN_SANG":

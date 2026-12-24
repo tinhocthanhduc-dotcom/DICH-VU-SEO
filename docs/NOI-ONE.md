@@ -70,10 +70,10 @@ Anh chốt 11/12/2026: ONE là bộ não (mục tiêu, Việc, KPI, tiền), app
 
 - App đọc thêm `GET /ext/v1/content-plan?channel=google_business`. Mỗi mục thành một bài kênh Google đúng ngày; ONE cũ chưa có
   kênh này trả 422 thì app bỏ qua. Bài Zalo OA / Google trùng chủ đề với bài web vẫn cho AI viết (bài ngắn, không phải bài SEO).
-- Bài Google ONE giao: AI không ghi giá, không để `[điền giá]`. Anh duyệt trước nhiều bài, tới ngày app tự đăng: xem
+- Bài Google ONE giao: AI không ghi giá, không để `[điền giá]`. Anh duyệt trước nhiều bài, hoặc bật ô tự đăng của kênh ở trang Tự động, tới ngày app tự đăng: xem
   `DANH-GIA-GOOGLE.md` (Google) và `ZALO-OA-BAI-VIET.md` (Zalo OA).
 - Anh bấm Bỏ qua mục trên ONE: bài Zalo OA / Google / Facebook đã duyệt mà chưa tới ngày cũng về "Đã bỏ" ở lượt đồng bộ sau
-  (mỗi giờ), không tự đăng nữa. Bài Facebook đã hẹn sẵn trên Facebook thì gỡ ở Facebook.
+  (mỗi giờ), không tự đăng nữa. Giảm "Số bài mỗi tuần" trên ONE cũng đi đường này. Bài Facebook đã hẹn sẵn trên Facebook thì gỡ ở Facebook.
 
 ## Đánh giá Google về ONE, trả lời anh duyệt ở ONE (code `app/one_reviews.py`, 15/12/2026, ONE-160)
 

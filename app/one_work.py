@@ -402,7 +402,7 @@ def _post_from_plan(session: Session, owner: User, client: Client, it: dict, cha
     return item
 
 
-def _stoppable(session: Session, item) -> bool:
+def stoppable(session: Session, item) -> bool:
     """Bài Zalo OA / Google / Facebook đã duyệt, đang chờ tới ngày tự đăng (review #228 M1). Đang gửi thì lượt sau
     xét lại; app đã thôi tự thử (hết số lần, hoặc có thể bài đã lên) thì để nguyên cho người xem."""
     from . import bundles, google_posts
@@ -443,7 +443,7 @@ def take_post_plan(session: Session, owner: User, client: Client, http: httpx.Cl
                 item = session.scalar(select(ContentItem).where(ContentItem.client_id == client.id,
                                                                 ContentItem.one_plan_id == str(it["id"])))
                 if it.get("status") in ("skipped", "cancelled"):
-                    if item is not None and (item.status in content.DROPPABLE or _stoppable(session, item)):
+                    if item is not None and (item.status in content.DROPPABLE or stoppable(session, item)):
                         try:
                             if item.status == "APPROVED":  # đã duyệt hẹn mà chưa đăng: gỡ hẹn, không thì tới ngày vẫn tự lên
                                 content.back_to_draft(session, owner, item.id)

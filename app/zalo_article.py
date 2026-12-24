@@ -29,7 +29,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from . import audit, bundles, facebook, markdown, permissions, publications
+from . import audit, autopublish_switch, bundles, facebook, markdown, permissions, publications
 from . import video_zalo as vzl
 from .autopublish_policy import _PRICE, _PRICE_GAP
 from .clients import get_client
@@ -208,14 +208,24 @@ def key(b) -> str:
     return f"publish:bundle:{b.id}:ZALO"
 
 
-def mark_human(session: Session, user: User, item: ContentItem) -> None:
-    """Người duyệt vừa bấm duyệt bài Zalo OA (không phải máy): ghi dấu cho đúng bộ xuất bản vừa duyệt. Người gọi commit."""
+def mark_human(session: Session, user: User, item: ContentItem, result: dict | None = None) -> None:
+    """Người duyệt vừa bấm duyệt bài Zalo OA: ghi dấu cho đúng bộ xuất bản vừa duyệt. Người gọi commit. `result` chỉ do
+    approve_by_policy truyền (máy duyệt theo chính sách anh đã bật)."""
     b = bundles.current(session, item)
     if b is None:
         return
     session.execute(insert(Action).values(client_id=item.client_id, business_key=ok_key(b), kind=OK_KIND, status="XONG",
-                                          result={"by": user.full_name[:120]}, done_at=_now())
+                                          result=result or {"by": user.full_name[:120]}, done_at=_now())
                     .on_conflict_do_nothing(index_elements=["business_key"]))
+
+
+def approve_by_policy(session: Session, owner: User, item: ContentItem) -> None:
+    """Đội AI duyệt thay anh khi anh đã bật ô "Bài Zalo OA cũng tự lên OA" (24/12/2026) và phiếu qua hết rào của
+    team.autopublish (chờ đủ giờ, Zalo đã báo, không Hoãn). Đường DUY NHẤT máy được ghi dấu duyệt; run_due đăng."""
+    from .content import approve_and_publish
+    item = approve_and_publish(session, owner, item.id)
+    mark_human(session, owner, item, {"by": "Đội AI", "auto": True})
+    session.commit()
 
 
 def human_ok(session: Session, item: ContentItem) -> bool:
@@ -345,7 +355,7 @@ def publish(session: Session, user: User, item_id: int, http: httpx.Client | Non
     if bad:
         raise BusinessError("ZL_BAD_POST", bad)
     if not human_ok(session, item):
-        raise BusinessError("NEED_HUMAN", "Bài Zalo OA phải do Chủ / Người duyệt bấm duyệt (máy duyệt không đăng). "
+        raise BusinessError("NEED_HUMAN", "Bài Zalo OA chưa có dấu duyệt của Chủ / Người duyệt. "
                                           "Bấm \"Sửa bài\" rồi duyệt lại.")
     if not ready(session, item.client_id):
         raise BusinessError("NO_ZALO", "Khách chưa nối Zalo OA. Vào thẻ Zalo OA của khách để kết nối, hoặc chép bài đăng tay.")
@@ -513,12 +523,21 @@ def run_due(session: Session, http: httpx.Client | None = None, now: datetime | 
         item = session.get(ContentItem, cid)
         if not ready(session, item.client_id) or not due(session, item, now):
             continue
+        by_machine = autopublish_switch.machine_ok(session, ok_key(bundles.current(session, item)))
+        if by_machine and autopublish_switch.stopped(session):
+            continue  # anh bấm Dừng tự đăng: bài máy duyệt nằm lại, bài anh duyệt vẫn lên
         try:
             publish(session, owner, cid, http=http, actor=BY, wait=1)  # Zalo thường xong sau vài giây
             done["dang"] += 1
-        except BusinessError:
+            if by_machine:
+                autopublish_switch.record_ok(session)
+                session.commit()
+        except BusinessError as e:
             session.rollback()
             done["loi"] += 1
+            a = action(session, session.get(ContentItem, cid))
+            if by_machine and a is not None and a.tries >= AUTO_TRIES:  # hết lượt thử mới tính một lần lỗi
+                autopublish_switch.record_fail(session, e.message)
     for cid in conns:
         if not vzl.ready(vzl.connection(session, cid)):
             continue

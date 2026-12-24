@@ -11,11 +11,12 @@ import hashlib
 import hmac
 from datetime import datetime, timezone
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import audit
 from .config import get_settings
-from .models import AppFlag, User
+from .models import Action, AppFlag, User
 
 FLAG = "tu_dang"
 MAX_FAILS = 2
@@ -65,6 +66,12 @@ def record_fail(session: Session, why: str) -> bool:
         stop(session, None, f"Tự đăng lỗi {n} lần liên tiếp (lần cuối: {why[:150]}). Anh xem lỗi rồi bấm Bật lại.")
         return True
     return False
+
+
+def machine_ok(session: Session, ok_key: str) -> bool:
+    """Bài Zalo OA / Google do MÁY duyệt theo chính sách (dấu duyệt có "auto"), không phải người bấm."""
+    result = session.scalar(select(Action.result).where(Action.business_key == ok_key))
+    return bool((result or {}).get("auto"))
 
 
 def record_ok(session: Session) -> None:

@@ -26,14 +26,14 @@ Google đã duyệt Business Profile API (dự án 893784205595). Anh chọn: ap
 
 - Thẻ "Bài Google Maps" ở Điều hành: khi khách đã kết nối Google Business ("Sẵn sàng"), có thêm nút **Duyệt & đăng lên Google**: app duyệt bài (nếu còn nháp), đăng đúng bộ đã duyệt bằng localPosts (bài "Thông tin cập nhật", nút Gọi ngay; bài có link thì Tìm hiểu thêm), ghi Đã đăng (level 1). Bấm lại sau khi đã đăng bị từ chối (chống trùng theo bộ đã duyệt). Google từ chối thì bài vẫn "đã duyệt", sửa rồi bấm lại. Mất mạng, hết giờ chờ hoặc Google lỗi 5xx khi gửi bài: chưa rõ Google đã tạo bài chưa (localPosts không chống trùng) nên app KHÔNG cho bấm đăng qua API lại; anh mở Google Maps kiểm tra, có bài hoặc chép tay xong thì bấm "Đã đăng lên Google". Chỉ Chủ hoặc Người duyệt bấm được (server kiểm).
 - Bài còn "[điền giá]" hoặc dài quá 1.500 ký tự: không đăng, mở bài sửa. Chưa kết nối Google: vẫn chép tay + "Đã đăng lên Google".
-- Không có đường máy tự đăng bài Google; luôn có người bấm. Ảnh vẫn thêm tay trên Google nếu muốn. Code: `app/google_posts.py`, `google_business.create_post`.
+- Máy chỉ tự duyệt khi anh bật ô bài Google ở trang Tự động (24/12/2026, xem `DOI-AI.md`). Ảnh vẫn thêm tay trên Google nếu muốn. Code: `app/google_posts.py`, `google_business.create_post`.
 - 15/12/2026 (anh Tuấn: bài lên Google không có hình): bài Google đăng qua API luôn kèm 1 ảnh (localPosts media PHOTO, sourceUrl = link công khai có chữ ký /cong-khai/zalo-bai-bia/…, ảnh ≤1 MB). Chọn ảnh giống ảnh bìa Zalo OA: ảnh anh chọn ở khung "Ảnh bài Google" trên trang bài → ảnh đăng kèm đầu tiên → ảnh máy tự chọn như Facebook. Không có ảnh nào thì chặn trước khi duyệt (NO_IMAGE).
 
 ## Duyệt trước, tự đăng đúng ngày (24/12/2026)
 
 - Zalo OA và Google Business mỗi ngày phải có bài: ONE giao mỗi kênh một mục một ngày trong kế hoạch nội dung (`google_business`, xem `NOI-ONE.md`), app viết sẵn.
 - Bài Google có ngày đăng chưa tới: nút **Duyệt, tự đăng <giờ ngày>** (thẻ Điều hành, trang bài) hoặc "Duyệt ngay trên ONE". App kiểm như khi đăng ngay (quyền, kết nối, ảnh, `[điền giá]`, độ dài), khóa bộ xuất bản, ghi dấu người duyệt `google:duyet:<bộ>`. Lượt mỗi giờ (`google_posts.run_due`) đăng khi tới ngày và giờ đăng của khách.
-- Không có dấu người duyệt cho đúng bộ đang hiệu lực thì không bao giờ tự đăng: bài nháp, bài sửa lại sau khi duyệt, bài đã duyệt từ trước bản này.
+- Không có dấu duyệt (người bấm, hoặc máy theo ô bài Google ở trang Tự động) cho đúng bộ đang hiệu lực thì không bao giờ tự đăng: bài nháp, bài sửa lại sau khi duyệt, bài đã duyệt từ trước bản này.
 - Lỗi rõ ràng thử lại tối đa 3 lần rồi thẻ hiện lại kèm lý do. Không rõ Google đã nhận chưa: không tự đăng lại. Trễ quá 2 ngày hoặc mất kết nối Google: chờ người.
 - Vẫn còn nút "Duyệt & đăng lên Google" (lên ngay). Bài ONE giao cho ngày xa hơn 7 ngày chưa hiện ở Điều hành để không ngập hàng chờ; mở trong Lịch nội dung vẫn duyệt được.
 - Ngày đã có bài Google ONE giao thì Đội AI không soạn thêm bài chia sẻ thứ Bảy.

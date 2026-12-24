@@ -1003,6 +1003,8 @@ class AutopublishPolicy(Base):
     wait_new_h: Mapped[int] = mapped_column(Integer, default=24)
     new_posts: Mapped[bool] = mapped_column(Boolean, default=False)  # tắt: bài web mới luôn chờ duyệt tay
     social: Mapped[bool] = mapped_column(Boolean, default=False)     # bật: bài Facebook Đội AI viết cũng tự lên Page
+    social_oa: Mapped[bool] = mapped_column(Boolean, default=False)      # bật: bài Zalo OA ONE giao tự duyệt, tự lên OA
+    social_google: Mapped[bool] = mapped_column(Boolean, default=False)  # bật: bài Google Business tự duyệt, tự lên Google
     min_score: Mapped[int] = mapped_column(Integer, default=75)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
