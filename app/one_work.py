@@ -18,7 +18,7 @@ Hai chiều, chạy cùng lượt đồng bộ mỗi giờ (/n8n/dong-bo-erp) v�
    thành một BÀI trong Lịch nội dung (Ý tưởng, đúng kênh WEB / FACEBOOK / ZALO / GOOGLE, đúng ngày ONE đặt; khách bật "tự
    viết" thì máy Z2 tự viết như bài thường), báo ONE accept {app_ref: "BAI-<id>"}. Bài vẫn qua anh duyệt rồi mới đăng
    như mọi bài. Đăng xong (Đã đăng), app báo ONE POST /ext/v1/content-plan/{id}/posted {app_ref, url?} kèm link lượt
-   đăng (nếu có). ONE bỏ qua mục: bài chưa lên web thì app chuyển "Đã bỏ" (Lấy lại được).
+   đăng (nếu có). ONE bỏ qua mục: bài chưa đăng, kể cả đã duyệt hẹn ngày, thì app chuyển "Đã bỏ" (Lấy lại được).
 1d. Số mỗi ngày (19/12/2026, ONE-191, quyền "Gửi kết quả theo tháng"): mỗi lượt đồng bộ app gửi ONE
    POST /ext/v1/content-plan/stats {day: hôm nay, items} số cộng dồn của từng mục ONE app đã nhận và đã đăng: bài
    Facebook (cảm xúc, bình luận, chia sẻ, bấm, lượt tiếp cận là lượt xem), bài Zalo OA (lượt xem, chia sẻ), video ngắn
@@ -38,7 +38,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from . import audit, campaigns, one_sync, one_tasks, orders
@@ -402,9 +402,23 @@ def _post_from_plan(session: Session, owner: User, client: Client, it: dict, cha
     return item
 
 
+def _stoppable(session: Session, item) -> bool:
+    """Bài Zalo OA / Google / Facebook đã duyệt, đang chờ tới ngày tự đăng (review #228 M1). Đang gửi thì lượt sau
+    xét lại; app đã thôi tự thử (hết số lần, hoặc có thể bài đã lên) thì để nguyên cho người xem."""
+    from . import bundles, google_posts
+    from .models import Action
+    if item.status != "APPROVED" or item.channel == "WEB":
+        return False
+    b = bundles.current(session, item)
+    return b is None or session.scalar(select(Action.id).where(
+        Action.business_key.startswith(f"publish:bundle:{b.id}:"),
+        or_(Action.status == "DANG_LAM", (Action.status == "LOI") & or_(
+            Action.tries >= google_posts.AUTO_TRIES, Action.error.startswith(google_posts.UNSURE))))) is None
+
+
 def take_post_plan(session: Session, owner: User, client: Client, http: httpx.Client, today: date) -> dict:
     """Đọc mục bài web / Facebook / Zalo OA trong kế hoạch ONE (tháng này + tháng sau). Mục mới thành bài Ý tưởng (một
-    mục ONE = một bài), báo ONE accept BAI-<id>. Mục ONE bỏ qua: bài chưa lên web thì "Đã bỏ". Mục ONE đã tự soạn bài
+    mục ONE = một bài), báo ONE accept BAI-<id>. Mục ONE bỏ qua: bài chưa đăng (kể cả đã duyệt hẹn ngày) thì "Đã bỏ". Mục ONE đã tự soạn bài
     đăng hoặc app khác đã nhận (taken_by_other_app) thì không tạo. Trả {bai_moi}."""
     from . import content
     from .models import ContentItem
@@ -429,8 +443,10 @@ def take_post_plan(session: Session, owner: User, client: Client, http: httpx.Cl
                 item = session.scalar(select(ContentItem).where(ContentItem.client_id == client.id,
                                                                 ContentItem.one_plan_id == str(it["id"])))
                 if it.get("status") in ("skipped", "cancelled"):
-                    if item is not None and item.status in content.DROPPABLE:
+                    if item is not None and (item.status in content.DROPPABLE or _stoppable(session, item)):
                         try:
+                            if item.status == "APPROVED":  # đã duyệt hẹn mà chưa đăng: gỡ hẹn, không thì tới ngày vẫn tự lên
+                                content.back_to_draft(session, owner, item.id)
                             content.drop(session, owner, item.id, "ONE đã bỏ mục kế hoạch này.")
                         except BusinessError:
                             session.rollback()

@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 import httpx
 import pytest
 
-from app import content, facebook, google_posts, one_tasks, one_work, ops_center
+from app import bundles, content, facebook, google_posts, one_tasks, one_work, ops_center
 from app.config import get_settings
 from app.errors import BusinessError
 from app.models import Action, ContentItem, GoogleBusinessConnection
@@ -183,3 +183,56 @@ def test_one_giao_bai_google_ai_viet_du_trung_chu_de_web(db, owner, td, monkeypa
     assert (item.channel, item.planned_date, item.ai_status) == ("GOOGLE", date(2027, 1, 20), "QUEUED")
     prompt = content.build_prompt(item)
     assert "KHÔNG ghi giá" in prompt and "[điền giá]" not in prompt  # không để chỗ trống bắt anh điền tay mỗi ngày
+
+
+@pytest.mark.parametrize("state", ["DANG_LAM", "XONG"])
+def test_dang_do_dang_hoac_da_xong_thi_khong_gui_lai(db, owner, td, state):  # noqa: F811
+    """Review #228 L1: máy chết giữa lúc gửi (dấu cũ quá hạn), chưa rõ Google đã nhận: lượt sau không tự gửi lại."""
+    connect(db, td)
+    i = ahead(db, owner, td)
+    google_posts.approve(db, owner, i.id)
+    key = google_posts.post_key(bundles.current(db, db.get(ContentItem, i.id)))
+    db.add(Action(client_id=td.id, business_key=key, kind="GBP_POST", status=state,
+                  updated_at=at(today_vn()) - timedelta(days=2)))
+    db.commit()
+    fake = FakeGoogle()
+    assert google_posts.run_due(db, _http(fake), at(i.planned_date)) == {"dang": 0, "loi": 0}
+    assert fake.posts == []
+
+
+def _plan_one(db, monkeypatch, td, i, channel):  # noqa: F811
+    monkeypatch.setattr(get_settings(), "one_feed_key", ONE_KEY)
+    monkeypatch.setattr(get_settings(), "erp_client_code", td.code)
+    i = db.get(ContentItem, i.id)
+    i.one_plan_id = PLAN["id"]
+    db.commit()
+    return FakeOne([PLAN | {"channel": channel, "planned_on": i.planned_date.isoformat(), "status": "skipped",
+                            "app_ref": f"BAI-{i.id}"}])
+
+
+@pytest.mark.parametrize("failed_once", [False, True])
+def test_one_bo_muc_da_duyet_hen_thi_khong_tu_dang(db, owner, td, monkeypatch, failed_once):  # noqa: F811
+    """Review #228 M1: anh bấm Bỏ qua trên ONE sau khi đã duyệt hẹn."""
+    connect(db, td)
+    i = ahead(db, owner, td)
+    google_posts.approve(db, owner, i.id)
+    if failed_once:  # Google từ chối một lần, app còn định thử lại: bỏ mục vẫn phải dừng
+        google_posts.run_due(db, _http(FakeGoogle(400)), at(i.planned_date))
+    one_work.run(db, owner, one_http(_plan_one(db, monkeypatch, td, i, "google_business")), today_vn())
+    db.expire_all()
+    assert db.get(ContentItem, i.id).status == "DROPPED"
+    fake = FakeGoogle()
+    assert google_posts.run_due(db, _http(fake), at(i.planned_date, 21)) == {"dang": 0, "loi": 0}
+    assert fake.posts == []
+    content.restore(db, owner, i.id)  # lấy lại bài: về nháp, phải duyệt lại mới đăng
+    assert google_posts.run_due(db, _http(fake), at(i.planned_date, 22)) == {"dang": 0, "loi": 0} and fake.posts == []
+
+
+def test_one_bo_muc_khi_chua_ro_google_da_nhan_thi_de_nguoi_xem(db, owner, td, monkeypatch):  # noqa: F811
+    connect(db, td)
+    i = ahead(db, owner, td)
+    google_posts.approve(db, owner, i.id)
+    google_posts.run_due(db, _http(FakeGoogle(502)), at(i.planned_date))
+    one_work.run(db, owner, one_http(_plan_one(db, monkeypatch, td, i, "google_business")), today_vn())
+    db.expire_all()
+    assert db.get(ContentItem, i.id).status == "APPROVED"
