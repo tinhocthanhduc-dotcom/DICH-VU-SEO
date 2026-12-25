@@ -124,3 +124,17 @@ def test_trang_chu_la_dieu_hanh_gom_viec_hom_nay(browser, db, owner, tiem):
 def test_dang_nhap_xong_vao_viec_hom_nay(browser, owner):
     r = browser.login("tuan")
     assert r.headers["location"] == "/"
+
+
+def test_may_ve_loi_thoi_bao_khi_bai_da_duyet(db, owner, tiem):
+    """25/12/2026: bài đã duyệt / đã đăng / đã bỏ thì không Vẽ lại được nữa, nên "Máy vẽ lỗi" thôi báo."""
+    from app.models import ImageJob
+    jobs = {}
+    for st in ("DRAFT", "TEAM_OK", "APPROVED", "PUBLISHED", "DROPPED"):
+        i = _item(db, owner, tiem, f"Bài {st}", st)
+        j = ImageJob(template="MEO", sizes=["NGANG"], headline=f"Ảnh {st}", status="FAILED", error="Hết lượt")
+        i.image_jobs.append(j)
+        db.commit()
+        jobs[st] = j.id
+    t = dashboard.build(db, owner, BASE)
+    assert sorted(j.id for j in t.image_failed) == sorted([jobs["DRAFT"], jobs["TEAM_OK"]])
