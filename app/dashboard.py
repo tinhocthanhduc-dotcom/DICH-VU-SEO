@@ -121,11 +121,16 @@ def build(session: Session, user: User, base_url: str, today: date | None = None
                 out.soon.append(i)
     out.waiting.sort(key=lambda w: -w.days)
 
+    # Chỉ báo việc vẽ lỗi khi bài / phiếu còn sửa được (Vẽ lại được). Bài đã duyệt, đã đăng, đã bỏ thì không vẽ
+    # lại được nữa nên thôi báo (25/12/2026: anh duyệt rồi mà "Máy vẽ lỗi" vẫn nằm ở Sức khỏe hệ thống).
+    from .content import EDITABLE as ITEM_EDITABLE
+    from .studio import EDITABLE as PROJECT_EDITABLE
     out.image_failed = list(session.scalars(
         select(ImageJob).outerjoin(ContentItem, ContentItem.id == ImageJob.content_id)
         .outerjoin(MediaProject, MediaProject.id == ImageJob.project_id)
         .where(ImageJob.status == "FAILED",
-               func.coalesce(ContentItem.client_id, MediaProject.client_id).in_(ids))
+               func.coalesce(ContentItem.client_id, MediaProject.client_id).in_(ids),
+               (ContentItem.status.in_(ITEM_EDITABLE) | MediaProject.status.in_(PROJECT_EDITABLE)))
         .order_by(ImageJob.id)))
 
     by_client = {c.id: c for c in clients}
