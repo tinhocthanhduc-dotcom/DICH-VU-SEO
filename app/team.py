@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from . import audit, content_plan, opportunities, planner
 from .clients import get_client
@@ -60,9 +60,10 @@ SHARE_DAYS = 30               # chia sẻ bài web cập nhật trong 30 ngày
 PRODUCT_REPEAT_DAYS = 60      # một sản phẩm không quảng bá lại trong 60 ngày
 REVIEW_DAYS = 14
 # Tự đăng có hẹn giờ (anh Tuấn chốt 14/11/2026): tắt mặc định; giờ chờ và điểm SEO tối thiểu chỉnh ở trang Đội AI.
-AUTO = {"tu_dang": 0, "tu_dang_moi": 0, "tu_dang_mxh": 0, "cho_sua": 24, "cho_moi": 24, "diem_moi": 75}
+AUTO = {"tu_dang": 0, "tu_dang_moi": 0, "tu_dang_mxh": 0, "tu_dang_oa": 0, "tu_dang_google": 0,
+        "cho_sua": 24, "cho_moi": 24, "diem_moi": 75}
 AUTO_LABELS = {"cho_sua": "Bài sửa, ảnh đại diện, link nội bộ: tự đăng sau (giờ)",
-               "cho_moi": "Bài web mới, bài Facebook: tự đăng sau (giờ); bài mới phải đạt soát chéo",
+               "cho_moi": "Bài web mới, bài Facebook, Zalo OA, Google: tự đăng sau (giờ); bài mới phải đạt soát chéo",
                "diem_moi": "Điểm SEO tối thiểu của bài mới (tự đăng luôn cần từ 75)"}
 AUTO_RANGE = {"tu_dang": (0, 1), "cho_sua": (4, 240), "cho_moi": (12, 336), "diem_moi": (40, 100)}
 # CHUYEN_301: anh Tuấn cho tự duyệt 10/12/2026, cùng giờ chờ bài sửa; rào an toàn ở dup_fix.redirect_block.
@@ -70,11 +71,15 @@ AUTO_KINDS = {"BAI_SUA": "cho_sua", "ANH_DD": "cho_sua", "LINK": "cho_sua", "BAI
               "CHUYEN_301": "cho_sua"}
 KINDS_SHORT = {"BAI_SUA": "Bài sửa: ", "BAI_MOI": "Bài mới: ", "ANH_DD": "Ảnh đại diện: ", "LINK": "",
                "BAI_MXH": "Facebook: ", "CHUYEN_301": "Chuyển hướng 301: "}
+# Bài Zalo OA / Google Business (24/12/2026 anh Tuấn: "app tự duyệt và tự đăng giống facebook"): cùng loại phiếu BAI_MXH,
+# cùng rào của Facebook, mỗi kênh một ô bật riêng. Máy tự DUYỆT khi hết giờ chờ; lượt mỗi giờ của kênh đăng đúng ngày giờ.
+APP_CHANNELS = {"ZALO": ("tu_dang_oa", "Zalo OA"), "GOOGLE": ("tu_dang_google", "Google")}
+ADOPT_AHEAD_DAYS = 2    # nhận bài ONE giao vào Đội AI sớm hơn giờ chờ chừng này ngày, để kịp báo trước và kịp anh Hoãn
 NOTICE_HOURS = 16       # tin Zalo 8:00 / 16:00: báo trước việc sẽ đến hạn trước lần nhắn sau
 NOTICE_MIN_HOURS = 4    # Zalo báo (gửi thành công) rồi ít nhất 4 giờ mới được tự đăng (anh chốt 17/11/2026)
 # Trần tự đăng mỗi ngày (giờ VN) cho mỗi khách, theo loại việc. Quá trần thì việc đã báo nằm chờ sang ngày sau.
 # 10/12/2026: bài sửa 3 → 4/ngày (tăng tốc bài điểm thấp + bài trùng), chuyển hướng 301 tối đa 2/ngày.
-DAILY_CAP = {"BAI_MOI": 1, "BAI_SUA": 4, "ANH_DD": 5, "LINK": 5, "BAI_MXH": 1, "SAN_PHAM": 1,  # SAN_PHAM: bài có thông số
+DAILY_CAP = {"BAI_MOI": 1, "BAI_SUA": 4, "ANH_DD": 5, "LINK": 5, "BAI_MXH": 1, "ZALO": 1, "GOOGLE": 1, "SAN_PHAM": 1,  # SAN_PHAM: bài có thông số
              "CHUYEN_301": 2}
 # 19/12/2026 anh chốt: việc do ONE giao KHÔNG bị trần số lượng (DAILY_CAP). Phiếu mang cờ data["one"] (id mục ONE) là
 # việc ONE giao: không bị chặn "chờ lượt" và không tính vào trần của việc thường. Rào an toàn khác giữ nguyên
@@ -805,6 +810,39 @@ def _adopt_orphans(session: Session, client_ids: list[int]) -> bool:
     return made
 
 
+def adopt_ahead(client: Client) -> int:
+    """Bài Zalo OA / Google ONE giao vào Đội AI trước ngày đăng chừng này ngày (giờ chờ + ADOPT_AHEAD_DAYS)."""
+    return -(-auto(client)["cho_moi"] // 24) + ADOPT_AHEAD_DAYS
+
+
+def _adopt_one_social(session: Session, client_ids: list[int], today: date | None = None) -> bool:
+    """Bài Zalo OA / Google Business ONE giao, kênh đã bật tự đăng: thành phiếu BAI_MXH để chờ giờ, báo Zalo trước, Hoãn
+    được như bài Facebook. ONE giao cả tháng một lúc nên chỉ nhận bài sắp tới ngày; bài đã qua ngày thì để người xem."""
+    today, made = today or today_vn(), False
+    for c in session.scalars(select(Client).where(Client.id.in_(client_ids), Client.team_on)).all():
+        a = auto(c)
+        channels = [ch for ch, (key, _) in APP_CHANNELS.items() if a["tu_dang"] and a[key]]
+        if not channels:
+            continue
+        for item in session.scalars(select(ContentItem).where(
+                ContentItem.client_id == c.id, ContentItem.channel.in_(channels), ContentItem.one_plan_id.is_not(None),
+                ContentItem.status.in_(("IDEA", "DRAFT", "TEAM_OK")),
+                ContentItem.planned_date.between(today, today + timedelta(days=adopt_ahead(c))),
+                ~select(TeamTask.id).where(TeamTask.client_id == c.id,
+                                           TeamTask.ref == func.concat("content:", ContentItem.id)).exists())
+                .order_by(ContentItem.planned_date, ContentItem.id)).all():
+            name = APP_CHANNELS[item.channel][1]
+            t = _task(session, c, _monday(item.planned_date), "BAI_MXH", f"content:{item.id}", item.title,
+                      f"ONE giao bài {name} ngày {item.planned_date:%d/%m}.", f"Có bài {name} đúng ngày trong kế hoạch.",
+                      item.planned_date, data={ONE_FLAG: item.one_plan_id})
+            if t is not None:
+                _event(item, ACTOR, "Giao việc", f"Bài {name} ONE giao, tự đăng theo cấu hình")
+                made = True
+    if made:
+        session.commit()
+    return made
+
+
 def _close_stale_jobs(session: Session, client_ids: list[int], today: date | None = None) -> bool:
     """Phiếu việc chiến dịch (người làm) quá hạn CAMPAIGN_JOB_GRACE ngày mà không ai bấm Xong: tự đóng."""
     limit = (today or today_vn()) - timedelta(days=CAMPAIGN_JOB_GRACE)
@@ -824,6 +862,7 @@ def refresh(session: Session, client_ids: list[int]) -> None:
     from .dup_fix import advance
     advance(session, client_ids)  # bài gộp đã thay xong: sinh phiếu chuyển hướng 301 chờ anh duyệt
     _adopt_orphans(session, client_ids)
+    _adopt_one_social(session, client_ids)
     changed = _close_stale_jobs(session, client_ids)
     for t in session.scalars(select(TeamTask).where(TeamTask.client_id.in_(client_ids), TeamTask.status.not_in(FINAL))):
         status, note = _state(session, t)
@@ -870,6 +909,8 @@ def _auto_from_form(form: dict) -> dict:
     a = {"tu_dang": 1 if str(form.get("tu_dang", "")) in ("1", "on") else 0,
          "tu_dang_moi": 1 if str(form.get("tu_dang_moi", "")) in ("1", "on") else 0,
          "tu_dang_mxh": 1 if str(form.get("tu_dang_mxh", "")) in ("1", "on") else 0}
+    for key, _ in APP_CHANNELS.values():
+        a[key] = 1 if str(form.get(key, "")) in ("1", "on") else 0
     for k, label in AUTO_LABELS.items():
         raw, (lo, hi) = str(form.get(k, AUTO[k])).strip(), AUTO_RANGE[k]
         if not raw.isdigit() or not lo <= int(raw) <= hi:
@@ -886,7 +927,8 @@ def save_auto(session: Session, user: User, client_id: int, form: dict) -> Clien
     a = _auto_from_form(form)
     from . import autopublish_policy
     autopublish_policy.save(session, user, c, bool(a["tu_dang"]), a["cho_sua"], a["cho_moi"], a["diem_moi"],
-                            new_posts=bool(a["tu_dang_moi"]), social=bool(a["tu_dang_mxh"]))
+                            new_posts=bool(a["tu_dang_moi"]), social=bool(a["tu_dang_mxh"]),
+                            social_oa=bool(a["tu_dang_oa"]), social_google=bool(a["tu_dang_google"]))
     session.commit()
     return c
 
@@ -914,7 +956,8 @@ def save_settings(session: Session, user: User, client_id: int, form: dict) -> C
     if a is not None:
         from . import autopublish_policy
         autopublish_policy.save(session, user, c, bool(a["tu_dang"]), a["cho_sua"], a["cho_moi"], a["diem_moi"],
-                                new_posts=bool(a["tu_dang_moi"]), social=bool(a["tu_dang_mxh"]))
+                                new_posts=bool(a["tu_dang_moi"]), social=bool(a["tu_dang_mxh"]),
+                                social_oa=bool(a["tu_dang_oa"]), social_google=bool(a["tu_dang_google"]))
     audit.log(session, user.id, "team.settings", c.id, quota=q, weekly_posts=c.weekly_posts, **fb)
     session.commit()
     return c
@@ -981,6 +1024,8 @@ def _redirect_block(session: Session, t: TeamTask) -> str:
 def block_reason(session: Session, t: TeamTask, item: ContentItem, client: Client) -> str:
     """Rào chắn tự đăng theo loại việc (Đợt 2 tự đăng hoàn toàn). Trống = qua; có chữ = chờ anh duyệt tay."""
     a = auto(client)
+    if t.kind == "BAI_MXH" and item.channel in APP_CHANNELS:
+        return _channel_block(session, item, client, a)
     if t.kind == "BAI_MXH":
         from . import facebook
         if not a.get("tu_dang_mxh"):
@@ -1014,6 +1059,56 @@ def block_reason(session: Session, t: TeamTask, item: ContentItem, client: Clien
     return ""
 
 
+def _channel_block(session: Session, item: ContentItem, client: Client, a: dict) -> str:
+    """Rào của bài Zalo OA / Google Business: ô bật của kênh, kết nối, đúng luật nội dung của kênh, còn kịp ngày, có ảnh."""
+    from . import facebook, google_posts, zalo_article
+    from .google_business import ready as google_ready
+    key, name = APP_CHANNELS[item.channel]
+    if not a.get(key):
+        return f"chưa bật tự đăng {name}"
+    if not (zalo_article.ready(session, client.id) if item.channel == "ZALO" else google_ready(session, client.id)):
+        return f"chưa nối {name}"
+    if item.channel == "ZALO" and zalo_article.problem(item):
+        return "bài Zalo OA không được ghi giá"
+    if item.channel == "GOOGLE" and google_posts.too_long(item):
+        return f"bài Google dài quá {google_posts.MAX_SUMMARY} ký tự"
+    if zalo_article.too_late(item):
+        return f"đã qua ngày đăng hơn {zalo_article.LATE_DAYS} ngày"
+    if not facebook.has_photo(session, item):
+        return "chưa có ảnh"
+    return ""
+
+
+def _item_of(session: Session | None, t: TeamTask) -> ContentItem | None:
+    kind, _, rid = t.ref.partition(":")
+    return session.get(ContentItem, int(rid)) if session is not None and kind == "content" and rid.isdigit() else None
+
+
+def cap_key(session: Session, t: TeamTask) -> str:
+    """Khóa đếm trần mỗi ngày: bài Zalo OA / Google đếm riêng, không ăn lượt của Facebook."""
+    item = _item_of(session, t) if t.kind == "BAI_MXH" else None
+    return item.channel if item is not None and item.channel in APP_CHANNELS else t.kind
+
+
+def short_kind(t: TeamTask) -> str:
+    """Chữ đầu dòng trong tin Zalo: loại việc, bài mạng xã hội thì đúng tên kênh."""
+    item = _item_of(object_session(t), t) if t.kind == "BAI_MXH" else None
+    if item is not None and item.channel in APP_CHANNELS:
+        return f"{APP_CHANNELS[item.channel][1]}: "
+    return KINDS_SHORT.get(t.kind, "")
+
+
+def goes_live(t: TeamTask) -> str:
+    """Bài Zalo OA / Google: lúc bài thật sự lên kênh ("" = ngay khi duyệt, hoặc việc loại khác)."""
+    item = _item_of(object_session(t), t) if t.kind == "BAI_MXH" else None
+    if item is None or item.channel not in APP_CHANNELS:
+        return ""
+    from .facebook import VN
+    from .zalo_article import when
+    at = when(item)
+    return f"lên {APP_CHANNELS[item.channel][1]} {at.astimezone(VN):%H:%M %d/%m}" if at else ""
+
+
 def _orphan_why(item: ContentItem | None) -> str:
     """Vì sao bài không có phiếu Đội AI (xem _adopt_orphans)."""
     head = "bài anh tạo tay, không do Đội AI giao"
@@ -1024,6 +1119,15 @@ def _orphan_why(item: ContentItem | None) -> str:
         return head + ": có thể trùng bài khác, anh giữ thì duyệt tay, không thì bấm Bỏ bài"
     if is_proposal_only(item):
         return head + ": đề xuất trang sản phẩm, duyệt xong chép tay trong wp-admin"
+    if item.one_plan_id and item.channel in APP_CHANNELS:
+        name = APP_CHANNELS[item.channel][1]
+        if not auto(item.client)[APP_CHANNELS[item.channel][0]]:
+            return f"chưa bật tự đăng {name} ở trang Tự động"
+        if item.planned_date is not None and item.planned_date < today_vn():
+            return "đã qua ngày đăng"
+        return f"tới trước ngày đăng {adopt_ahead(item.client)} ngày Đội AI mới nhận bài"
+    if item.one_plan_id and item.channel == "FACEBOOK":
+        return "bài Facebook ONE giao, anh duyệt tay"
     if item.channel != "WEB":
         return head + ": bài mạng xã hội tạo tay, anh duyệt tay"
     created = item.created_at or datetime.now(timezone.utc)
@@ -1104,7 +1208,10 @@ def _publish(session: Session, owner: User, t: TeamTask, hours: int, version: in
                    "Mọi con số và đơn vị trong bài, ảnh khớp thông số trên web.")
             session.flush()
         # Bài Facebook chỉ lên Page khi phiếu là BAI_MXH (đã qua ô "Bài Facebook cũng tự lên Page"), giờ đăng anh chọn ở trang Đội AI.
-        content.approve_and_publish(session, owner, int(rid), post_social=t.kind == "BAI_MXH")
+        if item is not None and t.kind == "BAI_MXH" and item.channel in APP_CHANNELS:
+            _approve_channel(session, owner, item)
+        else:
+            content.approve_and_publish(session, owner, int(rid), post_social=t.kind == "BAI_MXH")
         item = session.get(ContentItem, int(rid))
         _event(item, ACTOR, "Tự đăng có hẹn giờ", f"Chờ duyệt {hours} giờ, Zalo đã báo trước, anh không hoãn.")
     elif kind == "media":
@@ -1120,9 +1227,18 @@ def _publish(session: Session, owner: User, t: TeamTask, hours: int, version: in
         approve_redirect(session, owner, int(rid))
     t.status, t.done_at = "XONG", now or datetime.now(timezone.utc)  # cùng mốc với trần mỗi ngày
     t.data = {**(t.data or {}), "auto": True, "policy_version": version}
-    t.note = f"Đội AI tự đăng sau {hours} giờ chờ duyệt (chính sách tự đăng phiên bản {version})."
+    live = goes_live(t)
+    t.note = (f"Đội AI tự duyệt sau {hours} giờ chờ, {live} (chính sách tự đăng phiên bản {version})." if live else
+              f"Đội AI tự đăng sau {hours} giờ chờ duyệt (chính sách tự đăng phiên bản {version}).")
     audit.log(session, owner.id, "team.autopublish", t.client_id, task_id=t.id, ref=t.ref, policy_version=version)
     session.commit()
+
+
+def _approve_channel(session: Session, owner: User, item: ContentItem) -> None:
+    """Máy duyệt bài Zalo OA / Google theo chính sách: ghi dấu cho đúng bộ xuất bản vừa duyệt. Lượt mỗi giờ của kênh đăng
+    đúng ngày giờ (còn kiểm lại nội dung, ảnh, kết nối; công tắc Dừng giữ lại cả bài máy đã duyệt)."""
+    from . import google_posts, zalo_article
+    (zalo_article if item.channel == "ZALO" else google_posts).approve_by_policy(session, owner, item)
 
 
 @dataclass
@@ -1150,7 +1266,8 @@ def _done_today(session: Session, client_id: int, now: datetime) -> dict[str, in
     for t in session.scalars(select(TeamTask).where(TeamTask.client_id == client_id, TeamTask.status == "XONG",
                                                     TeamTask.done_at >= start)):
         if (t.data or {}).get("auto") and not from_one(t):
-            out[t.kind] = out.get(t.kind, 0) + 1
+            key = cap_key(session, t)
+            out[key] = out.get(key, 0) + 1
             if _is_product(session, t):
                 out["SAN_PHAM"] = out.get("SAN_PHAM", 0) + 1
     return out
@@ -1201,8 +1318,9 @@ def autopublish(session: Session, owner: User, now: datetime | None = None) -> A
                 # Chính sách đổi sau khi đã báo trước: báo lại theo phiên bản mới rồi mới được tự đăng.
                 t.notified_at = None
             if due <= now and t.notified_at and t.notified_at <= now - timedelta(hours=NOTICE_MIN_HOURS):
+                key = cap_key(session, t)
                 one = from_one(t)  # việc ONE giao: không trần, không ăn lượt của việc thường
-                if not one and (today.get(t.kind, 0) >= DAILY_CAP.get(t.kind, 1) or (
+                if not one and (today.get(key, 0) >= DAILY_CAP.get(key, 1) or (
                         _is_product(session, t) and today.get("SAN_PHAM", 0) >= DAILY_CAP["SAN_PHAM"])):
                     out.capped.append(t)
                     continue
@@ -1210,7 +1328,7 @@ def autopublish(session: Session, owner: User, now: datetime | None = None) -> A
                     _publish(session, owner, t, wait_hours(session, t, c), version, now)
                     out.published.append(t)
                     if not one:
-                        today[t.kind] = today.get(t.kind, 0) + 1
+                        today[key] = today.get(key, 0) + 1
                         if _is_product(session, t):
                             today["SAN_PHAM"] = today.get("SAN_PHAM", 0) + 1
                     sw.record_ok(session)
@@ -1308,8 +1426,8 @@ def can_undo(t: TeamTask, now: datetime | None = None) -> bool:
 
 def undo_auto(session: Session, user: User, task_id: int, http=None) -> TeamTask:
     """Chủ gỡ việc Đội AI đã tự đăng: bài web mới về nháp trên web, bài sửa trả lại bản cũ, bài Facebook bị xóa khỏi
-    Page. Bài trong app về Nháp và phiếu đánh dấu Đã gỡ (không tự đăng lại)."""
-    from . import content, facebook
+    Page, bài Zalo OA / Google chưa tới giờ thì gỡ hẹn. Bài trong app về Nháp và phiếu đánh dấu Đã gỡ (không tự đăng lại)."""
+    from . import content, facebook, one_work
     from .models import Publication
     if not user.is_owner:
         raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ gỡ bài Đội AI đã tự đăng.", status=403)
@@ -1333,6 +1451,12 @@ def undo_auto(session: Session, user: User, task_id: int, http=None) -> TeamTask
             if p.channel == "FACEBOOK" and p.ext_id:
                 g._do("DELETE", p.ext_id, params={"access_token": token})
         how = "Đã xóa bài khỏi Facebook Page"
+    elif item.channel in APP_CHANNELS:
+        name = APP_CHANNELS[item.channel][1]
+        if pubs or not (item.status == "DRAFT" or one_work.stoppable(session, item)):
+            raise BusinessError("CANT_UNDO", f"Bài đã lên (hoặc đang gửi lên) {name}, app không xóa được từ đây. Ẩn hoặc xóa "
+                                             f"bài trên {name}.")
+        how = f"Đã gỡ hẹn, bài không tự lên {name} nữa"
     elif item.update_ref:
         if item.status == "PUBLISHED" and (item.update_backup or {}).get("content") \
                 and not (item.update_backup or {}).get("restored_at"):

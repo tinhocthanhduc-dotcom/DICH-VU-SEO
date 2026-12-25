@@ -19,7 +19,8 @@ from sqlalchemy.orm import Session, object_session
 from . import audit
 from .models import AutopublishPolicy, Client, ContentItem, User
 
-DEFAULT = {"tu_dang": 0, "tu_dang_moi": 0, "tu_dang_mxh": 0, "cho_sua": 24, "cho_moi": 24, "diem_moi": 75}
+DEFAULT = {"tu_dang": 0, "tu_dang_moi": 0, "tu_dang_mxh": 0, "tu_dang_oa": 0, "tu_dang_google": 0,
+           "cho_sua": 24, "cho_moi": 24, "diem_moi": 75}
 MIN_SCORE = 75  # Đợt 2 tự đăng hoàn toàn (17/11/2026): bài mới tự đăng phải từ 75 điểm SEO dù chính sách ghi thấp hơn
 _PRICE = re.compile(r"\d[\d.,]*\s*(đ\b|đồng|vnđ|vnd|nghìn|ngàn|triệu)|(?<![\d.,])\d{2,}\s*k\b|\bgiá\s*(bán|chỉ)|\bgiá\s*(từ|:)\s*\d",
                     re.I)
@@ -41,28 +42,32 @@ def values(client: Client) -> dict[str, int]:
     if p is None:
         return {**DEFAULT, "version": 0}
     return {"tu_dang": int(p.enabled and client.package == "NOI_BO"), "tu_dang_moi": int(p.new_posts),
-            "tu_dang_mxh": int(p.social),
+            "tu_dang_mxh": int(p.social), "tu_dang_oa": int(p.social_oa), "tu_dang_google": int(p.social_google),
             "cho_sua": p.wait_edit_h,
             "cho_moi": p.wait_new_h, "diem_moi": p.min_score, "version": p.version}
 
 
 def save(session: Session, user: User | None, client: Client, enabled: bool, wait_edit_h: int, wait_new_h: int,
-         min_score: int, new_posts: bool = True, social: bool | None = None) -> AutopublishPolicy:
-    """Thêm phiên bản mới nếu có gì đổi (không commit). Khách ngoài không bật được tự đăng."""
+         min_score: int, new_posts: bool = True, social: bool | None = None, social_oa: bool | None = None,
+         social_google: bool | None = None) -> AutopublishPolicy:
+    """Thêm phiên bản mới nếu có gì đổi (không commit). Khách ngoài không bật được tự đăng. Ô kênh để None = giữ như cũ."""
     enabled = bool(enabled) and client.package == "NOI_BO"
     cur = current(session, client.id)
     new_posts = bool(new_posts)
-    social = bool(cur.social if cur is not None else False) if social is None else bool(social)
-    if cur is not None and (cur.enabled, cur.wait_edit_h, cur.wait_new_h, cur.min_score, cur.new_posts, cur.social) == \
-            (enabled, wait_edit_h, wait_new_h, min_score, new_posts, social):
+    channels = {}
+    for col, given in (("social", social), ("social_oa", social_oa), ("social_google", social_google)):
+        channels[col] = bool(cur is not None and getattr(cur, col)) if given is None else bool(given)
+    if cur is not None and (cur.enabled, cur.wait_edit_h, cur.wait_new_h, cur.min_score, cur.new_posts) == \
+            (enabled, wait_edit_h, wait_new_h, min_score, new_posts) \
+            and all(getattr(cur, col) == on for col, on in channels.items()):
         return cur
     p = AutopublishPolicy(client_id=client.id, version=(cur.version if cur else 0) + 1, enabled=enabled,
                           wait_edit_h=wait_edit_h, wait_new_h=wait_new_h, min_score=min_score,
-                          new_posts=new_posts, social=social, created_by=user.id if user else None)
+                          new_posts=new_posts, **channels, created_by=user.id if user else None)
     session.add(p)
     session.flush()
     audit.log(session, user.id if user else None, "autopublish.policy", client.id, version=p.version, enabled=enabled,
-              wait_edit_h=wait_edit_h, wait_new_h=wait_new_h, min_score=min_score, new_posts=new_posts, social=social)
+              wait_edit_h=wait_edit_h, wait_new_h=wait_new_h, min_score=min_score, new_posts=new_posts, **channels)
     return p
 
 

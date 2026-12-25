@@ -11,11 +11,12 @@ import hashlib
 import hmac
 from datetime import datetime, timezone
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import audit
 from .config import get_settings
-from .models import AppFlag, User
+from .models import Action, AppFlag, ContentItem, User
 
 FLAG = "tu_dang"
 MAX_FAILS = 2
@@ -65,6 +66,27 @@ def record_fail(session: Session, why: str) -> bool:
         stop(session, None, f"Tự đăng lỗi {n} lần liên tiếp (lần cuối: {why[:150]}). Anh xem lỗi rồi bấm Bật lại.")
         return True
     return False
+
+
+def machine_ok(session: Session, ok_key: str) -> bool:
+    """Bài Zalo OA / Google do MÁY duyệt theo chính sách (dấu duyệt có "auto"), không phải người bấm."""
+    result = session.scalar(select(Action.result).where(Action.business_key == ok_key))
+    return bool((result or {}).get("auto"))
+
+
+def held(session: Session, item: ContentItem, ok_key: str) -> str:
+    """Vì sao bài Zalo OA / Google MÁY đã duyệt không được tự lên lúc này: xét công tắc ngay lúc đăng, không phải lúc
+    duyệt (review #229 M1: tắt ô rồi mà bài đã hẹn vẫn lên). Trống = được đăng. Bài người duyệt không bị giữ."""
+    if not machine_ok(session, ok_key):
+        return ""
+    if stopped(session):
+        return "tự đăng đang Dừng"
+    from . import team
+    client, policy = item.client, team.auto(item.client)
+    if not (client.team_on and client.status == "ACTIVE" and policy["tu_dang"]):
+        return "tự đăng của khách này đang tắt"
+    key, name = team.APP_CHANNELS[item.channel]
+    return "" if policy[key] else f"ô tự đăng {name} đang tắt"
 
 
 def record_ok(session: Session) -> None:

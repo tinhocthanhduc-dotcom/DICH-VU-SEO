@@ -164,8 +164,9 @@ GOOGLE_FRESH_DAYS = 14   # bài Google cũ hơn (soạn trước khi anh tắt 0
 
 
 def google_cards(session: Session, ids: list[int], by_id: dict, today: date,
-                 limit: int = QUEUE_LIMIT) -> list[QueueCard]:
-    """Bài Google Business máy đã viết xong, chờ người chép lên Google Maps rồi bấm Đã đăng (anh bật lại 11/12/2026)."""
+                 limit: int = QUEUE_LIMIT, tasks: dict[int, TeamTask] | None = None) -> list[QueueCard]:
+    """Bài Google Business máy đã viết xong, chờ người chép lên Google Maps rồi bấm Đã đăng (anh bật lại 11/12/2026).
+    Kênh Google đã bật tự đăng thì thẻ ghi giờ máy tự duyệt và có nút Hoãn như bài khác."""
     since = today - timedelta(days=GOOGLE_FRESH_DAYS)
     rows = session.scalars(select(ContentItem).where(
         ContentItem.client_id.in_(ids), ContentItem.channel == "GOOGLE", ContentItem.status.in_(("DRAFT", "APPROVED")),
@@ -178,11 +179,21 @@ def google_cards(session: Session, ids: list[int], by_id: dict, today: date,
     rows = [i for i in rows if i.status == "DRAFT" or not google_posts.waiting(session, i)]
     linked = {cid: ready(session, cid) is not None for cid in {i.client_id for i in rows}}
     states = {i.id: google_posts.state(session, i) for i in rows}
-    return [QueueCard("GOOGLE", i.id, by_id[i.client_id], i.title, "", f"/bai/{i.id}", i.updated_at,
+    cards = [QueueCard("GOOGLE", i.id, by_id[i.client_id], i.title, "", f"/bai/{i.id}", i.updated_at,
                       planned=i.planned_date, late=bool(i.planned_date and i.planned_date < today),
                       text=i.body.strip(), link=i.target_url or "", gbp_ready=linked[i.client_id],
                       hen=states[i.id]["hen"], why=_google_error(states[i.id]))
-            for i in rows]
+             for i in rows]
+    from .autopublish_policy import never_reason
+    on = {cid: team.auto(by_id[cid]) for cid in linked}
+    for q, i in zip(cards, rows):
+        if i.status != "DRAFT" or not (on[i.client_id]["tu_dang"] and on[i.client_id]["tu_dang_google"]):
+            continue
+        q.task = (tasks or {}).get(i.id)
+        q.auto_due = team.due_at(session, q.task, q.client) if q.task is not None else None
+        q.never_auto = never_reason(session, f"content:{i.id}")
+        q.not_auto = "" if q.auto_due is not None else team.why_not_auto(session, q.task, q.client, i)
+    return cards
 
 
 def _google_error(st: dict) -> str:
@@ -234,7 +245,7 @@ def queue(session: Session, clients: list[Client], now: datetime, user: User | N
                              .order_by(ContentItem.updated_at).limit(limit)).all()
     for i in drafts:
         out.append(_bai_card(session, i, by_id[i.client_id], task_of_content.pop(i.id, None), today))
-    out += google_cards(session, ids, by_id, today, limit)
+    out += google_cards(session, ids, by_id, today, limit, task_of_content)
     for cid, t in task_of_content.items():  # phiếu gắn bài không còn là nháp (vd. đã duyệt ở trang khác): vẫn hiện
         it = session.get(ContentItem, cid)
         if it is not None and it.channel == "GOOGLE":
@@ -310,7 +321,7 @@ def split_auto(cards: list[QueueCard], now: datetime,
     soon = []
     for q in sorted((q for q in cards if q.auto_due is not None and not (q.task and q.task.hold)
                      and q.auto_due <= now + timedelta(hours=AUTO_SOON_HOURS)), key=lambda q: q.auto_due):
-        kind = q.task.kind if q.task is not None else ""
+        kind = "GOOGLE" if q.kind == "GOOGLE" else q.task.kind if q.task is not None else ""
         cap = None if q.task is not None and team.from_one(q.task) else team.DAILY_CAP.get(kind)  # ONE giao: không trần
         if cap:
             day = max(q.auto_due, now).astimezone(vn).date()

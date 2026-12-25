@@ -68,6 +68,9 @@
           <label class="check"><input type="checkbox" name="tu_dang" value="1" {{ 'checked' if ca.auto.tu_dang }}> Cho Đội AI tự đăng khi anh chưa duyệt kịp</label>
           <label class="check"><input type="checkbox" name="tu_dang_moi" value="1" {{ 'checked' if ca.auto.tu_dang_moi }}> Bài web mới cũng tự đăng (bỏ tick: bài mới luôn chờ anh bấm Duyệt &amp; đăng)</label>
           <label class="check"><input type="checkbox" name="tu_dang_mxh" value="1" {{ 'checked' if ca.auto.tu_dang_mxh }}> Bài Facebook cũng tự lên Page lúc {{ ca.fb_time }} (tối đa 1 bài/ngày; đổi thứ/giờ ở trang Đội AI)</label>
+          <label class="check"><input type="checkbox" name="tu_dang_oa" value="1" {{ 'checked' if ca.auto.tu_dang_oa }}> Bài Zalo OA cũng tự lên OA lúc {{ ca.fb_time }} đúng ngày trong lịch</label>
+          <label class="check"><input type="checkbox" name="tu_dang_google" value="1" {{ 'checked' if ca.auto.tu_dang_google }}> Bài Google cũng tự lên Google Business lúc {{ ca.fb_time }} đúng ngày trong lịch</label>
+          <p class="muted">Số bài Zalo OA và Google mỗi tuần chỉnh ở ONE, trang Lịch nội dung. Số bài web và Facebook chỉnh ở <a href="/doi-ai?khach={{ c.id }}">Đội AI</a>. Bài có giá, bảo hành, thông số luôn chờ anh duyệt tay.</p>
           <div class="grid">
           {% for k, label in AUTO_LABELS.items() %}
             <label>{{ label }}<input name="{{ k }}" type="number" min="{{ AUTO_RANGE[k][0] }}" max="{{ AUTO_RANGE[k][1] }}" value="{{ ca.auto[k] }}" required></label>

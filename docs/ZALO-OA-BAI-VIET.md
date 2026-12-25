@@ -12,8 +12,9 @@ của `app/video_zalo.py` (PR #201). App quản lý chỉ giữ ZNS và tin cá 
 - **Không ghi giá** trong bài Zalo OA: bài có giá hoặc chỗ trống `[điền giá]` bị chặn ngay lúc duyệt và lúc đăng.
 
 ## Duyệt và đăng
-- Chỉ **người** (Chủ / Người duyệt) bấm duyệt mới cho bài lên OA. Lúc bấm, app ghi dấu `zalo:duyet:<bộ xuất bản>` vào bảng
-  actions. Máy tự duyệt (Đội AI, chiến dịch) không có dấu nên bài chỉ Đã duyệt, không lên OA; nút "Đăng lên Zalo OA ngay"
+- Mặc định chỉ **người** (Chủ / Người duyệt) bấm duyệt mới cho bài lên OA. Lúc bấm, app ghi dấu `zalo:duyet:<bộ xuất bản>` vào bảng
+  actions. Từ 24/12/2026 Đội AI cũng ghi được dấu này khi anh bật ô bài Zalo OA ở trang Tự động (`approve_by_policy`, xem
+  `DOI-AI.md`). Đường máy khác (chiến dịch) không có dấu nên bài chỉ Đã duyệt, không lên OA; nút "Đăng lên Zalo OA ngay"
   trên trang bài cũng đòi dấu này.
 - Không có ngày dự kiến: lên OA ngay khi duyệt. Có ngày: lên lúc giờ đăng (giờ đăng Facebook ở trang Đội AI) ngày đó, lượt
   mỗi giờ của n8n đăng. Quá 2 ngày thì không tự đăng.

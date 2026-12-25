@@ -169,7 +169,7 @@ def test_khach_hoi_bi_bo_van_tinh_vao_co_danh_sach_du(db, td, monkeypatch):
 
 def test_google_theo_cung_muc_lay(db, td, monkeypatch):
     seen = []
-    monkeypatch.setattr(ops_center, "google_cards", lambda *a: seen.append(a[-1]) or [])
+    monkeypatch.setattr(ops_center, "google_cards", lambda *a: seen.append(a[4]) or [])
     ops_center.queue(db, [td], NOW, None, limit=301)
     assert seen == [301]
 
