@@ -10,7 +10,8 @@ xét), redirect https://<miền>/ket-noi/tiktok/callback (đi chung đường v�
 
 - Khi nào gửi: giống Facebook/YouTube. Video Đã duyệt (bản mới nhất), tick kênh "TikTok", chưa có link TikTok. Có
   "Ngày dự kiến đăng" thì gửi lúc giờ đăng của khách ngày đó (mặc định 19:30), không thì gửi ngay khi duyệt. Quá 2 ngày
-  không tự gửi, bấm "Gửi vào TikTok ngay". Gửi xong Zalo nhắc Chủ mở TikTok đăng.
+  không tự gửi, bấm "Gửi vào TikTok ngay". Gửi xong bot Zalo nhắc Chủ mở TikTok đăng, rồi nhắn riêng một tin chữ mô tả
+  TikTok để nhấn giữ chép dán (26/12/2026). Nút "Gửi caption TikTok qua Zalo" nhắn lại chữ đó cho người bấm.
 - Lượt mỗi giờ (/n8n/dong-bo-erp): gửi video đến giờ + hỏi TikTok tình trạng video đã gửi. Chủ đăng xong và video công
   khai thì app tự ghi link (cần ô "Tên TikTok" ở trang kết nối), không thì dán link tay như cũ.
 - Chống gửi trùng: khóa video:{id}:TIKTOK (bảng actions), lỗi tự thử 3 lần. Bản thử (staging) không gửi.
@@ -400,7 +401,7 @@ def state(session: Session, v: ShortVideo, now: datetime | None = None) -> dict:
            "gui_luc": f"{a.done_at.astimezone(facebook.VN):%H:%M %d/%m}" if sent and a.done_at else "",
            "can_link": sent and res.get("trang_thai") == "PUBLISH_COMPLETE" and post is None,
            "loi": a.error if a is not None and a.status == "LOI" else "", "tries": a.tries if a is not None else 0,
-           "muon": wanted(v), "hen": "", "qua_han": False,
+           "muon": wanted(v), "hen": "", "qua_han": False, "cap": post is None and bool(caption(v)),
            "nut": v.status in ("DA_DUYET", "DA_DANG") and sv.can_download(v) and post is None and not sent}
     if out["muon"] and post is None and not sent and not vfb.too_late(v, now):
         at = vfb.when(v)
@@ -425,10 +426,68 @@ def due(session: Session, v: ShortVideo, now: datetime | None = None) -> bool:
     return sent_today(session, v.client_id, now) < DAY_CAP
 
 
+def caption(v: ShortVideo) -> str:
+    """Chữ đăng TikTok: bản riêng kênh TikTok (không link, 5 hashtag), chưa có thì bản chính caption + hashtag."""
+    from .video_thanh_pham import channel_text
+    return channel_text(v, "TIKTOK") or vfb.message(v)
+
+
+def _pieces(text: str, size: int = zalo.MAX_TEXT) -> list[str]:
+    """Cắt chữ dài thành vài tin Zalo, ngắt ở cuối dòng (tin bot tối đa ~2.000 ký tự)."""
+    out, cur = [], ""
+    for ln in text.splitlines():
+        while len(ln) > size:
+            if cur:
+                out.append(cur)
+                cur = ""
+            out.append(ln[:size])
+            ln = ln[size:]
+        if cur and len(cur) + 1 + len(ln) > size:
+            out.append(cur)
+            cur = ln
+        else:
+            cur = f"{cur}\n{ln}" if cur else ln
+    if cur.strip():
+        out.append(cur)
+    return [x.strip("\n") for x in out if x.strip()]
+
+
+def send_caption(session: Session, chat_id: str, v: ShortVideo) -> str:
+    """Nhắn riêng chữ đăng TikTok (không kèm lời dặn) để nhấn giữ tin là chép dán được ngay. Trả "" nếu được."""
+    text = caption(v)
+    if not text:
+        return "Video chưa có chữ mô tả. Bấm \"Soạn lại caption chuẩn SEO\" hoặc gõ caption rồi lưu."
+    for part in _pieces(text):
+        why = zalo.try_send(session, chat_id, part)
+        if why:
+            return why
+    return ""
+
+
 def _remind(session: Session, v: ShortVideo) -> None:
-    zalo.try_send(session, zalo.owner_chat(session),
-                  f"📥 Video \"{(v.hook or v.title or 'video')[:80]}\" đã vào hộp thư TikTok. Anh mở TikTok › Hộp thư › "
-                  "Thông báo hệ thống, thêm nhạc rồi bấm Đăng. Chữ mô tả: chép ở trang video trong app Marketing.")
+    chat = zalo.owner_chat(session)
+    has = bool(caption(v))
+    intro = (f"📥 Video \"{(v.hook or v.title or 'video')[:80]}\" đã vào hộp thư TikTok. Anh mở TikTok › Hộp thư › "
+             "Thông báo hệ thống, thêm nhạc rồi bấm Đăng. "
+             + ("Tin ngay sau là chữ mô tả TikTok: nhấn giữ tin › Sao chép rồi dán vào ô mô tả." if has else
+                "Video chưa có chữ mô tả, soạn ở trang video trong app Marketing."))
+    if zalo.try_send(session, chat, intro) == "" and has:
+        send_caption(session, chat, v)
+
+
+def caption_to_zalo(session: Session, user: User, video_id: int) -> str:
+    """Nút "Gửi caption TikTok qua Zalo": nhắn chữ đăng TikTok về Zalo của người bấm để chép dán khi đăng."""
+    v = sv.get_video(session, user, video_id)
+    chat = user.zalo_chat_id or ""
+    if not chat:
+        raise BusinessError("NO_ZALO_CHAT", "Tài khoản của anh chưa có mã chat Zalo nên bot chưa nhắn được. Chủ ghi mã "
+                                            "chat ở trang Tài khoản (Cài đặt › Tài khoản, cột Mã chat Zalo).")
+    why = send_caption(session, chat, v)
+    if why:
+        raise BusinessError("ZALO_FAIL", "Chưa gửi được caption qua Zalo: " + why)
+    audit.log(session, user.id, "short_video.tiktok_caption_zalo", v.client_id, video_id=v.id)
+    session.commit()
+    return "Đã gửi caption TikTok qua bot Zalo. Mở Zalo, nhấn giữ tin › Sao chép rồi dán vào ô mô tả TikTok."
 
 
 def publish(session: Session, user: User, video_id: int, http: httpx.Client | None = None, actor: str = "") -> ShortVideo:

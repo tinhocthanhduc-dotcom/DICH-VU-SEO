@@ -20,5 +20,9 @@
       <button class="secondary-btn small" onclick="return confirm('Gửi video này vào hộp thư TikTok ngay bây giờ?')">📥 Gửi vào TikTok ngay</button></form>
     {% endif %}
   {% endif %}
+  {% if tt.cap %}
+  <form method="post" action="/video-ngan/{{ v.id }}/caption-tiktok-zalo" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="secondary-btn small" title="Bot Zalo nhắn riêng chữ mô tả TikTok về Zalo của anh, nhấn giữ tin để chép rồi dán khi đăng">💬 Gửi caption TikTok qua Zalo</button></form>
+  {% endif %}
 </div>
 {% endif %}

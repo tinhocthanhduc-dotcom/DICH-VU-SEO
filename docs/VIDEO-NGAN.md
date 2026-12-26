@@ -79,7 +79,10 @@ thống, thêm nhạc rồi bấm Đăng.
 2. Trang TikTok: dán Client key + Client secret (bộ của Sandbox) → Kết nối TikTok → Đồng ý. Nhập Tên TikTok (sau @) để
    app tự ghi link khi đã đăng.
 3. Video đã duyệt có tick kênh **TikTok**: có ngày dự kiến thì gửi lúc giờ đăng của khách, không ngày thì ngay khi duyệt;
-   quá 2 ngày không tự gửi; nút "Gửi vào TikTok ngay". Zalo nhắc Chủ mở TikTok đăng.
+   quá 2 ngày không tự gửi; nút "Gửi vào TikTok ngay". Bot Zalo nhắc Chủ mở TikTok đăng, rồi nhắn riêng **một tin chỉ có
+   chữ mô tả TikTok** (bản riêng kênh TikTok, chưa có thì caption + hashtag) để nhấn giữ › Sao chép › dán. Nút
+   "💬 Gửi caption TikTok qua Zalo" trên trang video nhắn lại chữ đó cho người bấm (cần mã chat Zalo ở Cài đặt › Tài khoản),
+   dùng cả khi tải video về đăng tay. Chữ dài quá ~1.900 ký tự thì chia vài tin (26/12/2026).
 4. Lượt mỗi giờ: gửi tối đa 3 video/lượt và 3 video/24 giờ mỗi khách (TikTok cho 5 video chờ), hỏi tình trạng
    (`status/fetch`) 7 ngày; đã đăng công khai thì ghi link `tiktok.com/@<tên>/video/<id>`. Lỗi tự thử 3 lần; TikTok
    báo FAILED thì không tự gửi lại. Bản thử không gửi.
