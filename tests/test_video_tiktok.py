@@ -201,3 +201,55 @@ def test_trang_ket_noi_callback_chung_va_nut_gui(db, owner, noi_bo, browser, mon
     assert r.status_code == 303, r.text
     page = browser.get(f"/video-ngan/{v.id}").text
     assert "Gửi vào TikTok ngay" not in page and "Hộp thư" in page
+
+
+# ---------- Gửi caption TikTok qua bot Zalo (26/12/2026) ----------
+
+def _zalo_log(monkeypatch):
+    sent = []
+    monkeypatch.setattr(vtt.zalo, "try_send", lambda s, chat, text, http=None: sent.append((chat, text)) or "")
+    return sent
+
+
+def test_nhac_hop_thu_kem_tin_rieng_chu_mo_ta_tiktok(db, owner, noi_bo, monkeypatch):  # noqa: F811
+    sent = _zalo_log(monkeypatch)
+    monkeypatch.setattr(vtt.zalo, "owner_chat", lambda s: "CHU1")
+    v = _video(db, noi_bo, channels=("TIKTOK",))
+    v.plan = {**(v.plan or {}), "kenh_caption": {"TIKTOK": "Nạp mực 12A tận nơi Bình Tân\n\n#napmuc #mựcin"}}
+    db.commit()
+    vtt._remind(db, v)
+    assert [c for c, _ in sent] == ["CHU1", "CHU1"]
+    assert "hộp thư TikTok" in sent[0][1] and "nhấn giữ" in sent[0][1]
+    assert sent[1][1] == "Nạp mực 12A tận nơi Bình Tân\n\n#napmuc #mựcin"  # chỉ chữ đăng, chép dán được ngay
+
+
+def test_chua_co_ban_tiktok_thi_dung_caption_chinh(db, owner, noi_bo, monkeypatch):  # noqa: F811
+    v = _video(db, noi_bo, channels=("TIKTOK",))
+    assert vtt.caption(v) == "Nạp mực tận nơi Bình Tân\n\n#napmuc"
+
+
+def test_chu_dai_chia_vai_tin_ngat_cuoi_dong():
+    text = "\n".join(f"Dòng {i} " + "x" * 90 for i in range(60))
+    parts = vtt._pieces(text)
+    assert len(parts) > 1 and all(len(p) <= vtt.zalo.MAX_TEXT for p in parts)
+    assert "\n".join(parts) == text
+
+
+def test_nut_gui_caption_qua_zalo(db, owner, noi_bo, browser, monkeypatch):  # noqa: F811
+    sent = _zalo_log(monkeypatch)
+    browser.login("tuan")
+    v = _video(db, noi_bo, channels=("TIKTOK",))
+    page = browser.get(f"/video-ngan/{v.id}").text
+    assert "Gửi caption TikTok qua Zalo" in page
+    with pytest.raises(BusinessError) as e:  # chưa có mã chat
+        vtt.caption_to_zalo(db, owner, v.id)
+    assert e.value.code == "NO_ZALO_CHAT" and not sent
+    owner.zalo_chat_id = "CHU1"
+    db.commit()
+    r = browser.submit(f"/video-ngan/{v.id}/caption-tiktok-zalo", {}, page=f"/video-ngan/{v.id}")
+    assert r.status_code == 303, r.text
+    assert sent == [("CHU1", "Nạp mực tận nơi Bình Tân\n\n#napmuc")]
+    monkeypatch.setattr(vtt.zalo, "try_send", lambda s, chat, text, http=None: "Chưa lưu token bot.")
+    with pytest.raises(BusinessError) as e:
+        vtt.caption_to_zalo(db, owner, v.id)
+    assert e.value.code == "ZALO_FAIL" and "token" in e.value.message

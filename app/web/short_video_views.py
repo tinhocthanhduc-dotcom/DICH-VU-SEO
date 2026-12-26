@@ -174,6 +174,8 @@ router.post("/video-ngan/{video_id}/duyet")(_act(_approve, "Đã duyệt."))
 router.post("/video-ngan/{video_id}/dang-facebook")(_act(lambda s, u, i, f, p: vfb.publish_now(s, u, i), "Đã gửi."))
 router.post("/video-ngan/{video_id}/dang-youtube")(_act(lambda s, u, i, f, p: vyt.publish_now(s, u, i), "Đã gửi."))
 router.post("/video-ngan/{video_id}/gui-tiktok")(_act(lambda s, u, i, f, p: vtt.publish_now(s, u, i), "Đã gửi."))
+router.post("/video-ngan/{video_id}/caption-tiktok-zalo")(_act(lambda s, u, i, f, p: vtt.caption_to_zalo(s, u, i),
+                                                              "Đã gửi."))
 router.post("/video-ngan/{video_id}/dang-zalo")(_act(lambda s, u, i, f, p: vzl.publish_now(s, u, i), "Đã gửi."))
 router.post("/video-ngan/{video_id}/tra-ve")(_act(lambda s, u, i, f, p: sv.send_back(s, u, i, str(f.get("note", "")))
                                                   and None, "Đã trả về để sửa."))
