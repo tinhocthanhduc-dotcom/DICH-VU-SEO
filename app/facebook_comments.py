@@ -130,15 +130,17 @@ def _hold(session: Session, row: FacebookComment, kind: str, reason: str) -> Non
 def prompt(row: FacebookComment) -> str:
     c: Client = row.client
     b = c.brand
+    from .clients import reply_scope
     from .reviews import display_name
     ten = display_name(c)
     lines = [
-        f"Bạn trực Page Facebook của \"{ten}\" ({c.industry or 'cửa hàng dịch vụ'}) tại TP.HCM.",
+        f"Bạn trực Page Facebook của \"{ten}\" ({c.industry or 'cửa hàng dịch vụ'}), cửa hàng ở TP.HCM.",
         "Đọc bình luận dưới đây, phân loại và (nếu là bình luận thường) soạn MỘT câu trả lời công khai, tiếng Việt có dấu.",
         "",
         f"Bài trên Page (trích): {row.post_text[:500] or '(không rõ)'}",
         f"Bình luận của khách: {row.message}",
         "",
+        *reply_scope(c),
         "Phân loại \"loai\":",
         "- THUONG: hỏi thông tin chung (có làm dịch vụ X không, ở đâu, giờ mở cửa, có tới tận nơi không, máy này dùng mực gì...), khen, cảm ơn.",
         "- HOI_GIA: hỏi giá, chi phí, phí, báo giá, khuyến mãi, so giá.",
@@ -150,7 +152,7 @@ def prompt(row: FacebookComment) -> str:
         "- Trả lời đúng điều khách hỏi, không bịa thông tin không có trong bài hay hồ sơ.",
         "- Mời khách nhắn tin cho Page" + (f" hoặc gọi {c.phone}" if c.phone else "") + " để được tư vấn cụ thể.",
         "- TUYỆT ĐỐI không ghi giá, số tiền, % giảm giá; không hứa quà, không hứa thời gian tính bằng phút.",
-        "- Thời gian thợ tới nơi nếu cần nói: \"có mặt trong ngày\".",
+        "- Thời gian thợ tới nơi nếu cần nói (chỉ khi khách ở nơi thợ có tới): \"có mặt trong ngày\".",
     ]
     if b and b.voice:
         lines.append(f"- Giọng văn: {b.voice.strip()[:300]}")
