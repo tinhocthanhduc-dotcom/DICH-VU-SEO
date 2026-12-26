@@ -196,7 +196,8 @@ def build_prompt(item: ContentItem) -> str:
     if from_chat and item.title == PLACEHOLDER:
         kw = item.keyword.keyword if item.keyword else "(tự chọn cụm từ khách hay gõ trên Google cho vấn đề này)"
     lines = [
-        "Anh/chị là người viết nội dung marketing tiếng Việt cho doanh nghiệp địa phương ở TP.HCM.",
+        "Anh/chị là người viết nội dung marketing tiếng Việt cho một doanh nghiệp có cửa hàng ở TP.HCM. "
+        "Nơi bán hàng và nơi thợ tới tận nơi: theo đúng thông tin thương hiệu dưới đây.",
         "",
         "THÔNG TIN THƯƠNG HIỆU:",
         brand_brief(item.client),

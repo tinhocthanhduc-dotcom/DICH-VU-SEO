@@ -571,7 +571,8 @@ def prompt(v: ShortVideo, file_name: str) -> str:
     if brand:
         if brand.areas:
             shop.append("Khu vực phục vụ: " + ", ".join(brand.areas))
-        for val, label in ((brand.selling_points, "Điểm mạnh nên nhắc"), (brand.customers, "Khách hàng"),
+        for val, label in ((brand.description, "Giới thiệu"), (brand.selling_points, "Điểm mạnh nên nhắc"),
+                           (brand.customers, "Khách hàng"),
                            (brand.voice, "Giọng văn"), (brand.forbidden, "Điều không được nói")):
             if (val or "").strip():
                 shop.append(f"{label}: {' '.join(val.split())[:400]}")
@@ -597,14 +598,18 @@ def prompt(v: ShortVideo, file_name: str) -> str:
         "- caption: bản chính cho Facebook, 3–5 câu, chia 2–3 đoạn ngắn:\n"
         "  câu 1 móc người xem VÀ chứa từ khóa chính + tên sản phẩm/model đầy đủ;\n"
         "  giữa: 1–2 câu lợi ích hoặc thông tin hữu ích đúng như video (máy nào dùng được, in được bao nhiêu, "
-        "dấu hiệu, mẹo); nhắc khu vực TP.HCM hoặc quận một lần cho tự nhiên;\n"
+        "dấu hiệu, mẹo);\n"
+        "  khu vực: video về DỊCH VỤ thợ tới tận nơi (sửa, bảo trì, nạp mực) thì nhắc TP.HCM hoặc quận một lần cho tự nhiên; "
+        "video BÁN SẢN PHẨM thì theo phạm vi bán trong Thông tin cửa hàng, không viết như thể chỉ bán ở TP.HCM, không tự "
+        "ghi phí hay thời gian giao;\n"
         "  câu cuối: kêu gọi nhắn tin / gọi / ghé cửa hàng.\n"
         "  KHÔNG ghi số điện thoại, địa chỉ, web: hệ thống tự thêm khối thông tin Thành Đức ở cuối.\n"
         "- ngan: bản rút gọn 1–2 câu, tối đa 180 ký tự, vẫn có từ khóa chính.\n"
         + (f"- kenh: thân bài riêng cho từng kênh (cũng KHÔNG ghi SĐT/địa chỉ, hệ thống tự thêm):\n{kenh}" if rules else "")
         + "- hashtag: 6–8 hashtag, xếp quan trọng trước, viết liền không khoảng trắng, chữ tiếng Việt GIỮ DẤU "
         "(ví dụ #mựcin, #máyin, #nạpmực; KHÔNG viết #mayin, #mucin): 1) sản phẩm + hãng/model (#mựcinEpson, "
-        "#Epson003), 2) nhóm hàng/dịch vụ (#mựcin), 3) khu vực (#TPHCM hoặc quận), 4) thương hiệu #TinHocThanhDuc. "
+        "#Epson003), 2) nhóm hàng/dịch vụ (#mựcin), 3) khu vực (#TPHCM hoặc quận; video bán sản phẩm toàn quốc thì bỏ được), "
+        "4) thương hiệu #TinHocThanhDuc. "
         "Không dùng hashtag rác (#fyp, #xuhuong, #viral).\n"
         "Luật:\n" + price_rule
         + "- Không hứa bảo hành, không cam kết thời gian, không so sánh đối thủ, không dùng chữ \"rẻ nhất\", \"số 1\", "

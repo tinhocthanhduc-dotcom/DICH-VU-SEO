@@ -184,6 +184,27 @@ def brand_brief(client: Client) -> str:
     return "\n".join(parts)
 
 
+def reply_scope(client: Client) -> list[str]:
+    """Phạm vi bán hàng và phạm vi thợ tới tận nơi cho máy trả lời khách (Messenger, bình luận Facebook).
+    Lấy từ Hồ sơ thương hiệu, không ghi cứng theo khách. Hồ sơ trống thì trả về rỗng."""
+    b = client.brand
+    facts = [f"{label}: {' '.join(value.split())[:500]}" for label, value in (
+        ("Giới thiệu", b.description), ("Dịch vụ / sản phẩm", b.services), ("Khu vực phục vụ", ", ".join(b.areas or [])),
+        ("Khách hàng", b.customers)) if (value or "").strip()] if b else []
+    if not facts:
+        return []
+    return ["Hồ sơ cửa hàng (căn cứ để trả lời):", *(f"- {x}" for x in facts),
+            "Phạm vi bán hàng và phục vụ:",
+            "- Tách hai việc: BÁN sản phẩm và THỢ tới tận nơi (sửa, bảo trì, nạp mực, lắp đặt). Mỗi việc theo đúng phạm vi "
+            "ghi trong hồ sơ; \"Khu vực phục vụ\" là nơi thợ hay tới, Giới thiệu ghi rộng hơn thì theo Giới thiệu.",
+            "- Khách ở xa hỏi mua, hỏi có giao không: hồ sơ ghi bán tới nơi đó thì trả lời là có bán. Phí giao, cách gửi, "
+            "thời gian giao, bảo hành khi ở xa: nói nhân viên sẽ báo cụ thể, KHÔNG tự đưa ra.",
+            "- Khách nhờ thợ tới nơi ngoài phạm vi hồ sơ: nói nhẹ nhàng là bên em chưa có thợ tới đó, KHÔNG nhận lời, "
+            "KHÔNG hẹn; hồ sơ có bán sản phẩm tới đó thì nói thêm. Dịch vụ định kỳ cũng theo đúng phạm vi hồ sơ.",
+            "- Khách không nói ở đâu mà cần thợ tới: hỏi khu vực trước. Hồ sơ không ghi rõ phạm vi thì để nhân viên báo.",
+            ""]
+
+
 def assign_member(session: Session, user: User, client_id: int, member_id: int, assigned: bool) -> None:
     _require_owner(user)
     client = get_client(session, user, client_id)
