@@ -604,3 +604,21 @@ def test_bo_video_khong_tu_one_thi_khong_goi_one(db, owner, td, monkeypatch):
     db.commit()
     monkeypatch.setattr(one_work, "_client", lambda: pytest.fail("không được gọi ONE"))
     assert short_video_views._drop(db, owner, v.id, {}, {}) == "Đã bỏ video này."
+
+
+def test_video_da_bo_ma_one_chua_nhan_thi_luot_sau_bao_bu(db, owner, td, monkeypatch):
+    fake = FakeOneSkip([ONE_ITEM], skip_status=503)
+    one_work.run(db, owner, _http(fake), date(2027, 1, 12))
+    v = db.query(ShortVideo).one()
+    monkeypatch.setattr(one_work, "_client", lambda: _http(fake))
+    short_video_views._drop(db, owner, v.id, {}, {})  # ONE lỗi: chưa nhận
+    fake.skip_status = 200
+    fake.plan = [ONE_ITEM | {"app_ref": f"VID-{v.id}"}]
+    fake.calls.clear()
+    one_work.run(db, owner, _http(fake), date(2027, 1, 12))
+    assert [c for c in fake.calls if c[1].endswith("/skip")] == [
+        ("POST", f"/ext/v1/content-plan/{PLAN['id']}/skip", {}, {"app_ref": f"VID-{v.id}"})]
+    fake.plan = [ONE_ITEM | {"app_ref": f"VID-{v.id}", "status": "skipped"}]
+    fake.calls.clear()
+    one_work.run(db, owner, _http(fake), date(2027, 1, 12))
+    assert not [c for c in fake.calls if c[1].endswith("/skip")]

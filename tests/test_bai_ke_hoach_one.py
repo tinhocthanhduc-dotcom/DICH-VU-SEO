@@ -195,3 +195,61 @@ def test_link_bao_da_dang_chi_lay_dung_kenh_cua_bai(db, owner, td):  # noqa: F81
     one_work.run(db, owner, _http(fake), TODAY)
     assert [c[3] for c in _calls(fake, "/posted")] == [{"app_ref": f"BAI-{web.id}",
                                                        "url": "https://tiema.vn/nap-muc-binh-tan"}]
+
+
+# ---------- 27/12/2026: Bỏ bài / Lấy lại báo ONE; bài bỏ ở chỗ khác thì lượt đồng bộ báo bù ----------
+
+class FakeOneSkip(FakeOne):
+    def __init__(self, plan=(), skip_status=200):
+        super().__init__(plan)
+        self.skip_status = skip_status
+
+    def __call__(self, request):
+        if request.url.path.endswith(("/skip", "/unskip")):
+            body = json.loads(request.content)
+            assert set(body) == {"app_ref"}  # ONE: extra=forbid
+            self.calls.append((request.method, request.url.path, {}, body))
+            return httpx.Response(self.skip_status, json={"status": "ok"})
+        return super().__call__(request)
+
+
+@pytest.mark.parametrize("status,ok", [(200, True), (404, False)])
+def test_bo_bai_va_lay_lai_bao_one(db, owner, td, monkeypatch, status, ok):  # noqa: F811
+    from app.errors import BusinessError
+    from app.web import content_views
+    fake = FakeOneSkip([FB], skip_status=status)
+    one_work.run(db, owner, _http(fake), TODAY)
+    item = db.query(ContentItem).one()
+    monkeypatch.setattr(one_work, "_client", lambda: _http(fake))
+    fake.calls.clear()
+    content_views._drop(db, owner, item.id, {"reason": "trùng"})
+    assert fake.calls == [("POST", f"/ext/v1/content-plan/{FB['id']}/skip", {}, {"app_ref": f"BAI-{item.id}"})]
+    db.expire_all()
+    assert db.get(ContentItem, item.id).status == "DROPPED"
+    fake.calls.clear()
+    if ok:
+        content_views._restore(db, owner, item.id, {})
+    else:
+        with pytest.raises(BusinessError, match="ONE chưa nhận được"):
+            content_views._restore(db, owner, item.id, {})
+    assert fake.calls[0][1].endswith("/unskip") and fake.calls[0][3] == {"app_ref": f"BAI-{item.id}"}
+    db.expire_all()
+    assert db.get(ContentItem, item.id).status in ("IDEA", "DRAFT")  # bài vẫn lấy lại dù ONE chưa nhận
+
+
+def test_bai_bo_o_cho_khac_luot_dong_bo_bao_one_bo_qua(db, owner, td):  # noqa: F811
+    fake = FakeOneSkip([WEB, FB])
+    one_work.run(db, owner, _http(fake), TODAY)
+    web = db.query(ContentItem).filter_by(one_plan_id=WEB["id"]).one()
+    fb = db.query(ContentItem).filter_by(one_plan_id=FB["id"]).one()
+    content.drop(db, owner, fb.id, "Dọn 15 phút: bỏ")  # bỏ không qua nút trang bài: chưa báo ONE
+    fake.plan = [WEB | {"app_ref": f"BAI-{web.id}"}, FB | {"app_ref": f"BAI-{fb.id}"}]
+    fake.calls.clear()
+    one_work.run(db, owner, _http(fake), TODAY)
+    assert _calls(fake, "/skip") == [("POST", f"/ext/v1/content-plan/{FB['id']}/skip", {}, {"app_ref": f"BAI-{fb.id}"})]
+    # ONE đã ghi bỏ qua, hoặc mục ONE ghi của app khác / bài khác: không báo nữa.
+    for extra in ({"status": "skipped"}, {"app_ref": None}, {"app_ref": "BAI-999999"}):
+        fake.plan = [WEB | {"app_ref": f"BAI-{web.id}"}, FB | {"app_ref": f"BAI-{fb.id}"} | extra]
+        fake.calls.clear()
+        one_work.run(db, owner, _http(fake), TODAY)
+        assert not _calls(fake, "/skip")
