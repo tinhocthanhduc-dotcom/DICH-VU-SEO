@@ -12,7 +12,7 @@ from .. import clients as client_svc
 from .. import content as content_svc
 from .. import keywords as keyword_svc
 from .. import bundles, facebook, inline_images, publications, internal_links, markdown
-from .. import content_plan, link_suggest, opportunities, overview, planner, seo_score, update_guard, web_index
+from .. import content_plan, link_suggest, one_work, opportunities, overview, planner, seo_score, update_guard, web_index
 from ..db import get_session
 from ..errors import BusinessError
 from ..web_publish import today_vn
@@ -313,8 +313,21 @@ router.post("/bai/{item_id}/huy-codex")(_guard(lambda s, u, i, f: content_svc.ca
 router.post("/bai/{item_id}/nhom-duyet")(_guard(lambda s, u, i, f: content_svc.team_approve(s, u, i, manual=True)))
 router.post("/bai/{item_id}/gui-khach")(_guard(lambda s, u, i, f: content_svc.send_to_client(s, u, i)))
 router.post("/bai/{item_id}/duyet-thay")(_guard(lambda s, u, i, f: content_svc.approve_on_behalf(s, u, i, f.get("note", ""))))
-router.post("/bai/{item_id}/bo-bai")(_guard(lambda s, u, i, f: content_svc.drop(s, u, i, f.get("reason", ""))))
-router.post("/bai/{item_id}/lay-lai")(_guard(lambda s, u, i, f: content_svc.restore(s, u, i)))
+def _drop(s, u, i, f):
+    """Bỏ bài; bài từ kế hoạch ONE thì báo ONE bỏ qua mục (27/12/2026). ONE chưa nhận thì lượt đồng bộ sau báo lại."""
+    one_work.tell_skip(content_svc.drop(s, u, i, f.get("reason", "")), True)
+
+
+def _restore(s, u, i, f):
+    """Lấy lại bài; bài từ kế hoạch ONE thì báo ONE đưa mục về kế hoạch, không thì lượt đồng bộ sau sẽ bỏ bài lại."""
+    if one_work.tell_skip(content_svc.restore(s, u, i), False) is False:
+        raise BusinessError("ONE_UNSKIP", "Đã lấy lại bài, nhưng ONE chưa nhận được. Nếu bên ONE dòng này đang Bỏ qua "
+                                          "thì anh đổi lại \"Đã lên kế hoạch\", không thì lượt đồng bộ sau app sẽ bỏ "
+                                          "bài lại.")
+
+
+router.post("/bai/{item_id}/bo-bai")(_guard(_drop))
+router.post("/bai/{item_id}/lay-lai")(_guard(_restore))
 router.post("/bai/{item_id}/ve-nhap")(_guard(lambda s, u, i, f: content_svc.back_to_draft(s, u, i)))
 router.post("/bai/{item_id}/da-dang")(_guard(lambda s, u, i, f: content_svc.mark_published(s, u, i, f.get("note", ""))))
 router.post("/bai/{item_id}/duyet-dang")(_guard(lambda s, u, i, f: content_svc.approve_and_publish(s, u, i, manual=True)))

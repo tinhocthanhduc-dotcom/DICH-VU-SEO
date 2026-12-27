@@ -362,7 +362,10 @@ def take_video_plan(session: Session, owner: User, client: Client, http: httpx.C
                     continue
                 made += 1
             elif it.get("app_ref"):
-                _refresh_plan(session, v, it)
+                if v.status == "BO":
+                    _catch_up_skip(http, it, f"VID-{v.id}")
+                else:
+                    _refresh_plan(session, v, it)
                 continue
             try:
                 http.request("POST", f"/ext/v1/content-plan/{it['id']}/accept", json={"app_ref": f"VID-{v.id}"})
@@ -462,6 +465,8 @@ def take_post_plan(session: Session, owner: User, client: Client, http: httpx.Cl
                         continue
                     made += 1
                 elif it.get("app_ref") or item.status == "DROPPED":
+                    if item.status == "DROPPED":
+                        _catch_up_skip(http, it, f"BAI-{item.id}")
                     continue  # đã nhận, hoặc bài đã bỏ (ONE từ chối nhận): không hỏi lại mỗi giờ
                 try:
                     r = http.request("POST", f"/ext/v1/content-plan/{it['id']}/accept",
@@ -614,17 +619,40 @@ def report_video_posted(session: Session, client: Client, http: httpx.Client) ->
     return told
 
 
+# Trạng thái mục ONE không cần báo bỏ nữa: ONE đã bỏ / đã đăng.
+NO_SKIP = ("skipped", "cancelled", "posted", "published", "done")
+
+
+def _catch_up_skip(http: httpx.Client, it: dict, ref: str) -> None:
+    """Bài / video ONE giao đã bỏ trong app mà ONE vẫn ghi kế hoạch (bỏ ở màn Dọn 15 phút, hoặc lúc bấm Bỏ ONE chưa
+    nhận): báo ONE bỏ qua (27/12/2026). Chỉ khi ONE ghi đúng mục này của app (app_ref), lỗi thì lượt sau báo lại."""
+    if it.get("app_ref") != ref or it.get("status") in NO_SKIP:
+        return
+    try:
+        r = http.request("POST", f"/ext/v1/content-plan/{it['id']}/skip", json={"app_ref": ref})
+    except httpx.HTTPError:
+        return
+    if r.status_code != 200:
+        log.warning("one_work: ONE trả %s khi báo bỏ mục %s", r.status_code, it["id"])
+
+
+def _ref(v) -> str:
+    from .models import ShortVideo
+    return f"{'VID' if isinstance(v, ShortVideo) else 'BAI'}-{v.id}"
+
+
 def tell_skip(v, skipped: bool, http: httpx.Client | None = None) -> bool | None:
-    """Báo ONE khi anh bấm "Bỏ video" / "Khôi phục" trong app với mục từ kế hoạch ONE (19/12/2026).
-    POST /ext/v1/content-plan/{id}/skip hoặc /unskip {app_ref}. Trả None nếu không phải mục ONE / chưa nối ONE,
-    True nếu ONE nhận, False nếu ONE chưa có đường này hoặc lỗi mạng (khi đó anh bấm Bỏ qua bên ONE)."""
+    """Báo ONE khi anh bấm "Bỏ video" / "Khôi phục" (19/12/2026), "Bỏ bài" / "Lấy lại" (27/12/2026) trong app với mục
+    từ kế hoạch ONE. POST /ext/v1/content-plan/{id}/skip hoặc /unskip {app_ref VID-/BAI-}. Trả None nếu không phải
+    mục ONE / chưa nối ONE, True nếu ONE nhận, False nếu ONE chưa có đường này hoặc lỗi mạng (khi đó anh bấm Bỏ qua
+    bên ONE)."""
     if not getattr(v, "one_plan_id", None) or not enabled():
         return None
     own = http is None
     http = http or _client()
     try:
         r = http.request("POST", f"/ext/v1/content-plan/{v.one_plan_id}/{'skip' if skipped else 'unskip'}",
-                         json={"app_ref": f"VID-{v.id}"})
+                         json={"app_ref": _ref(v)})
         return r.status_code == 200
     except httpx.HTTPError:
         return False
