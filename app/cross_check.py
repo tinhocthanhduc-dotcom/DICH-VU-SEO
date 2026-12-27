@@ -72,7 +72,7 @@ def prompt(item: ContentItem) -> str:
         "Kiểm tra:",
         "- Thông tin kỹ thuật sai hoặc bịa (mã máy, mã mực, số trang, tính năng), con số không có căn cứ.",
         "- Vi phạm điều thương hiệu cấm ở trên (nếu có), hứa thời gian tính bằng phút, ưu đãi bịa, nói xấu đối thủ.",
-        "- Giá ghi trong bài phải có căn cứ (giá thật được đưa hoặc chỗ trống [điền giá]); giá tự đoán là lỗi.",
+        "- Giá ghi trong bài phải có căn cứ (giá thật được đưa); giá tự đoán hoặc chỗ trống kiểu [điền giá] là lỗi.",
         "- Lời khẳng định tuyệt đối không căn cứ (\"rẻ nhất\", \"tốt nhất\", \"số 1\").",
         "- Lặp ý nhiều, nhồi từ khóa, câu vô nghĩa, lỗi chính tả / sai dấu rõ ràng.",
         "- Bài không trả lời đúng điều người tìm từ khóa chính muốn biết.",

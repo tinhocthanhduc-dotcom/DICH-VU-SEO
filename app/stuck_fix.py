@@ -7,10 +7,13 @@ luồng tự đăng sẵn có (Zalo báo trước, chờ 24 giờ, có nút Hoã
    trên web rồi gửi máy viết lại; AI tự đối chiếu thông số như bài khác (PR #158, #160).
 3. Bài có chữ "bảo hành": luật cũ giữ nguyên (bài có bảo hành luôn duyệt tay), nên máy viết lại BỎ hết câu bảo hành để
    bài đi tiếp. Bài mà chủ đề chính là bảo hành (tiêu đề / từ khóa có chữ bảo hành) thì vẫn để anh duyệt tay.
+4. Bài còn chỗ trống [điền giá] (27/12/2026 anh Tuấn chọn bớt duyệt tay): máy viết lại bỏ chỗ trống, thay bằng lời mời
+   liên hệ để được báo giá; không tự đoán giá. Bài vẫn còn giá thật thì vẫn chờ anh như cũ. Bài Zalo OA có giá (kênh này
+   cấm ghi giá) thì máy bỏ giá luôn.
 
 Chỉ đụng bài do Đội AI giao (phiếu Bài sửa / Bài mới / Facebook đang chờ duyệt, anh chưa bấm Hoãn) hoặc bài Facebook
 của chiến dịch đang chạy; khách nội bộ, bật Đội AI. Giá tiền, thông số lệch web (không phải do web đổi) vẫn chờ anh.
-Mỗi bài tự sửa tối đa MAX_TRIES lượt; quá thì để anh xem. Chạy nhờ lượt n8n mỗi giờ (/n8n/dong-bo-erp).
+Mỗi bài tự sửa tối đa MAX_TRIES lượt cho mỗi lý do; quá thì để anh xem. Chạy nhờ lượt n8n mỗi giờ (/n8n/dong-bo-erp).
 """
 from __future__ import annotations
 
@@ -25,11 +28,13 @@ from .content import _event
 from .models import Campaign, Client, ContentItem, TeamTask, User
 
 ACTOR = "Trưởng nhóm AI"
-MAX_TRIES = 3       # mỗi bài tối đa 3 lượt tự sửa (mọi lý do cộng lại), quá thì chờ anh (09/12: lượt đầu dính lỗi tự chèn ảnh)
+MAX_TRIES = 3       # mỗi bài tối đa 3 lượt tự sửa cho mỗi lý do (27/12/2026, trước là mọi lý do cộng lại), quá thì chờ anh
+STOPPED = 99        # content.py ghi n = 99 khi anh hủy lượt tự sửa
 PER_RUN = 6         # mỗi giờ gửi máy viết tối đa chừng này bài, không dồn việc cho Codex
 KINDS = ("BAI_SUA", "BAI_MOI", "BAI_MXH")
 REASONS = {"SOAT_CHEO": "không đạt soát chéo", "WEB_DOI": "thông số trên web đã đổi",
-           "BAO_HANH": "có câu bảo hành", "SO_LIEU": "có con số không có căn cứ"}
+           "BAO_HANH": "có câu bảo hành", "SO_LIEU": "có con số không có căn cứ",
+           "DIEN_GIA": "còn chỗ trống [điền giá]", "GIA_ZALO": "bài Zalo OA có giá"}
 _NOT_ON_WEB = re.compile(r'^"([^"]+)" không có trong thông số trên web$')
 _WARRANTY = re.compile(r"bảo\s*hành", re.I)
 _REF = re.compile(r"thu-vien:(\d+)")
@@ -68,6 +73,11 @@ def reasons(session: Session, item: ContentItem) -> list[str]:
     if item.channel == "WEB" and (item.qc or {}).get("status") == "KHONG_DAT":
         out.append("SOAT_CHEO")
     text = " ".join([item.title or "", item.meta_description or "", item.body or ""])
+    why_never = never_reason(session, f"content:{item.id}")
+    if why_never == "còn chỗ trống [điền giá]":
+        out.append("DIEN_GIA")
+    elif why_never == "có giá tiền" and item.channel == "ZALO":
+        out.append("GIA_ZALO")  # bài Zalo OA không bao giờ được ghi giá (15/12/2026): bỏ giá là đúng luật, không cần anh
     if _WARRANTY.search(text) and not warranty_topic(item):
         # Chỉ khi bảo hành là lý do chặn: bài có giá tiền vẫn chờ anh vì giá.
         if never_reason(session, f"content:{item.id}") == "có nội dung bảo hành":
@@ -106,6 +116,17 @@ def _owned_by_team(session: Session, item: ContentItem) -> tuple[TeamTask | None
     return None, c
 
 
+def tries(st: dict, reason: str) -> int:
+    """Số lượt đã tự sửa vì một lý do. 27/12/2026: mỗi lý do có MAX_TRIES lượt riêng, để bài đã hết lượt vì soát chéo
+    vẫn được tự bỏ câu bảo hành / chỗ [điền giá]. Bài sửa trước ngày này chỉ có tổng "n": tính cho các lý do lượt cuối."""
+    if int(st.get("n") or 0) >= STOPPED:  # anh hủy lượt tự sửa (content.py): không tự gửi lại bài này nữa
+        return STOPPED
+    per = st.get("luot")
+    if isinstance(per, dict):
+        return int(per.get(reason) or 0)
+    return int(st.get("n") or 0) if reason in (st.get("ly_do") or []) else 0
+
+
 def candidates(session: Session) -> list[ContentItem]:
     ids = [c.id for c in session.scalars(select(Client).where(Client.team_on, Client.status == "ACTIVE",
                                                              Client.package == "NOI_BO"))]
@@ -113,7 +134,7 @@ def candidates(session: Session) -> list[ContentItem]:
         return []
     return list(session.scalars(select(ContentItem).where(
         ContentItem.client_id.in_(ids), ContentItem.status.in_(("DRAFT", "TEAM_OK")), ContentItem.ai_status.is_(None),
-        ContentItem.channel.in_(("WEB", "FACEBOOK"))).order_by(ContentItem.id)))
+        ContentItem.channel.in_(("WEB", "FACEBOOK", "GOOGLE", "ZALO"))).order_by(ContentItem.id)))
 
 
 def run(session: Session, owner: User, limit: int = PER_RUN) -> list[int]:
@@ -139,7 +160,8 @@ def run(session: Session, owner: User, limit: int = PER_RUN) -> list[int]:
         if not why:
             continue
         n = int(st.get("n") or 0)
-        if n >= MAX_TRIES:
+        left = [r for r in why if tries(st, r) < MAX_TRIES]
+        if not left:
             if not st.get("het"):
                 _set(item, het=True)
                 _event(item, ACTOR, f"Tự sửa {n} lượt chưa hết lỗi, chờ anh xem",
@@ -147,7 +169,7 @@ def run(session: Session, owner: User, limit: int = PER_RUN) -> list[int]:
                 session.commit()
             continue
         try:
-            fix(session, owner, item, why, camp)
+            fix(session, owner, item, left, camp)
             sent.append(item.id)
         except Exception:  # noqa: BLE001  một bài lỗi không chặn bài khác
             session.rollback()
@@ -193,12 +215,15 @@ def fix(session: Session, owner: User, item: ContentItem, why: list[str], camp: 
     qc = dict(item.qc or {})
     if "SOAT_CHEO" in why:
         qc["status"] = "VIET_LAI"  # cross_check.rewrite_lines gửi kèm góp ý + bản đã viết
-    qc["tu_go"] = {**st, "n": int(st.get("n") or 0) + 1, "ly_do": why, "dang": True, "luc": _now().isoformat(),
+    per = {r: tries(st, r) for r in {*REASONS, *(st.get("luot") or {})} if tries(st, r)}
+    per.update({r: per.get(r, 0) + 1 for r in why})
+    qc["tu_go"] = {**st, "n": int(st.get("n") or 0) + 1, "luot": per, "ly_do": why, "dang": True, "het": False,
+                   "luc": _now().isoformat(),
                    "so": numbers(session, item) if "SO_LIEU" in why else [],
                    "bo_anh": sorted(bad), "anh_truoc": sorted({a for a, _ in markdown.image_refs(item.body or "")})}
     item.qc = qc
     item.ai_status, item.ai_error, item.ai_changed_at = "QUEUED", "", _now()
-    _event(item, ACTOR, f"Tự gửi Codex sửa bài kẹt (lượt {qc['tu_go']['n']}/{MAX_TRIES})",
+    _event(item, ACTOR, f"Tự gửi Codex sửa bài kẹt (lượt {max(per[r] for r in why)}/{MAX_TRIES})",
            ", ".join(REASONS[r] for r in why))
     if camp is not None:  # chiến dịch: viết xong thì lượt mỗi giờ duyệt + đăng lại phần bài Facebook
         camp.auto = {**(camp.auto or {}), "post_done": False, "pending": True, "tu_go_at": _now().isoformat()}
@@ -225,6 +250,11 @@ def prompt_lines(item: ContentItem) -> list[str]:
         lines += ["- BỎ HẾT mọi câu, dòng, ô bảng, chữ gắn link nói về bảo hành (thời hạn, điều kiện, chính hãng, "
                   "\"máy cũ có bảo hành\"...). Không dùng chữ \"bảo hành\" ở bất kỳ đâu trong tiêu đề, mô tả, nội dung. "
                   "Câu bỏ chữ đó mà vô nghĩa thì bỏ cả câu; bảng còn thừa cột thì bỏ cột."]
+    if "DIEN_GIA" in why:
+        lines += ["- Bỏ mọi chỗ trống [điền giá] (cả dòng / câu giá chứa nó). Thay bằng một câu mời khách liên hệ để được "
+                  "báo giá (bài Google: \"Bấm Gọi ngay để được báo giá\"). KHÔNG tự đoán hay thêm con số giá nào."]
+    if "GIA_ZALO" in why:
+        lines += ["- Bài Zalo OA KHÔNG được ghi giá: bỏ mọi con số giá tiền, thay bằng lời mời nhắn OA để được báo giá."]
     if "SO_LIEU" in why:
         lines += ["- BỎ các con số sau vì không có căn cứ (không có trên trang sản phẩm web / không có trong bài cũ): "
                   + "; ".join(st.get("so") or []) + ". Không thay bằng số khác; câu chỉ để nêu số đó thì bỏ cả câu."]

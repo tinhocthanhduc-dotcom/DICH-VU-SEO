@@ -22,9 +22,10 @@ from .models import AutopublishPolicy, Client, ContentItem, User
 DEFAULT = {"tu_dang": 0, "tu_dang_moi": 0, "tu_dang_mxh": 0, "tu_dang_oa": 0, "tu_dang_google": 0,
            "cho_sua": 24, "cho_moi": 24, "diem_moi": 75}
 MIN_SCORE = 75  # Đợt 2 tự đăng hoàn toàn (17/11/2026): bài mới tự đăng phải từ 75 điểm SEO dù chính sách ghi thấp hơn
-_PRICE = re.compile(r"\d[\d.,]*\s*(đ\b|đồng|vnđ|vnd|nghìn|ngàn|triệu)|(?<![\d.,])\d{2,}\s*k\b|\bgiá\s*(bán|chỉ)|\bgiá\s*(từ|:)\s*\d",
-                    re.I)
+_PRICE = re.compile(r"\d[\d.,]*\s*(đ\b|đồng|vnđ|vnd|nghìn|ngàn|triệu)|(?<![\d.,])\d{2,}\s*k\b"
+                    r"|\bgiá\s*(bán|chỉ|từ|:)\s*(là\s*|:\s*)?\d", re.I)
 # "giá từ / giá:" chỉ tính là giá khi ngay sau là con số: "nhận báo giá từ Thành Đức qua Zalo" không phải giá (22/11/2026).
+# 27/12/2026: "giá bán / giá chỉ" cũng vậy: "hỏi giá bán hiện tại", "xác nhận giá bán" không phải giá.
 _WARRANTY = re.compile(r"bảo\s*hành", re.I)
 # Chữ "thông số" đứng một mình (vd. "tem thông số") không còn tính là thông số: chỉ số + đơn vị đo (09/12/2026).
 _SPEC = re.compile(r"\b\d[\d.,]*\s*(trang|tờ|ppm|dpi|mah|gb|mb|inch|watt|kg|mm|ml|gram|g)\b|\bdpi\b|\bppm\b", re.I)

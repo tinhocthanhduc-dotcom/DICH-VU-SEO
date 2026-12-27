@@ -69,7 +69,15 @@ def problems(session: Session, item: ContentItem) -> list[str]:
         return ["không thấy sản phẩm trên web để đối chiếu"]
     raw = [[str(v), str(lb)] for v, lb in (w.specs or [])]
     if len(raw) < MIN_WEB_SPECS:
-        return [f"trang sản phẩm trên web chỉ có {len(raw)} thông số (cần từ {MIN_WEB_SPECS})"]
+        # 27/12/2026: bài (thường là bài Facebook) không nêu thông số nào, không có số đo nào thì không có gì để đối
+        # chiếu, trang web ít thông số không còn chặn; bài có nêu thông số thì vẫn cần web đủ thông số mới kiểm được.
+        texts = [item.title or "", item.meta_description or "", markdown.to_text(item.body or "")]
+        texts += [f"{getattr(im, 'headline', '')} {getattr(im, 'subline', '')} {getattr(im, 'tag', '')}" for im in item.images]
+        if item.specs or any(tokens(t) for t in texts):
+            return [f"trang sản phẩm trên web chỉ có {len(raw)} thông số (cần từ {MIN_WEB_SPECS})"]
+        from .product_post import wrong_models
+        bad = wrong_models(item)
+        return ["model lạ: " + ", ".join(bad)] if bad else []
     fp = (item.product_data or {}).get("fp")
     if fp and fp != fingerprint(w):
         return ["thông số trên web đã đổi sau khi tạo bài"]
