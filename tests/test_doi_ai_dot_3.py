@@ -50,7 +50,7 @@ def test_bat_lai_bai_google_thu_7(db, owner, td):
     assert [i.channel for i in items] == ["FACEBOOK", "FACEBOOK", "GOOGLE"]
     assert items[2].planned_date == MON + timedelta(days=5)
     prompt = build_prompt(items[2])
-    assert "không ghi số điện thoại" in prompt and "Gọi ngay" in prompt and "[điền giá]" in prompt
+    assert "không ghi số điện thoại" in prompt and "Gọi ngay" in prompt and "[điền giá]" not in prompt and "báo giá" in prompt  # 27/12/2026 thôi để chỗ trống giá
 
 
 def test_one_da_giao_bai_google_ngay_do_thi_khong_soan_them(db, owner, td):

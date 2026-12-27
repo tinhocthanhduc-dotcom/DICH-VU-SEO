@@ -178,8 +178,9 @@ GOOGLE_RULES = [
     "- Không viết hoa cả câu, không biểu tượng cảm xúc, không hashtag. Thời gian thợ tới chỉ ghi \"có mặt trong ngày\".",
     "- Chỉ nêu dòng máy, khu vực, dịch vụ có trong thông tin thương hiệu hoặc bài web được chia sẻ; không bịa ưu đãi.",
 ]
-GOOGLE_PRICE = ("- GIÁ: nên có 1 dòng giá. Chỉ ghi con số có sẵn trong yêu cầu thêm hoặc bài web được chia sẻ; không có thì "
-                "viết đúng chỗ trống \"Giá: [điền giá] đ\" để người đăng điền, KHÔNG tự đoán giá.")
+# 27/12/2026 anh Tuấn: thôi để chỗ trống [điền giá] (bài nào cũng phải chờ anh điền tay); không có giá thật thì mời gọi.
+GOOGLE_PRICE = ("- GIÁ: chỉ ghi con số có sẵn trong yêu cầu thêm hoặc bài web được chia sẻ, KHÔNG tự đoán giá. Không có giá "
+                "thật thì KHÔNG ghi dòng giá, không để chỗ trống giá: mời khách bấm Gọi ngay để được báo giá.")
 
 
 def google_rules(client, from_plan: bool = False) -> list[str]:
@@ -303,6 +304,7 @@ def build_prompt(item: ContentItem) -> str:
                   "- CHỈ dùng đúng các link trong danh sách này, không tự nghĩ ra link khác. Mỗi link chỉ dùng một lần."]
     lines += [
         "- Không bịa thông tin, con số, giá, chính sách không có trong phần thương hiệu.",
+        "- Không để ô, chỗ trống chờ người điền giá: không có giá thật thì mời khách liên hệ để được báo giá.",
         "- Tuân thủ tuyệt đối mục \"Tuyệt đối không viết\".",
         "",
         "TRẢ VỀ ĐÚNG MẪU SAU (không thêm lời bình):",

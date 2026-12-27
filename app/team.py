@@ -79,7 +79,8 @@ NOTICE_HOURS = 16       # tin Zalo 8:00 / 16:00: báo trước việc sẽ đế
 NOTICE_MIN_HOURS = 4    # Zalo báo (gửi thành công) rồi ít nhất 4 giờ mới được tự đăng (anh chốt 17/11/2026)
 # Trần tự đăng mỗi ngày (giờ VN) cho mỗi khách, theo loại việc. Quá trần thì việc đã báo nằm chờ sang ngày sau.
 # 10/12/2026: bài sửa 3 → 4/ngày (tăng tốc bài điểm thấp + bài trùng), chuyển hướng 301 tối đa 2/ngày.
-DAILY_CAP = {"BAI_MOI": 1, "BAI_SUA": 4, "ANH_DD": 5, "LINK": 5, "BAI_MXH": 1, "ZALO": 1, "GOOGLE": 1, "SAN_PHAM": 1,  # SAN_PHAM: bài có thông số
+# 27/12/2026 anh Tuấn chọn tăng tốc: bài web mới và bài Facebook 1 → 2/ngày (12 bài FB đủ điều kiện xếp hàng gần 2 tuần).
+DAILY_CAP = {"BAI_MOI": 2, "BAI_SUA": 4, "ANH_DD": 5, "LINK": 5, "BAI_MXH": 2, "ZALO": 1, "GOOGLE": 1, "SAN_PHAM": 1,  # SAN_PHAM: bài có thông số
              "CHUYEN_301": 2}
 # 19/12/2026 anh chốt: việc do ONE giao KHÔNG bị trần số lượng (DAILY_CAP). Phiếu mang cờ data["one"] (id mục ONE) là
 # việc ONE giao: không bị chặn "chờ lượt" và không tính vào trần của việc thường. Rào an toàn khác giữ nguyên
@@ -848,7 +849,7 @@ def _close_stale_jobs(session: Session, client_ids: list[int], today: date | Non
     limit = (today or today_vn()) - timedelta(days=CAMPAIGN_JOB_GRACE)
     rows = session.scalars(select(TeamTask).where(TeamTask.client_id.in_(client_ids), TeamTask.kind == "VIEC_CD",
                                                   TeamTask.status.not_in(FINAL), TeamTask.due.is_not(None),
-                                                  TeamTask.due < limit)).all()
+                                                  TeamTask.due <= limit)).all()
     for t in rows:
         t.status, t.done_at = "BO", datetime.now(timezone.utc)
         t.note = f"Quá hạn {CAMPAIGN_JOB_GRACE} ngày, không ai báo xong: tự đóng (anh chốt 11/12/2026)."
@@ -1253,8 +1254,12 @@ class AutoRun:
 
 
 def from_one(t: TeamTask) -> bool:
-    """Phiếu là việc ONE giao (miễn trần mỗi ngày)."""
-    return bool((t.data or {}).get(ONE_FLAG))
+    """Phiếu là việc ONE giao (miễn trần mỗi ngày). Phiếu nhận bài tạo tay (_adopt_orphans) không mang cờ ONE, nên xét
+    cả bài: bài có mã kế hoạch ONE (one_plan_id) cũng là việc ONE giao (27/12/2026, phiếu T333/T334)."""
+    if (t.data or {}).get(ONE_FLAG):
+        return True
+    item = _item_of(object_session(t), t)
+    return item is not None and item.one_plan_id is not None
 
 
 def _done_today(session: Session, client_id: int, now: datetime) -> dict[str, int]:

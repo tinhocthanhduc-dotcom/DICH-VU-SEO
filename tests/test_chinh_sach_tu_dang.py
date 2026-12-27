@@ -59,7 +59,7 @@ def test_moi_lan_doi_la_mot_phien_ban(db, owner, td):
 
 @pytest.mark.parametrize("text,reason", [
     ("Nạp mực chỉ 50k mỗi lần.", "có giá tiền"),
-    ("Giá bán: liên hệ", "có giá tiền"),
+    ("Giá bán: liên hệ", ""),  # 27/12/2026: "giá bán" không kèm con số không phải giá
     ("Giá từ 99 nghìn", "có giá tiền"),
     ("Xem cách nhận báo giá từ Thành Đức qua Zalo hoặc hotline.", ""),
     ("Máy được bảo hành 12 tháng.", "có nội dung bảo hành"),
