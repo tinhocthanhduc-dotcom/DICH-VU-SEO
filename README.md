@@ -194,7 +194,7 @@ Zalo tóm tắt tiếng Việt so với tuần trước. Cài và gỡ: `docs/GI
 
 | Đường dẫn | Nội dung |
 | --- | --- |
-| `app/models.py` | Cấu trúc bảng; mọi dữ liệu nghiệp vụ gắn `client_id` |
+| `app/models/` | Cấu trúc bảng, mỗi phần một tệp (core, content, media, seo, team, growth, campaign, channels, sales, extra); gọi `from app.models import ...` như cũ; mọi dữ liệu nghiệp vụ gắn `client_id` |
 | `app/clients.py` | Quy tắc khách hàng, hồ sơ thương hiệu, giao việc |
 | `app/users.py` | Tài khoản người làm |
 | `app/keywords.py` | Từ khóa, gợi ý Google |
