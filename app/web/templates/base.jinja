@@ -48,7 +48,7 @@
     <a class="sc-name" href="/khach-hang/{{ ctx_client.id }}"><b>{{ ctx_client.code }} {{ ctx_client.name }}</b>
       <small>{{ ctx_client.website | replace('https://', '') | replace('http://', '') if ctx_client.website else 'Khách đang làm' }}</small></a>
     <nav class="sc-groups" aria-label="Việc của khách">
-      {% for g in client_nav(ctx_client.id, request.url.path, request.url.query) %}<a href="{{ g.url }}" class="{{ 'on' if g.on }}"{% if g.on %} aria-current="true"{% endif %}>{{ g.label }}</a>{% endfor %}
+      {% for g in client_nav(ctx_client.id, request.url.path, request.url.query, ctx_client.hidden_tabs | default([])) %}<a href="{{ g.url }}" class="{{ 'on' if g.on }}"{% if g.on %} aria-current="true"{% endif %}>{{ g.label }}</a>{% endfor %}
     </nav>
     <a class="sc-change" href="/khach-hang">Đổi khách</a>
   </div>

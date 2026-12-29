@@ -1204,3 +1204,9 @@ details.way[open] > summary { border-bottom: 1px solid var(--line); padding-bott
   .don-item .actions .button, .don-item .actions button { min-height: 44px; }
 }
 .don-hint { background: var(--warn-soft); border-radius: var(--radius); padding: 10px 14px; }
+
+/* Marketing 2.0 Đợt 1: hàng "phần" dưới thẻ gộp (Lịch, Web, Sản phẩm, Kênh). Nhỏ và nhạt hơn hàng thẻ để thấy rõ hai tầng. */
+.subtabs + .subtabs.parts, .cl-pick + .subtabs.parts { margin-top: -8px; }
+.subtabs.parts > a { padding: 4px 10px; font-size: .86rem; border-radius: 8px; background: transparent; border-color: transparent; }
+.subtabs.parts > a.on { color: var(--primary); background: var(--bg); border-color: var(--primary); font-weight: 600; }
+

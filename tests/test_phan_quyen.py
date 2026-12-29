@@ -177,7 +177,9 @@ def test_the_va_huong_dan_theo_vai(db, owner, noi_bo, duyet, nhan_vien, browser)
     assert "Hướng dẫn cho Người duyệt" in browser.get("/huong-dan").text
     browser.login("tuan")
     page = browser.get(f"/khach-hang/{noi_bo.id}/danh-gia").text
-    assert "Facebook</a>" in page and "Chiến dịch</a>" not in page                   # nhóm Uy tín
+    assert "Kênh</a>" in page and "Chiến dịch</a>" not in page                       # nhóm Uy tín (các kênh gộp thành thẻ Kênh)
+    page = browser.get(f"/khach-hang/{noi_bo.id}/facebook").text
+    assert "Facebook</a>" in page and "YouTube</a>" in page                          # hàng phần của thẻ Kênh
     assert "Hướng dẫn cho Người duyệt" in browser.get("/huong-dan?vai=approver").text
 
 

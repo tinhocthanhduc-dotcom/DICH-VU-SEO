@@ -14,6 +14,13 @@ Bản đề xuất kiến trúc và lộ trình: https://claude.ai/artifact/1MsW
 - Nhật ký thao tác, mã chống giả mạo form, khóa tài khoản là đăng xuất ngay.
 - Thành Đức là khách số 1 (`scripts/tao_khach_thanh_duc.py`) để chạy thử quy trình.
 
+- **Thẻ hiển thị** (Cài đặt › Thẻ hiển thị của từng khách): xem lượt người mở từng thẻ trong 30 ngày và bỏ tick để ẩn thẻ
+  chưa dùng khỏi menu. Chỉ ẩn lối vào: dữ liệu, việc máy và link cũ giữ nguyên, tick lại là hiện. Chỉ Chủ lưu được.
+  Code: `app/tab_views.py`, `app/web/nav.py`.
+- **Thẻ gộp**: thẻ cùng một việc hiện thành một thẻ trên menu, mở ra có hàng "phần" để chuyển trang: Lịch (theo tháng, đa
+  kênh), Web (bài trên web, điểm SEO, liên kết nội bộ), Sản phẩm (trên web, từ ảnh, giới thiệu), Kênh (Google Business,
+  Facebook, YouTube, TikTok, Zalo OA). Trang và đường dẫn cũ giữ nguyên. Khai báo ở `MERGED` trong `app/web/nav.py`.
+
 ## Nội dung (giai đoạn 1)
 
 - **Từ khóa**: lấy gợi ý miễn phí từ ô tìm kiếm Google theo từ gốc × khu vực của khách, thêm tay, chọn/bỏ qua,
