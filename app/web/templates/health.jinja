@@ -14,7 +14,7 @@
     <tr><th>Lượt</th><th>Lịch</th><th>Lần chạy gần nhất</th><th>Tình trạng</th></tr>
     {% for r in h.jobs %}
     <tr><td style="min-width: 180px">{{ r.job.label }}</td><td>{{ r.job.when }}</td>
-      <td>{% if r.at %}{{ r.at | vn_time }} · {{ 'app tự chạy bù' if r.by == 'app' else 'n8n gọi' }}{% else %}<span class="muted">Chưa ghi nhận</span>{% endif %}</td>
+      <td>{% if r.at %}{% if r.by == 'moc' %}<span class="muted">Bắt đầu theo dõi {{ r.at | vn_time }}, chờ lượt đầu</span>{% else %}{{ r.at | vn_time }} · {{ 'app tự chạy bù' if r.by == 'app' else 'n8n gọi' }}{% endif %}{% else %}<span class="muted">Chưa ghi nhận</span>{% endif %}</td>
       <td>{% if r.late %}<span class="tag tag-ended">Trễ</span>
         {% elif r.at and not r.ok %}<span class="tag tag-ended">Lỗi</span> {{ r.error }}
         {% elif r.at %}<span class="tag tag-active">Đúng giờ</span>{% else %}<span class="tag">Chờ lượt đầu</span>{% endif %}
