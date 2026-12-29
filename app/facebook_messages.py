@@ -147,7 +147,7 @@ def fetch_due(session: Session, http: httpx.Client | None = None, now: datetime 
 
 def _lead(session: Session, client_id: int, row: FacebookMessage, now: datetime) -> None:
     """Cuộc trò chuyện mới → một khách hỏi nguồn Facebook Messenger (không tên, không SĐT)."""
-    from .leads import _next_code
+    from . import leads
     if row.lead_id:
         return
     ext = f"fbm:{row.conv_id}"[:60]
@@ -162,10 +162,8 @@ def _lead(session: Session, client_id: int, row: FacebookMessage, now: datetime)
         row.lead_id = old.id
         return
     need = " ".join(_PHONE.sub("[số điện thoại]", row.message or "").split())[:300]
-    lead = Lead(client_id=client_id, code=_next_code(session, client_id, now), at=row.received_at or now,
-                channel="MESSENGER", need=f"Nhắn Page: {need}"[:500], ext_id=ext, taken_by="Máy (Messenger)")
-    session.add(lead)
-    session.flush()
+    lead = leads.add(session, client_id, row.received_at or now, now, channel="MESSENGER", need=f"Nhắn Page: {need}"[:500],
+                     ext_id=ext, taken_by="Máy (Messenger)")
     row.lead_id = lead.id
 
 
