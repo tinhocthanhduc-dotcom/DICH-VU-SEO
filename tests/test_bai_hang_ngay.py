@@ -1,5 +1,5 @@
 """Bài Zalo OA và Google hằng ngày app tự soạn, không cần ONE (29/12/2026)."""
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -98,3 +98,45 @@ def test_luu_so_bai(db, owner, td):  # noqa: F811
     assert daily_posts.per_week(td, "ZALO") == 5
     with pytest.raises(BusinessError):
         team.save_settings(db, owner, td.id, {**form, "oa_tuan": "8"})
+
+
+def test_loi_dan_may_viet_khong_cho_ghi_gia(db, owner, web):  # noqa: F811
+    from app.content import build_prompt
+    for w in db.query(WebItem):
+        w.excerpt = "Nạp mực tận nơi từ 120.000đ"
+    db.commit()
+    team.run_client(db, owner, web.id, SAT)
+    for i in _items(db, web, "GOOGLE") + _items(db, web, "ZALO"):
+        prompt = build_prompt(i)
+        assert "Không tự nêu thông số" in prompt and "GIÁ: chỉ ghi con số" not in prompt, i.title
+    assert "KHÔNG ghi giá" in build_prompt(_items(db, web, "GOOGLE")[0])
+
+
+def test_hang_cho_chi_hien_bai_trong_7_ngay(db, owner, web, monkeypatch):  # noqa: F811
+    from app import ops_center
+    monkeypatch.setattr(ops_center, "today_vn", lambda: MON)
+    team.run_client(db, owner, web.id, MON)                        # soạn từ thứ Tư tuần này tới hết tuần sau
+    for i in _items(db, web, "ZALO") + _items(db, web, "GOOGLE"):
+        i.body, i.ai_status, i.status = "Bài đã viết.", None, "DRAFT"
+    db.commit()
+    team.refresh(db, [web.id])
+    cards = ops_center.queue(db, [web], datetime(MON.year, MON.month, MON.day, 3, tzinfo=timezone.utc))
+    assert not [q for q in cards if q.kind == "PHIEU"]             # bài còn xa không lọt vào dưới dạng phiếu
+    shown = [db.get(ContentItem, q.id) for q in cards if q.kind in ("BAI", "GOOGLE")]
+    assert {i.channel for i in shown} == {"ZALO", "GOOGLE"} and max(i.planned_date for i in shown) == MON + timedelta(days=7)
+
+
+def test_khong_lap_lai_trang_trong_60_ngay(db, owner, web):  # noqa: F811
+    team.run_client(db, owner, web.id, SAT)
+    used = {i.target_url for i in _items(db, web, "ZALO")}
+    assert not used & {w.link for w in daily_posts.sources(db, web, "ZALO", SAT)}
+    for i in _items(db, web, "ZALO"):
+        i.created_at = i.created_at - timedelta(days=400)
+    db.commit()
+    assert used <= {w.link for w in daily_posts.sources(db, web, "ZALO", SAT)}
+
+
+def test_bai_hang_ngay_khong_lam_het_nguon_chia_se_cua_facebook(db, owner, web):  # noqa: F811
+    from app import team_plan
+    team.run_client(db, owner, web.id, SAT)
+    assert _items(db, web, "ZALO") and team_plan._social_links(db, web) == set()

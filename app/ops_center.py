@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from . import ai_gate, campaigns, dashboard, orders, team
@@ -309,7 +309,8 @@ def google_cards(session: Session, ids: list[int], by_id: dict, today: date,
     rows = session.scalars(select(ContentItem).where(
         ContentItem.client_id.in_(ids), ContentItem.channel == "GOOGLE", ContentItem.status.in_(("DRAFT", "APPROVED")),
         ContentItem.ai_status.is_(None), ContentItem.body != "",
-        func.coalesce(ContentItem.planned_date, func.date(ContentItem.created_at)) >= since, _soon(today))
+        func.coalesce(ContentItem.planned_date, func.date(ContentItem.created_at)) >= since,
+        _soon(today, _daily(session, ids)))
         .order_by(ContentItem.planned_date.nulls_last(), ContentItem.id).limit(limit)).all()
     from . import google_posts
     from .google_business import ready
@@ -340,9 +341,14 @@ def _google_error(st: dict) -> str:
     return f"Tự đăng chưa được: {err}"[:300] if err else ""
 
 
-def _soon(today: date):
-    """Bài ONE giao cho ngày còn xa hơn AHEAD_DAYS thì chưa hiện (cả tháng một lúc sẽ ngập hàng chờ)."""
-    return or_(ContentItem.one_plan_id.is_(None), ContentItem.planned_date.is_(None),
+def _daily(session: Session, client_ids: list[int]) -> set[int]:
+    from . import daily_posts
+    return set().union(*(daily_posts.item_ids(session, cid) for cid in client_ids))
+
+
+def _soon(today: date, daily: set[int]):
+    """Bài ONE giao và bài hằng ngày cho ngày còn xa hơn AHEAD_DAYS thì chưa hiện (cả loạt một lúc sẽ ngập hàng chờ)."""
+    return or_(and_(ContentItem.one_plan_id.is_(None), ContentItem.id.not_in(daily)), ContentItem.planned_date.is_(None),
                ContentItem.planned_date <= today + timedelta(days=AHEAD_DAYS))
 
 
@@ -376,18 +382,20 @@ def queue(session: Session, clients: list[Client], now: datetime, user: User | N
                              task=t, auto_due=due, never_auto=never_reason(session, t.ref),
                              not_auto=team.why_not_auto(session, t, client) if t.kind == "CHUYEN_301" and due is None
                              else ""))
+    daily = _daily(session, ids)
     # Bài Google Business: thẻ riêng "đăng tay" (chép + Đã đăng lên Google), không nằm trong hàng duyệt bài thường.
     drafts = session.scalars(select(ContentItem).where(ContentItem.client_id.in_(ids), ContentItem.status == "DRAFT",
                                                        ContentItem.ai_status.is_(None), ContentItem.body != "",
                                                        ContentItem.channel != "GOOGLE",
-                                                       or_(ContentItem.channel != "ZALO", _soon(today)))
+                                                       or_(ContentItem.channel != "ZALO", _soon(today, daily)))
                              .order_by(ContentItem.updated_at).limit(limit)).all()
     for i in drafts:
         out.append(_bai_card(session, i, by_id[i.client_id], task_of_content.pop(i.id, None), today))
     out += google_cards(session, ids, by_id, today, limit, task_of_content)
     for cid, t in task_of_content.items():  # phiếu gắn bài không còn là nháp (vd. đã duyệt ở trang khác): vẫn hiện
         it = session.get(ContentItem, cid)
-        if it is not None and it.channel == "GOOGLE":
+        if it is not None and (it.channel == "GOOGLE" or (cid in daily and it.status == "DRAFT" and it.planned_date
+                                                          and it.planned_date > today + timedelta(days=AHEAD_DAYS))):
             continue
         client = by_id[t.client_id]
         out.append(QueueCard("PHIEU", t.id, client, t.title, _preview(t.reason or t.note), team.link(t), t.ready_at,

@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta, timezone
 from itertools import zip_longest
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from .content import _event
 from .errors import BusinessError
@@ -62,6 +62,13 @@ def item_ids(session: Session, client_id: int) -> set[int]:
         TeamTask.client_id == client_id, TeamTask.kind == "BAI_MXH", TeamTask.ref.startswith("content:"))) if is_daily(t)}
 
 
+def is_daily_item(item: ContentItem) -> bool:
+    session = object_session(item)
+    t = session.scalar(select(TeamTask).where(TeamTask.client_id == item.client_id, TeamTask.kind == "BAI_MXH",
+                                              TeamTask.ref == f"content:{item.id}").limit(1)) if session is not None else None
+    return t is not None and is_daily(t)
+
+
 def free_days(session: Session, client: Client, channel: str, week: date, today: date) -> list[date]:
     """Những ngày cần soạn bài trong tuần: còn trống, chưa quá gấp, vừa đủ số bài mỗi tuần."""
     busy = set(session.scalars(select(ContentItem.planned_date).where(
@@ -97,9 +104,8 @@ def _write(session: Session, run: Run, w: WebItem, channel: str, day: date) -> T
     note = f"Bài {name} giới thiệu {what} trên web, mời khách xem thêm: {w.link}"
     if summary:
         note += f"\nTóm tắt trên web: {summary}"
-    if w.kind == "product":
-        note += ("\nChỉ nói đúng điều có trong tên sản phẩm và tóm tắt trên. Không tự nêu thông số, tình trạng còn hàng, "
-                 "bảo hành hay khuyến mãi.")
+    note += ("\nChỉ nói đúng điều có trong tiêu đề và tóm tắt trên. Không tự nêu thông số, tình trạng còn hàng, bảo hành hay "
+             "khuyến mãi.")
     note += "\nKhông ghi giá."
     if channel == "ZALO":
         note += " Cuối bài ghi đúng link trên, không tự thêm link khác."
