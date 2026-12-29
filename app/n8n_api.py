@@ -348,6 +348,8 @@ def erp_sync(session: Session = Depends(get_session)):
         session.rollback()
     try:  # đi nhờ lượt mỗi giờ: AI trên Z2 tự đối chiếu + tick "Đã xác nhận" thông số (bộ ảnh, hồ sơ sản phẩm)
         from . import spec_confirm
+        from . import printer_only
+        printer_only.stop_others(session)  # anh 29/12/2026: bộ ảnh chỉ làm cho máy in
         spec_confirm.sweep(session)
         owner = _owner(session)
         if owner is not None:  # bộ ảnh Đội AI đã đối chiếu xong: AI tự duyệt + đưa lên trang sản phẩm

@@ -274,6 +274,7 @@ class WebItem(Base):
     link: Mapped[str] = mapped_column(String(1000), default="")
     sku: Mapped[str] = mapped_column(String(100), default="")          # mã sản phẩm WooCommerce (trống nếu web không ghi)
     specs: Mapped[list] = mapped_column(JSONB, default=list)            # thông số sản phẩm [[giá trị, nhãn]]
+    categories: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")  # danh mục SP
     excerpt: Mapped[str] = mapped_column(Text, default="")
     featured_image: Mapped[str] = mapped_column(String(1000), default="")   # ảnh đại diện
     gallery: Mapped[list[str]] = mapped_column(JSONB, default=list)          # ảnh album sản phẩm

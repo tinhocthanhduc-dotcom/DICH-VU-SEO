@@ -335,7 +335,10 @@ def make_draft(session: Session, owner: User, client: Client, opp_id: int, http=
         notes.append(note)
     sheet_id, note = (None, "Trang sản phẩm chưa có ảnh nên chưa làm bộ ảnh.")
     w = session.get(WebItem, wid)
-    if w.featured_image:
+    from .printer_only import is_printer
+    if w.featured_image and not is_printer(w):  # anh 29/12/2026: bộ ảnh chỉ làm cho máy in
+        note = "Bộ ảnh chỉ làm cho máy in: sản phẩm này không làm bộ ảnh."
+    elif w.featured_image:
         sheet_id, note = _sheet(session, owner, client, w, http)
     if note:
         notes.append(note)

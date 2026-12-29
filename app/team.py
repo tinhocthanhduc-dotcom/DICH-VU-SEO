@@ -17,7 +17,8 @@ Luật chọn việc (đợt 1):
   sửa trong 90 ngày không lấy lại. Bài sửa đi đường tự đăng sau 24h có Zalo báo + Hoãn, trần 4 bài sửa/ngày
   (10/12/2026: mặc định 14 bài/tuần).
 - Thiết kế: bài trên web thiếu ảnh đại diện → AI vẽ ảnh đại diện (tối đa anh_dd/tuần); sản phẩm chưa có bộ ảnh, nhiều
-  lượt hiện Google trước → làm Bộ ảnh sản phẩm (tối đa bo_anh/tuần).
+  lượt hiện Google trước → làm Bộ ảnh sản phẩm (tối đa bo_anh/tuần). Từ 29/12/2026 chỉ chọn sản phẩm là máy in
+  (app/printer_only.py).
 - Mạng xã hội (đợt 3): chia sẻ bài web mới lên Facebook/Zalo và Google Business, giới thiệu sản phẩm (tối đa mxh/tuần);
   mỗi đánh giá Google chưa trả lời một phiếu. Không bao giờ tự đăng.
 """
@@ -30,6 +31,7 @@ from sqlalchemy.orm import Session, object_session
 from . import audit, content, content_plan, opportunities, planner
 from .clients import get_client
 from .content import _event
+from .printer_only import is_printer
 from .update_guard import problem
 from .errors import BusinessError
 from .models import (OPPORTUNITY_KINDS, TEAM_KINDS, Client, ContentItem, ImageJob, MediaProject, ProductSheet,
@@ -39,7 +41,7 @@ from .web_publish import today_vn
 ACTOR = "Trưởng nhóm AI"
 # 10/12/2026 tăng tốc: "sua" 7 → 14 bài/tuần (46 bài dưới 50 điểm), "trung" 3 → 6 cặp/tuần.
 QUOTA = {"sua": 14, "anh_dd": 3, "bo_anh": 2, "link": 10, "mxh": 3, "trung": 6}   # mặc định mỗi tuần, anh sửa ở trang Đội AI
-QUOTA_LABELS = {"sua": "Bài điểm SEO thấp cho AI sửa thêm (ngoài số bài web mỗi tuần)", "anh_dd": "Ảnh đại diện cho bài trên web", "bo_anh": "Bộ ảnh sản phẩm", "link": "Link nội bộ chèn vào bài cũ",
+QUOTA_LABELS = {"sua": "Bài điểm SEO thấp cho AI sửa thêm (ngoài số bài web mỗi tuần)", "anh_dd": "Ảnh đại diện cho bài trên web", "bo_anh": "Bộ ảnh sản phẩm (chỉ máy in)", "link": "Link nội bộ chèn vào bài cũ",
                 "mxh": "Bài mạng xã hội (Facebook/Zalo, Google Business)",
                 "trung": "Cặp bài trùng chủ đề cho AI xử lý"}
 QUOTA_MAX = {"sua": 28, "anh_dd": 10, "bo_anh": 10, "link": 30, "mxh": 14, "trung": 10}
@@ -425,7 +427,7 @@ def _product_sets(session: Session, user: User, run: Run, n: int, today: date) -
         return
     have = set(session.scalars(select(ProductSheet.product_ref).where(ProductSheet.client_id == c.id)))
     rows = [w for w in session.scalars(select(WebItem).where(WebItem.client_id == c.id, WebItem.kind == "product"))
-            if str(w.wp_id) not in have and w.featured_image]
+            if str(w.wp_id) not in have and w.featured_image and is_printer(w)]  # chỉ máy in (anh 29/12/2026)
     rows.sort(key=lambda w: (-int((w.gsc or {}).get("impr") or 0), -(w.modified_at or datetime.min.replace(
         tzinfo=timezone.utc)).timestamp()))
     for w in rows[:n]:

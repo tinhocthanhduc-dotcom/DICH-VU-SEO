@@ -141,6 +141,8 @@ def _from_store(p: dict) -> dict:
             "featured_image": srcs[0] if srcs else "", "gallery": srcs[1:], "body_images": _imgs(desc),
             "out_links": _hrefs(desc), "content": desc, "seo": {},
             "sku": str(p.get("sku") or "").strip()[:100],
+            "categories": [_text(c.get("name"))[:120] for c in (p.get("categories") or [])
+                           if isinstance(c, dict) and c.get("name")][:20],
             "specs": specs_from_product(p.get("attributes") or [], html_lines(
                 f"{p.get('short_description') or ''}\n{p.get('description') or ''}")),
             "modified_at": None}
