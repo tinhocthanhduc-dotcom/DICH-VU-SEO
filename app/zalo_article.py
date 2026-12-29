@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session
 
 from . import audit, autopublish_switch, bundles, facebook, markdown, permissions, publications
 from . import video_zalo as vzl
-from .autopublish_policy import _PRICE, _PRICE_GAP
+from . import safety_rules
 from .clients import get_client
 from .config import get_settings
 from .errors import BusinessError
@@ -95,17 +95,7 @@ def body_html(item: ContentItem) -> str:
     return html
 
 
-# Thêm các cách viết giá mà luật chung chưa bắt (việc #9 chỉ cho Zalo OA): 1.200.000₫, Giá 1.500.000, 1tr5, 2,5 tr,
-# 350.000 d. Số nghìn có dấu chấm/phẩy (1.200.000) coi là giá; số model máy in (LBP2900, 6030) không có dấu phân cách.
-# Số nghìn (1.000, 20.000) theo sau là đơn vị đếm thì không phải giá; số từ 1.000.000 trở lên luôn coi là giá.
-_UNIT = r"(?!\s*(?:trang|bản|tờ|lượt|người|khách|doanh nghiệp|công ty|giờ|km|ml|gam|kg|sản phẩm|mẫu|đơn|%)(?!\w))"
-_ZL_PRICE = re.compile(r"₫"
-                       r"|\d\s*(?:tr|triệu)\d*(?!\w)"                                     # 1tr5, 2,5 tr, 2.5 triệu
-                       r"|(?<!báo )\bgiá\s*(?:chỉ|từ|bán|thuê|:|là|còn)?\s*\d"             # Giá 1.500.000
-                       r"|\b(?:phí|thuê|chỉ|còn|giảm|trọn gói|chỉ từ)\s+(?:\w+\s+){0,2}\d{1,3}[.,]\d{3}"  # Phí nạp mực 80.000
-                       r"|(?<![\w.,])\d{1,3}(?:[.,]\d{3}){2,}(?![.,]?\d)"                  # 1.200.000 (luôn là giá)
-                       r"|(?<![\w.,])\d{1,3}[.,]\d{3}(?![.,]?\d)" + _UNIT                  # 350.000 (trừ 1.000 trang)
-                       + r"|(?<![\w.,])\d{1,3}(?:[.,]\d{3})+\s*d\b", re.I)
+_ZL_PRICE = safety_rules.PRICE_OA   # luật giá riêng của Zalo OA, nằm ở bộ luật an toàn dùng chung
 
 
 def problem(item: ContentItem) -> str:
@@ -113,7 +103,7 @@ def problem(item: ContentItem) -> str:
     if not (item.body or "").strip():
         return "Bài chưa có nội dung."
     text = "\n".join([item.title or "", item.meta_description or "", item.body or ""])
-    if _PRICE_GAP.search(text) or _PRICE.search(text) or _ZL_PRICE.search(text):
+    if safety_rules.has_price(text, oa=True):
         return ("Bài Zalo OA không ghi giá (anh chốt 15/12/2026). Bỏ con số giá / chỗ [điền giá] trong bài, mời khách "
                 "bấm link xem trên web hoặc nhắn OA để báo giá.")
     return ""

@@ -107,6 +107,11 @@ Facebook, tự viết bài mới trong lịch, Đội AI giao việc hằng tu�
 và nút **Dừng tất cả** (tick "Tôi chắc chắn"): tắt mọi việc máy tự đưa ra ngoài, máy vẫn viết/vẽ/soạn nháp. Chỉ tài
 khoản Chủ bật/tắt. Trang Đội AI giờ chỉ còn hạn mức việc tuần; Cơ hội bán, Facebook, Điều hành có link sang đây.
 
+**Bộ luật an toàn dùng chung** (`app/safety_rules.py`, Marketing 2.0 Đợt 2): một chỗ duy nhất cho các luật chữ giá,
+chỗ trống [điền giá], bảo hành, thông số, giá riêng của Zalo OA. Luật tự đăng, kiểm tra trước duyệt, máy tự sửa bài kẹt,
+bài Zalo OA và bài Google đều gọi module này. Thẻ việc ở Điều hành ghi **"Câu bị chặn"** là đúng câu dính luật; lời dặn
+máy tự sửa cũng chỉ đúng câu đó. Thêm hay sửa luật thì thêm câu mẫu vào `tests/test_luat_an_toan.py`.
+
 **Trần bài Facebook mỗi tuần** (Marketing 2.0 Đợt 2, 29/12/2026): mỗi tuần tối đa 3 bài Facebook (`team.FB_WEEK`, Chủ
 chỉnh 0 đến 7 ở trang Đội AI), tính cả bài ONE giao. Bài ONE giao được giữ suất trước; tuần đã đủ thì Đội AI không soạn
 thêm bài Facebook và bài app soạn sẵn không tự lên Trang (lý do "tuần này đã đủ N bài Facebook"), anh duyệt tay vẫn đăng

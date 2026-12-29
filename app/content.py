@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, object_session, selectinload
 
-from . import audit, bundles, internal_links, markdown, permissions, publications, web_index
+from . import audit, bundles, internal_links, markdown, permissions, publications, safety_rules, web_index
 from .clients import brand_brief, get_client, price_ok
 from .errors import BusinessError
 from .models import CHANNELS, WRITERS, Client, ContentEvent, ContentItem, Keyword, User, WebConnection, WorkerHeartbeat
@@ -504,7 +504,7 @@ def ai_fail(session: Session, item_id: int, reason: str) -> ContentItem:
 
 
 # Giá: số + đơn vị tiền. "k" chỉ tính khi là số nguyên từ 2 chữ số (50k, 250k): "2.6k" là số trang mực in, không phải giá.
-_PRICE = re.compile(r"\d[\d.,]*\s*(đ\b|đồng|vnđ|vnd|nghìn|ngàn|triệu)|(?<![\d.,])\d{2,}\s*k\b", re.I)
+_PRICE = safety_rules.MONEY   # bộ luật an toàn dùng chung (app/safety_rules.py)
 _MINUTES = re.compile(r"\d+\s*phút", re.I)
 
 
@@ -539,7 +539,7 @@ def checks(item: ContentItem) -> list[tuple[str, str]]:
     forbidden = (item.client.brand.forbidden if item.client.brand else "").lower()
     if "giá" in forbidden and _PRICE.search(text):
         out.append(("warn", f"Có vẻ có ghi giá (\"{_PRICE.search(text).group(0)}\") trong khi khách không cho ghi giá"))
-    if re.search(r"\[\s*điền giá\s*\]", text, re.I):
+    if safety_rules.PRICE_GAP.search(text):
         out.append(("warn", "Còn chỗ trống [điền giá]: điền giá thật trước khi đăng"))
     if "phút" in forbidden and _MINUTES.search(text):
         out.append(("warn", f"Có hứa thời gian tính bằng phút (\"{_MINUTES.search(text).group(0)}\")"))

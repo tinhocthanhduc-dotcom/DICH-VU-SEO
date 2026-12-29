@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import audit, markdown
+from . import audit, markdown, safety_rules
 from .content import _event
 from .models import Campaign, Client, ContentItem, TeamTask, User
 
@@ -36,7 +36,7 @@ REASONS = {"SOAT_CHEO": "không đạt soát chéo", "WEB_DOI": "thông số tr�
            "BAO_HANH": "có câu bảo hành", "SO_LIEU": "có con số không có căn cứ",
            "DIEN_GIA": "còn chỗ trống [điền giá]", "GIA_ZALO": "bài Zalo OA có giá"}
 _NOT_ON_WEB = re.compile(r'^"([^"]+)" không có trong thông số trên web$')
-_WARRANTY = re.compile(r"bảo\s*hành", re.I)
+_WARRANTY = safety_rules.WARRANTY   # bộ luật an toàn dùng chung
 _REF = re.compile(r"thu-vien:(\d+)")
 
 
@@ -255,6 +255,11 @@ def prompt_lines(item: ContentItem) -> list[str]:
                   "báo giá (bài Google: \"Bấm Gọi ngay để được báo giá\"). KHÔNG tự đoán hay thêm con số giá nào."]
     if "GIA_ZALO" in why:
         lines += ["- Bài Zalo OA KHÔNG được ghi giá: bỏ mọi con số giá tiền, thay bằng lời mời nhắn OA để được báo giá."]
+    text = "\n".join([item.title or "", item.meta_description or "", item.body or ""])
+    for code, rules in (("BAO_HANH", ("BAO_HANH",)), ("DIEN_GIA", ("DIEN_GIA",)), ("GIA_ZALO", ("GIA", "GIA_OA"))):
+        f = safety_rules.first(text, oa=True, rules=rules) if code in why else None
+        if f is not None:   # chỉ đúng câu đang bị luật bắt (bộ luật an toàn dùng chung), để máy sửa trúng chỗ
+            lines += [f"  Câu đang bị chặn ({REASONS[code]}): \"{f.quote}\". Sửa câu này trước, rồi rà cả bài."]
     if "SO_LIEU" in why:
         lines += ["- BỎ các con số sau vì không có căn cứ (không có trên trang sản phẩm web / không có trong bài cũ): "
                   + "; ".join(st.get("so") or []) + ". Không thay bằng số khác; câu chỉ để nêu số đó thì bỏ cả câu."]

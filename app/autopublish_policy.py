@@ -16,19 +16,14 @@ import re
 from sqlalchemy import select
 from sqlalchemy.orm import Session, object_session
 
-from . import audit
+from . import audit, safety_rules
 from .models import AutopublishPolicy, Client, ContentItem, User
 
 DEFAULT = {"tu_dang": 0, "tu_dang_moi": 0, "tu_dang_mxh": 0, "tu_dang_oa": 0, "tu_dang_google": 0,
            "cho_sua": 24, "cho_moi": 24, "diem_moi": 75}
 MIN_SCORE = 75  # Đợt 2 tự đăng hoàn toàn (17/11/2026): bài mới tự đăng phải từ 75 điểm SEO dù chính sách ghi thấp hơn
-_PRICE = re.compile(r"\d[\d.,]*\s*(đ\b|đồng|vnđ|vnd|nghìn|ngàn|triệu)|(?<![\d.,])\d{2,}\s*k\b"
-                    r"|\bgiá\s*(bán|chỉ|từ|:)\s*(là\s*|:\s*)?\d", re.I)
-# "giá từ / giá:" chỉ tính là giá khi ngay sau là con số: "nhận báo giá từ Thành Đức qua Zalo" không phải giá (22/11/2026).
-# 27/12/2026: "giá bán / giá chỉ" cũng vậy: "hỏi giá bán hiện tại", "xác nhận giá bán" không phải giá.
-_WARRANTY = re.compile(r"bảo\s*hành", re.I)
-# Chữ "thông số" đứng một mình (vd. "tem thông số") không còn tính là thông số: chỉ số + đơn vị đo (09/12/2026).
-_SPEC = re.compile(r"\b\d[\d.,]*\s*(trang|tờ|ppm|dpi|mah|gb|mb|inch|watt|kg|mm|ml|gram|g)\b|\bdpi\b|\bppm\b", re.I)
+# Luật chữ (giá, bảo hành, thông số) nằm ở app/safety_rules.py (bộ luật an toàn dùng chung, 29/12/2026).
+_PRICE, _PRICE_GAP, _WARRANTY, _SPEC = safety_rules.PRICE, safety_rules.PRICE_GAP, safety_rules.WARRANTY, safety_rules.SPEC
 
 
 def current(session: Session, client_id: int) -> AutopublishPolicy | None:
@@ -87,51 +82,77 @@ def spec_hits(text: str, old: str = "") -> list[str]:
     return out
 
 
-_PRICE_GAP = re.compile(r"\[\s*điền giá\s*\]", re.I)  # chỗ trống AI để lại khi chưa có giá thật (11/12/2026)
+
+
+_TEXT_RULES = ("DIEN_GIA", "GIA", "BAO_HANH")
+
+
+def text_finding(text: str, old: str = "") -> safety_rules.Finding | None:
+    """Luật đầu tiên bài dính (giá, bảo hành, thông số) kèm đúng câu bị bắt; None = không dính."""
+    text = text or ""
+    f = safety_rules.first(text, rules=_TEXT_RULES)
+    if f is not None:
+        return f
+    hits = spec_hits(text, old)
+    if not hits:
+        return None
+    for m in _SPEC.finditer(text):
+        if " ".join(m.group(0).split()) == hits[0]:
+            return safety_rules.Finding("THONG_SO", safety_rules.LABELS["THONG_SO"], hits[0],
+                                        safety_rules.sentence(text, m.start(), m.end()))
+    return safety_rules.Finding("THONG_SO", safety_rules.LABELS["THONG_SO"], hits[0], hits[0])
 
 
 def text_reason(text: str, old: str = "") -> str:
-    if _PRICE_GAP.search(text or ""):
-        return "còn chỗ trống [điền giá]"
-    if _PRICE.search(text or ""):
-        return "có giá tiền"
-    if _WARRANTY.search(text or ""):
-        return "có nội dung bảo hành"
-    if spec_hits(text, old):
-        return "có thông số sản phẩm"
-    return ""
+    f = text_finding(text, old)
+    return f.label if f is not None else ""
 
 
-def never_reason(session: Session, ref: str) -> str:
-    """Trống: được phép tự đăng theo chính sách. Có chữ: lý do phiếu này luôn phải chờ anh duyệt tay."""
+def _never(session: Session, ref: str) -> tuple[str, str]:
+    """(lý do luôn phải chờ anh duyệt tay, câu bị bắt nếu là luật chữ). Lý do trống = được tự đăng theo chính sách."""
     kind, _, rid = ref.partition(":")
     if kind == "content":
         item = session.get(ContentItem, int(rid))
         if item is None:
-            return "không thấy bài"
-        text = " ".join([item.title or "", item.meta_description or "", item.body or ""])
+            return "không thấy bài", ""
+        text = "\n".join([item.title or "", item.meta_description or "", item.body or ""])
         if item.product_ref:
             # Bài giới thiệu sản phẩm (anh chốt 17/11/2026): giá / bảo hành luôn duyệt tay; thông số tự qua khi AI đối
             # chiếu khớp hết với trang sản phẩm trên web (app/spec_verify.py).
-            if _PRICE_GAP.search(text):
-                return "còn chỗ trống [điền giá]"
-            if _PRICE.search(text) or any(_PRICE.search(f"{v} {lb}") for v, lb in item.specs or []):
-                return "có giá tiền"
-            if _WARRANTY.search(text):
-                return "có nội dung bảo hành"
+            f = safety_rules.first(text, rules=("DIEN_GIA", "GIA"))
+            if f is not None:
+                return f.label, f.quote
+            for v, lb in item.specs or []:
+                if _PRICE.search(f"{v} {lb}"):
+                    return safety_rules.LABELS["GIA"], f"{lb}: {v}"[:safety_rules.QUOTE_MAX]
+            f = safety_rules.first(text, rules=("BAO_HANH",))
+            if f is not None:
+                return f.label, f.quote
             from .spec_verify import problems
             bad = problems(session, item)
-            return ("thông số chưa khớp trang sản phẩm trên web: " + "; ".join(bad)) if bad else ""
+            return (("thông số chưa khớp trang sản phẩm trên web: " + "; ".join(bad)) if bad else ""), ""
         from .product_post import PURPOSES
         if item.specs or item.purpose in PURPOSES:  # SUA_DIEM_THAP (bài sửa điểm thấp) không phải bài sản phẩm (07/12/2026)
-            return "bài giới thiệu sản phẩm (có thông số / giá)"
-        return text_reason(text, (item.update_source or "") if item.update_ref else "")
+            return "bài giới thiệu sản phẩm (có thông số / giá)", ""
+        f = text_finding(text, (item.update_source or "") if item.update_ref else "")
+        return (f.label, f.quote) if f is not None else ("", "")
     if kind == "media":
         from .models import MediaProject
         p = session.get(MediaProject, int(rid))
         if p is None:
-            return "không thấy phiếu ảnh"
+            return "không thấy phiếu ảnh", ""
         if p.template == "THONG_SO" or getattr(p, "specs", None):
-            return "ảnh có thông số sản phẩm"
-        return text_reason(" ".join([p.tag or "", p.headline or "", p.subline or ""]))
-    return ""
+            return "ảnh có thông số sản phẩm", ""
+        f = text_finding("\n".join([p.tag or "", p.headline or "", p.subline or ""]))
+        return (f.label, f.quote) if f is not None else ("", "")
+    return "", ""
+
+
+def never_reason(session: Session, ref: str) -> str:
+    """Trống: được phép tự đăng theo chính sách. Có chữ: lý do phiếu này luôn phải chờ anh duyệt tay."""
+    return _never(session, ref)[0]
+
+
+def never_quote(session: Session, ref: str) -> str:
+    """Đúng câu trong bài làm phiếu phải chờ duyệt tay (giá, bảo hành, thông số); trống nếu lý do không nằm ở một câu."""
+    return _never(session, ref)[1]

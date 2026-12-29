@@ -20,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from . import audit, autopublish_switch, bundles, content, facebook, permissions, publications, zalo_article
+from . import audit, autopublish_switch, bundles, content, facebook, permissions, publications, safety_rules, zalo_article
 from . import google_business as gbp
 from .errors import BusinessError
 from .models import Action, ContentItem, User
@@ -186,7 +186,7 @@ def _ready_item(session: Session, user: User, item: ContentItem, by_machine: boo
     body = (item.body or "").strip()
     if not body or too_long(item):
         raise BusinessError("GBP_LENGTH", f"Bài Google phải có nội dung và dưới {MAX_SUMMARY} ký tự: mở bài sửa.")
-    if PLACEHOLDER in body:
+    if safety_rules.PRICE_GAP.search(body):   # bộ luật an toàn dùng chung: bắt cả "[ điền giá ]", "[Điền giá]"
         raise BusinessError("GBP_PRICE", "Bài còn chỗ trống \"[điền giá]\": mở bài điền giá (hoặc bỏ dòng giá) rồi đăng.")
     # Anh Tuấn 15/12/2026: mọi bài đăng phải có ảnh sát nội dung (ảnh anh chọn → ảnh đăng kèm → ảnh máy tự tìm khớp
     # nội dung); không có thì app nhờ vẽ, vẽ xong tự đăng tiếp (post_image.after_draw).
