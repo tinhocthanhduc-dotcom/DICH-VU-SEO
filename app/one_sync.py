@@ -7,7 +7,8 @@
 - Mã khách đọc khớp chiến dịch thì gắn chiến dịch (bằng chứng "khách đọc mã", mức A). Đơn đầu ONE tìm được thì ghi
   số đơn vào khách hỏi để đơn đó quy về chiến dịch; đơn chưa đồng bộ về thì giữ "DON:<id>" và lượt sau gắn tiếp.
 - App chạy độc lập với ONE (anh Tuấn 29/12/2026): form ghi khách hỏi trong app luôn mở, ONE tắt vẫn ghi được. Khỏi đếm đôi:
-  khách ONE gửi về mà app đã có người ghi cùng kênh, cách nhau không quá SAME_MINUTES phút thì gộp vào dòng đó. Khóa đọc nằm trong deploy/.env (ONE_FEED_KEY),
+  app chỉ TỰ gộp khi có dấu hiệu chắc: cùng cuộc Messenger (hai bên cùng lấy giờ khách nhắn), hoặc cùng kênh, gần giờ và cùng mã
+  chiến dịch khách đọc. Còn lại giữ hai dòng, màn Khách hỏi ghi "Có thể trùng" để người bấm Gộp: gộp nhầm là mất một khách. Khóa đọc nằm trong deploy/.env (ONE_FEED_KEY),
   không lưu vào database. App không ghi gì sang ONE.
 """
 from __future__ import annotations
@@ -23,7 +24,7 @@ from sqlalchemy.orm import Session
 from . import audit, leads, orders
 from .config import get_settings
 from .errors import BusinessError
-from .models import Client, ErpOrder, Lead, SyncState
+from .models import Client, ErpOrder, FacebookMessage, Lead, SyncState, User
 
 CHANNELS = {"phone_call": "DIEN_THOAI", "zalo": "ZALO", "facebook": "FACEBOOK", "website": "WEB",
             "google_maps": "MAPS", "google_ads": "ADS", "referral": "GIOI_THIEU", "walk_in": "KHAC",
@@ -35,6 +36,10 @@ ERP_KINDS = ("postgres_ro",)  # nguồn đơn bên ONE là app quản lý (đọ
 PENDING = "DON:"              # đơn đầu chưa đồng bộ về app này: giữ id ERP, lượt sau đổi thành số đơn
 MAX_PAGES = 20
 SAME_MINUTES = 15            # ghi cùng một khách ở cả app và ONE thường cách nhau vài phút
+MESSENGER_MINUTES = 5        # cùng một cuộc Messenger: máy hai bên đều ghi giờ khách nhắn
+MESSENGER_EXT = "fbm:"       # khách hỏi app tự ghi từ tin Messenger (facebook_messages._lead)
+HINT_DAYS = 7                # chỉ nhắc "Có thể trùng" với khách hỏi mới chừng này ngày
+RANK = {"MOI": 0, "DA_BAO_GIA": 1, "KHONG_MUA": 2, "DA_MUA": 2}
 PAGE = 500
 STATE = "one:inquiries"
 LOCK = 0x4F4E4531  # khóa tư vấn Postgres: mỗi lúc chỉ một lượt đọc ONE (n8n mỗi giờ và nút bấm tay, review #183 L1)
@@ -114,14 +119,79 @@ def _heard(item: dict) -> str:
     return "".join(ch for ch in str(item.get("campaign_code") or "").upper() if ch.isalnum() or ch == "-")[:24]
 
 
-def _same_by_hand(session: Session, client: Client, channel: str, at: datetime) -> Lead | None:
-    """Khách hỏi người đã ghi tay trong app, cùng kênh, gần giờ nhất trong SAME_MINUTES phút: coi là cùng một khách với
-    dòng ONE vừa gửi. Dòng máy ghi (Messenger...) có ext_id riêng nên không gộp."""
-    gap = timedelta(minutes=SAME_MINUTES)
-    rows = session.scalars(select(Lead).where(
-        Lead.client_id == client.id, Lead.source_system != "ONE", Lead.ext_id == "", Lead.channel == channel,
-        Lead.at >= at - gap, Lead.at <= at + gap)).all()
+def _near(session: Session, client_id: int, at: datetime, minutes: int, *where) -> Lead | None:
+    gap = timedelta(minutes=minutes)
+    rows = session.scalars(select(Lead).where(Lead.client_id == client_id, Lead.at >= at - gap, Lead.at <= at + gap, *where)).all()
     return min(rows, key=lambda x: (abs(x.at - at), x.id), default=None)
+
+
+def _same_in_app(session: Session, client: Client, channel: str, at: datetime, heard: str) -> Lead | None:
+    """Dòng app đã ghi mà chắc là cùng khách với dòng ONE vừa gửi."""
+    if channel == "FACEBOOK":
+        lead = _near(session, client.id, at, MESSENGER_MINUTES, Lead.channel == "MESSENGER", Lead.source_system != "ONE",
+                     Lead.ext_id.startswith(MESSENGER_EXT))
+        if lead is not None:
+            return lead
+    if not heard:
+        return None
+    return _near(session, client.id, at, SAME_MINUTES, Lead.source_system != "ONE", Lead.ext_id == "", Lead.channel == channel,
+                 Lead.code_heard == heard)
+
+
+def one_messenger(session: Session, client_id: int, at: datetime) -> Lead | None:
+    """ONE đã gửi về trước cuộc Messenger app đang ghi: dùng luôn dòng đó, không ghi thêm."""
+    return _near(session, client_id, at, MESSENGER_MINUTES, Lead.channel == "FACEBOOK", Lead.source_system == "ONE",
+                 Lead.taken_by == "ONE", Lead.id.not_in(select(FacebookMessage.lead_id).where(
+                     FacebookMessage.client_id == client_id, FacebookMessage.lead_id.is_not(None))))   # của cuộc khác rồi
+
+
+def merge(session: Session, mine: Lead, one: Lead) -> None:
+    """Gộp dòng ONE (one) vào dòng app ghi (mine): giữ điều người đã ghi, lấy thêm chiến dịch, đơn, giai đoạn từ ONE."""
+    if one.source_system != "ONE" or one.taken_by != "ONE" or mine.source_system == "ONE" or mine.client_id != one.client_id:
+        raise BusinessError("BAD_MERGE", "Hai dòng này không gộp được (đã gộp rồi hoặc không phải một dòng app và một dòng ONE).")
+    if mine.campaign_id is None and one.campaign_id is not None:
+        mine.campaign_id, mine.evidence, mine.code_heard = one.campaign_id, one.evidence, one.code_heard
+    if one.erp_order_id and not mine.erp_order_id:
+        mine.erp_order_id = one.erp_order_id
+    if RANK[one.status] > RANK[mine.status]:
+        mine.status = one.status
+    mine.source_system, mine.ext_id = "ONE", one.ext_id
+    session.delete(one)
+    session.flush()
+
+
+def merge_recorded(session: Session, lead: Lead) -> None:
+    """Chiều ngược: ONE về trước, người ghi app sau, cùng kênh, gần giờ, cùng mã khách đọc."""
+    if not lead.code_heard:
+        return
+    one = _near(session, lead.client_id, lead.at, SAME_MINUTES, Lead.source_system == "ONE", Lead.taken_by == "ONE",
+                Lead.channel == lead.channel, Lead.code_heard == lead.code_heard)
+    if one is not None:
+        merge(session, lead, one)
+
+
+def maybe_same(session: Session, client: Client, now: datetime | None = None) -> dict[int, Lead]:
+    """Dòng ONE gửi về → dòng app ghi cùng kênh, gần giờ, chưa gộp: người xem rồi bấm Gộp nếu đúng là một khách."""
+    since = (now or datetime.now(timezone.utc)) - timedelta(days=HINT_DAYS)
+    rows = session.scalars(select(Lead).where(Lead.client_id == client.id, Lead.at >= since).order_by(Lead.id)).all()
+    gap, out = timedelta(minutes=SAME_MINUTES), {}
+    for one in rows:
+        if one.source_system != "ONE" or one.taken_by != "ONE":
+            continue
+        same = [x for x in rows if x.source_system != "ONE" and x.ext_id == "" and x.channel == one.channel and abs(x.at - one.at) <= gap]
+        if same:
+            out[one.id] = min(same, key=lambda x: (abs(x.at - one.at), x.id))
+    return out
+
+
+def merge_by_hand(session: Session, user: User, one_id: int, mine_id: int) -> Lead:
+    one, mine = leads.get_lead(session, user, one_id), leads.get_lead(session, user, mine_id)
+    gone, ext = one.code, one.ext_id
+    merge(session, mine, one)
+    orders.reattribute(session, mine.client_id, [x for x in (mine.erp_order_id,) if x and not x.startswith(PENDING)])
+    audit.log(session, user.id, "lead.merge", mine.client_id, lead_id=mine.id, gop_tu=gone, one_id=ext)
+    session.commit()
+    return mine
 
 
 def _apply(session: Session, client: Client, item: dict, res: SyncResult) -> list[str]:
@@ -137,7 +207,7 @@ def _apply(session: Session, client: Client, item: dict, res: SyncResult) -> lis
         raise _broken()
     lead = session.scalar(select(Lead).where(Lead.client_id == client.id, Lead.source_system == "ONE",
                                              Lead.ext_id == ext))
-    if lead is None and (lead := _same_by_hand(session, client, channel, at)) is not None:
+    if lead is None and (lead := _same_in_app(session, client, channel, at, _heard(item))) is not None:
         lead.source_system, lead.ext_id = "ONE", ext
         heard = _heard(item)
         if lead.campaign_id is None and heard:
@@ -164,9 +234,10 @@ def _apply(session: Session, client: Client, item: dict, res: SyncResult) -> lis
     else:
         res.updated += 1
     by_hand = lead.taken_by != "ONE"  # dòng người ghi trong app rồi gộp: giữ điều người đã ghi, ONE chỉ bổ sung
-    lead.channel = channel
+    if not by_hand:
+        lead.channel = channel
     status = STATUSES.get(str(item.get("stage") or ""), lead.status)
-    if not (by_hand and status == "MOI"):
+    if not by_hand or RANK[status] > RANK[lead.status]:   # người đã ghi "Đã mua" thì ONE không kéo lùi
         lead.status = status
     number = _order_number(session, client.id, item.get("first_order"))
     if by_hand and lead.erp_order_id and not lead.erp_order_id.startswith(PENDING):

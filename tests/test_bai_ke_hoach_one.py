@@ -6,7 +6,7 @@ from datetime import date
 import httpx
 import pytest
 
-from app import content, one_work, publications
+from app import content, one_lane, one_work, publications, team_base
 from app.config import get_settings
 from app.models import Campaign, ContentItem
 from tests.test_anh_trong_bai import khach, owner  # noqa: F401
@@ -300,6 +300,39 @@ def test_facebook_het_suat_tuan_thi_bo_bai_one(db, owner, td):  # noqa: F811
     one = db.query(ContentItem).filter_by(one_plan_id=FB["id"]).one()
     assert one.status == "DROPPED" and any("đã đủ 3 bài Facebook" in (e.note or "") for e in one.events)
     assert len(_calls(fake, "/skip")) == 1
+
+
+def _one_post(db, td, day, status="IDEA", channel="GOOGLE"):
+    item = ContentItem(client_id=td.id, title="Bài ONE", channel=channel, planned_date=day, status=status, one_plan_id=GG["id"])
+    db.add(item)
+    db.commit()
+    return item
+
+
+@pytest.mark.parametrize("today,day,status,want", [
+    (date(2027, 1, 20), date(2027, 1, 20), "IDEA", date(2027, 1, 21)),      # thứ Ba đã qua, dù gần bằng, không dời về
+    (date(2027, 1, 21), date(2027, 1, 20), "IDEA", date(2027, 1, 20)),      # bài đã qua ngày: để yên
+    (TODAY, date(2027, 1, 20), "APPROVED", date(2027, 1, 20)),              # anh đã duyệt: để yên
+])
+def test_xep_cho_khong_dung_bai_qua_ngay_hay_da_duyet(db, owner, td, today, day, status, want):  # noqa: F811
+    _app_post(db, td, "GOOGLE", date(2027, 1, 20))
+    one = _one_post(db, td, day, status)
+    assert one_lane.settle(db, owner, one, today) == ""
+    one_lane.give_way(db, owner, td.id, "GOOGLE", day, today)
+    db.expire_all()
+    assert (db.get(ContentItem, one.id).status, db.get(ContentItem, one.id).planned_date) == (status, want)
+
+
+def test_tuan_sau_chua_soan_thi_giu_suat_facebook_cho_doi_ai(db, owner, td, monkeypatch):  # noqa: F811
+    """Đội AI bật, tuần tới chưa soạn: trừ sẵn số bài Facebook app sẽ soạn rồi mới cho bài ONE."""
+    monkeypatch.setattr(team_base, "today_vn", lambda: TODAY)
+    monday = date(2027, 1, 18)
+    td.team_on, td.team_quota = False, {"mxh": 3, "fb_tuan": 2, "fb_days": [1, 3]}
+    db.commit()
+    assert team_base.fb_one_room(db, td, monday) == 2
+    td.team_on = True
+    db.commit()
+    assert team_base.fb_one_room(db, td, monday) == 0
 
 
 def test_bai_web_va_bai_one_da_nhan_truoc_khong_xet_lai(db, owner, td):  # noqa: F811

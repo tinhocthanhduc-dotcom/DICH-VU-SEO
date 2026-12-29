@@ -22,6 +22,7 @@ def _page(request, session, user, client_id, **extra):
     client = client_svc.get_client(session, user, client_id)
     campaigns = [c for c in campaign_svc.list_campaigns(session, user, client.id) if c.status != "NHAP"]
     return render(request, "leads.jinja", user, client=client, one_on=one_sync.linked(client),
+                  same=one_sync.maybe_same(session, client) if one_sync.linked(client) else {},
                   one_last=one_sync.last_run(session) if one_sync.linked(client) else {}, rows=Page(request, svc.recent(session, user, client.id, limit=None), 30),
                   products=product_svc.list_products(session, user, client.id), campaigns=campaigns,
                   LEAD_CHANNELS=LEAD_CHANNELS, LEAD_STATUSES=LEAD_STATUSES, LEAD_EVIDENCE=LEAD_EVIDENCE, **extra)
@@ -58,6 +59,21 @@ async def lead_status(request: Request, lead_id: int, user: User = Depends(web_u
                    str(form.get("erp_order_id") or ""))
     return RedirectResponse(f"/khach-hang/{lead.client_id}/khach-hoi?ok=" + quote(f"Đã cập nhật {lead.code}."),
                             status_code=303)
+
+
+@router.post("/khach-hoi/{lead_id}/gop")
+async def lead_merge(request: Request, lead_id: int, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    form = await checked_form(request)
+    lead = svc.get_lead(session, user, lead_id)
+    client_id, mine = lead.client_id, str(form.get("vao") or "")
+    try:
+        kept = one_sync.merge_by_hand(session, user, lead_id, int(mine) if mine.isdigit() else 0)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _page(request, session, user, client_id, error=e.message, http_status=400)
+    return RedirectResponse(f"/khach-hang/{client_id}/khach-hoi?ok=" + quote(f"Đã gộp vào {kept.code}."), status_code=303)
 
 
 # ---------- Ghi cuộc gọi hotline (3 chạm) ----------

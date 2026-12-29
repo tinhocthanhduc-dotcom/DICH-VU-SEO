@@ -37,7 +37,10 @@
   <tbody>
   {% for l in rows %}
   <tr><td><b>{{ l.code }}</b><br><span class="muted">{{ l.at|vn_time }} · {{ l.taken_by }}</span></td>
-    <td>{{ LEAD_CHANNELS[l.channel] }}{% if l.product %} · {{ l.product.ext_code }}{% endif %}<br>{{ l.need }}</td>
+    <td>{{ LEAD_CHANNELS[l.channel] }}{% if l.product %} · {{ l.product.ext_code }}{% endif %}<br>{{ l.need }}
+      {% if l.id in same %}<form method="post" action="/khach-hoi/{{ l.id }}/gop" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="vao" value="{{ same[l.id].id }}">
+        <span class="tag">Có thể trùng {{ same[l.id].code }}</span> <button class="small secondary">Cùng một khách, gộp lại</button></form>{% endif %}</td>
     <td>{% if l.campaign %}<a href="/chien-dich/{{ l.campaign.id }}">{{ l.campaign.code }}</a><br><span class="muted">{{ LEAD_EVIDENCE.get(l.evidence, '') }}</span>{% else %}<span class="muted">Chưa gắn</span>{% endif %}</td>
     <td><form method="post" action="/khach-hoi/{{ l.id }}/trang-thai" class="inline">
       <input type="hidden" name="csrf" value="{{ csrf }}">

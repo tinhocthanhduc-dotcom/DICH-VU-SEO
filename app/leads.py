@@ -97,6 +97,8 @@ def record(session: Session, user: User, client_id: int, form: dict, now: dateti
             session.rollback()
     else:
         raise BusinessError("BUSY", "Chưa ghi được, bấm lại.")
+    from . import one_sync  # tránh vòng import
+    one_sync.merge_recorded(session, lead)
     audit.log(session, user.id, "lead.create", client.id, lead_id=lead.id, campaign_id=lead.campaign_id)
     session.commit()
     return lead

@@ -9,7 +9,8 @@ các tin liền nhau của khách chưa được Page trả lời gộp thành m
 Cửa sổ 24 giờ của Messenger: chỉ gửi được khi tin cuối của khách chưa quá 24 giờ; quá thì ghi "Quá 24 giờ", anh trả lời
 trong Meta Business Suite (app không dùng thẻ tin nhắn để lách luật).
 Mỗi cuộc trò chuyện mới (30 ngày chưa có) ghi một khách hỏi nguồn "Facebook Messenger", không lưu tên / số điện thoại.
-App luôn tự ghi, có nối ONE hay không (29/12/2026: app chạy đủ khi ONE tắt); ONE không gửi khách Messenger về nên không đếm đôi.
+App luôn tự ghi, có nối ONE hay không (29/12/2026: app chạy đủ khi ONE tắt). ONE bật nguồn Messenger cũng gửi cuộc đó về: one_sync
+gộp hai bên theo giờ khách nhắn, bên nào về trước cũng vậy.
 """
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 import httpx
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from . import audit, outbox
@@ -150,8 +151,13 @@ def _lead(session: Session, client_id: int, row: FacebookMessage, now: datetime)
     if row.lead_id:
         return
     ext = f"fbm:{row.conv_id}"[:60]
-    old = session.scalar(select(Lead).where(Lead.client_id == client_id, Lead.ext_id == ext,
+    talked = select(FacebookMessage.lead_id).where(FacebookMessage.client_id == client_id, FacebookMessage.conv_id == row.conv_id,
+                                                   FacebookMessage.lead_id.is_not(None))   # dòng đã gộp với ONE mang mã của ONE
+    old = session.scalar(select(Lead).where(Lead.client_id == client_id, or_(Lead.ext_id == ext, Lead.id.in_(talked)),
                                             Lead.at >= now - LEAD_GAP).order_by(Lead.id.desc()).limit(1))
+    if old is None:
+        from .one_sync import one_messenger
+        old = one_messenger(session, client_id, row.received_at or now)
     if old is not None:
         row.lead_id = old.id
         return

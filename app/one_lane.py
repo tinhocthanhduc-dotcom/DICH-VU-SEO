@@ -7,6 +7,7 @@ Bài web không xét: mỗi ngày nhiều bài web là bình thường, trùng c
 """
 from __future__ import annotations
 
+import logging
 from datetime import date, timedelta
 
 from sqlalchemy import select
@@ -18,6 +19,7 @@ from .models import CHANNELS, ContentItem, User
 
 LANE_CHANNELS = ("FACEBOOK", "ZALO", "GOOGLE")
 ACTOR = "Làn ONE giao"
+LOG = logging.getLogger("one_lane")
 
 
 def monday(d: date) -> date:
@@ -61,8 +63,9 @@ def settle(session: Session, user: User, item: ContentItem, today: date) -> str:
 def _give_up(session: Session, user: User, item: ContentItem, why: str) -> str:
     try:
         drop(session, user, item.id, why)
-    except BusinessError:
+    except BusinessError as e:
         session.rollback()
+        LOG.warning("Bài ONE giao #%s chưa bỏ được, còn nằm trùng ngày: %s", item.id, e.code)
         return ""
     return why
 
