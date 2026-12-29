@@ -57,9 +57,14 @@
         <label>Bài Facebook tối đa mỗi tuần (tính cả bài ONE giao)
           <input name="fb_tuan" type="number" min="0" max="{{ FB_WEEK_MAX }}" value="{{ fb_cap }}" {% if not user.is_owner %}disabled{% endif %}></label>
         <p class="muted">Bài của app được xếp trước, bài ONE giao chỉ lấy suất còn dư: hết suất hoặc trùng ngày thì app dời ngày hoặc bỏ kèm lý do rồi báo ONE. Đủ {{ fb_cap }} bài thì bài soạn sẵn không tự lên Trang nữa, anh duyệt tay vẫn đăng được.</p>
-        <p class="muted">Mỗi thứ đã chọn 1 bài Facebook, rồi 1 bài Google Business thứ 7 (ngày đó anh đã duyệt bài Google ONE giao thì thôi). Bài Zalo OA và Google có nhãn ONE giao thì chỉnh số bài ở ONE, trang Lịch nội dung. Với hạn mức mạng xã hội {{ quota.mxh }} bài/tuần:
+        <p class="muted">Mỗi thứ đã chọn 1 bài Facebook, rồi 1 bài Google Business thứ 7 (ngày đó anh đã duyệt bài Google ONE giao thì thôi). Với hạn mức mạng xã hội {{ quota.mxh }} bài/tuần:
           {{ fb_week }} bài Facebook/tuần.{% if fb_week < fb_days|length and fb_cap >= fb_days|length %} <strong>Muốn đủ {{ fb_days|length }} ngày thì nâng "Bài mạng xã hội" lên {{ fb_days|length + 1 }} và nâng số bài Facebook tối đa mỗi tuần.</strong>{% endif %}
           Lịch mới áp từ tuần Trưởng nhóm giao việc kế tiếp.</p></div>
+      <div class="wide"><h3>Bài Zalo OA và Google hằng ngày</h3>
+        {% for key, label, n, ok in DAILY %}<label>{{ label }}{% if not ok %} (chưa nối kênh, app chưa soạn){% endif %}
+          <input name="{{ key }}" type="number" min="0" max="7" value="{{ n }}" {% if not user.is_owner %}disabled{% endif %}></label>
+        {% endfor %}
+        <p class="muted">App tự soạn cho những ngày chưa có bài, lấy từ bài và sản phẩm trên web, mỗi ngày một bài mỗi kênh. Ngày đã có bài ONE giao thì thôi. 7 là ngày nào cũng có, 0 là app không tự soạn (riêng bài Google thứ 7 theo ô "Bài mạng xã hội").</p></div>
       <div class="wide auto-status"><h3>Tự đăng</h3>
         <p>{% if client.package != 'NOI_BO' %}<span class="tag">Chỉ khách nội bộ</span>
           {% elif auto.tu_dang %}<span class="tag tag-active">Đang bật</span> bài sửa sau {{ auto.cho_sua }} giờ{% if auto.tu_dang_moi %}, bài mới sau {{ auto.cho_moi }} giờ{% endif %}{% if auto.tu_dang_mxh %}, Facebook {{ fb_time }}{% endif %}{% if auto.tu_dang_oa %}, Zalo OA{% endif %}{% if auto.tu_dang_google %}, Google{% endif %}

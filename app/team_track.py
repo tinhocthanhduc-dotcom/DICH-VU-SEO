@@ -19,7 +19,7 @@ from .errors import BusinessError
 from .models import (OPPORTUNITY_KINDS, TEAM_KINDS, Client, ContentItem, ImageJob, MediaProject, ProductSheet,
                      Publication, SeoOpportunity, TeamTask, User, WebConnection, WebItem)
 from .web_publish import today_vn
-from . import team_base as base  # noqa: F401
+from . import daily_posts, team_base as base  # noqa: F401
 from .team_base import (  # noqa: F401
     ACTOR, ADOPT_AHEAD_DAYS, ADOPT_DAYS, APP_CHANNELS, AUTO, AUTO_LABELS, AUTO_RANGE, CAMPAIGN_JOB_GRACE,
     FINAL, ONE_FLAG, QUOTA, QUOTA_LABELS, QUOTA_MAX, STATUS_ORDER, _fb_from_form, _task,
@@ -314,7 +314,7 @@ def save_settings(session: Session, user: User, client_id: int, form: dict) -> C
             raise BusinessError("BAD_QUOTA", f"{QUOTA_LABELS[k]}: nhập số từ 0 đến {QUOTA_MAX[k]}.")
         q[k] = int(raw)
     a = _auto_from_form(form) if "cho_sua" in form else None
-    fb = _fb_from_form(form) if "fb_time" in form else {}
+    fb = {**(_fb_from_form(form) if "fb_time" in form else {}), **daily_posts.from_form(form)}
     weekly = str(form.get("weekly_posts", "")).strip()
     if not weekly.isdigit() or int(weekly) > 14:
         raise BusinessError("BAD_QUOTA", "Bài web mỗi tuần: nhập số từ 0 đến 14.")
