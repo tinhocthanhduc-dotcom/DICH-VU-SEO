@@ -236,6 +236,9 @@ def create_set(session: Session, user: User, client_id: int, product: dict, http
         sheet.rows = rows_from_specs(tidy_specs(parse_rows(str(product.get("specs", ""))), title), "Web")
         if sheet.rows:
             _log(sheet, user.full_name, f"Điền {len(sheet.rows)} dòng thông số từ trang sản phẩm trên web")
+    if (sheet.extra or {}).get("paused"):  # người/luồng khác mở lại bộ đã dừng: chạy tiếp như thường
+        sheet.extra = {k: v for k, v in sheet.extra.items() if k != "paused"}
+        _log(sheet, user.full_name, "Mở lại bộ ảnh đã dừng")
     image_url = _clean(product.get("image"), 1000)
     if image_url and not sheet.photo:
         try:

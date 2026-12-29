@@ -277,7 +277,7 @@ def sweep(session: Session, now: datetime | None = None) -> int:
     now = now or _now()
     done = 0
     for sheet in session.scalars(select(ProductSheet).order_by(ProductSheet.id)).all():
-        if not pending(sheet):
+        if not pending(sheet) or (sheet.extra or {}).get("paused"):  # bộ đã dừng (chỉ máy in, 29/12/2026)
             continue
         p = _carrier(session, sheet)
         changed = p.ai_changed_at if p is not None else None
