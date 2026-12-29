@@ -13,3 +13,7 @@
 {% if subs %}<nav class="subtabs" aria-label="Thẻ trong nhóm">
   {% for t in subs %}<a href="{{ t.url }}" class="{{ 'on' if t.on }}"{% if t.on %} aria-current="page"{% endif %}>{{ t.label }}</a>{% endfor %}
 </nav>{% endif %}
+{% set parts = client_parts(client.id, tab, client.hidden_tabs | default([])) %}
+{% if parts %}<nav class="subtabs parts" aria-label="Phần trong thẻ">
+  {% for t in parts %}<a href="{{ t.url }}" class="{{ 'on' if t.on }}"{% if t.on %} aria-current="page"{% endif %}>{{ t.label }}</a>{% endfor %}
+</nav>{% endif %}

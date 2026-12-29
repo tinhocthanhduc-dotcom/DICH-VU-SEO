@@ -100,3 +100,40 @@ def test_nhan_vien_khong_an_duoc_the(browser, make_user, db):
     db.expire_all()
     assert db.get(Client, c.id).hidden_tabs == []
     assert db.scalar(select(TabView.views).where(TabView.key == "the")) >= 1
+
+
+def test_gop_the_con_12_the_sau_khi_an():
+    """Sau khi ẩn 8 thẻ anh chốt 29/12/2026, menu khách còn 12 thẻ + trang Thẻ hiển thị."""
+    hidden = ["analyst", "email", "leads", "orders", "plan", "review", "sales_opps", "san"]
+    seen = []
+    for _, _, tabs in nav.CLIENT_GROUPS:
+        seen += [t["label"] for t in nav._merge(1, nav._shown(tabs, set(hidden)), "")[0]]
+    assert seen == ["Tổng quan", "Lịch", "Từ khóa", "Web", "Đội AI", "Chiến dịch", "Sản phẩm", "Kênh", "Báo cáo",
+                    "Thông tin", "Hồ sơ thương hiệu", "Kết nối web", "Thẻ hiển thị"]
+
+
+def test_the_gop_co_hang_phan_va_bo_phan_an():
+    _, subs = nav.client_tabs(1, "links")
+    assert [t["key"] for t in subs if t["on"]] == ["web"]
+    parts = nav.client_parts(1, "links")
+    assert [(p["label"], p["on"]) for p in parts] == [("Bài trên web", False), ("Điểm SEO", False), ("Liên kết nội bộ", True)]
+    # Ẩn một phần thì hàng phần bỏ nó; thẻ gộp dẫn tới phần còn hiện đầu tiên.
+    _, subs = nav.client_tabs(1, "kw", hidden=["web"])
+    assert next(t for t in subs if t["key"] == "web")["url"] == "/khach-hang/1/diem-seo"
+    assert [p["key"] for p in nav.client_parts(1, "diem", hidden=["web"])] == ["diem", "links"]
+    # Thẻ thường không có hàng phần; thẻ gộp chỉ còn một phần cũng không.
+    assert nav.client_parts(1, "kw") == []
+    assert nav.client_parts(1, "cal", hidden=["cal_all"]) == []
+
+
+def test_migration_an_san_cho_khach_noi_bo(db):
+    """Khóa ẩn sẵn trong migration 0088 phải là khóa thẻ có thật."""
+    import importlib.util
+    import json
+    import os
+    path = os.path.join(os.path.dirname(__file__), "..", "migrations", "versions", "0088_the_an_va_luot_mo.py")
+    spec = importlib.util.spec_from_file_location("m0088", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    keys = json.loads(mod.AN_SAN)
+    assert keys == sorted(keys) and all(k in nav.TAB_LABELS and k not in nav.ALWAYS_SHOWN for k in keys)

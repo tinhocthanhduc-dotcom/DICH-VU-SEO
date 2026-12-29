@@ -106,10 +106,12 @@ def test_menu_5_muc_va_muc_dang_sang():
 
 
 def test_the_khach_theo_nhom():
-    from app.web.nav import client_tabs
+    from app.web.nav import client_parts, client_tabs
     groups, subs = client_tabs(7, "diem")
     assert [g["label"] for g in groups if g["on"]] == ["Nội dung"]
-    assert [t["label"] for t in subs if t["on"]] == ["Điểm SEO"]
+    # Marketing 2.0 Đợt 1: Bài trên web, Điểm SEO, Liên kết nội bộ gộp thành thẻ Web; trang cũ là một "phần" của thẻ.
+    assert [t["label"] for t in subs if t["on"]] == ["Web"]
+    assert [t["label"] for t in client_parts(7, "diem") if t["on"]] == ["Điểm SEO"]
     assert any(t["url"] == "/doi-ai?khach=7" for t in subs)
     groups, subs = client_tabs(7, "info")
     assert groups[0]["on"] and subs == []
