@@ -54,8 +54,11 @@
         {% endfor %}</p>
         <label>Giờ đăng
           <input name="fb_time" type="time" min="05:00" max="23:30" step="300" value="{{ fb_time }}" {% if not user.is_owner %}disabled{% endif %}></label>
+        <label>Bài Facebook tối đa mỗi tuần (tính cả bài ONE giao)
+          <input name="fb_tuan" type="number" min="0" max="{{ FB_WEEK_MAX }}" value="{{ fb_cap }}" {% if not user.is_owner %}disabled{% endif %}></label>
+        <p class="muted">Bài ONE giao được giữ suất trước. Tuần nào ONE đã giao đủ {{ fb_cap }} bài thì app không tự soạn thêm bài Facebook, và bài app soạn sẵn không tự lên Trang. Anh duyệt tay thì vẫn đăng được.</p>
         <p class="muted">Mỗi thứ đã chọn 1 bài Facebook, rồi 1 bài Google Business thứ 7 (tuần nào ONE đã giao bài Google ngày đó thì thôi). Số bài Zalo OA và Google theo kế hoạch chỉnh ở ONE, trang Lịch nội dung. Với hạn mức mạng xã hội {{ quota.mxh }} bài/tuần:
-          {{ fb_week }} bài Facebook/tuần.{% if fb_week < fb_days|length %} <strong>Muốn đủ {{ fb_days|length }} ngày thì nâng "Bài mạng xã hội" lên {{ fb_days|length + 1 }}.</strong>{% endif %}
+          {{ fb_week }} bài Facebook/tuần.{% if fb_week < fb_days|length and fb_cap >= fb_days|length %} <strong>Muốn đủ {{ fb_days|length }} ngày thì nâng "Bài mạng xã hội" lên {{ fb_days|length + 1 }} và nâng số bài Facebook tối đa mỗi tuần.</strong>{% endif %}
           Lịch mới áp từ tuần Trưởng nhóm giao việc kế tiếp.</p></div>
       <div class="wide auto-status"><h3>Tự đăng</h3>
         <p>{% if client.package != 'NOI_BO' %}<span class="tag">Chỉ khách nội bộ</span>
@@ -64,6 +67,13 @@
           · <a href="/tu-dong#khach-{{ client.id }}-tu_dang">Cài ở trang Tự động</a></p></div>
       {% if user.is_owner %}<div class="wide"><button>Lưu hạn mức</button></div>{% endif %}
     </form>
+    {% if user.is_owner and fb_extra %}
+    <form method="post" action="/doi-ai/{{ client.id }}/bo-fb-du">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <p>Đang có <strong>{{ fb_extra }} bài Facebook app tự soạn</strong> vượt mức {{ fb_cap }} bài mỗi tuần. Bài ONE giao và bài anh tạo tay không nằm trong số này.</p>
+      <button class="secondary" onclick="return confirm('Bỏ {{ fb_extra }} bài Facebook dư? Bài không bị xóa, Lấy lại được ở Lịch nội dung.')">Bỏ {{ fb_extra }} bài Facebook dư</button>
+    </form>
+    {% endif %}
     <p class="muted">Từ 2 bài web/tuần thì 1 bài là sửa bài cũ (gợi ý Search Console được ưu tiên). Hạn mức giữ số bản nháp vừa sức anh duyệt.
       Tự đăng: tin Zalo 8:00/16:00 báo trước từng việc kèm link Hoãn; bộ ảnh có thông số, tin gửi khách và bài chưa đạt soát chéo luôn chờ anh duyệt tay.</p>
   </div>

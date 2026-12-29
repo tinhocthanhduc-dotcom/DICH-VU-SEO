@@ -20,8 +20,8 @@ def _item(db, owner, td, title, body, channel="WEB", kind="BAI_SUA", qc=None, **
     return item, t
 
 
-def test_tran_moi_ngay_bai_moi_va_facebook_2():
-    assert team.DAILY_CAP["BAI_MOI"] == 2 and team.DAILY_CAP["BAI_MXH"] == 2
+def test_tran_moi_ngay_bai_moi_2_facebook_1():
+    assert team.DAILY_CAP["BAI_MOI"] == 2 and team.DAILY_CAP["BAI_MXH"] == 1
 
 
 def test_phieu_tay_cua_bai_ke_hoach_one_la_viec_one(db, owner, td):  # noqa: F811

@@ -27,7 +27,9 @@ def test_moi_ngay_mot_bai_cong_google(db, td):
     td.team_quota = {"fb_days": list(range(7)), "mxh": 8}
     plan = team.mxh_plan(td, 8)
     assert [p[2] for p in plan if p[1] == "FACEBOOK"] == list(range(7))
-    assert plan[-1] == ("share", "GOOGLE", 5) and team.fb_per_week(td) == 7
+    assert plan[-1] == ("share", "GOOGLE", 5) and team.fb_per_week(td) == 3   # trần tuần mặc định 3 bài (29/12/2026)
+    td.team_quota = {"fb_days": list(range(7)), "mxh": 8, "fb_tuan": 7}
+    assert team.fb_per_week(td) == 7
     td.team_quota = {"fb_days": list(range(7)), "mxh": 3}
     assert team.fb_per_week(td) == 3          # hạn mức thấp thì chỉ 3 ngày đầu có bài
     td.team_quota = {"fb_days": [], "mxh": 2}
@@ -86,4 +88,83 @@ def test_migration_cai_san_moi_ngay_cho_khach_noi_bo(db, td):
     db.commit()
     db.refresh(td)
     assert team.fb_days(td) == tuple(range(7)) and team.quota(td)["mxh"] == 8 and team.quota(td)["link"] == 5
-    assert facebook.post_time(td) == (19, 30) and team.fb_per_week(td) == 7
+    assert facebook.post_time(td) == (19, 30) and team.fb_per_week(td) == 3   # 29/12/2026: trần tuần 3 bài đè lên lịch 7 ngày
+
+
+# ---------- Giảm bài Facebook: trần mỗi tuần, tính cả bài ONE giao (Marketing 2.0 Đợt 2, 29/12/2026) ----------
+
+def _fb(db, td, day, one=None, status="DRAFT"):
+    item = ContentItem(client_id=td.id, title=f"Bài Facebook {day}", channel="FACEBOOK", planned_date=day,
+                       status=status, one_plan_id=one)
+    db.add(item)
+    db.commit()
+    return item
+
+
+def _fb_tasks(db, td):
+    tasks = db.query(TeamTask).filter_by(client_id=td.id, kind="BAI_MXH").order_by(TeamTask.id).all()
+    return [i for i in (db.get(ContentItem, int(t.ref.split(":")[1])) for t in tasks) if i.channel == "FACEBOOK"]
+
+
+def test_tran_tuan_mac_dinh_3_va_luu_duoc(db, owner, td):
+    assert team.FB_WEEK == 3 and team.fb_cap(td) == 3
+    team.save_settings(db, owner, td.id, _form(fb_tuan="5"))
+    db.refresh(td)
+    assert team.fb_cap(td) == 5
+    for bad in ("8", "-1", "ba"):
+        with pytest.raises(BusinessError):
+            team.save_settings(db, owner, td.id, _form(fb_tuan=bad))
+
+
+def test_cai_14_bai_ca_7_ngay_van_chi_soan_3_bai_facebook(db, owner, td):
+    td.weekly_posts, td.team_quota = 0, {"fb_days": list(range(7)), "mxh": 14}
+    db.commit()
+    _web(db, td)
+    r = team.run_client(db, owner, td.id, SAT)
+    assert len(_fb_tasks(db, td)) == 3
+    assert any("đã đủ 3 bài" in n for n in r.notes)
+
+
+def test_one_giao_du_3_bai_thi_app_khong_soan_them(db, owner, td):
+    td.weekly_posts, td.team_quota = 0, {"fb_days": list(range(7)), "mxh": 14}
+    db.commit()
+    _web(db, td)
+    for k in range(3):
+        _fb(db, td, MON + timedelta(days=k * 2), one=f"one-{k}")
+    team.run_client(db, owner, td.id, SAT)
+    assert _fb_tasks(db, td) == []
+
+
+def test_one_giao_2_bai_thi_app_soan_1(db, owner, td):
+    td.weekly_posts, td.team_quota = 0, {"fb_days": list(range(7)), "mxh": 14}
+    db.commit()
+    _web(db, td)
+    _fb(db, td, MON, one="one-a")
+    _fb(db, td, MON + timedelta(days=2), one="one-b")
+    _fb(db, td, MON + timedelta(days=3), one="one-bo", status="DROPPED")   # bài ONE đã bỏ không giữ suất
+    team.run_client(db, owner, td.id, SAT)
+    assert len(_fb_tasks(db, td)) == 1
+
+
+def test_bo_bai_facebook_du_chi_bo_bai_app_soan(db, owner, td, browser):
+    td.weekly_posts, td.team_quota = 0, {"fb_days": list(range(7)), "mxh": 14, "fb_tuan": 7}
+    db.commit()
+    _web(db, td)
+    team.run_client(db, owner, td.id, SAT)
+    soan = _fb_tasks(db, td)
+    assert len(soan) >= 4
+    tay = _fb(db, td, MON)                       # bài anh tạo tay: không có phiếu Đội AI
+    one = _fb(db, td, MON + timedelta(days=1), one="one-x")
+    td.team_quota = {**td.team_quota, "fb_tuan": 3}
+    db.commit()
+    extra = team.fb_extra(db, td, MON)
+    assert len(extra) == len(soan) - 2           # 3 suất, ONE giữ 1, còn 2 bài app soạn sớm nhất được giữ
+    browser.login("tuan")
+    assert f"Bỏ {len(team.fb_extra(db, td))} bài Facebook dư" in browser.get(f"/doi-ai?khach={td.id}").text
+    with pytest.raises(BusinessError):
+        team.drop_fb_extra(db, type("U", (), {"is_owner": False})(), td.id)
+    assert team.drop_fb_extra(db, owner, td.id) >= len(extra)   # hôm nay đã qua tuần MON: bài tuần cũ dư hết
+    db.expire_all()
+    assert db.get(ContentItem, tay.id).status == "DRAFT" and db.get(ContentItem, one.id).status == "DRAFT"
+    assert all(db.get(ContentItem, i.id).status == "DROPPED" for i in extra)
+    assert team.fb_extra(db, td) == []
