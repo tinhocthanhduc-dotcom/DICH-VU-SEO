@@ -17,7 +17,7 @@
     <span>#{{ v.id }}{% if v.plan.code %} · {{ v.plan.code }}{% endif %}</span>
     {% if v.planned_on %}<span>Đăng {{ v.planned_on.strftime('%d/%m/%Y') }}</span>{% endif %}
     {% if v.channels %}<span>{% for k in v.channels %}{{ SHORT_VIDEO_CHANNELS.get(k, k) }}{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}
-    {% if v.one_plan_id %}<span>Từ kế hoạch ONE</span>{% endif %}</p>
+    {% if v.one_plan_id %}<span class="tag tag-one">ONE giao</span>{% endif %}</p>
   <ol class="art-steps" aria-label="Tiến độ video">
     {% for label in ['Kịch bản', 'Làm video', 'Duyệt', 'Đăng', 'Đo lượt xem'] %}
     <li class="{{ 'done' if loop.index0 < STEP_NOW else 'now' if loop.index0 == STEP_NOW else '' }}"{% if loop.index0 == STEP_NOW %} aria-current="step"{% endif %}>{{ label }}</li>

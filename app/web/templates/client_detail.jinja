@@ -35,7 +35,7 @@
     {% else %}
     <ul class="plain">
       {% for it, step in g.items[:5] %}
-      <li><a href="/bai/{{ it.id }}">{{ it.title }}</a>
+      <li><a href="/bai/{{ it.id }}">{{ it.title }}</a>{% if it.one_plan_id %} <span class="tag tag-one">ONE giao</span>{% endif %}
         <span class="muted">· {{ CHANNELS[it.channel] }}{% if it.planned_date %} · ngày đăng {{ it.planned_date.strftime('%d/%m') }}{% endif %}</span>
         <div class="muted">→ {{ step }}</div></li>
       {% endfor %}

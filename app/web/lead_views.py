@@ -21,8 +21,9 @@ router = APIRouter(include_in_schema=False)
 def _page(request, session, user, client_id, **extra):
     client = client_svc.get_client(session, user, client_id)
     campaigns = [c for c in campaign_svc.list_campaigns(session, user, client.id) if c.status != "NHAP"]
-    return render(request, "leads.jinja", user, client=client, one_on=one_sync.manual_off(client),
-                  one_last=one_sync.last_run(session) if one_sync.manual_off(client) else {}, rows=Page(request, svc.recent(session, user, client.id, limit=None), 30),
+    return render(request, "leads.jinja", user, client=client, one_on=one_sync.linked(client),
+                  same=one_sync.maybe_same(session, client) if one_sync.linked(client) else {},
+                  one_last=one_sync.last_run(session) if one_sync.linked(client) else {}, rows=Page(request, svc.recent(session, user, client.id, limit=None), 30),
                   products=product_svc.list_products(session, user, client.id), campaigns=campaigns,
                   LEAD_CHANNELS=LEAD_CHANNELS, LEAD_STATUSES=LEAD_STATUSES, LEAD_EVIDENCE=LEAD_EVIDENCE, **extra)
 
@@ -60,6 +61,21 @@ async def lead_status(request: Request, lead_id: int, user: User = Depends(web_u
                             status_code=303)
 
 
+@router.post("/khach-hoi/{lead_id}/gop")
+async def lead_merge(request: Request, lead_id: int, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    form = await checked_form(request)
+    lead = svc.get_lead(session, user, lead_id)
+    client_id, mine = lead.client_id, str(form.get("vao") or "")
+    try:
+        kept = one_sync.merge_by_hand(session, user, lead_id, int(mine) if mine.isdigit() else 0)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _page(request, session, user, client_id, error=e.message, http_status=400)
+    return RedirectResponse(f"/khach-hang/{client_id}/khach-hoi?ok=" + quote(f"Đã gộp vào {kept.code}."), status_code=303)
+
+
 # ---------- Ghi cuộc gọi hotline (3 chạm) ----------
 
 def _call_page(request, session, user, client_id, **extra):
@@ -78,8 +94,6 @@ def call_home(user: User = Depends(web_user), session: Session = Depends(get_ses
 @router.get("/khach-hang/{client_id}/ghi-goi", response_class=HTMLResponse)
 def call_form(request: Request, client_id: int, ok: str = "", user: User = Depends(web_user),
               session: Session = Depends(get_session)):
-    if one_sync.manual_off(client_svc.get_client(session, user, client_id)):  # ghi ở ONE (11/12/2026)
-        return RedirectResponse(f"/khach-hang/{client_id}/khach-hoi", status_code=303)
     return _call_page(request, session, user, client_id, message=ok)
 
 

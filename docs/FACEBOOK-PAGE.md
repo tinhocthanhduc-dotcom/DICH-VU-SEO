@@ -59,7 +59,8 @@ Phiên bản Graph API: `SEO_FACEBOOK_GRAPH_VERSION` (mặc định v24.0).
 - **Cửa sổ 24 giờ**: chỉ gửi khi tin cuối của khách chưa quá 24 giờ; quá thì trạng thái "Quá 24 giờ", trả lời trong Meta Business
   Suite. App không dùng thẻ tin nhắn (HUMAN_AGENT...) để lách.
 - **Khách hỏi**: mỗi cuộc trò chuyện mới (30 ngày chưa có) ghi một Lead kênh `MESSENGER` "Facebook Messenger", `ext_id=fbm:<mã cuộc>`,
-  không tên, số điện thoại bị che. Khách nhận khách hỏi từ ONE (`one_sync.manual_off`) thì không ghi để khỏi đếm đôi.
+  không tên, số điện thoại bị che. Có nối ONE hay không app vẫn ghi (29/12/2026); ONE bật nguồn Messenger cũng gửi cuộc đó về,
+  `one_sync` gộp hai bên theo giờ khách nhắn (cách nhau không quá 5 phút).
 - Nút **Tắt tự trả lời tin nhắn** riêng (cột `auto_reply_messages`).
 - Cần quyền `pages_messaging` (đã thêm vào SCOPES): app Meta → Trường hợp sử dụng → Quản lý mọi thứ trên Trang → Tùy chỉnh →
   Thêm `pages_messaging`, rồi bấm **Kết nối lại**. App để chế độ Development (anh là quản trị app + Page) nên không cần xét duyệt.

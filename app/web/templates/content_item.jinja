@@ -8,6 +8,7 @@
 <div class="art-head">
   <h1>{{ item.title }}</h1>
   <p class="art-meta"><span class="tag st-{{ item.status | lower }}">{{ CONTENT_STATUSES[item.status] }}</span>
+    {% if item.one_plan_id %}<span class="tag tag-one">ONE giao</span>{% endif %}
     <span>{{ CHANNELS[item.channel] }}</span>{% if item.planned_date %}<span>Đăng {{ item.planned_date.strftime('%d/%m/%Y') }}</span>{% endif %}
     {% if item.keyword %}<span>Từ khóa: {{ item.keyword.keyword }}</span>{% endif %}</p>
   <ol class="art-steps" aria-label="Tiến độ bài">

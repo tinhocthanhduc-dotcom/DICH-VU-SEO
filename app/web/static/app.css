@@ -98,6 +98,7 @@ th { font-size: .85rem; color: var(--muted); font-weight: 600; }
 .tag-active { background: #d1fadf; color: #05603a; }
 .tag-paused { background: #fef0c7; color: #93370d; }
 .tag-ended { background: #fee4e2; color: #912018; }
+.tag-one { background: #e0eaff; color: #2d3a8c; }
 dl.info { display: grid; grid-template-columns: 150px 1fr; gap: 6px 12px; margin: 0; }
 dl.info dt { color: var(--muted); }
 dl.info dd { margin: 0; }

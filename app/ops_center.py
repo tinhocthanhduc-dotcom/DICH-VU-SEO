@@ -69,6 +69,8 @@ class QueueCard:
     hen: str = ""                      # bài Google: chưa tới ngày thì giờ sẽ tự đăng nếu duyệt bây giờ (24/12/2026)
     capped: int = 0                    # đến hạn nhưng ngày đó đã đủ trần loại việc này (số bài/ngày): chờ lượt sau
 
+    one: bool = False                  # việc ONE giao (nhãn "ONE giao" trên thẻ, 29/12/2026)
+
     @property
     def quick_ok(self) -> bool:
         """Được bấm duyệt nhanh ngay trên thẻ (bài web điểm SEO quá thấp thì phải mở bài)."""
@@ -292,7 +294,7 @@ def _bai_card(session: Session, i: ContentItem, client: Client, t: TeamTask | No
     return QueueCard("BAI", i.id, client, i.title, _preview(i.meta_description or i.body), f"/bai/{i.id}",
                      i.updated_at, task=t, auto_due=due, never_auto=never_reason(session, f"content:{i.id}"),
                      never_quote=never_quote(session, f"content:{i.id}"), seo=scored[0] if scored else None, planned=i.planned_date,
-                     late=bool(i.planned_date and i.planned_date < today), not_auto=stop)
+                     late=bool(i.planned_date and i.planned_date < today), not_auto=stop, one=bool(i.one_plan_id))
 
 
 AHEAD_DAYS = 7           # bài Zalo OA / Google ONE giao cho cả tháng: chỉ hiện bài đăng trong 7 ngày tới để duyệt dần
@@ -318,7 +320,7 @@ def google_cards(session: Session, ids: list[int], by_id: dict, today: date,
     cards = [QueueCard("GOOGLE", i.id, by_id[i.client_id], i.title, "", f"/bai/{i.id}", i.updated_at,
                       planned=i.planned_date, late=bool(i.planned_date and i.planned_date < today),
                       text=i.body.strip(), link=i.target_url or "", gbp_ready=linked[i.client_id],
-                      hen=states[i.id]["hen"], why=_google_error(states[i.id]))
+                      hen=states[i.id]["hen"], why=_google_error(states[i.id]), one=bool(i.one_plan_id))
              for i in rows]
     from .autopublish_policy import never_quote, never_reason
     on = {cid: team.auto(by_id[cid]) for cid in linked}
@@ -391,6 +393,7 @@ def queue(session: Session, clients: list[Client], now: datetime, user: User | N
         out.append(QueueCard("PHIEU", t.id, client, t.title, _preview(t.reason or t.note), team.link(t), t.ready_at,
                              task=t, never_auto=never_reason(session, t.ref), never_quote=never_quote(session, t.ref)))
     for q in out:
+        q.one = q.one or (q.task is not None and team.from_one(q.task))
         q.need_owner = q.never_auto or ("chuyển hướng 301" if q.task is not None and q.task.kind == "CHUYEN_301"
                                          and q.auto_due is None else "")
     for c in session.scalars(select(Campaign).where(Campaign.client_id.in_(ids), Campaign.status.in_(("NHAP", "DANG_CHAY")))):
@@ -409,7 +412,8 @@ def queue(session: Session, clients: list[Client], now: datetime, user: User | N
             else:
                 out.append(QueueCard("KE_HOACH", c.id, by_id[c.client_id], f"Kế hoạch {c.code} · {c.name}",
                                      _preview(msg), f"/chien-dich/{c.id}", p.created_at,
-                                     need_owner="kế hoạch và ngân sách chiến dịch"))
+                                     need_owner="kế hoạch và ngân sách chiến dịch",
+                                     one=bool((c.auto or {}).get("one_brief"))))
     for r in session.scalars(select(ReviewReply).where(ReviewReply.client_id.in_(ids), ReviewReply.status == "CHO_DUYET")
                              .order_by(ReviewReply.id).limit(limit)):
         out.append(QueueCard("DANH_GIA", r.id, by_id[r.client_id], f"Trả lời đánh giá {r.stars} sao",

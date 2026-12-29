@@ -25,7 +25,7 @@ def _page(request, session, user, client_id, **extra):
                   today=datetime.now(reviews.VN).date().isoformat(),
                   replies=Page(request, review_replies.list_for(session, client.id, limit=None), 20), REPLY_STATUSES=REPLY_STATUSES,
                   one_replies=one_reviews.flowing(session, client),
-                  one_broken=one_sync.manual_off(client) and not one_reviews.flowing(session, client), **extra)
+                  one_broken=one_sync.linked(client) and not one_reviews.flowing(session, client), **extra)
 
 
 def _back(client_id: int, msg: str) -> RedirectResponse:

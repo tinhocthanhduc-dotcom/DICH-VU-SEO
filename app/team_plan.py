@@ -19,7 +19,7 @@ from .errors import BusinessError
 from .models import (OPPORTUNITY_KINDS, TEAM_KINDS, Client, ContentItem, ImageJob, MediaProject, ProductSheet,
                      Publication, SeoOpportunity, TeamTask, User, WebConnection, WebItem)
 from .web_publish import today_vn
-from . import team_base as base  # noqa: F401
+from . import one_lane, team_base as base  # noqa: F401
 from .team_base import (  # noqa: F401
     ACTOR, DESIGN_DAYS, PRODUCT_REPEAT_DAYS, RESCAN_HOURS, REVIEW_DAYS, Run, SHARE_DAYS, _task,
     fb_cap, fb_room, mxh_plan, plan_week_of, quota,
@@ -403,10 +403,8 @@ def _social(session: Session, user: User, run: Run, n: int) -> None:
                 continue
             room -= 1
         day = run.week + timedelta(days=weekday)
-        if channel == "GOOGLE" and session.scalar(select(ContentItem.id).where(
-                ContentItem.client_id == c.id, ContentItem.channel == "GOOGLE", ContentItem.one_plan_id.is_not(None),
-                ContentItem.planned_date == day, ContentItem.status != "DROPPED").limit(1)) is not None:
-            continue  # ONE đã giao bài Google ngày đó (24/12/2026, mỗi ngày một bài): không soạn thêm bài thứ hai
+        if channel == "GOOGLE" and one_lane.decided(session, c.id, channel, day):
+            continue  # anh đã duyệt bài Google ONE giao cho ngày đó (mỗi ngày một bài): không soạn thêm bài thứ hai
         order = [source, "product" if source == "share" else "share"]
         t = None
         for src in order:
@@ -428,8 +426,10 @@ def _social(session: Session, user: User, run: Run, n: int) -> None:
             continue
         run.made.append(t)
         session.commit()
+        mine = session.get(ContentItem, int(t.ref.split(":")[1]))
+        one_lane.give_way(session, user, c.id, mine.channel, day, run.week)  # bài ONE chưa duyệt nhường ngày
     if full:
-        run.notes.append(f"Facebook: tuần này đã đủ {fb_cap(c)} bài (tính cả bài ONE giao), không soạn thêm.")
+        run.notes.append(f"Facebook: tuần này đã đủ {fb_cap(c)} bài (tính cả bài ONE giao đã duyệt), không soạn thêm.")
 
 
 def _reviews(session: Session, run: Run, today: date) -> None:

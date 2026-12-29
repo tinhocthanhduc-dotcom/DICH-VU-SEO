@@ -125,25 +125,36 @@ def test_cai_14_bai_ca_7_ngay_van_chi_soan_3_bai_facebook(db, owner, td):
     assert any("đã đủ 3 bài" in n for n in r.notes)
 
 
-def test_one_giao_du_3_bai_thi_app_khong_soan_them(db, owner, td):
+def _bay_ngay(db, td):
     td.weekly_posts, td.team_quota = 0, {"fb_days": list(range(7)), "mxh": 14}
     db.commit()
     _web(db, td)
-    for k in range(3):
-        _fb(db, td, MON + timedelta(days=k * 2), one=f"one-{k}")
+
+
+def test_bai_one_chua_duyet_khong_giu_suat_cua_app(db, owner, td):
+    """29/12/2026 đảo thứ tự: app soạn đủ 3 bài của mình, bài ONE chưa ai duyệt không chặn app."""
+    _bay_ngay(db, td)
+    for k in range(4, 7):
+        _fb(db, td, MON + timedelta(days=k), one=f"one-{k}")
     team.run_client(db, owner, td.id, SAT)
-    assert _fb_tasks(db, td) == []
+    assert len(_fb_tasks(db, td)) == 3
 
 
-def test_one_giao_2_bai_thi_app_soan_1(db, owner, td):
-    td.weekly_posts, td.team_quota = 0, {"fb_days": list(range(7)), "mxh": 14}
-    db.commit()
-    _web(db, td)
-    _fb(db, td, MON, one="one-a")
-    _fb(db, td, MON + timedelta(days=2), one="one-b")
-    _fb(db, td, MON + timedelta(days=3), one="one-bo", status="DROPPED")   # bài ONE đã bỏ không giữ suất
+def test_bai_one_da_duyet_thi_tinh_vao_tran_tuan(db, owner, td):
+    _bay_ngay(db, td)
+    _fb(db, td, MON + timedelta(days=5), one="one-a", status="APPROVED")
+    _fb(db, td, MON + timedelta(days=6), one="one-b", status="APPROVED")
+    _fb(db, td, MON + timedelta(days=4), one="one-bo", status="DROPPED")   # bài đã bỏ không tính
     team.run_client(db, owner, td.id, SAT)
     assert len(_fb_tasks(db, td)) == 1
+
+
+def test_suat_bai_one_la_phan_con_du_sau_bai_app(db, td):
+    assert team.fb_one_room(db, td, MON) == 3
+    _fb(db, td, MON)
+    one = _fb(db, td, MON + timedelta(days=1), one="one-a")
+    assert team.fb_one_room(db, td, MON) == 1 and team.fb_one_room(db, td, MON, skip_id=one.id) == 2
+    assert team.fb_room(db, td, MON) == 3   # app không bị bài ONE đang chờ chiếm suất
 
 
 def test_bo_bai_facebook_du_chi_bo_bai_app_soan(db, owner, td, browser):
@@ -154,11 +165,11 @@ def test_bo_bai_facebook_du_chi_bo_bai_app_soan(db, owner, td, browser):
     soan = _fb_tasks(db, td)
     assert len(soan) >= 4
     tay = _fb(db, td, MON)                       # bài anh tạo tay: không có phiếu Đội AI
-    one = _fb(db, td, MON + timedelta(days=1), one="one-x")
+    one = _fb(db, td, MON + timedelta(days=1), one="one-x")   # chưa duyệt: không giữ suất
     td.team_quota = {**td.team_quota, "fb_tuan": 3}
     db.commit()
     extra = team.fb_extra(db, td, MON)
-    assert len(extra) == len(soan) - 2           # 3 suất, ONE giữ 1, còn 2 bài app soạn sớm nhất được giữ
+    assert len(extra) == len(soan) - 3           # 3 suất đều của app: giữ 3 bài soạn sớm nhất
     browser.login("tuan")
     assert f"Bỏ {len(team.fb_extra(db, td))} bài Facebook dư" in browser.get(f"/doi-ai?khach={td.id}").text
     with pytest.raises(BusinessError):

@@ -134,8 +134,8 @@ chạy khi đã cài Zalo nhắc việc trong app; bản thử không chạy. Tr
 Điều hành báo đỏ. `tests/test_migration_khong_trung.py` chặn migration trùng số hoặc chia nhánh ngay ở PR.
 
 **Trần bài Facebook mỗi tuần** (Marketing 2.0 Đợt 2, 29/12/2026): mỗi tuần tối đa 3 bài Facebook (`team.FB_WEEK`, Chủ
-chỉnh 0 đến 7 ở trang Đội AI), tính cả bài ONE giao. Bài ONE giao được giữ suất trước; tuần đã đủ thì Đội AI không soạn
-thêm bài Facebook và bài app soạn sẵn không tự lên Trang (lý do "tuần này đã đủ N bài Facebook"), anh duyệt tay vẫn đăng
+chỉnh 0 đến 7 ở trang Đội AI), tính cả bài ONE giao. Bài app xếp trước, bài ONE giao lấy suất còn dư (`app/one_lane.py`);
+tuần đã đủ thì Đội AI không soạn thêm bài Facebook và bài app soạn sẵn không tự lên Trang (lý do "tuần này đã đủ N bài Facebook"), anh duyệt tay vẫn đăng
 được. Trang Đội AI có nút "Bỏ N bài Facebook dư" cho các bài app tự soạn vượt mức (không xóa, Lấy lại được ở Lịch).
 
 ## Điều hành (trang chủ)

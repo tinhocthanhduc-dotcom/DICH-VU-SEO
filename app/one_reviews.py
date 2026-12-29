@@ -8,6 +8,8 @@ App giữ kết nối Google Business duy nhất (app/google_business.py, OAuth 
   quyền "Đăng lên Google câu trả lời đánh giá anh/chị đã duyệt"), đăng đúng chữ đó bằng updateReply của Google rồi
   báo ONE posted/failed. Câu chưa báo được (mạng lỗi) để nguyên: ONE giao lại sau 15 phút cùng mã; gửi lại cùng chữ
   chỉ ghi đè trên Google, không thành hai câu trả lời.
+- Đánh giá đã có câu trả lời khác trên Google (người trả lời tay trong lúc chờ duyệt) thì KHÔNG ghi đè: báo ONE failed
+  "already_replied" (29/12/2026, việc làm trong app được ưu tiên).
 - App không tự viết, không tự đăng câu nào ONE không giao. Không lọc khách theo số sao (Google cấm review gating).
 - Khóa: ONE_FEED_KEY (cùng khóa App kết nối), cần 2 quyền mới ở ONE › Thiết lập › App kết nối › Đổi quyền.
 """
@@ -52,9 +54,9 @@ FLOWING_HOURS = 6  # lượt gửi đánh giá chạy mỗi giờ; quá 6 giờ 
 
 def flowing(session: Session, client: Client) -> bool:
     """Đánh giá Google của khách này đang chảy sang ONE: đã nối ONE, kết nối Google sẵn sàng và có lượt gửi thành công
-    trong FLOWING_HOURS giờ qua. Chỉ khi đó app mới tắt dán tay (ADR-0009 ONE chỗ 4); kết nối Google hỏng/hết hạn thì
-    dán tay mở lại để không sót đánh giá."""
-    if not one_sync.manual_off(client) or gbp.ready(session, client.id) is None:
+    trong FLOWING_HOURS giờ qua. Chỉ để ghi chú trên trang Đánh giá: dán tay trong app luôn mở (anh Tuấn 29/12/2026, app
+    chạy độc lập với ONE); trả lời hai lần thì post_replies tự chặn."""
+    if not one_sync.linked(client) or gbp.ready(session, client.id) is None:
         return False
     since = datetime.now(timezone.utc) - timedelta(hours=FLOWING_HOURS)
     return session.scalar(select(AuditLog.id).where(AuditLog.client_id == client.id, AuditLog.action == "one.reviews_out",
@@ -170,8 +172,13 @@ def post_replies(session: Session, http: httpx.Client | None = None, google: htt
             else:
                 try:
                     token = token or gbp.access_token(conn, api)
-                    gbp.put_reply(api, token, loc, review, text)
-                    result = "posted"
+                    now = gbp.current_reply(api, token, loc, review)
+                    if now and now.split() != text.split():
+                        code = "already_replied"
+                    else:
+                        if not now:
+                            gbp.put_reply(api, token, loc, review, text)
+                        result = "posted"
                 except gbp.GoogleError as e:
                     if e.unsure:
                         out["later"] += 1

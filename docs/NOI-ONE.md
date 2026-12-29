@@ -1,6 +1,9 @@
 # Nối app Marketing với ONE (khách hỏi, việc chờ, việc ONE giao, kết quả)
 
-Anh chốt 11/12/2026: nhân viên Thành Đức **chỉ ghi khách hỏi ở ONE** (Office AI ONE). ONE có SĐT/MST nên tự tìm được đơn đầu
+**29/12/2026 anh Tuấn đổi: app chạy độc lập đủ chức năng, tắt ONE vẫn làm việc bình thường.** Nối ONE chỉ để ONE đọc số liệu và giao
+thêm việc, đi làn riêng có nhãn **ONE giao**; việc của app luôn được ưu tiên khi trùng.
+
+Khách hỏi ghi ở app hoặc ở ONE (Office AI ONE) đều được. ONE có SĐT/MST nên tự tìm được đơn đầu
 của khách trong app quản lý. App Marketing đọc lại khách hỏi từ ONE qua cổng chỉ đọc `GET /feeds/inquiries` rồi gắn chiến dịch
 và đơn. Code: `app/one_sync.py`.
 
@@ -18,7 +21,11 @@ số tiền. App Marketing vẫn không lưu thông tin cá nhân của khách.
 | Đơn đầu ONE tìm được (nguồn app quản lý) | số đơn ghi vào khách hỏi → đơn quy về chiến dịch của khách hỏi |
 
 - Đơn đầu chưa đồng bộ về app Marketing thì giữ tạm, lượt sau tự gắn.
-- Đã nối ONE thì form **Ghi khách hỏi** và nút **Ghi cuộc gọi** ẩn đi (một chỗ ghi, không đếm đôi). Khách ngoài vẫn ghi tay như cũ.
+- App chạy độc lập với ONE (29/12/2026): form **Ghi khách hỏi** và nút **Ghi cuộc gọi** luôn mở. Lỡ ghi cả hai nơi: cùng kênh, cách nhau
+  không quá 15 phút và **cùng mã chiến dịch khách đọc** thì app tự gộp, bên nào về trước cũng vậy. Không có mã thì giữ hai dòng, màn
+  Khách hỏi ghi "Có thể trùng KH-…" trong 7 ngày, người xem bấm **Cùng một khách, gộp lại**. App không đoán để khỏi mất khách.
+  Gộp tay chỉ nhận dòng ONE với dòng app cùng kênh (Messenger bên ONE là Facebook), cách nhau không quá 15 phút; mã của dòng đã gộp
+  nằm trong nhật ký và không cấp lại cho khách khác. ONE báo khách đã mua thì thay cả trạng thái "Không mua" người đã ghi.
 - Đọc mỗi giờ cùng lượt n8n `dong-bo-erp`, hoặc bấm **Đồng bộ app quản lý ngay** ở tab Đơn hàng. Lỗi đọc ONE không làm hỏng
   lượt đọc app quản lý, n8n nhắn Zalo một dòng.
 
@@ -26,7 +33,7 @@ số tiền. App Marketing vẫn không lưu thông tin cá nhân của khách.
 
 Anh chốt 11/12/2026: ONE là bộ não (mục tiêu, Việc, KPI, tiền), app phòng ban thực thi. Mỗi 10 phút (đi nhờ lượt n8n
 `hop-thu`), mỗi giờ (lượt `dong-bo-erp`, lỗi thì nhắn Zalo) và khi bấm **Đồng bộ app quản lý ngay**, app gửi sang ONE
-**toàn bộ** hàng "Cần anh quyết" của khách nối ONE (trừ khách hỏi, đã ghi ở ONE).
+**toàn bộ** hàng "Cần anh quyết" của khách nối ONE (trừ khách hỏi).
 
 - Mỗi việc gửi: mã (`BAI:12`, `PHIEU:5`…), loại, tiêu đề, đường dẫn trong app, hạn, có cần chủ không. **Không** gửi nội dung
   bài, bình luận, đánh giá.
@@ -74,6 +81,13 @@ Anh chốt 11/12/2026: ONE là bộ não (mục tiêu, Việc, KPI, tiền), app
   `DANH-GIA-GOOGLE.md` (Google) và `ZALO-OA-BAI-VIET.md` (Zalo OA).
 - Anh bấm Bỏ qua mục trên ONE: bài Zalo OA / Google / Facebook đã duyệt mà chưa tới ngày cũng về "Đã bỏ" ở lượt đồng bộ sau
   (mỗi giờ), không tự đăng nữa. Giảm "Số bài mỗi tuần" trên ONE cũng đi đường này. Bài Facebook đã hẹn sẵn trên Facebook thì gỡ ở Facebook.
+
+## Bài ONE giao xếp sau bài app (code `app/one_lane.py`, 29/12/2026)
+
+- Chỉ xét Facebook, Zalo OA, Google. Ngày đó app đã có bài cùng kênh: bài ONE dời sang ngày trống gần nhất cùng tuần; hết ngày trống
+  thì "Đã bỏ" kèm lý do, báo ONE. Facebook còn theo trần tuần: hết suất sau khi trừ bài app (kể cả bài Đội AI sắp soạn) thì bỏ.
+- App soạn bài Google thứ Bảy mà ngày đó có bài ONE chưa duyệt: bài ONE nhường. Bài ONE anh đã duyệt thì giữ nguyên, app không soạn thêm.
+- Bài ONE đã nhận từ trước bản này không bị xét lại. Bài đã bỏ bấm Lấy lại được ở Lịch nội dung.
 
 ## Đánh giá Google về ONE, trả lời anh duyệt ở ONE (code `app/one_reviews.py`, 15/12/2026, ONE-160)
 

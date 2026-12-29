@@ -6,7 +6,7 @@
   còn chờ, và tự đóng Việc khi việc không còn trong danh sách (đã duyệt/đăng/bỏ trong app). Thao tác thật vẫn bấm
   trong app: Việc bên ONE có nút "Mở việc này trong app".
 - Chỉ gửi: mã việc, loại, tiêu đề, đường dẫn trong app, hạn, có cần chủ không. Không gửi nội dung bài, bình luận,
-  đánh giá hay khách hỏi (khách hỏi đã ghi ở ONE nên không gửi lại). Bình luận hỏi giá ONE đã nhận thành khách hỏi
+  đánh giá hay khách hỏi (khách hỏi là số liệu, không gửi thành việc). Bình luận hỏi giá ONE đã nhận thành khách hỏi
   (one_inquiries) cũng không gửi thành việc chờ nữa.
 - Duyệt trên ONE (ADR-0009 chỗ 7, 20/12/2026): bài nháp anh duyệt nhanh được thì gửi kèm actions ["approve"]; anh bấm
   "Duyệt ngay trên ONE", lượt kế tiếp app nhận quyết định (/ext/v1/task-decisions/take), chạy đúng hàm của nút Duyệt
@@ -33,7 +33,7 @@ log = logging.getLogger(__name__)
 VN = ZoneInfo("Asia/Ho_Chi_Minh")
 MAX_ITEMS = 300          # ONE nhận tối đa 300 việc một lượt
 OWNER_KINDS = {"KE_HOACH", "NHAP_CD", "CO_HOI"}  # kế hoạch, ngân sách, mở chiến dịch: chủ quyết
-SKIP_KINDS = {"KHACH_HOI"}                        # khách hỏi ghi ở ONE rồi
+SKIP_KINDS = {"KHACH_HOI"}                        # xem và xử lý trong app
 APPROVE_KINDS = {"BAI", "GOOGLE"}                 # duyệt được ngay trên ONE (ADR-0009 chỗ 7; bài Google 24/12/2026)
 DECISION_ERRORS = {"LOW_SEO": "low_seo", "NOT_FOUND": "not_found", "FORBIDDEN": "not_allowed"}
 PLANNED_AT = time(17, 0)  # bài có ngày đăng trong lịch: hạn 17:00 hôm đó

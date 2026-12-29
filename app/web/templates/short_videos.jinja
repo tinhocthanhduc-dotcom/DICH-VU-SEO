@@ -64,7 +64,7 @@
     </span>
     <span class="vn-body">
       <span class="vn-title">{{ v.title }}</span>
-      <span class="vn-meta">#{{ v.id }}{% if v.one_plan_id %} · ONE{% endif %}{% if v.kind == 'DUNG' %} · dựng từ clip (cũ){% endif %}{% if v.planned_on %} · đăng {{ v.planned_on.strftime('%d/%m') }}{% endif %}</span>
+      <span class="vn-meta">#{{ v.id }}{% if v.one_plan_id %} · <span class="tag tag-one">ONE giao</span>{% endif %}{% if v.kind == 'DUNG' %} · dựng từ clip (cũ){% endif %}{% if v.planned_on %} · đăng {{ v.planned_on.strftime('%d/%m') }}{% endif %}</span>
       {% if v.render in ('CHO', 'DANG') %}<span class="vn-next">⏳ Z2 đang xử lý video</span>
       {% elif v.render == 'LOI' %}<span class="vn-next error">Lỗi file, tải lại</span>
       {% elif v.ai in ('CHO', 'DANG') %}<span class="vn-next">🤖 AI đang soạn caption</span>

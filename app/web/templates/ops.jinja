@@ -2,14 +2,14 @@
 {% block title %}Điều hành{% endblock %}
 {% macro row(i, note="") %}
 <li>
-  <a href="/bai/{{ i.id }}">{{ i.title }}</a>
+  <a href="/bai/{{ i.id }}">{{ i.title }}</a>{% if i.one_plan_id %} <span class="tag tag-one">ONE giao</span>{% endif %}
   <span class="muted">· {{ i.client.code }} · {{ CHANNELS[i.channel] }}{% if i.planned_date %} · đăng {{ i.planned_date.strftime("%d/%m") }}{% endif %}</span>
   {% if note %}<div class="muted">{{ note }}</div>{% endif %}
 </li>
 {% endmacro %}
 {% from "_queue_card.jinja" import card with context %}
 {% block content %}
-<div class="head"><h1>Điều hành</h1><span class="muted">{{ now | vn_time }}</span>{% if not one_on %}<a class="button" href="/ghi-goi">Ghi cuộc gọi</a>{% endif %}</div>
+<div class="head"><h1>Điều hành</h1><span class="muted">{{ now | vn_time }}</span><a class="button" href="/ghi-goi">Ghi cuộc gọi</a></div>
 {% if message %}<p class="ok">{{ message }}</p>{% endif %}
 {% if one_on and user.is_owner %}<p class="muted" data-one-board>Điều hành chung anh xem ở ONE (bản tin sáng có nhận xét tuần của trợ lý phân tích). Trang này giữ số chi tiết cho người làm marketing.</p>{% endif %}
 {% if monday and don_n and user.can_review %}<p class="warn-box don-hint">Hôm nay Thứ 2: <a href="#can-quyet"><b>dọn 15 phút</b></a> ({{ don_n }} việc đang chờ anh, mỗi việc 1–2 chạm).</p>{% endif %}
