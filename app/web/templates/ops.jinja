@@ -16,6 +16,9 @@
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 {% if bulk and bulk.chay %}<p class="ok">Đang duyệt cả nhóm ở nền (bắt đầu {{ bulk.luc | vn_time }}). Mỗi bài mất khoảng nửa phút; tải lại trang để xem kết quả.</p>
 {% elif bulk and bulk.tin and not message %}<p class="ok">Lượt duyệt cả nhóm lúc {{ bulk.luc | vn_time }}: {{ bulk.tin }}</p>{% endif %}
+{% if dang_duyet %}<ul class="plain" id="dang-duyet">
+  {% for r in dang_duyet %}<li class="{{ 'error' if not r.chay and not r.ok else 'ok' }}">{% if r.chay %}⏳ Đang duyệt và đăng: {{ r.ten }} (từ {{ r.luc | vn_time }}){% else %}{{ '✓' if r.ok else '✗' }} {{ r.luc | vn_time }} · {{ r.tin if r.ok else r.ten ~ ': ' ~ r.tin }}{% endif %}</li>{% endfor %}
+</ul>{% if dang_duyet | selectattr('chay') | list %}<p class="muted">Tải lại trang sau khoảng nửa phút để xem kết quả.</p>{% endif %}{% endif %}
 
 <div class="ops-strip">
   <a href="#can-quyet" class="{{ 'hot' if don_n }}"><b>{{ don_n }}</b><span>Việc chờ anh{% if minutes %} · khoảng {{ minutes }} phút{% endif %}</span></a>

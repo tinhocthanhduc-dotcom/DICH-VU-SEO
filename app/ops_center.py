@@ -636,9 +636,8 @@ def build(session: Session, user: User, now: datetime | None = None, base_url: s
     return out
 
 
-def quick_approve_post(session: Session, user, item_id: int) -> str:
-    """Nút "Duyệt" nhanh của bài nháp trên thẻ hàng chờ (Điều hành, Dọn 15 phút) và nút "Duyệt ngay trên ONE"
-    (ADR-0009 chỗ 7): cùng kiểm tra. Bài điểm SEO dưới QUICK_MIN_SEO phải mở bài sửa trước."""
+def _quick_check(session: Session, user, item_id: int):
+    """Kiểm nhanh trước khi duyệt (quyền xem bài, điểm SEO). Trả bài; không đăng gì."""
     from . import content
     from .errors import BusinessError
     from .seo_score import score_draft
@@ -647,6 +646,86 @@ def quick_approve_post(session: Session, user, item_id: int) -> str:
     if scored and scored[0] < QUICK_MIN_SEO:
         raise BusinessError("LOW_SEO", f"\"{item.title}\" mới {scored[0]}/100 điểm SEO: mở bài sửa trước "
                             "(hoặc duyệt ở trang bài nếu anh vẫn muốn đăng).")
+    return item
+
+
+# 29/12/2026 (anh Tuấn: "chuyển qua chạy nền"): nút Duyệt trên thẻ cũng đăng ngay lên web / Facebook, 30–50 giây một bài.
+# Giờ nút kiểm nhanh rồi giao phần duyệt + đăng cho luồng nền; trang trả về ngay, kết quả hiện ở đầu trang Điều hành.
+ONE_BUSY_MINUTES = 10      # một bài "đang đăng" quá chừng này coi như đứt, cho bấm lại
+ONE_SHOW_MINUTES = 30      # kết quả hiện trên trang chừng này phút
+
+
+def _one_key(user_id: int, item_id: int | str) -> str:
+    return f"bg_approve:{user_id}:{item_id}"
+
+
+def _one_save(session: Session, user_id: int, item_id: int, value: dict) -> None:
+    from .models import SyncState
+    st = session.get(SyncState, _one_key(user_id, item_id))
+    if st is None:
+        session.add(SyncState(key=_one_key(user_id, item_id), value=value))
+    else:
+        st.value = value
+    session.commit()
+
+
+def approve_states(session: Session, user: User, now: datetime | None = None) -> list[dict]:
+    """Các bài người này vừa bấm Duyệt: đang đăng ở nền hoặc vừa xong. Mới nhất trước."""
+    from .models import SyncState
+    now = now or datetime.now(timezone.utc)
+    out = []
+    for st in session.scalars(select(SyncState).where(SyncState.key.like(_one_key(user.id, "%")))):
+        v = st.value or {}
+        if not v.get("at"):
+            continue
+        at = datetime.fromisoformat(v["at"])
+        age = (now - at).total_seconds() / 60
+        row = {"id": int(st.key.rsplit(":", 1)[1]), "ten": str(v.get("ten") or ""), "luc": at, "chay": bool(v.get("chay")),
+               "ok": bool(v.get("ok", True)), "tin": str(v.get("tin") or "")}
+        if row["chay"] and age > ONE_BUSY_MINUTES:
+            row.update(chay=False, ok=False, tin="Lượt đăng bị đứt giữa chừng. Mở bài xem đã lên chưa rồi bấm Duyệt lại.")
+        if row["chay"] or age <= ONE_SHOW_MINUTES:
+            out.append(row)
+    return sorted(out, key=lambda r: r["luc"], reverse=True)
+
+
+def approve_start(session: Session, user: User, item_id: int, now: datetime | None = None) -> str:
+    """Kiểm nhanh (sai thì báo ngay trên trang) rồi ghi "đang đăng". Trả tên bài. Bấm hai lần cùng một bài thì từ chối."""
+    from .errors import BusinessError
+    now = now or datetime.now(timezone.utc)
+    item = _quick_check(session, user, item_id)
+    if any(r["id"] == item_id and r["chay"] for r in approve_states(session, user, now)):
+        raise BusinessError("BUSY", f"\"{item.title}\" đang được duyệt và đăng ở nền. Chờ một phút rồi tải lại trang.")
+    _one_save(session, user.id, item_id, {"at": now.isoformat(), "chay": True, "ten": item.title[:120]})
+    return item.title
+
+
+def approve_run(user_id: int, item_id: int) -> None:
+    """Thân luồng nền của nút Duyệt: phiên database riêng, duyệt + đăng bằng đúng hàm cũ, ghi kết quả."""
+    from .db import new_session
+    from .errors import BusinessError
+    from .models import SyncState
+    with new_session() as session:
+        st = session.get(SyncState, _one_key(user_id, item_id))
+        ten = str((st.value or {}).get("ten") or "") if st else ""
+        ok = True
+        try:
+            msg = quick_approve_post(session, session.get(User, user_id), item_id)
+        except BusinessError as e:
+            session.rollback()
+            ok, msg = False, e.message
+        except Exception as e:  # noqa: BLE001
+            session.rollback()
+            ok, msg = False, f"Dừng vì lỗi ({type(e).__name__}). Mở bài xem đã lên chưa rồi bấm Duyệt lại."
+        _one_save(session, user_id, item_id, {"at": datetime.now(timezone.utc).isoformat(), "chay": False, "ok": ok,
+                                               "ten": ten, "tin": msg})
+
+
+def quick_approve_post(session: Session, user, item_id: int) -> str:
+    """Nút "Duyệt" nhanh của bài nháp trên thẻ hàng chờ (Điều hành, Dọn 15 phút) và nút "Duyệt ngay trên ONE"
+    (ADR-0009 chỗ 7): cùng kiểm tra. Bài điểm SEO dưới QUICK_MIN_SEO phải mở bài sửa trước."""
+    from . import content
+    item = _quick_check(session, user, item_id)
     if item.client.package == "NOI_BO":
         content.approve_and_publish(session, user, item_id, manual=True)
         return f"Đã duyệt và đăng \"{item.title}\"."

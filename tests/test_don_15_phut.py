@@ -222,3 +222,46 @@ def test_duyet_ca_nhom_chay_nen_khong_bam_trung_va_hien_ket_qua(db, owner, brows
     assert r.status_code == 303 and "ok=" in r.headers["location"]
     assert started and started[0]["target"] is ops_center.bulk_run and started[0]["args"] == (owner.id,)
     assert ops_center.bulk_state(db, owner)["chay"] is True
+
+
+def test_duyet_tung_bai_chay_nen(db, owner, td, browser, monkeypatch):
+    """29/12/2026 anh Tuấn: nút Duyệt trên thẻ cũng chạy nền (đăng một bài mất 30–50 giây)."""
+    from datetime import datetime, timedelta, timezone
+
+    from app import content, ops_center
+    from app.errors import BusinessError
+    from app.web import ops_views
+    item = content.create_item(db, owner, td.id, "Bài thử chạy nền", channel="FACEBOOK")
+    now = datetime.now(timezone.utc)
+    assert ops_center.approve_states(db, owner) == []
+    started, calls = [], []
+    monkeypatch.setattr(ops_views, "BULK_INLINE", False)
+    monkeypatch.setattr(ops_views.threading, "Thread", lambda **kw: type("T", (), {"start": lambda self: started.append(kw)})())
+    monkeypatch.setattr(ops_center, "quick_approve_post", lambda s, u, i: calls.append(i) or "Đã duyệt và đăng thử.")
+    browser.login("tuan")
+    r = browser.submit(f"/dieu-hanh/bai/{item.id}/duyet", {}, page="/dieu-hanh")
+    assert r.status_code == 303 and "ok=" in r.headers["location"] and calls == []      # trả ngay, chưa đăng gì
+    assert started[0]["target"] is ops_center.approve_run and started[0]["args"] == (owner.id, item.id)
+    [st] = ops_center.approve_states(db, owner)
+    assert st["chay"] and st["ten"] == "Bài thử chạy nền"
+    assert "Đang duyệt và đăng: Bài thử chạy nền" in browser.get("/dieu-hanh").text
+    r = browser.submit(f"/dieu-hanh/bai/{item.id}/duyet", {}, page="/dieu-hanh")           # bấm lần hai: từ chối, không tạo luồng nữa
+    assert "loi=" in r.headers["location"] and len(started) == 1
+    ops_center.approve_run(owner.id, item.id)                                                 # luồng nền chạy xong
+    db.expire_all()
+    [st] = ops_center.approve_states(db, owner)
+    assert calls == [item.id] and not st["chay"] and st["ok"] and st["tin"] == "Đã duyệt và đăng thử."
+    assert "Đã duyệt và đăng thử." in browser.get("/dieu-hanh").text
+    # Lỗi nghiệp vụ ở luồng nền được ghi lại để hiện trên trang; lượt đứt quá 10 phút cho bấm lại.
+    def hong(s, u, i):
+        raise BusinessError("CONFLICT", "bài đã đổi trạng thái")
+    monkeypatch.setattr(ops_center, "quick_approve_post", hong)
+    ops_center.approve_start(db, owner, item.id)
+    ops_center.approve_run(owner.id, item.id)
+    db.expire_all()
+    [st] = ops_center.approve_states(db, owner)
+    assert not st["ok"] and "đã đổi trạng thái" in st["tin"]
+    ops_center.approve_start(db, owner, item.id, now)
+    [st] = ops_center.approve_states(db, owner, now + timedelta(minutes=11))
+    assert not st["chay"] and "đứt giữa chừng" in st["tin"]
+    assert ops_center.approve_states(db, owner, now + timedelta(minutes=45)) == []
