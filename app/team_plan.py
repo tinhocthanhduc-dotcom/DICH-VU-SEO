@@ -19,9 +19,9 @@ from .errors import BusinessError
 from .models import (OPPORTUNITY_KINDS, TEAM_KINDS, Client, ContentItem, ImageJob, MediaProject, ProductSheet,
                      Publication, SeoOpportunity, TeamTask, User, WebConnection, WebItem)
 from .web_publish import today_vn
-from . import one_lane, team_base as base  # noqa: F401
+from . import daily_posts, one_lane, team_base as base  # noqa: F401
 from .team_base import (  # noqa: F401
-    ACTOR, DESIGN_DAYS, PRODUCT_REPEAT_DAYS, RESCAN_HOURS, REVIEW_DAYS, Run, SHARE_DAYS, _task,
+    ACTOR, DESIGN_DAYS, ONE_FLAG, PRODUCT_REPEAT_DAYS, RESCAN_HOURS, REVIEW_DAYS, Run, SHARE_DAYS, _task,
     fb_cap, fb_room, mxh_plan, plan_week_of, quota,
 )
 
@@ -303,8 +303,9 @@ def _dups(session: Session, run: Run, n: int, today: date) -> None:
 # ---------- Mạng xã hội (đợt 3) ----------
 
 def _social_links(session: Session, c: Client) -> set[str]:
-    return {u.rstrip("/") for u in session.scalars(select(ContentItem.target_url).where(
-        ContentItem.client_id == c.id, ContentItem.channel != "WEB", ContentItem.target_url != ""))}
+    daily = daily_posts.item_ids(session, c.id)   # bài Zalo OA / Google hằng ngày không làm hết nguồn của Facebook
+    return {u.rstrip("/") for i, u in session.execute(select(ContentItem.id, ContentItem.target_url).where(
+        ContentItem.client_id == c.id, ContentItem.channel != "WEB", ContentItem.target_url != "")) if i not in daily}
 
 
 def _share_sources(session: Session, c: Client, today: date) -> list[WebItem]:
@@ -386,7 +387,7 @@ def _social(session: Session, user: User, run: Run, n: int) -> None:
         return
     shares = _share_sources(session, c, run.week)
     products = _product_sources(session, c, run.week)
-    used = _count(session, c, run.week, "BAI_MXH")
+    used = _mxh_count(session, c, run.week)
     plan = mxh_plan(c, used + n)
     room = fb_room(session, c, run.week) - (session.scalar(select(func.count(ContentItem.id)).where(
         ContentItem.client_id == c.id, ContentItem.channel == "FACEBOOK", ContentItem.one_plan_id.is_(None),
@@ -511,7 +512,8 @@ def run_client(session: Session, user: User, client_id: int, today: date | None 
     _links(session, user, run, q["link"], today)
     _dups(session, run, q["trung"] - _count(session, c, run.week, "BAI_TRUNG"), today)
     _fix_weak(session, user, run, q["sua"], today)  # sau Bài trùng: bài đang trong cặp trùng không sửa riêng
-    _social(session, user, run, q["mxh"] - _count(session, c, run.week, "BAI_MXH"))
+    _social(session, user, run, q["mxh"] - _mxh_count(session, c, run.week))
+    daily_posts.fill(session, run, today)   # sau _social: bài Google thứ Bảy đã có thì ngày đó thôi
     _reviews(session, run, today)
     _campaign_jobs(session, run)
     audit.log(session, user.id, "team.run", c.id, week=run.week.isoformat(), tasks=[t.id for t in run.made])
@@ -522,6 +524,13 @@ def run_client(session: Session, user: User, client_id: int, today: date | None 
 def _count(session: Session, c: Client, week: date, kind: str) -> int:
     return len(session.scalars(select(TeamTask.id).where(TeamTask.client_id == c.id, TeamTask.week_start == week,
                                                          TeamTask.kind == kind)).all())
+
+
+def _mxh_count(session: Session, c: Client, week: date) -> int:
+    """Suất "Bài mạng xã hội" đã giao trong tuần: không tính bài hằng ngày (hạn mức riêng) và bài ONE giao."""
+    return sum(1 for t in session.scalars(select(TeamTask).where(
+        TeamTask.client_id == c.id, TeamTask.week_start == week, TeamTask.kind == "BAI_MXH"))
+        if not daily_posts.is_daily(t) and not (t.data or {}).get(ONE_FLAG))
 
 
 def run_all(session: Session, owner: User, today: date | None = None) -> list[Run]:

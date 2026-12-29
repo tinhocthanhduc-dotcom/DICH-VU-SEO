@@ -54,7 +54,7 @@ from .team_base import (  # noqa: F401
     plan_week_of, quota,
 )
 from .team_plan import (  # noqa: F401
-    _campaign_jobs, _content_task, _count, _dups, _featured, _fix_weak,
+    _campaign_jobs, _content_task, _count, _dups, _featured, _fix_weak, _mxh_count,
     _gsc_reason, _gsc_update, _links, _product_sets, _product_sources, _promote,
     _queue_write, _research, _reviews, _seo, _share, _share_sources,
     _social, _social_links, finish, product_dict, run_all, run_client,
