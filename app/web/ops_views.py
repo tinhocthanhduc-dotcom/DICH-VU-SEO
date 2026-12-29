@@ -35,7 +35,7 @@ def page(request: Request, ok: str = "", loi: str = "", user: User = Depends(web
     don_n = o.decide_count + sum(g.total for g in groups)
     return render(request, "ops.jinja", user, o=o, t=o.today, now=now, one_on=one_sync.enabled(), don_n=don_n,
                   lanes=ops_center.lanes(o.queue), groups=groups, bulk_max=ops_center.BULK_MAX,
-                  bulk=ops_center.bulk_state(session, user, now),
+                  bulk=ops_center.bulk_state(session, user, now), dang_duyet=ops_center.approve_states(session, user, now),
                   done_week=don_dep.done_this_week(session, clients, now) if clients else 0,
                   minutes=max(1, round(don_n * don_dep.SECONDS_PER_ITEM / 60)) if don_n else 0,
                   monday=now.astimezone(don_dep.VN).weekday() == 0,
@@ -72,7 +72,17 @@ async def act(kind: str, item_id: int, action: str, request: Request, user: User
     form = await form_data(request)
     try:
         if kind == "bai" and action == "duyet":
-            msg = ops_center.quick_approve_post(session, user, item_id)
+            title = ops_center.approve_start(session, user, item_id)
+            if BULK_INLINE:        # trong test: chạy ngay để kiểm được kết quả
+                ops_center.approve_run(user.id, item_id)
+                session.expire_all()
+                st = next(r for r in ops_center.approve_states(session, user) if r["id"] == item_id)
+                if not st["ok"]:
+                    raise BusinessError("FAILED", st["tin"])
+                msg = st["tin"]
+            else:
+                threading.Thread(target=ops_center.approve_run, args=(user.id, item_id), name="duyet-bai", daemon=True).start()
+                msg = f"Đang duyệt và đăng \"{title}\" ở nền, mất khoảng nửa phút. Anh duyệt tiếp bài khác được ngay."
         elif kind == "google" and action == "da-dang":
             msg = _google_posted(session, user, item_id)
         elif kind == "google" and action == "dang-api":
