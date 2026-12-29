@@ -134,7 +134,7 @@ def section(path: str, query: str = "") -> str:
         return "ban-hang" if m.group(1) in _SALES_TAILS else "noi-dung"
     if path.rstrip("/") == "/khach-hang" and "nhom=" in query:
         return "ban-hang" if "nhom=ban-hang" in query else "noi-dung"
-    if path.startswith(("/cai-dat", "/tu-dong", "/doi-ai", "/tai-khoan", "/chi-phi-ai", "/khoa-ai", "/huong-dan",
+    if path.startswith(("/cai-dat", "/suc-khoe", "/tu-dong", "/doi-ai", "/tai-khoan", "/chi-phi-ai", "/khoa-ai", "/huong-dan",
                         "/khach-hang")):
         return "cai-dat"
     return ""

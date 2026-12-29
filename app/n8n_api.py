@@ -17,7 +17,7 @@ from . import dashboard
 from .config import get_settings
 from .db import get_session
 from .errors import BusinessError
-from . import planner, team
+from . import planner, scheduler, team
 from .models import TEAM_ROLES, Client, ContentItem, User
 from .web_publish import today_vn
 from zoneinfo import ZoneInfo
@@ -215,6 +215,11 @@ def summary(session: Session, base: str, now: datetime | None = None, handed: di
 
 
 @router.get("/viec-cho", dependencies=[Depends(n8n_key)])
+def waiting_route(session: Session = Depends(get_session)):
+    """n8n gọi: chạy qua bộ hẹn giờ để ghi sổ; app vừa chạy bù lượt này thì trả "đã chạy", không chạy lần hai."""
+    return scheduler.run("viec_cho", session, "n8n")
+
+
 def waiting(session: Session = Depends(get_session)):
     return notify(session, get_settings().public_url.rstrip("/"))
 
@@ -321,12 +326,22 @@ def plan(session: Session, base: str) -> dict:
 
 
 @router.post("/lap-lich", dependencies=[Depends(n8n_key)])
+def plan_week_route(session: Session = Depends(get_session)):
+    """n8n gọi: chạy qua bộ hẹn giờ để ghi sổ; app vừa chạy bù lượt này thì trả "đã chạy", không chạy lần hai."""
+    return scheduler.run("lap_lich", session, "n8n")
+
+
 def plan_week(session: Session = Depends(get_session)):
     from . import zalo
     return zalo.deliver(session, plan(session, get_settings().public_url.rstrip("/")))
 
 
 @router.post("/dong-bo-erp", dependencies=[Depends(n8n_key)])
+def erp_sync_route(session: Session = Depends(get_session)):
+    """n8n gọi: chạy qua bộ hẹn giờ để ghi sổ; app vừa chạy bù lượt này thì trả "đã chạy", không chạy lần hai."""
+    return scheduler.run("dong_bo_erp", session, "n8n")
+
+
 def erp_sync(session: Session = Depends(get_session)):
     """n8n gọi mỗi giờ: đọc sản phẩm, tồn, nhóm biên, đơn + báo giá từ app quản lý (chỉ đọc). Lỗi thì báo để nhắn Zalo."""
     from . import erp_sync as svc
@@ -454,6 +469,11 @@ class OutboxAck(BaseModel):
 
 
 @router.get("/hop-thu", dependencies=[Depends(n8n_key)])
+def outbox_take_route(session: Session = Depends(get_session)):
+    """n8n gọi: chạy qua bộ hẹn giờ để ghi sổ; app vừa chạy bù lượt này thì trả "đã chạy", không chạy lần hai."""
+    return scheduler.run("hop_thu", session, "n8n")
+
+
 def outbox_take(session: Session = Depends(get_session)):
     """n8n hỏi mỗi 10 phút: các tin đang chờ gửi, gộp sẵn thành một tin Zalo, kèm danh sách mã để báo đã gửi."""
     from . import one_inquiries, one_tasks, outbox, zalo
@@ -482,3 +502,10 @@ def outbox_ack(body: OutboxAck, session: Session = Depends(get_session)):
     """n8n gửi Zalo xong thì báo lại; chưa báo thì lần sau tin vẫn còn (gửi ít nhất một lần)."""
     from . import outbox
     return {"ok": True, "da_gui": outbox.ack(session, body.ma)}
+
+
+# Bốn lượt định kỳ đăng ký với bộ hẹn giờ trong app (app/scheduler.py): n8n gọi hay app tự chạy bù đều qua một chỗ.
+scheduler.register("viec_cho", waiting)
+scheduler.register("lap_lich", plan_week)
+scheduler.register("dong_bo_erp", erp_sync)
+scheduler.register("hop_thu", outbox_take)
