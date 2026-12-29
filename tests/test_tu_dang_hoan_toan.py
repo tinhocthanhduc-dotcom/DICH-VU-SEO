@@ -172,6 +172,27 @@ def test_bai_facebook_chi_tu_len_page_khi_bat(db, owner, td, monkeypatch):  # no
     assert [x.id for x in r.published] == [t.id] and calls == [(item.id, {"post_social": True})]
 
 
+def test_facebook_du_tran_tuan_thi_bai_app_soan_cho_duyet_tay(db, owner, td, monkeypatch):  # noqa: F811
+    """29/12/2026 giảm bài Facebook: tuần đã đủ 3 bài (ONE giao giữ suất) thì bài app soạn không tự lên Trang; bài ONE
+    giao không bị chặn."""
+    autopublish_policy.save(db, None, td, True, 24, 24, 75, social=True)
+    db.commit()
+    _fb(db, td)
+    monkeypatch.setattr("app.facebook.has_photo", lambda s, i: True)
+    item, t = _post(db, owner, td, "BAI_MXH", "FACEBOOK")
+    assert team.block_reason(db, t, item, td) == ""
+    week = team._monday(team.today_vn())
+    giao = []
+    for k in range(3):
+        one, t1 = _post(db, owner, td, "BAI_MXH", "FACEBOOK", one_plan_id=f"one-{k}", planned_date=week + timedelta(days=k))
+        giao.append((one, t1))
+    assert team.block_reason(db, t, item, td) == "tuần này đã đủ 3 bài Facebook" and team.wait_hours(db, t, td) is None
+    assert team.block_reason(db, giao[0][1], giao[0][0], td) == ""      # bài ONE giao vẫn tự lên
+    td.team_quota = {**(td.team_quota or {}), "fb_tuan": 4}
+    db.commit()
+    assert team.block_reason(db, t, item, td) == ""
+
+
 def test_bai_moi_can_75_diem_co_anh_khong_trung(db, owner, td):  # noqa: F811
     from app.models import Keyword
     autopublish_policy.save(db, None, td, True, 24, 24, 70, new_posts=True)  # chính sách cũ ghi 70 điểm

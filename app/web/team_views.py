@@ -39,7 +39,8 @@ def _page(request, session, user, khach: int | None, tuan: str = "", http_status
                    due=lambda t: team.due_at(session, t, client) if team.auto(client)["tu_dang"]
                    and client.package == "NOI_BO" else None, AUTO_KINDS=team.AUTO_KINDS,
                    fb_days=team.fb_days(client), fb_time=facebook.post_time_text(client),
-                   fb_week=team.fb_per_week(client), WEEKDAYS=team.WEEKDAYS, QUOTA_MAX=team.QUOTA_MAX,
+                   fb_week=team.fb_per_week(client), fb_cap=team.fb_cap(client), FB_WEEK_MAX=team.FB_WEEK_MAX,
+                   fb_extra=len(team.fb_extra(session, client)), WEEKDAYS=team.WEEKDAYS, QUOTA_MAX=team.QUOTA_MAX,
                    week=week, weeks=weeks, quota=team.quota(client), next_week=team.plan_week_of(today_vn()),
                    by_role={r: [t for t in tasks if t.role == r] for r in TEAM_ROLES},
                    count={s: sum(1 for t in tasks if t.status == s) for s in TEAM_STATUSES})
@@ -66,6 +67,9 @@ async def team_action(request: Request, client_id: int, action: str, user: User 
         elif action == "cai-dat":
             team.save_settings(session, user, client_id, form)
             msg = "Đã lưu hạn mức tuần."
+        elif action == "bo-fb-du":
+            n = team.drop_fb_extra(session, user, client_id)
+            msg = f"Đã bỏ {n} bài Facebook dư. Cần lại bài nào thì bấm Lấy lại ở Lịch nội dung."
         elif action == "giao-viec":
             if not user.is_owner:
                 raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ cho Trưởng nhóm giao việc.", status=403)

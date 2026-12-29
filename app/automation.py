@@ -83,7 +83,7 @@ def for_client(session: Session, c: Client) -> ClientAuto:
     out.switches.append(Switch(
         "tu_dang", "Tự đăng khi anh chưa duyệt kịp",
         "Việc Đội AI làm xong mà anh chưa duyệt thì tự đăng sau số giờ chờ. Zalo báo trước từng việc kèm link Hoãn.",
-        bool(a["tu_dang"]) if internal else None, "; ".join(parts) + f". Tối đa mỗi ngày 1 bài mới, {team.DAILY_CAP['BAI_SUA']} bài sửa, 1 bài Facebook; bài ONE giao theo số ONE đặt.",
+        bool(a["tu_dang"]) if internal else None, "; ".join(parts) + f". Tối đa mỗi ngày 1 bài mới, {team.DAILY_CAP['BAI_SUA']} bài sửa, {team.DAILY_CAP['BAI_MXH']} bài Facebook (mỗi tuần tối đa {team.fb_cap(c)} bài Facebook, tính cả bài ONE giao); bài ONE giao theo số ONE đặt.",
         f"Lần tự đăng gần nhất {_vn(last.at)}" if last else "Chưa tự đăng lần nào",
         why_off="" if internal else "Chỉ khách nội bộ. Khách ngoài luôn qua nhóm duyệt và khách duyệt."))
 

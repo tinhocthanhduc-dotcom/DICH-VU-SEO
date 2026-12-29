@@ -27,13 +27,13 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, object_session
 
-from . import audit, content_plan, opportunities, planner
+from . import audit, content, content_plan, opportunities, planner
 from .clients import get_client
 from .content import _event
 from .update_guard import problem
 from .errors import BusinessError
 from .models import (OPPORTUNITY_KINDS, TEAM_KINDS, Client, ContentItem, ImageJob, MediaProject, ProductSheet,
-                     SeoOpportunity, TeamTask, User, WebConnection, WebItem)
+                     Publication, SeoOpportunity, TeamTask, User, WebConnection, WebItem)
 from .web_publish import today_vn
 
 ACTOR = "Trưởng nhóm AI"
@@ -47,6 +47,11 @@ QUOTA_MAX = {"sua": 28, "anh_dd": 10, "bo_anh": 10, "link": 30, "mxh": 14, "trun
 # kẽ) rồi 1 bài Google Thứ 7; hết nguồn này thì lấy nguồn kia. Thứ đăng Facebook anh chọn ở trang Đội AI (18/11/2026).
 FB_DAYS = (1, 3)              # mặc định Thứ 3, Thứ 5 (0 = Thứ 2 ... 6 = Chủ nhật)
 GOOGLE_DAY = 5                # bài Google Business: Thứ 7
+# 29/12/2026 (Marketing 2.0 Đợt 2) anh Tuấn chọn giảm bài Facebook: 50 bài đăng 30 ngày gần như không ai tương tác.
+# Mỗi tuần (Thứ 2 đến Chủ nhật) tối đa FB_WEEK bài Facebook, TÍNH CẢ bài ONE giao; bài ONE được giữ suất trước, còn dư
+# suất mới tới bài app tự soạn. Anh chỉnh ở trang Đội AI (0 = app không tự soạn và không tự đăng bài Facebook của app).
+FB_WEEK = 3
+FB_WEEK_MAX = 7
 # 09/12/2026 anh thôi soạn bài Google Business (bài duyệt rồi không ai đăng). 11/12/2026 anh bật lại: 1 bài thứ 7,
 # hiện ở Điều hành với nút Chép + "Đã đăng lên Google" để anh đăng tay (chưa có quyền API Google Business).
 GOOGLE_POSTS = True
@@ -80,7 +85,8 @@ NOTICE_MIN_HOURS = 4    # Zalo báo (gửi thành công) rồi ít nhất 4 gi�
 # Trần tự đăng mỗi ngày (giờ VN) cho mỗi khách, theo loại việc. Quá trần thì việc đã báo nằm chờ sang ngày sau.
 # 10/12/2026: bài sửa 3 → 4/ngày (tăng tốc bài điểm thấp + bài trùng), chuyển hướng 301 tối đa 2/ngày.
 # 27/12/2026 anh Tuấn chọn tăng tốc: bài web mới và bài Facebook 1 → 2/ngày (12 bài FB đủ điều kiện xếp hàng gần 2 tuần).
-DAILY_CAP = {"BAI_MOI": 2, "BAI_SUA": 4, "ANH_DD": 5, "LINK": 5, "BAI_MXH": 2, "ZALO": 1, "GOOGLE": 1, "SAN_PHAM": 1,  # SAN_PHAM: bài có thông số
+# 29/12/2026 giảm bài Facebook: về lại 1 bài/ngày, cộng trần tuần fb_cap().
+DAILY_CAP = {"BAI_MOI": 2, "BAI_SUA": 4, "ANH_DD": 5, "LINK": 5, "BAI_MXH": 1, "ZALO": 1, "GOOGLE": 1, "SAN_PHAM": 1,  # SAN_PHAM: bài có thông số
              "CHUYEN_301": 2}
 # 19/12/2026 anh chốt: việc do ONE giao KHÔNG bị trần số lượng (DAILY_CAP). Phiếu mang cờ data["one"] (id mục ONE) là
 # việc ONE giao: không bị chặn "chờ lượt" và không tính vào trần của việc thường. Rào an toàn khác giữ nguyên
@@ -121,8 +127,41 @@ def mxh_plan(client: Client, n: int) -> list[tuple[str, str, int]]:
     return out[:n]
 
 
+def fb_cap(client: Client) -> int:
+    """Số bài Facebook tối đa mỗi tuần của khách (tính cả bài ONE giao)."""
+    raw = (client.team_quota or {}).get("fb_tuan")
+    return raw if isinstance(raw, int) and not isinstance(raw, bool) and 0 <= raw <= FB_WEEK_MAX else FB_WEEK
+
+
 def fb_per_week(client: Client) -> int:
-    return sum(1 for _, ch, _ in mxh_plan(client, quota(client)["mxh"]) if ch == "FACEBOOK")
+    return min(fb_cap(client), sum(1 for _, ch, _ in mxh_plan(client, quota(client)["mxh"]) if ch == "FACEBOOK"))
+
+
+def _fb_one(session: Session, client_id: int, week: date) -> int:
+    """Bài Facebook ONE giao có ngày dự kiến trong tuần (chưa bỏ): được giữ suất trước."""
+    return session.scalar(select(func.count(ContentItem.id)).where(
+        ContentItem.client_id == client_id, ContentItem.channel == "FACEBOOK", ContentItem.one_plan_id.is_not(None),
+        ContentItem.status != "DROPPED", ContentItem.planned_date >= week,
+        ContentItem.planned_date < week + timedelta(days=7))) or 0
+
+
+def fb_room(session: Session, client: Client, week: date, skip_id: int | None = None) -> int:
+    """Còn bao nhiêu suất Facebook cho bài app TỰ SOẠN trong tuần: trần tuần trừ bài ONE giao (giữ suất), trừ bài app
+    soạn đã đăng trong tuần hoặc đã duyệt hẹn ngày trong tuần. skip_id: không tính chính bài đang xét."""
+    from zoneinfo import ZoneInfo
+    vn = ZoneInfo("Asia/Ho_Chi_Minh")
+    lo = datetime(week.year, week.month, week.day, tzinfo=vn)
+    hi = lo + timedelta(days=7)
+    done = {i for i in session.scalars(select(Publication.content_id).join(
+        ContentItem, ContentItem.id == Publication.content_id).where(
+        Publication.client_id == client.id, Publication.channel == "FACEBOOK", Publication.status == "DA_DANG",
+        Publication.at >= lo, Publication.at < hi, ContentItem.one_plan_id.is_(None)))}
+    done |= set(session.scalars(select(ContentItem.id).where(
+        ContentItem.client_id == client.id, ContentItem.channel == "FACEBOOK", ContentItem.one_plan_id.is_(None),
+        ContentItem.status == "APPROVED", ContentItem.planned_date >= week,
+        ContentItem.planned_date < week + timedelta(days=7))))
+    done.discard(skip_id)
+    return fb_cap(client) - _fb_one(session, client.id, week) - len(done)
 
 
 def _fb_from_form(form: dict) -> dict:
@@ -131,7 +170,13 @@ def _fb_from_form(form: dict) -> dict:
     hm = parse_time(str(form.get("fb_time", "")))
     if hm is None:
         raise BusinessError("BAD_QUOTA", "Giờ đăng Facebook: nhập giờ dạng 19:30 (từ 05:00 đến 23:30).")
-    return {"fb_days": days, "fb_time": f"{hm[0]:02d}:{hm[1]:02d}"}
+    out = {"fb_days": days, "fb_time": f"{hm[0]:02d}:{hm[1]:02d}"}
+    if "fb_tuan" in form:
+        raw = str(form.get("fb_tuan", "")).strip()
+        if not raw.isdigit() or int(raw) > FB_WEEK_MAX:
+            raise BusinessError("BAD_QUOTA", f"Bài Facebook tối đa mỗi tuần: nhập số từ 0 đến {FB_WEEK_MAX}.")
+        out["fb_tuan"] = int(raw)
+    return out
 
 
 def auto(client: Client) -> dict[str, int]:
@@ -536,10 +581,20 @@ def _social(session: Session, user: User, run: Run, n: int) -> None:
     products = _product_sources(session, c, run.week)
     used = _count(session, c, run.week, "BAI_MXH")
     plan = mxh_plan(c, used + n)
+    room = fb_room(session, c, run.week) - (session.scalar(select(func.count(ContentItem.id)).where(
+        ContentItem.client_id == c.id, ContentItem.channel == "FACEBOOK", ContentItem.one_plan_id.is_(None),
+        ContentItem.status.in_(content.DROPPABLE), ContentItem.planned_date >= run.week,
+        ContentItem.planned_date < run.week + timedelta(days=7))) or 0)
+    full = False
     for i in range(used, used + n):
         source, channel, weekday = plan[i]
         if channel == "GOOGLE" and not GOOGLE_POSTS:
             continue
+        if channel == "FACEBOOK":
+            if room <= 0:   # đủ số bài Facebook của tuần (tính cả bài ONE giao): không soạn thêm
+                full = True
+                continue
+            room -= 1
         day = run.week + timedelta(days=weekday)
         if channel == "GOOGLE" and session.scalar(select(ContentItem.id).where(
                 ContentItem.client_id == c.id, ContentItem.channel == "GOOGLE", ContentItem.one_plan_id.is_not(None),
@@ -551,6 +606,11 @@ def _social(session: Session, user: User, run: Run, n: int) -> None:
             if src == "share" and shares:
                 t = _share(session, user, run, shares.pop(0), channel, day)
             elif src == "product" and products:
+                if channel != "FACEBOOK":   # suất Google hết bài web để chia sẻ: bài giới thiệu là bài Facebook
+                    if room <= 0:
+                        full = True
+                        continue
+                    room -= 1
                 t = _promote(session, user, run, products.pop(0), day)
             if t:
                 break
@@ -561,6 +621,8 @@ def _social(session: Session, user: User, run: Run, n: int) -> None:
             continue
         run.made.append(t)
         session.commit()
+    if full:
+        run.notes.append(f"Facebook: tuần này đã đủ {fb_cap(c)} bài (tính cả bài ONE giao), không soạn thêm.")
 
 
 def _reviews(session: Session, run: Run, today: date) -> None:
@@ -1037,6 +1099,8 @@ def block_reason(session: Session, t: TeamTask, item: ContentItem, client: Clien
             return "chưa nối Facebook Page"
         if not facebook.has_photo(session, item):
             return "chưa có ảnh"
+        if not from_one(t) and fb_room(session, client, _monday(today_vn()), skip_id=item.id) <= 0:
+            return f"tuần này đã đủ {fb_cap(client)} bài Facebook"
         return ""
     if t.kind != "BAI_MOI":
         return ""
@@ -1366,6 +1430,52 @@ def unnotify(session: Session, task_ids: list[int]) -> None:
     for t in session.scalars(select(TeamTask).where(TeamTask.id.in_(task_ids))):
         t.notified_at = None
     session.commit()
+
+
+def fb_extra(session: Session, client: Client, today: date | None = None) -> list[ContentItem]:
+    """Bài Facebook app TỰ SOẠN (có phiếu Đội AI, không phải bài ONE giao, không phải bài anh tạo tay) đang chờ mà
+    vượt trần tuần: tuần đã qua thì dư hết; tuần này và các tuần sau giữ lại số suất còn trống, sớm nhất trước."""
+    week = _monday(today or today_vn())
+    made = {int(r.split(":")[1]) for r in session.scalars(select(TeamTask.ref).where(
+        TeamTask.client_id == client.id, TeamTask.kind == "BAI_MXH", TeamTask.ref.startswith("content:")))
+            if r.split(":")[1].isdigit()}
+    rooms: dict[date, int] = {}
+    out = []
+    for i in session.scalars(select(ContentItem).where(
+            ContentItem.client_id == client.id, ContentItem.channel == "FACEBOOK", ContentItem.one_plan_id.is_(None),
+            ContentItem.status.in_(content.DROPPABLE)).order_by(ContentItem.planned_date, ContentItem.id)):
+        if i.id not in made:
+            continue
+        w = _monday(i.planned_date) if i.planned_date else None
+        if w is None or w < week:
+            out.append(i)
+            continue
+        if w not in rooms:
+            rooms[w] = fb_room(session, client, w)
+        if rooms[w] > 0:
+            rooms[w] -= 1
+        else:
+            out.append(i)
+    return out
+
+
+def drop_fb_extra(session: Session, user: User, client_id: int) -> int:
+    """Chủ bấm ở trang Đội AI: bỏ các bài Facebook app tự soạn vượt trần tuần (không xóa, Lấy lại được ở Lịch)."""
+    if not user.is_owner:
+        raise BusinessError("FORBIDDEN", "Chỉ tài khoản Chủ bỏ bài Facebook dư.", status=403)
+    c = get_client(session, user, client_id)
+    ids = [i.id for i in fb_extra(session, c)]
+    n = 0
+    for item_id in ids:
+        try:
+            content.drop(session, user, item_id, f"Giảm bài Facebook: mỗi tuần tối đa {fb_cap(c)} bài.")
+            n += 1
+        except BusinessError:
+            session.rollback()
+    audit.log(session, user.id, "team.fb_drop_extra", c.id, so_bai=n, tran_tuan=fb_cap(c))
+    session.commit()
+    refresh(session, [c.id])
+    return n
 
 
 def set_hold(session: Session, user: User, task_id: int, hold: bool) -> TeamTask:

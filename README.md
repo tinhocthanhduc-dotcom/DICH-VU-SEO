@@ -107,6 +107,11 @@ Facebook, tự viết bài mới trong lịch, Đội AI giao việc hằng tu�
 và nút **Dừng tất cả** (tick "Tôi chắc chắn"): tắt mọi việc máy tự đưa ra ngoài, máy vẫn viết/vẽ/soạn nháp. Chỉ tài
 khoản Chủ bật/tắt. Trang Đội AI giờ chỉ còn hạn mức việc tuần; Cơ hội bán, Facebook, Điều hành có link sang đây.
 
+**Trần bài Facebook mỗi tuần** (Marketing 2.0 Đợt 2, 29/12/2026): mỗi tuần tối đa 3 bài Facebook (`team.FB_WEEK`, Chủ
+chỉnh 0 đến 7 ở trang Đội AI), tính cả bài ONE giao. Bài ONE giao được giữ suất trước; tuần đã đủ thì Đội AI không soạn
+thêm bài Facebook và bài app soạn sẵn không tự lên Trang (lý do "tuần này đã đủ N bài Facebook"), anh duyệt tay vẫn đăng
+được. Trang Đội AI có nút "Bỏ N bài Facebook dư" cho các bài app tự soạn vượt mức (không xóa, Lấy lại được ở Lịch).
+
 ## Điều hành (trang chủ)
 
 Mở app là vào **Điều hành** (trang "Việc hôm nay" cũ đã gộp vào đây, link `/` tự chuyển sang). Thứ tự trên trang:
