@@ -122,6 +122,75 @@ class Ops:
         return len(self.queue) + len(self.auto_soon)
 
 
+# ---------- Một hàng chờ, xếp theo rủi ro (Marketing 2.0 Đợt 1, anh chốt 29/12/2026) ----------
+# Ba làn: việc duyệt nhanh được (một nút duyệt cả làn), việc chỉ Chủ quyết (giá, bảo hành, thông số, kế hoạch, 301),
+# việc phải mở ra xem (điểm SEO thấp, khách hỏi, bình luận, bài Google...).
+BULK_MAX = 20   # một lần bấm "Duyệt cả nhóm" duyệt tối đa 20 bài; còn lại bấm lần nữa
+LANES = [("nhanh", "Duyệt nhanh được", "Bài không có giá, bảo hành, thông số và đạt điểm SEO. Đọc lướt rồi duyệt từng bài, hoặc duyệt cả nhóm."),
+         ("chu", "Chỉ Chủ quyết", "Có giá, bảo hành, thông số sản phẩm, kế hoạch chiến dịch hoặc chuyển hướng 301: máy không tự đăng."),
+         ("xem", "Cần mở ra xem", "Điểm SEO thấp, khách hỏi, bình luận, bài Google, đề xuất: mỗi việc cần anh xem rồi mới quyết được.")]
+
+
+@dataclass
+class Lane:
+    key: str
+    title: str
+    hint: str
+    cards: list = field(default_factory=list)
+
+
+def lane_of(q: "QueueCard") -> str:
+    if q.need_owner:
+        return "chu"
+    if q.kind == "BAI" and q.quick_ok:
+        return "nhanh"
+    return "xem"
+
+
+def lanes(cards: list) -> list[Lane]:
+    """Chia hàng "Cần anh quyết" thành ba làn theo rủi ro, giữ thứ tự trong từng làn. Làn trống thì bỏ."""
+    out = [Lane(k, t, h) for k, t, h in LANES]
+    by = {ln.key: ln for ln in out}
+    for q in cards:
+        by[lane_of(q)].cards.append(q)
+    return [ln for ln in out if ln.cards]
+
+
+def bulk_approve(session: Session, user: User, now: datetime | None = None) -> str:
+    """Nút "Duyệt cả nhóm" của làn Duyệt nhanh được: duyệt từng bài bằng đúng hàm của nút Duyệt trên thẻ (cùng kiểm
+    quyền, điểm SEO, trạng thái). Bài nào lỗi thì bỏ qua bài đó và ghi lại; không đụng làn Chỉ Chủ quyết."""
+    from . import audit
+    from .errors import BusinessError
+    if not user.can_review:
+        raise BusinessError("FORBIDDEN", "Duyệt là bước của Người duyệt hoặc Chủ.", status=403)
+    now = now or datetime.now(timezone.utc)
+    clients = list(session.scalars(_visible(user).where(Client.status != "ENDED").order_by(Client.code)))
+    if not clients:
+        raise BusinessError("EMPTY", "Không có bài nào trong nhóm duyệt nhanh.")
+    team.refresh(session, [c.id for c in clients])
+    done = {c.id: team._done_today(session, c.id, now) for c in clients}
+    waiting, _ = split_auto(queue(session, clients, now, user), now, done)
+    ids = [q.id for q in waiting if lane_of(q) == "nhanh"]
+    if not ids:
+        raise BusinessError("EMPTY", "Không có bài nào trong nhóm duyệt nhanh.")
+    ok, failed = [], []
+    for item_id in ids[:BULK_MAX]:
+        try:
+            quick_approve_post(session, user, item_id)
+            ok.append(item_id)
+        except BusinessError as e:
+            session.rollback()
+            failed.append((item_id, e.message))
+    audit.log(session, user.id, "ops.bulk_approve", None, da_duyet=ok, loi=[i for i, _ in failed])
+    session.commit()
+    msg = f"Đã duyệt {len(ok)} bài."
+    if failed:
+        msg += f" {len(failed)} bài chưa duyệt được, vẫn nằm trong hàng chờ (bài {failed[0][0]}: {failed[0][1]})"
+    if len(ids) > BULK_MAX:
+        msg += f" Còn {len(ids) - BULK_MAX} bài, bấm lần nữa để duyệt tiếp."
+    return msg
+
+
 def _preview(text: str, n: int = 220) -> str:
     text = " ".join((text or "").split())
     return text if len(text) <= n else text[:n].rsplit(" ", 1)[0] + "…"

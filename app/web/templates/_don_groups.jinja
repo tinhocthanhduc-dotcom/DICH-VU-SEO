@@ -1,0 +1,29 @@
+{# Các nhóm việc tồn cần dọn (màn Dọn 15 phút cũ), nay nằm trong trang Điều hành. Cần biến groups. #}
+{% for g in groups %}
+<div class="card don-group" id="{{ g.key }}">
+  <div class="head"><h2>{{ g.title }} ({{ g.total }})</h2>
+    {% if g.bulk and user.is_owner %}
+    <form method="post" action="/dieu-hanh/don/nhom/{{ g.key }}/bo"
+          onsubmit="return confirm('{{ g.bulk }}: {{ g.bulk_n }} việc. Bỏ rồi vẫn lấy lại được. Làm luôn?')">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">{{ g.bulk }} ({{ g.bulk_n }})</button></form>
+    {% endif %}
+  </div>
+  <p class="muted">{{ g.hint }}</p>
+  {% for i in g.items %}
+  <div class="don-item" id="{{ i.anchor }}">
+    <div class="don-text">
+      <a href="{{ i.url }}"><b>{{ i.title }}</b></a>
+      <div class="muted">{{ i.client.code }}{% if i.why %} · {{ i.why }}{% endif %}</div>
+    </div>
+    <div class="actions">
+      {% for b in i.buttons %}
+        {% if b.url %}<a class="button{{ ' secondary' if b.secondary }}" href="{{ b.url }}">{{ b.label }}</a>
+        {% elif user.can_review %}<form method="post" action="/dieu-hanh/don/{{ i.kind }}/{{ i.id }}/{{ b.action }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><button{% if b.secondary %} class="secondary"{% endif %}>{{ b.label }}</button></form>{% endif %}
+      {% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+  {% if g.more %}<p class="muted">Còn {{ g.more }} việc nữa: xử lý xong mấy việc trên, tải lại trang sẽ hiện tiếp.</p>{% endif %}
+</div>
+{% endfor %}

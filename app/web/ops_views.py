@@ -24,13 +24,34 @@ def page(request: Request, ok: str = "", loi: str = "", user: User = Depends(web
     now = datetime.now(timezone.utc)
     o = ops_center.build(session, user, now=now, base_url=str(request.base_url).rstrip("/"))
     from .. import don_dep, one_sync
-    don_n = o.decide_count + sum(g.total for g in don_dep.groups(session, don_dep._clients(session, user), now))
+    # Marketing 2.0 Đợt 1: một hàng chờ duy nhất. Hàng "Cần anh quyết" chia ba làn theo rủi ro; các nhóm việc tồn của màn
+    # Dọn 15 phút cũ nằm ngay bên dưới, cùng trang.
+    clients = don_dep._clients(session, user)
+    groups = don_dep.groups(session, clients, now)
+    don_n = o.decide_count + sum(g.total for g in groups)
     return render(request, "ops.jinja", user, o=o, t=o.today, now=now, one_on=one_sync.enabled(), don_n=don_n,
+                  lanes=ops_center.lanes(o.queue), groups=groups, bulk_max=ops_center.BULK_MAX,
+                  done_week=don_dep.done_this_week(session, clients, now) if clients else 0,
+                  minutes=max(1, round(don_n * don_dep.SECONDS_PER_ITEM / 60)) if don_n else 0,
                   monday=now.astimezone(don_dep.VN).weekday() == 0,
                   CAMPAIGN_STATUSES=CAMPAIGN_STATUSES, PLAN_STATUSES=PLAN_STATUSES, message=ok, error=loi,
                   CONTENT_STATUSES=CONTENT_STATUSES, CHANNELS=CHANNELS, MEDIA_STATUSES=MEDIA_STATUSES,
                   remind_after=REMIND_AFTER_DAYS, quick_min=ops_center.QUICK_MIN_SEO,
                   last_month=(now.date().replace(day=1) - timedelta(days=1)).strftime("%Y-%m"))
+
+
+@router.post("/dieu-hanh/duyet-nhanh")
+async def bulk_approve(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    """Nút "Duyệt cả nhóm" của làn Duyệt nhanh được."""
+    await form_data(request)
+    try:
+        msg = ops_center.bulk_approve(session, user)
+    except BusinessError as e:
+        if e.status not in (400, 409):
+            raise
+        session.rollback()
+        return RedirectResponse("/dieu-hanh?loi=" + quote(e.message), status_code=303)
+    return RedirectResponse("/dieu-hanh?ok=" + quote(msg), status_code=303)
 
 
 @router.post("/dieu-hanh/{kind}/{item_id}/{action}")
@@ -80,21 +101,20 @@ async def act(kind: str, item_id: int, action: str, request: Request, user: User
 
 
 def _back(form: dict) -> str:
-    """Thẻ bấm từ màn Dọn 15 phút thì quay về đó, còn lại về Điều hành."""
-    from .. import don_dep
-    return don_dep.URL if form.get("ve") == "don" else "/dieu-hanh"
+    return "/dieu-hanh"
 
 
-# ---------- Dọn 15 phút (anh chốt 11/12/2026): một màn gom mọi việc chờ anh, sáng Thứ 2 Zalo nhắc ----------
+# ---------- Dọn 15 phút (anh chốt 11/12/2026) ----------
+# Từ Marketing 2.0 Đợt 1 (29/12/2026) màn Dọn nằm chung trang Điều hành: một hàng chờ duy nhất. Đường dẫn cũ (tin Zalo sáng
+# Thứ 2, dấu trang) chuyển về Điều hành, giữ nguyên thông báo.
+DON_BACK = "/dieu-hanh"
+DON_ANCHOR = "#viec-ton"
 
-@router.get("/dieu-hanh/don-15-phut", response_class=HTMLResponse)
-def don_page(request: Request, ok: str = "", loi: str = "", user: User = Depends(web_user),
-             session: Session = Depends(get_session)):
-    from .. import don_dep
-    now = datetime.now(timezone.utc)
-    d = don_dep.build(session, user, now=now)
-    return render(request, "don.jinja", user, d=d, now=now, message=ok, error=loi, ve="don",
-                  quick_min=ops_center.QUICK_MIN_SEO)
+
+@router.get("/dieu-hanh/don-15-phut")
+def don_page(request: Request, user: User = Depends(web_user)):
+    q = request.url.query
+    return RedirectResponse(DON_BACK + (f"?{q}" if q else "") + DON_ANCHOR, status_code=303)
 
 
 @router.post("/dieu-hanh/don/nhom/{key}/bo")
@@ -107,8 +127,8 @@ async def don_bulk(key: str, request: Request, user: User = Depends(web_user), s
         if e.status not in (400, 409):  # 403 (không đủ quyền) về trang lỗi, như mọi đường khác
             raise
         session.rollback()
-        return RedirectResponse(don_dep.URL + "?loi=" + quote(e.message), status_code=303)
-    return RedirectResponse(don_dep.URL + "?ok=" + quote(msg), status_code=303)
+        return RedirectResponse(DON_BACK + "?loi=" + quote(e.message) + DON_ANCHOR, status_code=303)
+    return RedirectResponse(DON_BACK + "?ok=" + quote(msg) + DON_ANCHOR, status_code=303)
 
 
 @router.post("/dieu-hanh/don/{kind}/{item_id}/{action}")
@@ -122,8 +142,8 @@ async def don_act(kind: str, item_id: int, action: str, request: Request, user: 
         if e.status not in (400, 409):  # 403 (không đủ quyền) về trang lỗi, như mọi đường khác
             raise
         session.rollback()
-        return RedirectResponse(don_dep.URL + "?loi=" + quote(e.message) + f"#d-{kind}-{item_id}", status_code=303)
-    return RedirectResponse(don_dep.URL + "?ok=" + quote(msg), status_code=303)
+        return RedirectResponse(DON_BACK + "?loi=" + quote(e.message) + f"#d-{kind}-{item_id}", status_code=303)
+    return RedirectResponse(DON_BACK + "?ok=" + quote(msg) + DON_ANCHOR, status_code=303)
 
 
 def _google_posted(session, user, item_id: int) -> str:
