@@ -78,11 +78,21 @@ class Client(Base):
     # Đội AI (app/team.py): bật thì Trưởng nhóm giao việc mỗi sáng Thứ 2; hạn mức tuần {"bo_anh": 2, "anh_dd": 3}
     team_on: Mapped[bool] = mapped_column(Boolean, default=False)
     team_quota: Mapped[dict] = mapped_column(JSONB, default=dict)
+    # Marketing 2.0 Đợt 1: khóa các thẻ đang ẩn khỏi menu của khách (app/web/nav.py). Chỉ ẩn lối vào, dữ liệu và việc máy giữ nguyên.
+    hidden_tabs: Mapped[list] = mapped_column(JSONB, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now())
 
     brand: Mapped["BrandProfile | None"] = relationship(back_populates="client", uselist=False)
+
+
+class TabView(Base):
+    """Lượt người mở từng màn hình, cộng theo ngày (app/tab_views.py). Không ghi ai mở, không ghi địa chỉ đầy đủ."""
+    __tablename__ = "tab_views"
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    key: Mapped[str] = mapped_column(String(60), primary_key=True)   # khóa thẻ của khách ("cal", "email"…) hoặc "/video-ngan"
+    views: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class BrandProfile(Base):

@@ -1,7 +1,7 @@
 {# Thẻ của khách (thiết kế lại 09/12/2026, hướng A). Máy tính: nhóm thẻ nằm ở thanh bên, ở đây chỉ còn hàng thẻ con.
    Điện thoại: một nút "KH… · nhóm ▾" mở danh sách nhóm, dưới là hàng thẻ con vuốt ngang. Chỉ là cách bày, quyền vẫn kiểm
    ở từng thao tác (app/permissions.py). Nhóm và thẻ ở app/web/nav.py. #}
-{% set groups, subs = client_tabs(client.id, tab) %}
+{% set groups, subs = client_tabs(client.id, tab, client.hidden_tabs | default([])) %}
 {% set g_on = (groups | selectattr('on') | first) %}
 <details class="cl-pick">
   <summary><b>{{ client.code }} {{ client.name }}</b><span>{{ g_on.label if g_on else 'Tổng quan' }}</span></summary>

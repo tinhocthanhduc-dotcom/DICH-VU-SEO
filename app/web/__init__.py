@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import clients as client_svc
-from .. import opportunities, overview
+from .. import opportunities, overview, tab_views
 from .. import users as user_svc
 from ..config import get_settings
 from ..db import get_session
@@ -266,6 +266,25 @@ async def client_update(request: Request, client_id: int, user: User = Depends(w
         client = client_svc.get_client(session, user, client_id)
         return render(request, "client_form.jinja", user, http_status=400, client=client, form=form, error=e.message, error_field=e.field)
     return RedirectResponse(f"/khach-hang/{client_id}", status_code=303)
+
+
+@router.get("/khach-hang/{client_id}/the", response_class=HTMLResponse)
+def client_tabs_setup(request: Request, client_id: int, user: User = Depends(web_user),
+                      session: Session = Depends(get_session)):
+    """Thẻ hiển thị (Marketing 2.0 Đợt 1): lượt mở 30 ngày của từng thẻ và ô ẩn/hiện. Ai được vào khách đều xem được, chỉ Chủ lưu."""
+    client = client_svc.get_client(session, user, client_id)
+    return render(request, "client_tabs_setup.jinja", user, client=client, groups=tab_views.table(session, client),
+                  days=tab_views.DAYS, since=tab_views.first_day(session), saved=request.query_params.get("ok") == "1")
+
+
+@router.post("/khach-hang/{client_id}/the")
+async def client_tabs_save(request: Request, client_id: int, user: User = Depends(web_user),
+                           session: Session = Depends(get_session)):
+    form = await checked_form(request)
+    client = client_svc.get_client(session, user, client_id)
+    shown = set(form.getlist("hien"))
+    tab_views.set_hidden(session, user, client, [k for k in tab_views.TAB_LABELS if k not in shown])
+    return RedirectResponse(f"/khach-hang/{client_id}/the?ok=1", status_code=303)
 
 
 @router.get("/khach-hang/{client_id}/thuong-hieu", response_class=HTMLResponse)

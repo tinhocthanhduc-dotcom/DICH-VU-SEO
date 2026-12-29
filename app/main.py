@@ -1,10 +1,12 @@
+import logging
+
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from . import web
-from .db import get_session
+from . import tab_views, web
+from .db import get_session, new_session
 from .config import get_settings
 from .errors import BusinessError
 
@@ -104,6 +106,21 @@ async def renew_session_cookie(request: Request, call_next):
     if token and not any(v.decode("latin-1").startswith(web.COOKIE + "=")
                          for k, v in response.raw_headers if k.lower() == b"set-cookie"):
         web.set_session_cookie(response, token)
+    return response
+
+
+@app.middleware("http")
+async def count_tab_view(request: Request, call_next):
+    """Marketing 2.0 Đợt 1: cộng lượt người mở màn hình (app/tab_views.py). Chỉ trang web của người đã đăng nhập trả về 200;
+    cổng máy (/ai, /n8n) và tệp tĩnh không đếm. Đếm lỗi thì bỏ qua, không làm hỏng trang."""
+    response = await call_next(request)
+    if (request.method == "GET" and response.status_code == 200 and getattr(request.state, "web", False)
+            and response.headers.get("content-type", "").startswith("text/html")):
+        try:
+            with new_session() as session:
+                tab_views.count(session, request.url.path, request.url.query)
+        except Exception:  # noqa: BLE001 - số đếm không được làm hỏng trang
+            logging.getLogger(__name__).warning("Không đếm được lượt mở %s", request.url.path, exc_info=True)
     return response
 
 app.include_router(zalo_oa_views.verify_router)  # cuối cùng: "/{tên}.html" tệp xác thực Zalo
