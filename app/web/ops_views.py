@@ -1,4 +1,6 @@
 """Trung tâm điều hành (Growth OS Đợt 4, D4-4): thẻ chiến dịch, hàng chờ duyệt chung, cảnh báo, chi phí AI."""
+import sys
+import threading
 from datetime import datetime, timezone
 from urllib.parse import quote
 
@@ -11,6 +13,8 @@ from ..db import get_session
 from ..errors import BusinessError
 from ..models import CAMPAIGN_STATUSES, PLAN_STATUSES, User
 from . import form_data, render, web_user
+
+BULK_INLINE = "pytest" in sys.modules   # app thật: nút Duyệt cả nhóm chạy ở luồng nền
 
 router = APIRouter(include_in_schema=False)
 
@@ -31,6 +35,7 @@ def page(request: Request, ok: str = "", loi: str = "", user: User = Depends(web
     don_n = o.decide_count + sum(g.total for g in groups)
     return render(request, "ops.jinja", user, o=o, t=o.today, now=now, one_on=one_sync.enabled(), don_n=don_n,
                   lanes=ops_center.lanes(o.queue), groups=groups, bulk_max=ops_center.BULK_MAX,
+                  bulk=ops_center.bulk_state(session, user, now),
                   done_week=don_dep.done_this_week(session, clients, now) if clients else 0,
                   minutes=max(1, round(don_n * don_dep.SECONDS_PER_ITEM / 60)) if don_n else 0,
                   monday=now.astimezone(don_dep.VN).weekday() == 0,
@@ -45,13 +50,19 @@ async def bulk_approve(request: Request, user: User = Depends(web_user), session
     """Nút "Duyệt cả nhóm" của làn Duyệt nhanh được."""
     await form_data(request)
     try:
-        msg = ops_center.bulk_approve(session, user)
+        ops_center.bulk_start(session, user)
     except BusinessError as e:
         if e.status not in (400, 409):
             raise
         session.rollback()
         return RedirectResponse("/dieu-hanh?loi=" + quote(e.message), status_code=303)
-    return RedirectResponse("/dieu-hanh?ok=" + quote(msg), status_code=303)
+    if BULK_INLINE:            # trong test: chạy ngay để kiểm được kết quả
+        ops_center.bulk_run(user.id)
+        session.expire_all()
+        return RedirectResponse("/dieu-hanh?ok=" + quote(ops_center.bulk_state(session, user).get("tin", "")), status_code=303)
+    threading.Thread(target=ops_center.bulk_run, args=(user.id,), name="duyet-ca-nhom", daemon=True).start()
+    return RedirectResponse("/dieu-hanh?ok=" + quote("Đang duyệt cả nhóm ở nền, mỗi bài mất khoảng nửa phút. Anh cứ làm việc khác, "
+                                                       "vài phút nữa tải lại trang này để xem kết quả."), status_code=303)
 
 
 @router.post("/dieu-hanh/{kind}/{item_id}/{action}")

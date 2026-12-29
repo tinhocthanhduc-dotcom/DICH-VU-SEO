@@ -189,21 +189,23 @@ def tick(session: Session, now: datetime | None = None) -> list[str]:
     try:
         if not lock.execute(text("select pg_try_advisory_lock(:k)"), {"k": LOCK_ID}).scalar():
             return []
-        for job in JOBS:
-            if job.code not in _impl:
-                continue
-            if not state(session, job.code):
-                _record(session, job.code, "moc", now)     # mốc bắt đầu theo dõi, chưa chạy gì
-                continue
-            if not due(session, job, now):
-                continue
-            try:
-                run(job.code, session, "app", now)
-                ran.append(job.code)
-            except Exception as e:  # noqa: BLE001  một lượt lỗi không chặn lượt khác
-                session.rollback()
-                log.warning("scheduler: lượt %s lỗi: %s", job.code, type(e).__name__)
-        lock.execute(text("select pg_advisory_unlock(:k)"), {"k": LOCK_ID})
+        try:
+            for job in JOBS:
+                if job.code not in _impl:
+                    continue
+                try:
+                    if not state(session, job.code):
+                        _record(session, job.code, "moc", now)     # mốc bắt đầu theo dõi, chưa chạy gì
+                        continue
+                    if not due(session, job, now):
+                        continue
+                    run(job.code, session, "app", now)
+                    ran.append(job.code)
+                except Exception as e:  # noqa: BLE001  một lượt lỗi không chặn lượt khác
+                    session.rollback()
+                    log.warning("scheduler: lượt %s lỗi: %s", job.code, type(e).__name__)
+        finally:       # khóa theo kết nối: phải nhả trước khi trả kết nối về bể, không thì khóa kẹt lại
+            lock.execute(text("select pg_advisory_unlock(:k)"), {"k": LOCK_ID})
     finally:
         lock.close()
     return ran
