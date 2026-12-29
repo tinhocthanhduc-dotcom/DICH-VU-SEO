@@ -11,14 +11,14 @@ from __future__ import annotations
 import re
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import audit
 from .clients import get_client
 from .errors import BusinessError
-from .models import LEAD_CHANNELS, LEAD_STATUSES, Campaign, Lead, Product, User
+from .models import LEAD_CHANNELS, LEAD_STATUSES, AuditLog, Campaign, Lead, Product, User
 
 _VN = timezone(timedelta(hours=7))
 _PHONE = re.compile(r"(?:\+?84|0)(?:[\s.\-]?\d){8,10}")
@@ -59,10 +59,28 @@ def match_campaign(session: Session, client_id: int, heard: str, at: datetime) -
 
 
 def _next_code(session: Session, client_id: int, at: datetime) -> str:
+    """Số lớn nhất đã dùng trong tháng + 1. Không đếm số dòng: gộp hai dòng trùng (one_sync.merge) làm mất bớt dòng, đếm thì ra số đã có.
+    Số của dòng đã gộp (còn trong nhật ký) cũng tính, để một mã không chỉ hai khách."""
     prefix = f"L-{at.astimezone(_VN):%y%m}-"
-    n = session.scalar(select(func.count()).select_from(Lead).where(Lead.client_id == client_id,
-                                                                    Lead.code.like(prefix + "%"))) or 0
-    return f"{prefix}{n + 1:04d}"
+    merged = AuditLog.detail["gop_tu"].astext
+    used = [*session.scalars(select(Lead.code).where(Lead.client_id == client_id, Lead.code.like(prefix + "%"))),
+            *session.scalars(select(merged).where(AuditLog.client_id == client_id, AuditLog.action == "lead.merge",
+                                                  merged.like(prefix + "%")))]
+    return f"{prefix}{max((int(n) for c in used if (n := c.removeprefix(prefix)).isdigit()), default=0) + 1:04d}"
+
+
+def add(session: Session, client_id: int, at: datetime, code_at: datetime | None = None, **values) -> Lead:
+    """Thêm một khách hỏi với số kế tiếp. Người khác vừa lấy mất số đó thì thử số sau; việc đang làm dở trong phiên vẫn còn."""
+    session.flush()
+    for _ in range(3):
+        lead = Lead(client_id=client_id, code=_next_code(session, client_id, code_at or at), at=at, **values)
+        try:
+            with session.begin_nested():
+                session.add(lead)
+            return lead
+        except IntegrityError:
+            continue
+    raise BusinessError("BUSY", "Chưa ghi được, bấm lại.")
 
 
 def record(session: Session, user: User, client_id: int, form: dict, now: datetime | None = None) -> Lead:
@@ -85,20 +103,11 @@ def record(session: Session, user: User, client_id: int, form: dict, now: dateti
         c = session.get(Campaign, int(cid))
         if c is not None and c.client_id == client.id and c.status != "NHAP":
             campaign, evidence = c, "NHAN_VIEN"
-    for _ in range(3):
-        lead = Lead(client_id=client.id, code=_next_code(session, client.id, at), at=at, channel=channel,
-                    product_id=product.id if product else None, campaign_id=campaign.id if campaign else None,
-                    evidence=evidence, code_heard=heard, need=need, taken_by=user.full_name)
-        session.add(lead)
-        try:
-            session.flush()
-            break
-        except IntegrityError:  # hai người ghi cùng lúc trùng số: thử số kế tiếp
-            session.rollback()
-    else:
-        raise BusinessError("BUSY", "Chưa ghi được, bấm lại.")
+    lead = add(session, client.id, at, channel=channel, product_id=product.id if product else None,
+               campaign_id=campaign.id if campaign else None, evidence=evidence, code_heard=heard, need=need,
+               taken_by=user.full_name)
     from . import one_sync  # tránh vòng import
-    one_sync.merge_recorded(session, lead)
+    one_sync.merge_recorded(session, user, lead)
     audit.log(session, user.id, "lead.create", client.id, lead_id=lead.id, campaign_id=lead.campaign_id)
     session.commit()
     return lead

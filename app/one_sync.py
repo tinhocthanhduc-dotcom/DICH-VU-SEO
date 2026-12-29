@@ -17,8 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 import httpx
-from sqlalchemy import select, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
 from . import audit, leads, orders
@@ -39,7 +38,7 @@ SAME_MINUTES = 15            # ghi cùng một khách ở cả app và ONE thư�
 MESSENGER_MINUTES = 5        # cùng một cuộc Messenger: máy hai bên đều ghi giờ khách nhắn
 MESSENGER_EXT = "fbm:"       # khách hỏi app tự ghi từ tin Messenger (facebook_messages._lead)
 HINT_DAYS = 7                # chỉ nhắc "Có thể trùng" với khách hỏi mới chừng này ngày
-RANK = {"MOI": 0, "DA_BAO_GIA": 1, "KHONG_MUA": 2, "DA_MUA": 2}
+RANK = {"MOI": 0, "DA_BAO_GIA": 1, "KHONG_MUA": 2, "DA_MUA": 3}   # ONE thấy đơn thật thì thắng "Không mua"
 PAGE = 500
 STATE = "one:inquiries"
 LOCK = 0x4F4E4531  # khóa tư vấn Postgres: mỗi lúc chỉ một lượt đọc ONE (n8n mỗi giờ và nút bấm tay, review #183 L1)
@@ -145,7 +144,7 @@ def one_messenger(session: Session, client_id: int, at: datetime) -> Lead | None
                      FacebookMessage.client_id == client_id, FacebookMessage.lead_id.is_not(None))))   # của cuộc khác rồi
 
 
-def merge(session: Session, mine: Lead, one: Lead) -> None:
+def merge(session: Session, user: User, mine: Lead, one: Lead) -> None:
     """Gộp dòng ONE (one) vào dòng app ghi (mine): giữ điều người đã ghi, lấy thêm chiến dịch, đơn, giai đoạn từ ONE."""
     if one.source_system != "ONE" or one.taken_by != "ONE" or mine.source_system == "ONE" or mine.client_id != one.client_id:
         raise BusinessError("BAD_MERGE", "Hai dòng này không gộp được (đã gộp rồi hoặc không phải một dòng app và một dòng ONE).")
@@ -156,29 +155,41 @@ def merge(session: Session, mine: Lead, one: Lead) -> None:
     if RANK[one.status] > RANK[mine.status]:
         mine.status = one.status
     mine.source_system, mine.ext_id = "ONE", one.ext_id
+    # Cuộc Messenger đang gắn dòng ONE đi theo dòng giữ lại: khách nhắn tiếp vẫn là khách hỏi này.
+    session.execute(update(FacebookMessage).where(FacebookMessage.client_id == one.client_id, FacebookMessage.lead_id == one.id)
+                    .values(lead_id=mine.id))
+    audit.log(session, user.id, "lead.merge", mine.client_id, lead_id=mine.id, gop_tu=one.code, one_id=one.ext_id)
     session.delete(one)
     session.flush()
 
 
-def merge_recorded(session: Session, lead: Lead) -> None:
+def _alike(one: Lead, mine: Lead) -> bool:
+    """Dòng ONE và dòng app có thể là một khách: cùng kênh (Messenger bên ONE là Facebook), gần giờ, chưa gộp với ai."""
+    if one.source_system != "ONE" or one.taken_by != "ONE" or mine.source_system == "ONE":
+        return False
+    messenger = mine.ext_id.startswith(MESSENGER_EXT)
+    if (mine.ext_id and not messenger) or one.channel != ("FACEBOOK" if messenger else mine.channel):
+        return False
+    return abs(mine.at - one.at) <= timedelta(minutes=SAME_MINUTES)
+
+
+def merge_recorded(session: Session, user: User, lead: Lead) -> None:
     """Chiều ngược: ONE về trước, người ghi app sau, cùng kênh, gần giờ, cùng mã khách đọc."""
     if not lead.code_heard:
         return
     one = _near(session, lead.client_id, lead.at, SAME_MINUTES, Lead.source_system == "ONE", Lead.taken_by == "ONE",
                 Lead.channel == lead.channel, Lead.code_heard == lead.code_heard)
     if one is not None:
-        merge(session, lead, one)
+        merge(session, user, lead, one)
 
 
 def maybe_same(session: Session, client: Client, now: datetime | None = None) -> dict[int, Lead]:
     """Dòng ONE gửi về → dòng app ghi cùng kênh, gần giờ, chưa gộp: người xem rồi bấm Gộp nếu đúng là một khách."""
     since = (now or datetime.now(timezone.utc)) - timedelta(days=HINT_DAYS)
     rows = session.scalars(select(Lead).where(Lead.client_id == client.id, Lead.at >= since).order_by(Lead.id)).all()
-    gap, out = timedelta(minutes=SAME_MINUTES), {}
+    out = {}
     for one in rows:
-        if one.source_system != "ONE" or one.taken_by != "ONE":
-            continue
-        same = [x for x in rows if x.source_system != "ONE" and x.ext_id == "" and x.channel == one.channel and abs(x.at - one.at) <= gap]
+        same = [x for x in rows if _alike(one, x)]
         if same:
             out[one.id] = min(same, key=lambda x: (abs(x.at - one.at), x.id))
     return out
@@ -186,10 +197,10 @@ def maybe_same(session: Session, client: Client, now: datetime | None = None) ->
 
 def merge_by_hand(session: Session, user: User, one_id: int, mine_id: int) -> Lead:
     one, mine = leads.get_lead(session, user, one_id), leads.get_lead(session, user, mine_id)
-    gone, ext = one.code, one.ext_id
-    merge(session, mine, one)
+    if not _alike(one, mine):
+        raise BusinessError("BAD_MERGE", f"Chỉ gộp được dòng ONE với dòng app cùng kênh, cách nhau không quá {SAME_MINUTES} phút.")
+    merge(session, user, mine, one)
     orders.reattribute(session, mine.client_id, [x for x in (mine.erp_order_id,) if x and not x.startswith(PENDING)])
-    audit.log(session, user.id, "lead.merge", mine.client_id, lead_id=mine.id, gop_tu=gone, one_id=ext)
     session.commit()
     return mine
 
@@ -217,19 +228,8 @@ def _apply(session: Session, client: Client, item: dict, res: SyncResult) -> lis
     if lead is None:
         heard = _heard(item)
         campaign, evidence = leads.match_campaign(session, client.id, heard, at)
-        for _ in range(3):
-            lead = Lead(client_id=client.id, code=leads._next_code(session, client.id, at), at=at, channel=channel,
-                        campaign_id=campaign.id if campaign else None, evidence=evidence, code_heard=heard,
-                        need="", source_system="ONE", ext_id=ext, taken_by="ONE")
-            session.add(lead)
-            try:
-                with session.begin_nested():
-                    session.flush()
-                break
-            except IntegrityError:  # trùng số khách hỏi với người đang ghi: thử số kế tiếp
-                session.expunge(lead)
-        else:
-            raise BusinessError("BUSY", "Chưa ghi được khách hỏi từ ONE, lượt sau ghi tiếp.")
+        lead = leads.add(session, client.id, at, channel=channel, campaign_id=campaign.id if campaign else None,
+                         evidence=evidence, code_heard=heard, need="", source_system="ONE", ext_id=ext, taken_by="ONE")
         res.new += 1
     else:
         res.updated += 1

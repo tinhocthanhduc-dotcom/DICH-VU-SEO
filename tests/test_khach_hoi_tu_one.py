@@ -277,6 +277,120 @@ def test_khach_messenger_khong_dem_hai_lan(db, owner, td, one_first):
     assert db.query(Lead).filter_by(client_id=td.id).count() == 2
 
 
+ONE_ID = "33333333-3333-4333-8333-333333333333"
+
+
+def _feed(db, *rows):
+    return one_sync.run(db, http=_http(FakeOne([(list(rows), False)])))
+
+
+def _codes(db, td):
+    db.expire_all()
+    return sorted(x.code for x in db.query(Lead).filter_by(client_id=td.id))
+
+
+@pytest.mark.parametrize("by_hand", [False, True])
+def test_gop_xong_van_ghi_tiep_duoc_ca_bon_duong(db, owner, td, camp, by_hand):
+    """Gộp làm mất một dòng: số kế tiếp không được trùng số đã có, cũng không dùng lại số của dòng đã gộp."""
+    _feed(db, item(campaign_code=None if by_hand else "TD136X"))                  # 0001 của ONE
+    mine = _by_hand(db, owner, td, 5, code_heard="" if by_hand else "TD136X")     # 0002, tự gộp khi cùng mã
+    if by_hand:
+        one = db.query(Lead).filter_by(client_id=td.id, source_system="ONE").one()
+        one_sync.merge_by_hand(db, owner, one.id, mine.id)
+    assert _codes(db, td) == ["L-2701-0002"]
+    at = datetime(2027, 1, 13, 2, 0, tzinfo=timezone.utc)
+    leads.record(db, owner, td.id, {"channel": "ZALO", "need": "a"}, now=at)
+    leads.record_call(db, owner, td.id, {"source": "MAPS", "kind": "MUC"}, now=at)
+    assert _feed(db, item(iid=ONE_ID, received_at="2027-01-14T09:00:00+07:00")).new == 1
+    _messenger(db, td, "t_9", 50, "m9")
+    assert _codes(db, td) == [f"L-2701-000{n}" for n in (2, 3, 4, 5, 6)]
+
+
+def test_gop_dong_cuoi_khong_dung_lai_so(db, owner, td):
+    mine = _by_hand(db, owner, td, 1)
+    _feed(db, item())                                                             # 0002 của ONE, dòng cuối
+    one = db.query(Lead).filter_by(client_id=td.id, source_system="ONE").one()
+    one_sync.merge_by_hand(db, owner, one.id, mine.id)
+    assert _by_hand(db, owner, td, 40).code == "L-2701-0003"
+
+
+def test_trung_so_voi_nguoi_ghi_cung_luc_thi_lay_so_sau(db, owner, td, monkeypatch):
+    _by_hand(db, owner, td, 1)
+    real, tries = leads._next_code, []
+
+    def stale(session, client_id, at):
+        tries.append(1)
+        return "L-2701-0001" if len(tries) == 1 else real(session, client_id, at)
+    monkeypatch.setattr(leads, "_next_code", stale)
+    assert _feed(db, item()).new == 1
+    assert _codes(db, td) == ["L-2701-0001", "L-2701-0002"] and len(tries) == 2
+
+
+def test_gop_tay_dong_dang_gan_cuoc_messenger(db, owner, td):
+    """Cuộc Messenger đang dùng dòng ONE: gộp xong khách nhắn tiếp vẫn là khách hỏi cũ."""
+    _feed(db, item(source="facebook"))
+    row = _messenger(db, td, "t_1", 1, "m1")
+    mine = _by_hand(db, owner, td, 6, channel="FACEBOOK")
+    one_sync.merge_by_hand(db, owner, row.lead_id, mine.id)
+    db.expire_all()
+    assert row.lead_id == mine.id and _messenger(db, td, "t_1", 30, "m2").lead_id == mine.id
+
+
+def test_messenger_cach_qua_5_phut_thi_nhac_co_the_trung(db, owner, td):
+    now = datetime(2027, 1, 12, 4, 0, tzinfo=timezone.utc)
+    row = _messenger(db, td, "t_1", 7, "m1")
+    assert _feed(db, item(source="facebook")).new == 1                            # quá 5 phút: không tự gộp
+    one = db.query(Lead).filter_by(client_id=td.id, source_system="ONE").one()
+    assert one_sync.maybe_same(db, td, now)[one.id].id == row.lead_id
+    one_sync.merge_by_hand(db, owner, one.id, row.lead_id)
+    db.expire_all()
+    left = db.query(Lead).filter_by(client_id=td.id).one()
+    assert (left.id, left.channel) == (row.lead_id, "MESSENGER")
+    _feed(db, item(source="facebook", stage="quoted"))
+    db.expire_all()
+    assert (left.channel, left.status) == ("MESSENGER", "DA_BAO_GIA")              # giữ kênh app đã ghi
+
+
+@pytest.mark.parametrize("form", [{"code_heard": ""}, {"code_heard": "TD136X", "channel": "DIEN_THOAI"}])
+def test_one_ve_truoc_khac_ma_hoac_khac_kenh_thi_khong_tu_gop(db, owner, td, camp, form):
+    _feed(db, item(campaign_code="TD136X"))
+    _by_hand(db, owner, td, 5, **form)
+    assert len(_codes(db, td)) == 2
+
+
+def test_gop_tay_giu_don_va_trang_thai_nguoi_da_ghi(db, owner, td):
+    mine = _by_hand(db, owner, td, 1)
+    leads.set_status(db, owner, mine.id, "DA_MUA", "", "DB-1")
+    first = {"external_id": "77", "ordered_at": "2027-01-13T10:00:00+07:00", "source_kind": "postgres_ro", "customer_was_new": True}
+    _feed(db, item(stage="quoted", first_order=first))
+    one = db.query(Lead).filter_by(client_id=td.id, source_system="ONE").one()
+    one_sync.merge_by_hand(db, owner, one.id, mine.id)
+    db.expire_all()
+    assert (mine.status, mine.erp_order_id) == ("DA_MUA", "DB-1")
+
+
+def test_one_thay_da_mua_thi_thang_khong_mua(db, owner, td, camp):
+    lead = _by_hand(db, owner, td, 1, code_heard="TD136X")
+    leads.set_status(db, owner, lead.id, "KHONG_MUA", "", "")
+    _feed(db, item(campaign_code="TD136X", stage="won"))
+    db.expire_all()
+    assert lead.status == "DA_MUA"
+
+
+def test_gop_tay_chan_hai_dong_khong_the_la_mot_khach(db, owner, td):
+    other = create_client(db, owner, ClientInput(name="Khách khác", status="ACTIVE", package="NOI_BO", weekly_posts="1"))
+    _feed(db, item())
+    one = db.query(Lead).filter_by(client_id=td.id, source_system="ONE").one()
+    at = datetime(2027, 1, 12, 2, 1, tzinfo=timezone.utc)
+    wrong = [_by_hand(db, owner, td, 1, channel="DIEN_THOAI"), _by_hand(db, owner, td, 16),
+             leads.record(db, owner, other.id, {"channel": "ZALO", "need": "x"}, now=at)]
+    for mine in wrong:
+        with pytest.raises(BusinessError) as e:
+            one_sync.merge_by_hand(db, owner, one.id, mine.id)
+        assert e.value.code == "BAD_MERGE"
+    assert len(_codes(db, td)) == 3
+
+
 def test_trang_khach_hoi_luon_co_form(browser, owner, db, td):
     browser.login("tuan")
     r = browser.get(f"/khach-hang/{td.id}/khach-hoi")

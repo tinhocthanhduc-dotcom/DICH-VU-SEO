@@ -24,6 +24,8 @@ số tiền. App Marketing vẫn không lưu thông tin cá nhân của khách.
 - App chạy độc lập với ONE (29/12/2026): form **Ghi khách hỏi** và nút **Ghi cuộc gọi** luôn mở. Lỡ ghi cả hai nơi: cùng kênh, cách nhau
   không quá 15 phút và **cùng mã chiến dịch khách đọc** thì app tự gộp, bên nào về trước cũng vậy. Không có mã thì giữ hai dòng, màn
   Khách hỏi ghi "Có thể trùng KH-…" trong 7 ngày, người xem bấm **Cùng một khách, gộp lại**. App không đoán để khỏi mất khách.
+  Gộp tay chỉ nhận dòng ONE với dòng app cùng kênh (Messenger bên ONE là Facebook), cách nhau không quá 15 phút; mã của dòng đã gộp
+  nằm trong nhật ký và không cấp lại cho khách khác. ONE báo khách đã mua thì thay cả trạng thái "Không mua" người đã ghi.
 - Đọc mỗi giờ cùng lượt n8n `dong-bo-erp`, hoặc bấm **Đồng bộ app quản lý ngay** ở tab Đơn hàng. Lỗi đọc ONE không làm hỏng
   lượt đọc app quản lý, n8n nhắn Zalo một dòng.
 
