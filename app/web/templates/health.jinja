@@ -1,0 +1,69 @@
+{% extends "base.jinja" %}
+{% block title %}Sức khỏe kết nối{% endblock %}
+{% block content %}
+{% macro dot(state) %}{% if state == 'ok' %}<span class="tag tag-active">Tốt</span>{% elif state == 'bad' %}<span class="tag tag-ended">Cần sửa</span>{% else %}<span class="tag">Chưa nối</span>{% endif %}{% endmacro %}
+<div class="head"><h1>Sức khỏe kết nối</h1><a href="/tu-dong">Trang Tự động</a></div>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if h.bad %}<p class="error">Có {{ h.bad }} chỗ cần anh xem (dòng "Cần sửa", lượt trễ hoặc lỗi bên dưới).</p>
+{% else %}<p class="ok">Mọi kết nối và lượt chạy đều ổn.</p>{% endif %}
+
+<div class="card" id="luot-dinh-ky">
+  <h2>Lượt định kỳ</h2>
+  <p class="muted">Bốn lượt này do n8n gọi theo giờ. Lượt nào quá giờ {{ GRACE }} phút mà n8n chưa gọi thì app tự chạy bù, nên n8n dừng app vẫn chạy.</p>
+  <div class="table-wrap"><table>
+    <tr><th>Lượt</th><th>Lịch</th><th>Lần chạy gần nhất</th><th>Tình trạng</th></tr>
+    {% for r in h.jobs %}
+    <tr><td style="min-width: 180px">{{ r.job.label }}</td><td>{{ r.job.when }}</td>
+      <td>{% if r.at %}{{ r.at | vn_time }} · {{ 'app tự chạy bù' if r.by == 'app' else 'n8n gọi' }}{% else %}<span class="muted">Chưa ghi nhận</span>{% endif %}</td>
+      <td>{% if r.late %}<span class="tag tag-ended">Trễ</span>
+        {% elif r.at and not r.ok %}<span class="tag tag-ended">Lỗi</span> {{ r.error }}
+        {% elif r.at %}<span class="tag tag-active">Đúng giờ</span>{% else %}<span class="tag">Chờ lượt đầu</span>{% endif %}
+        {% if r.backups %}<small class="muted">app đã chạy bù {{ r.backups }} lần</small>{% endif %}</td></tr>
+    {% endfor %}
+  </table></div>
+  <p>Hẹn giờ trong app:
+    {% if h.scheduler_on and not h.scheduler_why %}<span class="tag tag-active">Đang bật</span>
+    {% elif h.scheduler_on %}<span class="tag tag-paused">Bật nhưng chưa chạy</span> <span class="muted">{{ h.scheduler_why }}</span>
+    {% else %}<span class="tag tag-ended">Đang tắt</span>{% endif %}</p>
+  {% if user.is_owner %}
+  <form method="post" action="/suc-khoe/hen-gio" class="inline">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="bat" value="{{ '0' if h.scheduler_on else '1' }}">
+    <button class="secondary-btn">{{ 'Tắt hẹn giờ trong app' if h.scheduler_on else 'Bật hẹn giờ trong app' }}</button>
+  </form>
+  {% endif %}
+</div>
+
+<div class="card" id="luot-dang">
+  <h2>Lượt đăng theo kênh</h2>
+  <div class="table-wrap"><table>
+    <tr><th>Kênh</th><th>Lượt gần nhất</th><th>Kết quả</th></tr>
+    {% for r in h.flow %}
+    <tr><td style="min-width: 180px">{{ r.label }}</td><td>{{ r.at | vn_time if r.at else 'Chưa chạy' }}</td>
+      <td>{% if not r.at %}<span class="muted">Chưa có</span>
+        {% elif r.ok %}<span class="tag tag-active">Chạy được</span>{% if r.result %} {{ r.result }}{% endif %}
+        {% else %}<span class="tag tag-ended">Lỗi {{ r.fails }} lượt liên tiếp</span> {{ r.error }}{% endif %}</td></tr>
+    {% endfor %}
+  </table></div>
+</div>
+
+<div class="card" id="he-thong">
+  <h2>Hệ thống</h2>
+  <div class="table-wrap"><table>
+    {% for x in h.system %}
+    <tr><td style="min-width: 180px">{% if x.url %}<a href="{{ x.url }}">{{ x.name }}</a>{% else %}{{ x.name }}{% endif %}</td><td>{{ dot(x.state) }}</td><td>{{ x.note }}</td></tr>
+    {% endfor %}
+  </table></div>
+</div>
+
+{% for c in h.clients %}
+<div class="card" id="khach-{{ c.client.id }}">
+  <h2>{{ c.client.code }} · {{ c.client.name }}</h2>
+  <div class="table-wrap"><table>
+    {% for x in c.checks %}
+    <tr><td style="min-width: 180px"><a href="{{ x.url }}">{{ x.name }}</a></td><td>{{ dot(x.state) }}</td><td>{{ x.note }}</td></tr>
+    {% endfor %}
+  </table></div>
+</div>
+{% endfor %}
+{% endblock %}

@@ -125,6 +125,14 @@ trang (chỉ trang sản phẩm). Kết luận từng trang: Ra khách, Có ngư
 thấy. Báo cáo tháng mở đầu bằng **5 con số** (`reports.five`): lượt bấm từ Google, khách liên hệ từ web, khách hỏi đã ghi
 nhận, đơn đã chốt, tỷ lệ đơn biết nguồn, mỗi số so với cùng kỳ tháng trước.
 
+**Hẹn giờ trong app và trang Sức khỏe** (Marketing 2.0 Đợt 4): bốn lượt định kỳ (hộp thư ra 10 phút, lượt mỗi giờ,
+nhắc việc 8:00/16:00, lập lịch sáng Thứ 2) vẫn do n8n gọi vào `/n8n/...`, nhưng đều chạy qua `app/scheduler.py` và ghi sổ
+vào `sync_state` khóa `sched:<việc>`. Luồng nền trong app mỗi phút xem lịch: lượt nào quá giờ 3 phút mà n8n chưa gọi thì
+app tự chạy bù (khóa `pg_advisory` để 2 tiến trình web không chạy trùng; n8n gọi sau đó được trả "đã chạy"). App chỉ tự
+chạy khi đã cài Zalo nhắc việc trong app; bản thử không chạy. Trang **Sức khỏe** (`/suc-khoe`, `app/health.py`) gom lượt
+định kỳ, lượt đăng theo kênh, kết nối hệ thống và kết nối từng khách; Chủ bật / tắt hẹn giờ ở đây. Lượt trễ hoặc lỗi thì
+Điều hành báo đỏ. `tests/test_migration_khong_trung.py` chặn migration trùng số hoặc chia nhánh ngay ở PR.
+
 **Trần bài Facebook mỗi tuần** (Marketing 2.0 Đợt 2, 29/12/2026): mỗi tuần tối đa 3 bài Facebook (`team.FB_WEEK`, Chủ
 chỉnh 0 đến 7 ở trang Đội AI), tính cả bài ONE giao. Bài ONE giao được giữ suất trước; tuần đã đủ thì Đội AI không soạn
 thêm bài Facebook và bài app soạn sẵn không tự lên Trang (lý do "tuần này đã đủ N bài Facebook"), anh duyệt tay vẫn đăng

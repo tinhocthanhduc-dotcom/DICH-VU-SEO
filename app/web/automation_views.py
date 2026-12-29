@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
-from .. import automation, publish_flow, team
+from .. import automation, health, publish_flow, scheduler, team
 from ..db import get_session
 from ..errors import BusinessError
 from ..models import User
@@ -20,6 +20,20 @@ def page(request: Request, ok: str = "", loi: str = "", user: User = Depends(web
     return render(request, "automation.jinja", user, o=automation.build(session, user), message=ok, error=loi,
                   AUTO_LABELS=team.AUTO_LABELS, AUTO_RANGE=team.AUTO_RANGE,
                   flow=publish_flow.status(session), FLOW_ALERT=publish_flow.ALERT_AFTER)
+
+
+@router.get("/suc-khoe", response_class=HTMLResponse)
+def health_page(request: Request, ok: str = "", user: User = Depends(web_user), session: Session = Depends(get_session)):
+    return render(request, "health.jinja", user, h=health.build(session, user), message=ok, GRACE=scheduler.GRACE)
+
+
+@router.post("/suc-khoe/hen-gio")
+async def health_scheduler(request: Request, user: User = Depends(web_user), session: Session = Depends(get_session)):
+    form = await form_data(request)
+    on = form.get("bat") == "1"
+    scheduler.set_enabled(session, user, on)
+    msg = "Đã bật hẹn giờ trong app." if on else "Đã tắt hẹn giờ trong app: các lượt định kỳ chỉ chạy khi n8n gọi."
+    return RedirectResponse("/suc-khoe?ok=" + quote(msg), status_code=303)
 
 
 def _back(msg: str = "", err: str = "", client_id: int | None = None) -> RedirectResponse:

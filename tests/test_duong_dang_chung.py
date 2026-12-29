@@ -62,7 +62,7 @@ def test_dieu_hanh_bao_va_trang_tu_dong_co_bang(db, owner, td, monkeypatch, brow
     assert not [a for a in ops_center.build(db, owner).alerts if "Lượt đăng" in a.text]    # chưa đủ 3 lượt: chưa báo
     publish_flow.run(db, NOW + timedelta(hours=5))
     [a] = [a for a in ops_center.build(db, owner).alerts if "Lượt đăng" in a.text]
-    assert a.level == "error" and "lỗi 3 lượt liên tiếp (ValueError)" in a.text and a.url == "/tu-dong#luot-dang"
+    assert a.level == "error" and "lỗi 3 lượt liên tiếp (ValueError)" in a.text and a.url == "/suc-khoe"
     browser.login("tuan")
     page = browser.get("/tu-dong").text
     assert "Lượt đăng theo kênh" in page and "Lỗi 3 lượt liên tiếp" in page and "Kênh GOOGLE" in page

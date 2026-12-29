@@ -485,8 +485,13 @@ def alerts(session: Session, user: User, clients: list[Client], now: datetime) -
     from . import publish_flow
     for r in publish_flow.failing(session):
         out.append(Alert("error", f"Lượt đăng \"{r.label}\" lỗi {r.fails} lượt liên tiếp ({r.error}): kênh này đang không "
-                                  "tự đăng được. Xem bảng Lượt đăng theo kênh ở trang Tự động.",
-                         "/tu-dong#luot-dang" if user.is_owner else ""))
+                                  "tự đăng được. Xem trang Sức khỏe.",
+                         "/suc-khoe" if user.is_owner else ""))
+    from . import scheduler
+    for r in scheduler.late(session, now):
+        why = f"lỗi {r.error}" if (r.at and not r.ok and not r.late) else "quá giờ mà chưa chạy"
+        out.append(Alert("error", f"Lượt định kỳ \"{r.job.label}\" {why}. Xem trang Sức khỏe.",
+                         "/suc-khoe" if user.is_owner else ""))
     if user.is_owner:
         from . import zalo
         app_zalo = zalo.enabled(session) and bool(zalo.owner_chat(session))

@@ -133,6 +133,13 @@ async def business_error(request: Request, exc: BusinessError):
     return JSONResponse({"code": exc.code, "message": exc.message}, status_code=exc.status)
 
 
+@app.on_event("startup")
+def _start_scheduler() -> None:
+    """Luồng hẹn giờ trong app (chạy bù lượt định kỳ khi n8n lỡ nhịp). Không chạy trong pytest và bản thử."""
+    from . import scheduler
+    scheduler.start()
+
+
 @app.get("/health")
 def health(session: Session = Depends(get_session)):
     session.execute(text("select 1"))
