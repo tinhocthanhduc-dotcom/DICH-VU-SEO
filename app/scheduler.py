@@ -44,6 +44,7 @@ class Job:
     last_due: Callable[[datetime], datetime]   # mốc lịch gần nhất tính tới `now` (giờ VN)
     max_gap: timedelta                         # lần chạy gần nhất cũ hơn chừng này thì coi là trễ (báo ở Điều hành)
     gap: timedelta                             # bên kia vừa chạy trong khoảng này thì không chạy lại
+    every: timedelta | None = None             # lượt theo khoảng cách (n8n không chạy đúng phút chẵn): tính từ lần chạy trước
 
 
 def _every_10(now: datetime) -> datetime:
@@ -70,7 +71,7 @@ def _monday_6(now: datetime) -> datetime:
 
 JOBS: tuple[Job, ...] = (
     Job("hop_thu", "Hộp thư ra (tin Zalo, việc sang ONE)", "10 phút một lần", _every_10,
-        timedelta(minutes=40), timedelta(minutes=5)),
+        timedelta(minutes=40), timedelta(minutes=5), timedelta(minutes=10)),
     Job("dong_bo_erp", "Lượt mỗi giờ (đồng bộ app quản lý, lượt đăng các kênh)", "mỗi giờ, phút thứ 7", _hourly_07,
         timedelta(minutes=150), timedelta(minutes=30)),
     Job("viec_cho", "Nhắc việc chờ duyệt và tự đăng", "8:00 và 16:00 mỗi ngày", _at_8_16,
@@ -164,12 +165,17 @@ def can_run(session: Session) -> str:
 
 
 def due(session: Session, job: Job, now: datetime) -> bool:
-    """Lượt gần nhất theo lịch đã quá GRACE phút mà từ mốc đó chưa ai chạy."""
+    """Lượt gần nhất theo lịch đã quá GRACE phút mà từ mốc đó chưa ai chạy. Chưa có sổ thì chưa đến hạn (`tick` ghi mốc
+    trước): lần đầu lên bản không chạy dồn cả bốn lượt ngoài giờ."""
+    at = _at(state(session, job.code))
+    if at is None:
+        return False
+    if job.every:
+        return now - at > job.every + timedelta(minutes=GRACE)
     mark = job.last_due(now.astimezone(VN))
     if now < mark + timedelta(minutes=GRACE):
         return False
-    at = _at(state(session, job.code))
-    return at is None or at < mark - timedelta(minutes=2)     # n8n chạy sớm 1–2 phút vẫn tính là đã chạy
+    return at < mark - timedelta(minutes=2)     # n8n chạy sớm 1–2 phút vẫn tính là đã chạy
 
 
 def tick(session: Session, now: datetime | None = None) -> list[str]:
@@ -184,7 +190,12 @@ def tick(session: Session, now: datetime | None = None) -> list[str]:
         if not lock.execute(text("select pg_try_advisory_lock(:k)"), {"k": LOCK_ID}).scalar():
             return []
         for job in JOBS:
-            if job.code not in _impl or not due(session, job, now):
+            if job.code not in _impl:
+                continue
+            if not state(session, job.code):
+                _record(session, job.code, "moc", now)     # mốc bắt đầu theo dõi, chưa chạy gì
+                continue
+            if not due(session, job, now):
                 continue
             try:
                 run(job.code, session, "app", now)

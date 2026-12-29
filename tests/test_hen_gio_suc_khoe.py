@@ -49,6 +49,7 @@ def test_n8n_lo_nhip_thi_app_chay_bu_mot_lan_va_n8n_den_sau_khong_chay_lai(db, j
     scheduler.run("dong_bo_erp", db, "n8n", _vn(2026, 12, 29, 15, 7))
     scheduler.run("lap_lich", db, "n8n", _vn(2026, 12, 28, 6, 0))
     scheduler.run("hop_thu", db, "n8n", _vn(2026, 12, 29, 16, 0))
+    scheduler.run("viec_cho", db, "n8n", _vn(2026, 12, 29, 8, 0))
     jobs.clear()
     t = _vn(2026, 12, 29, 16, 0)
     assert scheduler.tick(db, t + timedelta(minutes=2)) == []            # chưa quá 3 phút: còn chờ n8n
@@ -113,3 +114,23 @@ def test_trang_suc_khoe(db, owner, td, browser):  # noqa: F811
     assert "Sức khỏe kết nối" in page and "Lượt định kỳ" in page and "8:00 và 16:00 mỗi ngày" in page
     assert "Lượt đăng theo kênh" in page and "Tắt hẹn giờ trong app" in page and "Cần sửa" in page
     assert 'href="/suc-khoe"' in browser.get("/tu-dong").text
+
+
+def test_lan_dau_len_ban_chi_ghi_moc_khong_chay_don(db, jobs):
+    t = _vn(2026, 12, 29, 17, 46)
+    assert scheduler.tick(db, t) == [] and jobs == []
+    assert {scheduler.state(db, j.code)["by"] for j in scheduler.JOBS} == {"moc"}
+    assert scheduler.late(db, t + timedelta(minutes=5)) == []
+    assert scheduler.tick(db, t + timedelta(minutes=12)) == []                    # hộp thư: mới 12 phút, còn chờ n8n
+    assert scheduler.tick(db, t + timedelta(minutes=14)) == ["hop_thu"]            # quá 10 + 3 phút không ai gọi
+    assert scheduler.tick(db, t + timedelta(minutes=25)) == ["dong_bo_erp"]        # 18:07 + 3 phút, hộp thư mới chạy 11 phút
+
+
+def test_hop_thu_tinh_theo_khoang_cach_khong_theo_phut_chan(db, jobs):
+    for code in ("dong_bo_erp", "viec_cho", "lap_lich"):
+        scheduler.run(code, db, "n8n", _vn(2026, 12, 29, 16, 7))
+    scheduler.run("hop_thu", db, "n8n", _vn(2026, 12, 29, 16, 5))                  # n8n chạy lệch phút chẵn
+    jobs.clear()
+    assert scheduler.tick(db, _vn(2026, 12, 29, 16, 14)) == [] and jobs == []      # qua mốc 16:10 nhưng n8n vẫn đúng nhịp
+    assert scheduler.run("hop_thu", db, "n8n", _vn(2026, 12, 29, 16, 15))["ok"]
+    assert scheduler.tick(db, _vn(2026, 12, 29, 16, 29)) == ["hop_thu"]
