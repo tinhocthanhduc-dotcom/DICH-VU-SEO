@@ -56,6 +56,7 @@ class QueueCard:
     task: TeamTask | None = None
     auto_due: datetime | None = None   # phiếu sẽ tự đăng lúc này nếu anh không làm gì
     never_auto: str = ""
+    never_quote: str = ""              # đúng câu trong bài dính luật giá / bảo hành / thông số (bộ luật an toàn)
     need_owner: str = ""               # có chữ: Người duyệt không duyệt được, phải chờ Chủ (lý do)
     why: str = ""                      # vì sao cần anh (hỏi giá, khiếu nại, quá 24 giờ...)
     seo: int | None = None             # điểm SEO dự kiến của bài web nháp
@@ -217,14 +218,14 @@ def campaign_cards(session: Session, clients: list[Client], today: date) -> list
 
 
 def _bai_card(session: Session, i: ContentItem, client: Client, t: TeamTask | None, today: date) -> QueueCard:
-    from .autopublish_policy import never_reason
+    from .autopublish_policy import never_quote, never_reason
     from .seo_score import score_draft
     due = team.due_at(session, t, client) if t is not None and team.auto(client)["tu_dang"] else None
     scored = score_draft(i)
     stop = "" if due is not None else team.why_not_auto(session, t, client, i)
     return QueueCard("BAI", i.id, client, i.title, _preview(i.meta_description or i.body), f"/bai/{i.id}",
                      i.updated_at, task=t, auto_due=due, never_auto=never_reason(session, f"content:{i.id}"),
-                     seo=scored[0] if scored else None, planned=i.planned_date,
+                     never_quote=never_quote(session, f"content:{i.id}"), seo=scored[0] if scored else None, planned=i.planned_date,
                      late=bool(i.planned_date and i.planned_date < today), not_auto=stop)
 
 
@@ -253,7 +254,7 @@ def google_cards(session: Session, ids: list[int], by_id: dict, today: date,
                       text=i.body.strip(), link=i.target_url or "", gbp_ready=linked[i.client_id],
                       hen=states[i.id]["hen"], why=_google_error(states[i.id]))
              for i in rows]
-    from .autopublish_policy import never_reason
+    from .autopublish_policy import never_quote, never_reason
     on = {cid: team.auto(by_id[cid]) for cid in linked}
     for q, i in zip(cards, rows):
         if i.status != "DRAFT" or not (on[i.client_id]["tu_dang"] and on[i.client_id]["tu_dang_google"]):
@@ -261,6 +262,7 @@ def google_cards(session: Session, ids: list[int], by_id: dict, today: date,
         q.task = (tasks or {}).get(i.id)
         q.auto_due = team.due_at(session, q.task, q.client) if q.task is not None else None
         q.never_auto = never_reason(session, f"content:{i.id}")
+        q.never_quote = never_quote(session, f"content:{i.id}")
         q.not_auto = "" if q.auto_due is not None else team.why_not_auto(session, q.task, q.client, i)
     return cards
 
@@ -285,7 +287,7 @@ def _cd_due(session: Session, c: Campaign) -> datetime | None:
 def queue(session: Session, clients: list[Client], now: datetime, user: User | None = None,
           limit: int = QUEUE_LIMIT) -> list[QueueCard]:
     """Mọi việc đang chờ một quyết định của người: mỗi việc đúng một thẻ."""
-    from .autopublish_policy import never_reason
+    from .autopublish_policy import never_quote, never_reason
     from . import auto_campaigns, sales_opps
     from .facebook_comments import KINDS as FB_KINDS
     today = today_vn()
@@ -321,7 +323,7 @@ def queue(session: Session, clients: list[Client], now: datetime, user: User | N
             continue
         client = by_id[t.client_id]
         out.append(QueueCard("PHIEU", t.id, client, t.title, _preview(t.reason or t.note), team.link(t), t.ready_at,
-                             task=t, never_auto=never_reason(session, t.ref)))
+                             task=t, never_auto=never_reason(session, t.ref), never_quote=never_quote(session, t.ref)))
     for q in out:
         q.need_owner = q.never_auto or ("chuyển hướng 301" if q.task is not None and q.task.kind == "CHUYEN_301"
                                          and q.auto_due is None else "")
@@ -480,6 +482,11 @@ def alerts(session: Session, user: User, clients: list[Client], now: datetime) -
         AiRun.error_class.in_(("CAN_NGUOI", "HET_LUOT", "LOI_CODE")), AiRun.finished_at >= now - timedelta(hours=24)))
     if failed:
         out.append(Alert("warn", f"{failed} lượt AI lỗi cần người xem trong 24 giờ qua (đăng nhập, hết lượt, lỗi code)."))
+    from . import publish_flow
+    for r in publish_flow.failing(session):
+        out.append(Alert("error", f"Lượt đăng \"{r.label}\" lỗi {r.fails} lượt liên tiếp ({r.error}): kênh này đang không "
+                                  "tự đăng được. Xem bảng Lượt đăng theo kênh ở trang Tự động.",
+                         "/tu-dong#luot-dang" if user.is_owner else ""))
     if user.is_owner:
         from . import zalo
         app_zalo = zalo.enabled(session) and bool(zalo.owner_chat(session))

@@ -101,4 +101,18 @@
 </div>
 {% endfor %}
 {% if not o.clients %}<div class="card"><p class="muted">Chưa có khách nào.</p></div>{% endif %}
+<div class="card" id="luot-dang">
+  <h2>Lượt đăng theo kênh</h2>
+  <p class="muted">Mỗi giờ app chạy lượt đăng của từng kênh qua một đường chung. Kênh nào lỗi {{ FLOW_ALERT }} lượt liên tiếp thì Điều hành báo đỏ.</p>
+  <div class="table-wrap"><table>
+    <tr><th>Kênh</th><th>Lượt gần nhất</th><th>Kết quả</th></tr>
+    {% for r in flow %}
+    <tr><td>{{ r.label }}</td>
+      <td>{{ r.at | vn_time if r.at else 'Chưa chạy' }}</td>
+      <td>{% if not r.at %}<span class="muted">Chưa có</span>
+        {% elif r.ok %}<span class="tag tag-active">Chạy được</span>{% if r.result %} {{ r.result }}{% endif %}
+        {% else %}<span class="tag tag-ended">Lỗi {{ r.fails }} lượt liên tiếp</span> {{ r.error }}{% endif %}</td></tr>
+    {% endfor %}
+  </table></div>
+</div>
 {% endblock %}

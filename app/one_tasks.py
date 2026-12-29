@@ -77,7 +77,7 @@ def items(session: Session, client: Client, now: datetime, actions: bool = False
                "due_at": due.astimezone(timezone.utc).isoformat() if due else None,
                "owner_needed": bool(q.need_owner) or q.kind in OWNER_KINDS}
         if actions and q.kind in APPROVE_KINDS and q.quick_ok and (
-                q.kind != "GOOGLE" or (q.gbp_ready and google_posts.PLACEHOLDER not in q.text)):
+                q.kind != "GOOGLE" or (q.gbp_ready and not google_posts.safety_rules.PRICE_GAP.search(q.text or ""))):
             row["actions"] = ["approve"]
         out.append(row)
     return out[:MAX_ITEMS], complete and len(out) <= MAX_ITEMS

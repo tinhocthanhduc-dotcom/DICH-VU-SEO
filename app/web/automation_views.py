@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
-from .. import automation, team
+from .. import automation, publish_flow, team
 from ..db import get_session
 from ..errors import BusinessError
 from ..models import User
@@ -18,7 +18,8 @@ router = APIRouter(include_in_schema=False)
 def page(request: Request, ok: str = "", loi: str = "", user: User = Depends(web_user),
          session: Session = Depends(get_session)):
     return render(request, "automation.jinja", user, o=automation.build(session, user), message=ok, error=loi,
-                  AUTO_LABELS=team.AUTO_LABELS, AUTO_RANGE=team.AUTO_RANGE)
+                  AUTO_LABELS=team.AUTO_LABELS, AUTO_RANGE=team.AUTO_RANGE,
+                  flow=publish_flow.status(session), FLOW_ALERT=publish_flow.ALERT_AFTER)
 
 
 def _back(msg: str = "", err: str = "", client_id: int | None = None) -> RedirectResponse:
