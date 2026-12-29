@@ -43,14 +43,14 @@ def test_mot_kenh_loi_khong_chan_kenh_khac_va_dem_loi_lien_tiep(db, monkeypatch)
 
 def test_du_cac_kenh_va_luot_moi_gio_di_qua_duong_chung(db, monkeypatch):
     assert [s.code for s in publish_flow.STEPS] == ["FACEBOOK", "VIDEO_FACEBOOK", "VIDEO_YOUTUBE", "VIDEO_TIKTOK",
-                                                    "VIDEO_ZALO", "ZALO", "GOOGLE", "LUOT_XEM"]
+                                                    "VIDEO_ZALO", "ZALO", "GOOGLE", "LUOT_XEM", "BAI_RA_KHACH"]
     import inspect
 
     from app import n8n_api
     src = inspect.getsource(n8n_api.erp_sync)
     assert "publish_flow.run(session)" in src and "google_posts.run_due" not in src and "facebook.run_due" not in src
     out = publish_flow.run(db, NOW)        # database trống, chưa nối kênh nào: mọi kênh chạy qua, không lỗi
-    assert all(v["ok"] for v in out.values()) and len(out) == 8
+    assert all(v["ok"] for v in out.values()) and len(out) == 9
 
 
 def test_dieu_hanh_bao_va_trang_tu_dong_co_bang(db, owner, td, monkeypatch, browser):  # noqa: F811

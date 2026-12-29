@@ -27,7 +27,7 @@ CLIENT_GROUPS = [
                           ("facebook", "/facebook", "Facebook"), ("youtube", "/youtube", "YouTube"),
                           ("tiktok", "/tiktok", "TikTok"),
                           ("zalo_oa", "/zalo-oa", "Zalo OA"), ("zalo_bai", "/zalo-oa/bai-viet", "Bài viết OA")]),
-    ("so-lieu", "Số liệu", [("report", "/bao-cao", "Báo cáo"), ("analyst", "/tro-ly", "Trợ lý phân tích")]),
+    ("so-lieu", "Số liệu", [("report", "/bao-cao", "Báo cáo"), ("ra_khach", "/bai-ra-khach", "Bài nào ra khách"), ("analyst", "/tro-ly", "Trợ lý phân tích")]),
     ("cai-dat", "Cài đặt", [("edit", "/sua", "Thông tin"), ("brand", "/thuong-hieu", "Hồ sơ thương hiệu"),
                             ("conn", "/ket-noi", "Kết nối web"), ("the", "/the", "Thẻ hiển thị")]),
 ]
@@ -37,12 +37,13 @@ MERGED = {
     "cal": ("Lịch", ("cal", "cal_all")),
     "web": ("Web", ("web", "diem", "links")),
     "products": ("Sản phẩm", ("products", "sp_anh", "sp")),
+    "report": ("Báo cáo", ("report", "ra_khach")),   # Đợt 3 (Đo): báo cáo tháng + bài nào ra khách
     "gbp": ("Kênh", ("gbp", "facebook", "youtube", "tiktok", "zalo_oa", "zalo_bai")),
 }
 _PARENT = {child: head for head, (_, kids) in MERGED.items() for child in kids}
 # Tên ngắn của thẻ con trong hàng "phần".
 PART_LABELS = {"cal": "Theo tháng", "cal_all": "Đa kênh", "web": "Bài trên web", "products": "Trên web", "sp_anh": "Từ ảnh",
-               "sp": "Giới thiệu", "zalo_bai": "Bài viết OA"}
+               "sp": "Giới thiệu", "zalo_bai": "Bài viết OA", "report": "Báo cáo tháng"}
 
 # Thẻ không cho ẩn: lối về trang khách và chính trang bật lại thẻ.
 ALWAYS_SHOWN = {"info", "the"}

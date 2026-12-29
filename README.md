@@ -117,6 +117,14 @@ máy tự sửa cũng chỉ đúng câu đó. Thêm hay sửa luật thì thêm 
 lượt gần nhất và số lượt lỗi liên tiếp (`sync_state` khóa `publish_flow`, chỉ lưu tên loại lỗi). Lỗi 3 lượt liên tiếp thì
 Điều hành báo đỏ; trang Tự động có bảng "Lượt đăng theo kênh". Thêm kênh mới thì đăng ký một dòng ở `STEPS`.
 
+**Bài nào ra khách** (`app/post_results.py`, Marketing 2.0 Đợt 3): thẻ Báo cáo có thêm phần "Bài nào ra khách"
+(`/khach-hang/<id>/bai-ra-khach`). Mỗi trang trên web một dòng, số 28 ngày: lượt hiện, lượt bấm, vị trí (Search Console,
+`web_items.gsc`), lượt vào web và lượt bấm gọi / Zalo / báo giá theo trang (GA4, chụp vào `sync_state` khóa
+`post_results:<mã khách>`, bấm "Lấy số liệu" hoặc lượt mỗi giờ tự lấy mỗi ngày một lần), đơn đã chốt có mã sản phẩm của
+trang (chỉ trang sản phẩm). Kết luận từng trang: Ra khách, Có người đọc chưa ra khách, Hiện nhiều ít người bấm, Chưa ai
+thấy. Báo cáo tháng mở đầu bằng **5 con số** (`reports.five`): lượt bấm từ Google, khách liên hệ từ web, khách hỏi đã ghi
+nhận, đơn đã chốt, tỷ lệ đơn biết nguồn, mỗi số so với cùng kỳ tháng trước.
+
 **Trần bài Facebook mỗi tuần** (Marketing 2.0 Đợt 2, 29/12/2026): mỗi tuần tối đa 3 bài Facebook (`team.FB_WEEK`, Chủ
 chỉnh 0 đến 7 ở trang Đội AI), tính cả bài ONE giao. Bài ONE giao được giữ suất trước; tuần đã đủ thì Đội AI không soạn
 thêm bài Facebook và bài app soạn sẵn không tự lên Trang (lý do "tuần này đã đủ N bài Facebook"), anh duyệt tay vẫn đăng

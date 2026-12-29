@@ -29,9 +29,9 @@ def test_menu_bo_the_an_va_nhom_rong():
     groups, subs = nav.client_tabs(1, "campaigns", hidden=["email", "san"])
     assert "email" not in [t["key"] for t in subs] and "campaigns" in [t["key"] for t in subs]
     # Ẩn hết thẻ của nhóm Số liệu thì nhóm không còn trên menu.
-    groups, _ = nav.client_tabs(1, "info", hidden=["report", "analyst"])
+    groups, _ = nav.client_tabs(1, "info", hidden=["report", "ra_khach", "analyst"])
     assert "so-lieu" not in [g["key"] for g in groups]
-    side = nav.client_nav(1, "/khach-hang/1", hidden=["report", "analyst"])
+    side = nav.client_nav(1, "/khach-hang/1", hidden=["report", "ra_khach", "analyst"])
     assert "so-lieu" not in [g["key"] for g in side]
     # Thẻ đầu nhóm bị ẩn thì nhóm dẫn tới thẻ còn hiện kế tiếp.
     side = nav.client_nav(1, "/khach-hang/1", hidden=["campaigns"])
