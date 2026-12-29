@@ -187,3 +187,38 @@ def test_ba_lan_theo_rui_ro_va_duyet_ca_nhom(db, owner, make_user, td, browser, 
     browser.login("nhanvien")
     r = browser.submit("/dieu-hanh/duyet-nhanh", {}, page="/tai-khoan")
     assert r.status_code == 403
+
+
+def test_duyet_ca_nhom_chay_nen_khong_bam_trung_va_hien_ket_qua(db, owner, browser, monkeypatch):
+    """29/12/2026: duyệt cả nhóm từng làm cả app đứng 7 phút (Cloudflare 524). Giờ chạy ở luồng nền, có trạng thái."""
+    from datetime import datetime, timedelta, timezone
+
+    from app import ops_center
+    from app.errors import BusinessError
+    from app.web import ops_views
+    now = datetime.now(timezone.utc)
+    assert ops_center.bulk_state(db, owner) == {}
+    ops_center.bulk_start(db, owner, now)
+    assert ops_center.bulk_state(db, owner, now + timedelta(minutes=3))["chay"] is True
+    with pytest.raises(BusinessError) as e:                       # bấm lần hai khi lượt trước chưa xong
+        ops_center.bulk_start(db, owner, now + timedelta(minutes=3))
+    assert e.value.code == "BUSY"
+    browser.login("tuan")
+    page = browser.get("/dieu-hanh").text
+    assert "Đang duyệt cả nhóm ở nền" in page and "Duyệt cả nhóm (" not in page
+    late = ops_center.bulk_state(db, owner, now + timedelta(minutes=25))    # app khởi động lại giữa chừng
+    assert late["chay"] is False and "đứt giữa chừng" in late["tin"]
+    ops_center.bulk_start(db, owner, now + timedelta(minutes=25))            # bấm lại được
+    ops_center.bulk_run(owner.id)                                            # không có bài nào: vẫn ghi kết quả, hết "đang chạy"
+    db.expire_all()
+    st = ops_center.bulk_state(db, owner)
+    assert st["chay"] is False and "Không có bài nào" in st["tin"]
+    assert "Lượt duyệt cả nhóm lúc" in browser.get("/dieu-hanh").text
+    # App thật: route trả ngay, việc chạy ở luồng khác.
+    started = []
+    monkeypatch.setattr(ops_views, "BULK_INLINE", False)
+    monkeypatch.setattr(ops_views.threading, "Thread", lambda **kw: type("T", (), {"start": lambda self: started.append(kw)})())
+    r = browser.submit("/dieu-hanh/duyet-nhanh", {}, page="/dieu-hanh")
+    assert r.status_code == 303 and "ok=" in r.headers["location"]
+    assert started and started[0]["target"] is ops_center.bulk_run and started[0]["args"] == (owner.id,)
+    assert ops_center.bulk_state(db, owner)["chay"] is True

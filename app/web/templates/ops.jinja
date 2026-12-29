@@ -14,6 +14,8 @@
 {% if one_on and user.is_owner %}<p class="muted" data-one-board>Điều hành chung anh xem ở ONE (bản tin sáng có nhận xét tuần của trợ lý phân tích). Trang này giữ số chi tiết cho người làm marketing.</p>{% endif %}
 {% if monday and don_n and user.can_review %}<p class="warn-box don-hint">Hôm nay Thứ 2: <a href="#can-quyet"><b>dọn 15 phút</b></a> ({{ don_n }} việc đang chờ anh, mỗi việc 1–2 chạm).</p>{% endif %}
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if bulk and bulk.chay %}<p class="ok">Đang duyệt cả nhóm ở nền (bắt đầu {{ bulk.luc | vn_time }}). Mỗi bài mất khoảng nửa phút; tải lại trang để xem kết quả.</p>
+{% elif bulk and bulk.tin and not message %}<p class="ok">Lượt duyệt cả nhóm lúc {{ bulk.luc | vn_time }}: {{ bulk.tin }}</p>{% endif %}
 
 <div class="ops-strip">
   <a href="#can-quyet" class="{{ 'hot' if don_n }}"><b>{{ don_n }}</b><span>Việc chờ anh{% if minutes %} · khoảng {{ minutes }} phút{% endif %}</span></a>
@@ -92,7 +94,7 @@
   {% for ln in lanes %}
   <section class="lane lane-{{ ln.key }}" id="lan-{{ ln.key }}">
     <div class="head"><h3>{{ ln.title }} ({{ ln.cards | length }})</h3>
-      {% if ln.key == 'nhanh' and user.can_review and ln.cards | length > 1 %}
+      {% if ln.key == 'nhanh' and user.can_review and ln.cards | length > 1 and not (bulk and bulk.chay) %}
       {% set n = [ln.cards | length, bulk_max] | min %}
       <form method="post" action="/dieu-hanh/duyet-nhanh"
             onsubmit="return confirm('Duyệt {{ n }} bài trong nhóm này? Bài tới ngày thì đăng ngay, chưa tới ngày thì hẹn đúng ngày trong lịch.')">

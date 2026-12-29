@@ -186,10 +186,76 @@ def bulk_approve(session: Session, user: User, now: datetime | None = None) -> s
     session.commit()
     msg = f"Đã duyệt {len(ok)} bài."
     if failed:
-        msg += f" {len(failed)} bài chưa duyệt được, vẫn nằm trong hàng chờ (bài {failed[0][0]}: {failed[0][1]})"
+        why = "; ".join(f"bài {i}: {m}" for i, m in failed[:3])
+        msg += f" {len(failed)} bài chưa duyệt được, vẫn nằm trong hàng chờ ({why}{'; ...' if len(failed) > 3 else ''})"
     if len(ids) > BULK_MAX:
         msg += f" Còn {len(ids) - BULK_MAX} bài, bấm lần nữa để duyệt tiếp."
     return msg
+
+
+# 29/12/2026: duyệt cả nhóm đăng lần lượt từng bài lên web / Facebook, mỗi bài 30–50 giây. Chạy ngay trong lượt bấm thì cả
+# app đứng vài phút và Cloudflare báo 524. Nên nút chỉ khởi động một luồng nền rồi trả trang ngay; kết quả ghi vào
+# sync_state và hiện ở đầu trang Điều hành.
+BULK_BUSY_MINUTES = 20     # lượt đang chạy quá chừng này coi như đã đứt (app khởi động lại giữa chừng), cho bấm lại
+BULK_SHOW_MINUTES = 60     # kết quả lượt gần nhất hiện trên trang chừng này phút
+
+
+def _bulk_key(user_id: int) -> str:
+    return f"bulk_approve:{user_id}"
+
+
+def bulk_state(session: Session, user: User, now: datetime | None = None) -> dict:
+    """Lượt "Duyệt cả nhóm" gần nhất của người này: {"chay": bool, "luc": datetime, "tin": str} hoặc {} nếu không có gì để hiện."""
+    from .models import SyncState
+    st = session.get(SyncState, _bulk_key(user.id))
+    v = dict(st.value or {}) if st else {}
+    if not v.get("at"):
+        return {}
+    now = now or datetime.now(timezone.utc)
+    at = datetime.fromisoformat(v["at"])
+    age = (now - at).total_seconds() / 60
+    if v.get("chay"):
+        if age > BULK_BUSY_MINUTES:
+            return {"chay": False, "luc": at, "tin": "Lượt duyệt cả nhóm trước bị đứt giữa chừng. Xem hàng chờ còn bài nào thì bấm lại."}
+        return {"chay": True, "luc": at, "tin": ""}
+    return {"chay": False, "luc": at, "tin": str(v.get("tin") or "")} if age <= BULK_SHOW_MINUTES else {}
+
+
+def _bulk_save(session: Session, user_id: int, value: dict) -> None:
+    from .models import SyncState
+    st = session.get(SyncState, _bulk_key(user_id))
+    if st is None:
+        session.add(SyncState(key=_bulk_key(user_id), value=value))
+    else:
+        st.value = value
+    session.commit()
+
+
+def bulk_start(session: Session, user: User, now: datetime | None = None) -> None:
+    """Kiểm quyền và ghi "đang chạy" trước khi luồng nền bắt đầu. Đang có lượt chạy thì từ chối (bấm hai lần)."""
+    from .errors import BusinessError
+    if not user.can_review:
+        raise BusinessError("FORBIDDEN", "Duyệt là bước của Người duyệt hoặc Chủ.", status=403)
+    now = now or datetime.now(timezone.utc)
+    if bulk_state(session, user, now).get("chay"):
+        raise BusinessError("BUSY", "Lượt duyệt cả nhóm trước vẫn đang chạy. Chờ vài phút rồi tải lại trang.")
+    _bulk_save(session, user.id, {"at": now.isoformat(), "chay": True})
+
+
+def bulk_run(user_id: int) -> None:
+    """Thân luồng nền: tự mở phiên database riêng, duyệt cả nhóm, ghi kết quả. Không để lỗi nào làm mất trạng thái."""
+    from .db import new_session
+    from .errors import BusinessError
+    with new_session() as session:
+        try:
+            msg = bulk_approve(session, session.get(User, user_id))
+        except BusinessError as e:
+            session.rollback()
+            msg = e.message
+        except Exception as e:  # noqa: BLE001
+            session.rollback()
+            msg = f"Lượt duyệt cả nhóm dừng vì lỗi ({type(e).__name__}). Bài đã duyệt thì vẫn giữ; xem hàng chờ rồi bấm lại."
+        _bulk_save(session, user_id, {"at": datetime.now(timezone.utc).isoformat(), "chay": False, "tin": msg})
 
 
 def _preview(text: str, n: int = 220) -> str:
