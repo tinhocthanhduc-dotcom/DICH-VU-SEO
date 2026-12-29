@@ -207,7 +207,7 @@ def restore(session: Session, user: User, video_id: int) -> ShortVideo:
         status = before if before in ok else ("CHO_DUYET" if v.file else "CHO_LAM")
     else:
         status = before if before in ("NHAP", "CHO_DUYET") else ("CHO_DUYET" if v.file else "NHAP")
-    v.plan = plan
+    v.plan, v.one_reason = plan, ""
     v.status, v.approved_by, v.approved_at = status, "", None
     v.version += 1
     audit.log(session, user.id, "short_video.restore", v.client_id, video_id=v.id, status=status)

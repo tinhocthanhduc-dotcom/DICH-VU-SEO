@@ -586,7 +586,7 @@ def test_bo_video_bao_one(db, owner, td, monkeypatch, status, ok):
     monkeypatch.setattr(one_work, "_client", lambda: _http(fake))
     fake.calls.clear()
     msg = short_video_views._drop(db, owner, v.id, {}, {})
-    assert fake.calls == [("POST", f"/ext/v1/content-plan/{PLAN['id']}/skip", {}, {"app_ref": f"VID-{v.id}"})]
+    assert fake.calls == [("POST", f"/ext/v1/content-plan/{PLAN['id']}/skip", {}, {"app_ref": f"VID-{v.id}", "reason": "app_user"})]
     assert ("báo ONE bỏ qua" in msg) if ok else ("ONE chưa nhận được" in msg and "Bỏ qua" in msg)
     db.expire_all()
     assert db.get(ShortVideo, v.id).status == "BO"
@@ -617,7 +617,7 @@ def test_video_da_bo_ma_one_chua_nhan_thi_luot_sau_bao_bu(db, owner, td, monkeyp
     fake.calls.clear()
     one_work.run(db, owner, _http(fake), date(2027, 1, 12))
     assert [c for c in fake.calls if c[1].endswith("/skip")] == [
-        ("POST", f"/ext/v1/content-plan/{PLAN['id']}/skip", {}, {"app_ref": f"VID-{v.id}"})]
+        ("POST", f"/ext/v1/content-plan/{PLAN['id']}/skip", {}, {"app_ref": f"VID-{v.id}", "reason": "app_user"})]
     fake.plan = [ONE_ITEM | {"app_ref": f"VID-{v.id}", "status": "skipped"}]
     fake.calls.clear()
     one_work.run(db, owner, _http(fake), date(2027, 1, 12))

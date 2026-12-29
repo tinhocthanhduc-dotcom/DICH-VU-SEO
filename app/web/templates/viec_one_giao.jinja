@@ -1,0 +1,58 @@
+{% extends "base.jinja" %}
+{% block title %}Việc ONE giao · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'one' %}{% include "_client_tabs.jinja" %}
+<div class="head"><h1>Việc ONE giao</h1><span class="tag {{ 'tag-active' if linked else 'tag-paused' }}">{{ 'Đã nối ONE' if linked else 'Chưa nối ONE' }}</span></div>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<p class="muted">Việc anh đã duyệt bên ONE rồi mới sang đây. App vẫn tự lên lịch, viết và đăng bài như thường, kể cả khi ONE tắt.
+  Bài của app được xếp trước; bài ONE giao trùng chỗ thì app dời ngày hoặc bỏ kèm lý do.</p>
+
+<div class="card" id="nhan">
+  <h2>Loại việc nhận từ ONE</h2>
+  <ul class="plain one-takes">{% for k, (name, _) in KINDS.items() %}
+    <li><b>{{ name }}</b> <span class="tag {{ 'tag-active' if takes[k] else 'tag-paused' }}">{{ 'Đang nhận' if takes[k] else 'Không nhận' }}</span>
+      {% if user.is_owner %}<form method="post" action="/khach-hang/{{ client.id }}/viec-one-giao/nhan"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="ver" value="{{ ver }}"><input type="hidden" name="kind" value="{{ k }}"><input type="hidden" name="on" value="{{ 0 if takes[k] else 1 }}">
+        <button class="secondary-btn" aria-label="{{ 'Tắt nhận' if takes[k] else 'Bật nhận' }} {{ name }}">{{ 'Tắt nhận' if takes[k] else 'Bật nhận' }}</button></form>{% endif %}</li>
+  {% endfor %}</ul>
+  <p class="muted">Tắt thì việc mới nằm chờ bên ONE, việc đã nhận vẫn làm tiếp. Bật lại thì app chỉ nhận mục có ngày từ hôm bật.</p>
+</div>
+
+<div class="card" id="tran">
+  <h2>ONE giao tối đa mỗi tuần</h2>
+  <form method="post" action="/khach-hang/{{ client.id }}/viec-one-giao/tran" class="one-caps"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ver" value="{{ ver }}">
+    {% for k, n in caps.items() %}<label>{{ KINDS[k][0] }}<input type="number" name="{{ k }}" value="{{ n }}" min="0" max="{{ CAP_MAX }}" inputmode="numeric" required {{ 'disabled' if not user.is_owner }}></label>{% endfor %}
+    {% if user.is_owner %}<button>Lưu</button>{% endif %}
+  </form>
+  <p class="muted">Tính từ Thứ 2 đến Chủ nhật, tách khỏi số bài app tự làm. Vượt số này thì app bỏ bài và báo ONE. Bài Facebook còn phải nằm trong
+    mức Facebook chung ở trang <a href="/doi-ai?khach={{ client.id }}">Đội AI</a>.</p>
+</div>
+
+<div class="card" id="so-sanh">
+  <h2>So hai nguồn, bài đăng {{ DAYS }} ngày gần nhất</h2>
+  {% for s in sources %}
+  <h3>{{ s.label }}</h3>
+  <div class="stats">
+    <div><b>{{ s.posts }}</b><span>Bài đã đăng{% if s.per %}: {% for k, n in s.per.items() %}{{ k }} {{ n }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</span></div>
+    <div><b>{{ s.avg | money if s.avg is not none else '–' }}</b><span>Lượt xem mỗi bài{% if s.viewed %} ({{ s.viewed }} bài có số){% endif %}</span></div>
+    <div><b>{{ s.acts | money }}</b><span>Cảm xúc, bình luận, chia sẻ</span></div>
+    <div><b>{{ s.contacts | money }}</b><span>Lượt bấm gọi, Zalo, báo giá ở bài web</span></div>
+  </div>
+  {% endfor %}
+  <p class="muted">Lượt xem lấy từ Facebook, Zalo OA và video đã đọc được số. Lượt bấm gọi là số 28 ngày ở trang <a href="/khach-hang/{{ client.id }}/bai-ra-khach">Bài nào ra khách</a>.
+    Hai nguồn khác chủ đề và kênh nên chỉ dùng để tham khảo.</p>
+</div>
+
+<div class="cal-filter" aria-label="Lọc việc">
+  {% for k, name in FILTERS.items() %}<a class="chip{{ ' on' if k == tt }}" href="?{{ 'tt=' ~ k if k }}"{% if k == tt %} aria-current="true"{% endif %}>{{ name }} {{ counts[k] }}</a>{% endfor %}
+</div>
+{% if rows %}
+<div class="card"><ul class="plain one-list">{% for r in rows %}
+  <li><a href="{{ r.url }}"><b>{{ r.title }}</b></a>
+    <div class="muted">{{ KINDS[r.kind][0] if r.kind in KINDS else r.kind }}{% if r.day %} · {{ r.day.strftime('%d/%m/%Y') }}{% endif %} · {{ r.label }}</div>
+    {% if r.why %}<div class="muted">Lý do: {{ r.why }}</div>{% endif %}</li>
+{% endfor %}</ul></div>
+{% with pg=rows %}{% include "_pager.jinja" %}{% endwith %}
+{% else %}<p class="muted card">{{ 'Không có việc nào trong nhóm này.' if tt else 'ONE chưa giao việc nào cho khách này.' }}</p>{% endif %}
+{% endblock %}

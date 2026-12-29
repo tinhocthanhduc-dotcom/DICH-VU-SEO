@@ -25,6 +25,7 @@ Hai chiều, chạy cùng lượt đồng bộ mỗi giờ (/n8n/dong-bo-erp) v�
    Facebook (cảm xúc, bình luận, chia sẻ, bấm, lượt tiếp cận là lượt xem), bài Zalo OA (lượt xem, chia sẻ), video ngắn
    (tổng lượt xem các nơi đăng). Bài web không gửi (ONE tự đọc Search Console). Video theo kế hoạch ONE đăng xong
    cũng báo .../posted kèm link nơi đăng đầu tiên. Chỉ số, không tên / SĐT khách.
+1e. Công tắc nhận, trần riêng mỗi tuần và lịch bài 14 ngày của app gửi ONE (29/12/2026): one_giao.py.
 2. Kết quả (quyền "Gửi kết quả theo tháng"): tháng trước và tháng này, app gửi ONE
    - mỗi chiến dịch chạy trong tháng: khách hỏi gắn chiến dịch, đơn mức A/B và doanh thu thuần của các đơn đó;
    - một dòng "Bài đã đăng": số bài app đã đăng trong tháng, theo kênh (bài web, Facebook...);
@@ -42,7 +43,7 @@ import httpx
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from . import audit, campaigns, one_lane, one_sync, one_tasks, orders
+from . import audit, campaigns, one_giao, one_lane, one_sync, one_tasks, orders
 from .config import get_settings
 from .errors import BusinessError
 from .models import (COUNTED_STATUSES, SHORT_VIDEO_CHANNELS, Attribution, Campaign, Client, ErpOrder, Lead, Product,
@@ -237,6 +238,8 @@ def take_briefs(session: Session, owner: User, client: Client, http: httpx.Clien
             continue
         c = _brief_campaign(session, client, b["id"])
         if c is None:
+            if not one_giao.takes(client, "CHIEN_DICH"):
+                continue  # anh đang tắt nhận chiến dịch ONE giao: yêu cầu nằm chờ bên ONE
             try:
                 c = _make(session, owner, client, b, today)
             except (BusinessError, ValueError, KeyError, TypeError) as e:
@@ -354,6 +357,8 @@ def take_video_plan(session: Session, owner: User, client: Client, http: httpx.C
             if it.get("taken_by_other_app"):
                 continue  # app khác đã nhận mục này: không tạo trùng, không báo nhận
             if v is None:
+                if not one_giao.accepts(client, "VIDEO", it.get("planned_on")):
+                    continue  # tắt nhận: mục nằm chờ bên ONE
                 try:
                     v = _video_from_plan(session, owner, client, it)
                     session.commit()
@@ -364,14 +369,22 @@ def take_video_plan(session: Session, owner: User, client: Client, http: httpx.C
                 made += 1
             elif it.get("app_ref"):
                 if v.status == "BO":
-                    _catch_up_skip(http, it, f"VID-{v.id}")
+                    _catch_up_skip(http, it, f"VID-{v.id}", v.one_reason)
                 else:
                     _refresh_plan(session, v, it)
                 continue
             try:
-                http.request("POST", f"/ext/v1/content-plan/{it['id']}/accept", json={"app_ref": f"VID-{v.id}"})
+                r = http.request("POST", f"/ext/v1/content-plan/{it['id']}/accept", json={"app_ref": f"VID-{v.id}"})
             except httpx.HTTPError:
-                pass  # lượt sau báo lại
+                continue  # lượt sau báo lại
+            why = one_giao.over_cap(session, v) if r.status_code == 200 and v.status == "CHO_KB" else ""
+            if why:
+                v.plan = {**(v.plan or {}), "_truoc_bo": v.status}
+                v.status, v.note, v.one_reason = "BO", why, one_giao.OVER_CAP
+                v.version += 1
+                audit.log(session, owner.id, "one.video_plan_cancel", client.id, video_id=v.id, ly_do=why)
+                session.commit()
+                _catch_up_skip(http, it | {"app_ref": f"VID-{v.id}"}, f"VID-{v.id}", v.one_reason)
     return {"video_moi": made}
 
 
@@ -458,6 +471,8 @@ def take_post_plan(session: Session, owner: User, client: Client, http: httpx.Cl
                 if it.get("taken_by_other_app"):
                     continue
                 if item is None:
+                    if not one_giao.accepts(client, channel, it.get("planned_on")):
+                        continue  # tắt nhận kênh này: mục nằm chờ bên ONE
                     try:
                         item = _post_from_plan(session, owner, client, it, channel)
                     except (BusinessError, ValueError, TypeError) as e:
@@ -467,16 +482,16 @@ def take_post_plan(session: Session, owner: User, client: Client, http: httpx.Cl
                     made += 1
                 elif it.get("app_ref") or item.status == "DROPPED":
                     if item.status == "DROPPED":
-                        _catch_up_skip(http, it, f"BAI-{item.id}")
+                        _catch_up_skip(http, it, f"BAI-{item.id}", item.one_reason)
                     continue  # đã nhận, hoặc bài đã bỏ (ONE từ chối nhận): không hỏi lại mỗi giờ
                 try:
                     r = http.request("POST", f"/ext/v1/content-plan/{it['id']}/accept",
                                      json={"app_ref": f"BAI-{item.id}"})
                 except httpx.HTTPError:
                     continue  # lượt sau báo lại
-                if r.status_code == 200 and one_lane.settle(session, owner, item, today):
-                    # Đụng bài app (trùng ngày, hết suất Facebook): đã bỏ kèm lý do trong app, báo ONE luôn (29/12/2026)
-                    _catch_up_skip(http, it | {"app_ref": f"BAI-{item.id}"}, f"BAI-{item.id}")
+                if r.status_code == 200 and one_lane.admit(session, owner, item, today):
+                    # Quá trần riêng, hoặc đụng bài app (trùng ngày, hết suất Facebook): đã bỏ kèm lý do trong app, báo ONE luôn (29/12/2026)
+                    _catch_up_skip(http, it | {"app_ref": f"BAI-{item.id}"}, f"BAI-{item.id}", item.one_reason)
                 if r.status_code == 409 and item.status in content.DROPPABLE:
                     # ONE đã soạn bài cho mục này hoặc app khác nhận trước: bỏ bài để không đăng trùng (review #222 L1)
                     try:
@@ -627,13 +642,20 @@ def report_video_posted(session: Session, client: Client, http: httpx.Client) ->
 NO_SKIP = ("skipped", "cancelled", "posted", "published", "done")
 
 
-def _catch_up_skip(http: httpx.Client, it: dict, ref: str) -> None:
+def _skip(http: httpx.Client, plan_id: str, ref: str, reason: str) -> httpx.Response:
+    """Báo ONE app bỏ mục, kèm mã lý do. ONE bản cũ chưa nhận mã lý do (422) thì báo lại không kèm."""
+    path, body = f"/ext/v1/content-plan/{plan_id}/skip", {"app_ref": ref}
+    r = http.request("POST", path, json=body | {"reason": reason or one_giao.BY_USER})
+    return http.request("POST", path, json=body) if r.status_code == 422 else r
+
+
+def _catch_up_skip(http: httpx.Client, it: dict, ref: str, reason: str = "") -> None:
     """Bài / video ONE giao đã bỏ trong app mà ONE vẫn ghi kế hoạch (bỏ ở màn Dọn 15 phút, hoặc lúc bấm Bỏ ONE chưa
     nhận): báo ONE bỏ qua (27/12/2026). Chỉ khi ONE ghi đúng mục này của app (app_ref), lỗi thì lượt sau báo lại."""
     if it.get("app_ref") != ref or it.get("status") in NO_SKIP:
         return
     try:
-        r = http.request("POST", f"/ext/v1/content-plan/{it['id']}/skip", json={"app_ref": ref})
+        r = _skip(http, it["id"], ref, reason)
     except httpx.HTTPError:
         return
     if r.status_code != 200:
@@ -655,8 +677,8 @@ def tell_skip(v, skipped: bool, http: httpx.Client | None = None) -> bool | None
     own = http is None
     http = http or _client()
     try:
-        r = http.request("POST", f"/ext/v1/content-plan/{v.one_plan_id}/{'skip' if skipped else 'unskip'}",
-                         json={"app_ref": _ref(v)})
+        r = _skip(http, v.one_plan_id, _ref(v), v.one_reason) if skipped else http.request(
+            "POST", f"/ext/v1/content-plan/{v.one_plan_id}/unskip", json={"app_ref": _ref(v)})
         return r.status_code == 200
     except httpx.HTTPError:
         return False
@@ -824,6 +846,7 @@ def run(session: Session, owner: User | None, http: httpx.Client | None = None, 
             out |= take_post_plan(session, owner, client, http, today)
             out["bai_da_bao"] = report_posted(session, client, http) + report_video_posted(session, client, http)
             out["so_ngay"] = send_stats(session, client, http, today)
+            out["lich"] = one_giao.send_schedule(session, client, http, today)
         except BusinessError as e:
             session.rollback()
             errors.append(f"kế hoạch bài: {e.message}")

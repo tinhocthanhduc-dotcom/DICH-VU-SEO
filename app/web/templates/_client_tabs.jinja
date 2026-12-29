@@ -1,7 +1,9 @@
 {# Thẻ của khách (thiết kế lại 09/12/2026, hướng A). Máy tính: nhóm thẻ nằm ở thanh bên, ở đây chỉ còn hàng thẻ con.
    Điện thoại: một nút "KH… · nhóm ▾" mở danh sách nhóm, dưới là hàng thẻ con vuốt ngang. Chỉ là cách bày, quyền vẫn kiểm
    ở từng thao tác (app/permissions.py). Nhóm và thẻ ở app/web/nav.py. #}
-{% set groups, subs = client_tabs(client.id, tab, client.hidden_tabs | default([])) %}
+{# Khách chưa nối ONE thì không có thẻ Việc ONE giao #}
+{% set hidden = (client.hidden_tabs or []) + ([] if one_linked(client) else ['one']) %}
+{% set groups, subs = client_tabs(client.id, tab, hidden) %}
 {% set g_on = (groups | selectattr('on') | first) %}
 <details class="cl-pick">
   <summary><b>{{ client.code }} {{ client.name }}</b><span>{{ g_on.label if g_on else 'Tổng quan' }}</span></summary>
@@ -13,7 +15,7 @@
 {% if subs %}<nav class="subtabs" aria-label="Thẻ trong nhóm">
   {% for t in subs %}<a href="{{ t.url }}" class="{{ 'on' if t.on }}"{% if t.on %} aria-current="page"{% endif %}>{{ t.label }}</a>{% endfor %}
 </nav>{% endif %}
-{% set parts = client_parts(client.id, tab, client.hidden_tabs | default([])) %}
+{% set parts = client_parts(client.id, tab, hidden) %}
 {% if parts %}<nav class="subtabs parts" aria-label="Phần trong thẻ">
   {% for t in parts %}<a href="{{ t.url }}" class="{{ 'on' if t.on }}"{% if t.on %} aria-current="page"{% endif %}>{{ t.label }}</a>{% endfor %}
 </nav>{% endif %}

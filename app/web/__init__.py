@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import clients as client_svc
-from .. import opportunities, overview, tab_views
+from .. import one_sync, opportunities, overview, tab_views
 from .. import users as user_svc
 from ..config import get_settings
 from ..db import get_session
@@ -30,6 +30,7 @@ templates = Jinja2Templates(directory=HERE / "templates")
 # Đổi theo nội dung app.css: cập nhật app là trình duyệt tải CSS mới, không dùng bản cũ trong bộ nhớ đệm.
 from ..kenh import LEVELS as _LEVELS  # noqa: E402
 templates.env.globals["LEVELS"] = _LEVELS
+templates.env.globals["one_linked"] = lambda c: one_sync.linked(c)
 templates.env.globals["is_staging"] = lambda: get_settings().is_staging
 templates.env.globals["css_version"] = hashlib.sha1((HERE / "static" / "app.css").read_bytes()).hexdigest()[:10]
 

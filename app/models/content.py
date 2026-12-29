@@ -88,6 +88,8 @@ class ContentItem(Base):
     # nhưng không có link, None = chưa báo).
     one_plan_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     one_posted_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Mã lý do app bỏ bài ONE giao (one_giao: app_taken, over_cap), báo về ONE. Trống = người bấm bỏ.
+    one_reason: Mapped[str] = mapped_column(String(12), default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now())
