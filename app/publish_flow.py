@@ -62,6 +62,11 @@ def _google(session: Session):
     return google_posts.run_due(session)
 
 
+def _post_results(session: Session):
+    from . import post_results
+    return post_results.refresh_due(session)
+
+
 def _views(session: Session):
     from . import video_views
     return video_views.refresh(session)
@@ -84,6 +89,7 @@ STEPS: tuple[Step, ...] = (
     Step("ZALO", "Bài viết Zalo OA", _zalo),
     Step("GOOGLE", "Bài Google Maps", _google),
     Step("LUOT_XEM", "Đọc lượt xem video", _views),
+    Step("BAI_RA_KHACH", "Số GA4 cho Bài nào ra khách", _post_results),   # mỗi ngày một lần (Đợt 3)
 )
 
 

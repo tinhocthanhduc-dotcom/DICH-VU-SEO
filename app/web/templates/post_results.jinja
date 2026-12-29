@@ -1,0 +1,51 @@
+{% extends "base.jinja" %}
+{% block title %}Bài nào ra khách · {{ client.name }}{% endblock %}
+{% block content %}
+{% set tab = 'ra_khach' %}{% include "_client_tabs.jinja" %}
+<div class="head">
+  <h1>Bài nào ra khách</h1>
+  <form method="post" action="/khach-hang/{{ client.id }}/bai-ra-khach/lay">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="secondary-btn">Lấy số liệu</button>
+  </form>
+</div>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<p class="muted">Mỗi trang trên web một dòng, số {{ DAYS }} ngày gần nhất{% if r.at %} ({{ r.range[0].strftime('%d/%m') }} đến {{ r.range[1].strftime('%d/%m') }}, lấy lúc {{ r.at | vn_time }}){% endif %}.
+  Lượt hiện và lượt bấm lấy từ Google Search Console; lượt vào web, bấm gọi, bấm Zalo lấy từ GA4.
+  Đơn chỉ gắn được với trang sản phẩm (đơn có mã sản phẩm đó, mọi nguồn). Bài viết thì "ra khách" là có khách bấm gọi, Zalo hoặc gửi báo giá từ bài.</p>
+{% if not r.has_ga4 %}<p class="error">Chưa điền mã GA4 ở <a href="/khach-hang/{{ client.id }}/bao-cao">Báo cáo › Nguồn số liệu</a>, nên chưa có lượt vào web và lượt liên hệ theo trang.</p>
+{% elif not r.at %}<p class="error">Chưa lấy số GA4 lần nào: bấm "Lấy số liệu". Sau đó app tự lấy lại mỗi ngày.</p>{% endif %}
+
+<div class="card">
+  <div class="stats">
+    <div><b>{{ r.total.clicks | n }}</b><span>Lượt bấm từ Google</span></div>
+    <div><b>{{ r.total.visits | n }}</b><span>Lượt vào web (trang đích)</span></div>
+    <div><b>{{ r.total.contacts | n }}</b><span>Lượt bấm gọi, Zalo, báo giá</span></div>
+    <div><b>{{ r.total.orders | n }}</b><span>Đơn có sản phẩm trên web</span></div>
+  </div>
+  <p class="subtabs">
+    <a href="/khach-hang/{{ client.id }}/bai-ra-khach" class="{{ 'on' if not loc }}">Tất cả ({{ r.rows | length }})</a>
+    {% for k, label in VERDICTS.items() %}
+    <a href="/khach-hang/{{ client.id }}/bai-ra-khach?loc={{ k }}" class="{{ 'on' if loc == k }}">{{ label }} ({{ r.counts[k] }})</a>
+    {% endfor %}
+  </p>
+  {% if loc %}<p class="muted"><b>{{ VERDICTS[loc] }}:</b> {{ ADVICE[loc] }}
+    {% if loc == 'CO_DOC' %}(từ {{ READ_MIN }} lượt vào mà chưa ai liên hệ){% elif loc == 'IT_BAM' %}(từ {{ SEEN_MIN }} lượt hiện){% endif %}</p>{% endif %}
+  <div class="table-wrap"><table>
+    <tr><th>Trang</th><th>Loại</th><th>Hiện</th><th>Bấm</th><th>Vị trí</th><th>Vào web</th><th>Gọi</th><th>Zalo</th><th>Khác</th><th>Đơn</th></tr>
+    {% for x in r.rows if not loc or x.verdict == loc %}
+    <tr>
+      <td style="min-width: 190px"><a href="{{ x.item.link }}" target="_blank" rel="noopener">{{ x.item.title }}</a><br><span class="tag {{ 'tag-active' if x.verdict == 'RA_KHACH' else ('tag-paused' if x.verdict in ('CO_DOC', 'IT_BAM') else '') }}">{{ VERDICTS[x.verdict] }}</span></td>
+      <td>{{ x.kind }}</td>
+      <td>{{ x.impr | n }}</td><td>{{ x.clicks | n }}</td>
+      <td>{{ (x.pos | string).replace('.', ',') if x.pos else '' }}</td>
+      <td>{{ x.visits | n }}</td><td>{{ x.calls | n }}</td><td>{{ x.zalo | n }}</td><td>{{ x.other | n }}</td>
+      <td>{% if x.orders is none %}<span class="muted">chưa gắn được</span>{% else %}{{ x.orders }}{% if x.revenue %} <small class="muted">({{ x.revenue | n }} đ)</small>{% endif %}{% endif %}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="10" class="muted">Chưa có trang nào trong nhóm này.</td></tr>
+    {% endfor %}
+  </table></div>
+</div>
+{% endblock %}

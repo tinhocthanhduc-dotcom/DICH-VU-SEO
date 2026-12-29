@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from .. import profit
 from .. import clients as client_svc
 from .. import google_api
-from .. import kenh, reports
+from .. import kenh, post_results, reports
 from ..db import get_session
 from ..errors import BusinessError
 from ..models import CHANNELS, User
@@ -16,6 +16,7 @@ from . import checked_form, form_data, render, templates, web_user
 
 router = APIRouter(include_in_schema=False)
 templates.env.filters["n"] = reports.n
+templates.env.globals["five"] = reports.five
 templates.env.filters["dmy"] = lambda iso: "/".join(reversed(iso.split("-"))) if iso else ""
 
 
@@ -90,6 +91,36 @@ def _profit_rank(session, user, client_id) -> list[dict]:
 def report_page(request: Request, client_id: int, thang: str = "", ok: str = "", user: User = Depends(web_user),
                 session: Session = Depends(get_session)):
     return _page(request, session, user, client_id, thang, message=ok)
+
+
+# ---------- Bài nào ra khách (Marketing 2.0 Đợt 3) ----------
+
+def _results_page(request, session, user, client_id, **extra):
+    client = client_svc.get_client(session, user, client_id)
+    return render(request, "post_results.jinja", user, client=client, r=post_results.build(session, client),
+                  VERDICTS=post_results.VERDICTS, ADVICE=post_results.ADVICE, READ_MIN=post_results.READ_MIN,
+                  SEEN_MIN=post_results.SEEN_MIN, DAYS=post_results.DAYS, **extra)
+
+
+@router.get("/khach-hang/{client_id}/bai-ra-khach", response_class=HTMLResponse)
+def results_page(request: Request, client_id: int, ok: str = "", loc: str = "", user: User = Depends(web_user),
+                 session: Session = Depends(get_session)):
+    return _results_page(request, session, user, client_id, message=ok,
+                         loc=loc if loc in post_results.VERDICTS else "")
+
+
+@router.post("/khach-hang/{client_id}/bai-ra-khach/lay")
+async def results_fetch(request: Request, client_id: int, user: User = Depends(web_user),
+                        session: Session = Depends(get_session)):
+    await form_data(request)
+    try:
+        v = post_results.fetch(session, user, client_id)
+    except BusinessError as e:
+        if e.status != 400:
+            raise
+        session.rollback()
+        return _results_page(request, session, user, client_id, error=e.message, loc="")
+    return _back(f"/khach-hang/{client_id}/bai-ra-khach?ok=" + quote(f"Đã lấy số liệu {len(v['pages'])} trang từ GA4."))
 
 
 @router.post("/khach-hang/{client_id}/bao-cao/nguon")

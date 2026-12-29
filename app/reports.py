@@ -212,6 +212,33 @@ def _pct(now: float, before: float) -> int | None:
     return None if not before else round((now - before) * 100 / before)
 
 
+def five(data: dict) -> list[dict]:
+    """Báo cáo tháng 5 con số (Marketing 2.0 Đợt 3): đi từ Google tới đơn, mỗi số kèm số cùng kỳ tháng trước.
+    value None = nguồn đó chưa nối / chưa lấy được, giao diện ghi "chưa có số"."""
+    gsc, ga, k = data.get("gsc") or {}, data.get("ga4") or {}, data.get("kenh") or {}
+    ct, don, lh = ga.get("contacts") or {}, k.get("don") or {}, k.get("lien_he") or {}
+    rows = [
+        ("bam", "Lượt bấm từ Google", gsc["cur"]["clicks"] if "cur" in gsc else None,
+         gsc["prev"]["clicks"] if "prev" in gsc else None, ""),
+        ("lien_he", "Khách liên hệ từ web", ct.get("total") if "cur" in ga else None, ct.get("prev_total"), ""),
+        ("khach_hoi", "Khách hỏi đã ghi nhận", lh.get("tong"), lh.get("prev_tong"), ""),
+        ("don", "Đơn đã chốt", don.get("tong"), don.get("prev_tong"), ""),
+        ("nguon", "Đơn biết nguồn", don.get("ty_le") if don.get("tong") else None, don.get("prev_ty_le"), "%"),
+    ]
+    out = []
+    for key, label, now, before, unit in rows:
+        row = {"key": key, "label": label, "value": now, "prev": before, "unit": unit, "pct": None, "diem": None}
+        if now is not None and before is not None:
+            if unit == "%":
+                row["diem"] = int(now) - int(before)          # tỷ lệ: so bằng điểm phần trăm
+            else:
+                row["pct"] = _pct(now, before)
+        out.append(row)
+    if don.get("muc_tieu") is not None:
+        out[-1]["muc_tieu"] = don["muc_tieu"]
+    return out
+
+
 def highlights(data: dict) -> list[str]:
     """Vài câu tóm tắt tự động (không dùng AI) để khách đọc nhanh."""
     from .kenh import highlight

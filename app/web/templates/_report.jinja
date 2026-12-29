@@ -18,6 +18,20 @@
 <p class="muted">Số liệu từ {{ d.range[0] | dmy }} đến {{ d.range[1] | dmy }}{% if d.partial %} (tháng đang chạy){% endif %},
 so với {{ d.prev_range[0] | dmy }} – {{ d.prev_range[1] | dmy }}. Lấy lúc {{ report.fetched_at | vn_time }}.</p>
 
+{# Báo cáo tháng 5 con số (Marketing 2.0 Đợt 3): từ Google tới đơn. #}
+<div class="card" id="nam-so">
+  <h2>5 con số của tháng</h2>
+  <div class="stats">
+    {% for f in five(d) %}
+    <div><b>{% if f.value is none %}<span class="muted">chưa có số</span>{% else %}{{ f.value | n }}{{ f.unit }}{% endif %}</b>
+      <span>{{ f.label }}{% if f.muc_tieu is defined %} (mục tiêu {{ f.muc_tieu }}%){% endif %}</span>
+      {% if f.pct is not none %}<small class="{{ 'ok' if f.pct > 0 else ('error' if f.pct < 0 else 'muted') }}">{{ '+' if f.pct > 0 }}{{ f.pct }}% so với tháng trước</small>
+      {% elif f.diem is not none %}<small class="{{ 'ok' if f.diem > 0 else ('error' if f.diem < 0 else 'muted') }}">{{ '+' if f.diem > 0 }}{{ f.diem }} điểm so với tháng trước</small>
+      {% elif f.value is not none and f.prev is not none %}<small class="muted">tháng trước {{ f.prev | n }}{{ f.unit }}</small>{% endif %}</div>
+    {% endfor %}
+  </div>
+</div>
+
 {% if d.highlights %}
 <div class="card">
   <h2>Tóm tắt</h2>
