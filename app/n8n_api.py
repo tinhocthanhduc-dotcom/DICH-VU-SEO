@@ -330,7 +330,7 @@ def plan_week(session: Session = Depends(get_session)):
 def erp_sync(session: Session = Depends(get_session)):
     """n8n gọi mỗi giờ: đọc sản phẩm, tồn, nhóm biên, đơn + báo giá từ app quản lý (chỉ đọc). Lỗi thì báo để nhắn Zalo."""
     from . import erp_sync as svc
-    from . import facebook, zalo
+    from . import zalo
     try:  # đi nhờ lượt mỗi giờ: đợt ảnh sản phẩm tải dở quá 30 phút thì chốt (không chắc mã thì vào hộp thư ra)
         from . import product_intake
         product_intake.sweep(session)
@@ -358,46 +358,10 @@ def erp_sync(session: Session = Depends(get_session)):
         zalo.flush_outbox(session, get_settings().public_url.rstrip("/"))
     except Exception:  # noqa: BLE001
         session.rollback()
-    try:  # đi nhờ lượt mỗi giờ: đọc số tương tác bài Facebook app đã đăng (mỗi bài ~1 lần/ngày), lỗi không chặn ERP
-        facebook.run_due(session)
-        facebook.refresh_due(session)
-    except Exception:  # noqa: BLE001
-        session.rollback()
-    try:  # đi nhờ lượt mỗi giờ: video ngắn đã duyệt có tick kênh Facebook đến giờ thì tự đăng lên Page, 14/12/2026
-        from . import video_facebook
-        video_facebook.run_due(session)
-    except Exception:  # noqa: BLE001
-        session.rollback()
-    try:  # đi nhờ lượt mỗi giờ: video ngắn đã duyệt có tick "YouTube Shorts" đến giờ thì tự tải lên kênh, 14/12/2026
-        from . import video_youtube
-        video_youtube.run_due(session)
-    except Exception:  # noqa: BLE001
-        session.rollback()
-    try:  # đi nhờ lượt mỗi giờ: video đã duyệt có tick "TikTok" đến giờ thì gửi vào hộp thư TikTok, 14/12/2026
-        from . import video_tiktok
-        video_tiktok.run_due(session)
-    except Exception:  # noqa: BLE001
-        session.rollback()
-    try:  # đi nhờ lượt mỗi giờ: video đã duyệt có tick "Zalo OA" đến giờ thì đăng thành bài video trên OA, 14/12/2026
-        from . import video_zalo
-        video_zalo.run_due(session)
-    except Exception:  # noqa: BLE001
-        session.rollback()
-    try:  # đi nhờ lượt mỗi giờ: bài viết Zalo OA người đã duyệt tới giờ thì đăng, Zalo xử lý xong thì ghi link (việc #9)
-        from . import zalo_article
-        zalo_article.run_due(session)
-    except Exception:  # noqa: BLE001
-        session.rollback()
-    try:  # đi nhờ lượt mỗi giờ: bài Google Business người đã duyệt hẹn, tới ngày giờ thì đăng, 24/12/2026
-        from . import google_posts
-        google_posts.run_due(session)
-    except Exception:  # noqa: BLE001
-        session.rollback()
-    try:  # đi nhờ lượt mỗi giờ: lượt xem video ngắn đã đăng Facebook / YouTube (mỗi link ~1 lần/ngày), 13/12/2026
-        from . import video_views
-        video_views.refresh(session)
-    except Exception:  # noqa: BLE001
-        session.rollback()
+    # Lượt đăng của mọi kênh (bài Facebook, video 4 kênh, bài Zalo OA, bài Google, lượt xem) đi qua một đường chung:
+    # kênh nào lỗi cũng không chặn kênh khác, và lỗi được ghi lại để Điều hành báo (publish_flow, 29/12/2026).
+    from . import publish_flow
+    publish_flow.run(session)
     try:  # đi nhờ lượt mỗi giờ: kênh Email Brevo (email khách từ app quản lý, danh sách chặn, số mở/bấm), 11/12/2026
         from . import email_brevo
         email_brevo.hourly(session)

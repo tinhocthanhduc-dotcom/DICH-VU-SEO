@@ -112,6 +112,11 @@ chỗ trống [điền giá], bảo hành, thông số, giá riêng của Zalo O
 bài Zalo OA và bài Google đều gọi module này. Thẻ việc ở Điều hành ghi **"Câu bị chặn"** là đúng câu dính luật; lời dặn
 máy tự sửa cũng chỉ đúng câu đó. Thêm hay sửa luật thì thêm câu mẫu vào `tests/test_luat_an_toan.py`.
 
+**Một đường đăng chung** (`app/publish_flow.py`, bước 1): lượt mỗi giờ chạy lượt đăng của mọi kênh (bài Facebook, video
+4 kênh, bài Zalo OA, bài Google Maps, lượt xem) qua `publish_flow.run()`. Kênh nào lỗi không chặn kênh khác; mỗi kênh ghi
+lượt gần nhất và số lượt lỗi liên tiếp (`sync_state` khóa `publish_flow`, chỉ lưu tên loại lỗi). Lỗi 3 lượt liên tiếp thì
+Điều hành báo đỏ; trang Tự động có bảng "Lượt đăng theo kênh". Thêm kênh mới thì đăng ký một dòng ở `STEPS`.
+
 **Trần bài Facebook mỗi tuần** (Marketing 2.0 Đợt 2, 29/12/2026): mỗi tuần tối đa 3 bài Facebook (`team.FB_WEEK`, Chủ
 chỉnh 0 đến 7 ở trang Đội AI), tính cả bài ONE giao. Bài ONE giao được giữ suất trước; tuần đã đủ thì Đội AI không soạn
 thêm bài Facebook và bài app soạn sẵn không tự lên Trang (lý do "tuần này đã đủ N bài Facebook"), anh duyệt tay vẫn đăng

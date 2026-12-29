@@ -482,6 +482,11 @@ def alerts(session: Session, user: User, clients: list[Client], now: datetime) -
         AiRun.error_class.in_(("CAN_NGUOI", "HET_LUOT", "LOI_CODE")), AiRun.finished_at >= now - timedelta(hours=24)))
     if failed:
         out.append(Alert("warn", f"{failed} lượt AI lỗi cần người xem trong 24 giờ qua (đăng nhập, hết lượt, lỗi code)."))
+    from . import publish_flow
+    for r in publish_flow.failing(session):
+        out.append(Alert("error", f"Lượt đăng \"{r.label}\" lỗi {r.fails} lượt liên tiếp ({r.error}): kênh này đang không "
+                                  "tự đăng được. Xem bảng Lượt đăng theo kênh ở trang Tự động.",
+                         "/tu-dong#luot-dang" if user.is_owner else ""))
     if user.is_owner:
         from . import zalo
         app_zalo = zalo.enabled(session) and bool(zalo.owner_chat(session))
