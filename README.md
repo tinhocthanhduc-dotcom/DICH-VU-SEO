@@ -17,6 +17,9 @@ Bản đề xuất kiến trúc và lộ trình: https://claude.ai/artifact/1MsW
 - **Thẻ hiển thị** (Cài đặt › Thẻ hiển thị của từng khách): xem lượt người mở từng thẻ trong 30 ngày và bỏ tick để ẩn thẻ
   chưa dùng khỏi menu. Chỉ ẩn lối vào: dữ liệu, việc máy và link cũ giữ nguyên, tick lại là hiện. Chỉ Chủ lưu được.
   Code: `app/tab_views.py`, `app/web/nav.py`.
+- **Một hàng chờ ở trang Điều hành**: "Cần anh quyết" chia ba làn theo rủi ro (Duyệt nhanh được có nút **Duyệt cả nhóm**,
+  Chỉ Chủ quyết, Cần mở ra xem); các nhóm việc tồn của màn Dọn 15 phút nằm ngay bên dưới. Link `/dieu-hanh/don-15-phut` cũ
+  chuyển về Điều hành. Code: `app/ops_center.py` (`lanes`, `bulk_approve`), `app/don_dep.py`.
 - **Thẻ gộp**: thẻ cùng một việc hiện thành một thẻ trên menu, mở ra có hàng "phần" để chuyển trang: Lịch (theo tháng, đa
   kênh), Web (bài trên web, điểm SEO, liên kết nội bộ), Sản phẩm (trên web, từ ảnh, giới thiệu), Kênh (Google Business,
   Facebook, YouTube, TikTok, Zalo OA). Trang và đường dẫn cũ giữ nguyên. Khai báo ở `MERGED` trong `app/web/nav.py`.

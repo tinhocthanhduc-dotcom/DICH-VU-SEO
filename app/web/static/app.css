@@ -1210,3 +1210,9 @@ details.way[open] > summary { border-bottom: 1px solid var(--line); padding-bott
 .subtabs.parts > a { padding: 4px 10px; font-size: .86rem; border-radius: 8px; background: transparent; border-color: transparent; }
 .subtabs.parts > a.on { color: var(--primary); background: var(--bg); border-color: var(--primary); font-weight: 600; }
 
+/* Marketing 2.0 Đợt 1: ba làn của hàng "Cần anh quyết" trên trang Điều hành. */
+.lane { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.lane .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.lane .head h3 { margin: 0; }
+.lane-nhanh .head h3 { color: var(--ok); }
+.lane-chu .head h3 { color: var(--primary); }

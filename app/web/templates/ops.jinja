@@ -12,12 +12,12 @@
 <div class="head"><h1>Điều hành</h1><span class="muted">{{ now | vn_time }}</span>{% if not one_on %}<a class="button" href="/ghi-goi">Ghi cuộc gọi</a>{% endif %}</div>
 {% if message %}<p class="ok">{{ message }}</p>{% endif %}
 {% if one_on and user.is_owner %}<p class="muted" data-one-board>Điều hành chung anh xem ở ONE (bản tin sáng có nhận xét tuần của trợ lý phân tích). Trang này giữ số chi tiết cho người làm marketing.</p>{% endif %}
-{% if monday and don_n and user.can_review %}<p class="warn-box don-hint">Hôm nay Thứ 2: <a href="/dieu-hanh/don-15-phut"><b>dọn 15 phút</b></a> ({{ don_n }} việc đang chờ anh, mỗi việc 1–2 chạm).</p>{% endif %}
+{% if monday and don_n and user.can_review %}<p class="warn-box don-hint">Hôm nay Thứ 2: <a href="#can-quyet"><b>dọn 15 phút</b></a> ({{ don_n }} việc đang chờ anh, mỗi việc 1–2 chạm).</p>{% endif %}
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 
 <div class="ops-strip">
-  <a href="#can-quyet" class="{{ 'hot' if o.stats.queue }}"><b>{{ o.stats.queue }}</b><span>Cần anh quyết</span></a>
-  <a href="/dieu-hanh/don-15-phut" class="don-link"><b>{{ don_n }}</b><span>Dọn 15 phút →</span></a>
+  <a href="#can-quyet" class="{{ 'hot' if don_n }}"><b>{{ don_n }}</b><span>Việc chờ anh{% if minutes %} · khoảng {{ minutes }} phút{% endif %}</span></a>
+  <div><b>{{ done_week }}</b><span>Đã dọn tuần này</span></div>
   <div><b>{{ o.stats.leads_7d }}</b><span>Khách hỏi 7 ngày</span></div>
   <div><b>{{ o.stats.orders_7d }}</b><span>Đơn 7 ngày</span></div>
   <div><b>{{ o.stats.posted_week }}{% if o.stats.target_week %}<small>/{{ o.stats.target_week }}</small>{% endif %}</b><span>Bài web tuần này</span></div>
@@ -79,14 +79,37 @@
 </details>
 </div>
 <div class="ops-main">
-{# ---- Cần anh quyết ---- #}
+{# ---- Một hàng chờ: ba làn theo rủi ro, rồi việc tồn cần dọn (Marketing 2.0 Đợt 1) ---- #}
 <div class="card" id="can-quyet">
   <h2>Cần anh quyết ({{ o.queue | length }})</h2>
   {% if not o.queue %}<p class="ok">Không có gì chờ anh quyết.</p>
   {% elif not user.can_review %}<p class="muted">Duyệt là bước của Người duyệt hoặc Chủ.</p>
   {% elif not user.is_owner %}<p class="muted">Việc có giá, bảo hành, thông số sản phẩm thì chờ Chủ duyệt.</p>{% endif %}
-  {% for q in o.queue %}{{ card(q) }}{% endfor %}
+  {% if lanes | length > 1 %}<nav class="don-jump" aria-label="Nhảy tới làn việc">
+    {% for ln in lanes %}<a class="chip" href="#lan-{{ ln.key }}">{{ ln.title }} · {{ ln.cards | length }}</a>{% endfor %}
+    {% for g in groups %}<a class="chip" href="#{{ g.key }}">{{ g.title }} · {{ g.total }}</a>{% endfor %}
+  </nav>{% endif %}
+  {% for ln in lanes %}
+  <section class="lane lane-{{ ln.key }}" id="lan-{{ ln.key }}">
+    <div class="head"><h3>{{ ln.title }} ({{ ln.cards | length }})</h3>
+      {% if ln.key == 'nhanh' and user.can_review and ln.cards | length > 1 %}
+      {% set n = [ln.cards | length, bulk_max] | min %}
+      <form method="post" action="/dieu-hanh/duyet-nhanh"
+            onsubmit="return confirm('Duyệt {{ n }} bài trong nhóm này? Bài tới ngày thì đăng ngay, chưa tới ngày thì hẹn đúng ngày trong lịch.')">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><button>Duyệt cả nhóm ({{ n }})</button></form>
+      {% endif %}
+    </div>
+    <p class="muted">{{ ln.hint }}</p>
+    {% for q in ln.cards %}{{ card(q) }}{% endfor %}
+  </section>
+  {% endfor %}
 </div>
+
+{% if groups %}
+<div id="viec-ton">
+{% include "_don_groups.jinja" %}
+</div>
+{% endif %}
 
 {# ---- Các việc khác đang chờ (từ trang Việc hôm nay cũ, bỏ phần trùng hàng chờ) ---- #}
 {% if t and (t.overdue or t.changes or t.to_send or t.waiting or t.to_publish or t.dup_held or t.media_waiting or t.soon or t.reports_due or t.optimize or t.contracts) %}

@@ -131,29 +131,59 @@ def test_zalo_thu_hai_van_gui_khi_chi_con_hang_ton(db, owner, td):
     assert out["co_tin"] and "don-15-phut" in out["tin"]
 
 
-def test_trang_don_va_nut_tren_trang(db, owner, ton, browser):
+def test_viec_ton_nam_chung_trang_dieu_hanh(db, owner, ton, browser):
+    """Marketing 2.0 Đợt 1 (29/12/2026): một hàng chờ duy nhất. Màn Dọn 15 phút nằm trong trang Điều hành, link cũ chuyển về."""
     browser.login("tuan")
-    r = browser.get("/dieu-hanh/don-15-phut")
+    r = browser.get("/dieu-hanh/don-15-phut?ok=xong", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/dieu-hanh?ok=xong#viec-ton"
+    r = browser.get("/dieu-hanh")
     assert r.status_code == 200
-    for text in ("Dọn 15 phút", "Đã duyệt nhưng chưa lên web", "Ý tưởng nghi trùng", "Phiếu Đội AI kẹt lâu",
-                 "Bỏ hết bài Google cũ", "Bộ ảnh HP 108w"):
+    for text in ("Việc chờ anh", "Đã dọn tuần này", "Đã duyệt nhưng chưa lên web", "Ý tưởng nghi trùng",
+                 "Phiếu Đội AI kẹt lâu", "Bỏ hết bài Google cũ", "Bộ ảnh HP 108w"):
         assert text in r.text
-    r = browser.submit(f"/dieu-hanh/don/bai/{ton['dup'].id}/bo", {}, page="/dieu-hanh/don-15-phut")
-    assert r.status_code == 303 and r.headers["location"].startswith("/dieu-hanh/don-15-phut?ok=")
+    r = browser.submit(f"/dieu-hanh/don/bai/{ton['dup'].id}/bo", {}, page="/dieu-hanh")
+    assert r.status_code == 303 and r.headers["location"].startswith("/dieu-hanh?ok=")
+    assert r.headers["location"].endswith("#viec-ton")
     assert db.scalar(select(AuditLog).where(AuditLog.action == "don.bai.bo")) is not None
-    r = browser.submit("/dieu-hanh/don/nhom/nghi-trung/bo", {}, page="/dieu-hanh/don-15-phut")
-    assert r.status_code == 303
-    # Điều hành có lối vào Dọn 15 phút
-    assert "/dieu-hanh/don-15-phut" in browser.get("/dieu-hanh").text
+    r = browser.submit("/dieu-hanh/don/nhom/nghi-trung/bo", {}, page="/dieu-hanh")
+    assert r.status_code == 303 and r.headers["location"].startswith("/dieu-hanh?")
 
 
-def test_the_can_quyet_bam_tu_man_don_quay_ve_don(db, owner, td, browser):
-    i = _item(db, owner, td, "Bài nháp chờ duyệt")
+def test_ba_lan_theo_rui_ro_va_duyet_ca_nhom(db, owner, make_user, td, browser, monkeypatch):
+    from app import ops_center
+    from app.ops_center import QueueCard
+    a = _item(db, owner, td, "Mẹo giữ máy in bền")
+    b = _item(db, owner, td, "Cách chọn giấy in văn phòng")
+    cards = [QueueCard("BAI", 1, td, "Bài thường", "", "/bai/1", None, seo=80),
+             QueueCard("BAI", 2, td, "Bài có giá", "", "/bai/2", None, seo=80, need_owner="có giá"),
+             QueueCard("BAI", 3, td, "Bài điểm thấp", "", "/bai/3", None, seo=20),
+             QueueCard("KHACH_HOI", 4, td, "Khách hỏi", "", "/x", None),
+             QueueCard("KE_HOACH", 5, td, "Kế hoạch", "", "/y", None, need_owner="kế hoạch và ngân sách chiến dịch")]
+    got = {ln.key: [q.id for q in ln.cards] for ln in ops_center.lanes(cards)}
+    assert got == {"nhanh": [1], "chu": [2, 5], "xem": [3, 4]}
+    assert [ln.key for ln in ops_center.lanes(cards[:1])] == ["nhanh"]   # làn trống thì bỏ
+
+    # Cho hai bài nháp thật vào làn nhanh rồi bấm Duyệt cả nhóm: gọi đúng hàm duyệt của từng thẻ.
+    monkeypatch.setattr(ops_center, "lane_of", lambda q: "nhanh" if q.kind == "BAI" else "xem")
+    seen = []
+
+    def fake(session, user, item_id):
+        if item_id == b.id:
+            from app.errors import BusinessError
+            raise BusinessError("LOW_SEO", "điểm thấp")
+        seen.append(item_id)
+        return "ok"
+    monkeypatch.setattr(ops_center, "quick_approve_post", fake)
     browser.login("tuan")
-    page = browser.get("/dieu-hanh/don-15-phut").text
-    assert "Cần anh quyết" in page and i.title in page
-    assert 'name="ve" value="don"' in page
-    r = browser.submit(f"/dieu-hanh/bai/{i.id}/duyet", {"ve": "don"}, page="/dieu-hanh/don-15-phut")
-    assert r.status_code == 303 and r.headers["location"].startswith("/dieu-hanh/don-15-phut?")
-    r = browser.submit(f"/dieu-hanh/bai/{i.id}/duyet", {}, page="/dieu-hanh/don-15-phut")
-    assert r.headers["location"].startswith("/dieu-hanh?")
+    page = browser.get("/dieu-hanh").text
+    assert "Duyệt cả nhóm (2)" in page and 'id="lan-nhanh"' in page
+    r = browser.submit("/dieu-hanh/duyet-nhanh", {}, page="/dieu-hanh")
+    assert r.status_code == 303 and "ok=" in r.headers["location"]
+    assert seen == [a.id]
+    log = db.scalars(select(AuditLog).where(AuditLog.action == "ops.bulk_approve")).one()
+    assert log.detail == {"da_duyet": [a.id], "loi": [b.id]}
+    # Nhân viên không duyệt được cả nhóm.
+    make_user("nhanvien")
+    browser.login("nhanvien")
+    r = browser.submit("/dieu-hanh/duyet-nhanh", {}, page="/tai-khoan")
+    assert r.status_code == 403
