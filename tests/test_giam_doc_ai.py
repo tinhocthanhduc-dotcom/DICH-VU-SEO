@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
-from app import campaign_ai, campaigns, team
+from app import campaign_ai, campaigns, team, team_base
 from app import products as psvc
 from app.clients import ClientInput, create_client
 from app.errors import BusinessError
@@ -92,7 +92,7 @@ def test_tra_loi_sai_thi_bao_loi(db, owner, camp):
 
 
 def test_truong_nhom_giao_viec_theo_ke_hoach_da_duyet(db, owner, td, camp, monkeypatch):
-    monkeypatch.setattr(team, "CAMPAIGN_JOBS", True)  # 11/12/2026 tắt mặc định; bật lại thì chạy như cũ
+    monkeypatch.setattr(team_base, "CAMPAIGN_JOBS", True)  # 11/12/2026 tắt mặc định; bật lại thì chạy như cũ
     campaign_ai.request(db, owner, camp.id, "codex")
     campaign_ai.take(db, "codex")
     campaign_ai.submit(db, camp.id, ANSWER)

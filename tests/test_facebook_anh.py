@@ -6,7 +6,7 @@ không có ảnh nào thì chặn duyệt, không đăng chữ trơn.
 import pytest
 from PIL import Image
 
-from app import content, facebook, images, team
+from app import content, facebook, images, team, team_base
 from app.errors import BusinessError
 from app.models import ContentItem, MediaAsset, WebItem
 from tests.test_duyet_va_dang import noi_bo, owner  # noqa: F401
@@ -96,7 +96,7 @@ def test_anh_khong_dang_thi_khong_chon(db, owner, noi_bo, connected):  # noqa: F
 
 def test_doi_ai_ghi_chua_co_anh(db, owner, noi_bo, connected, monkeypatch):  # noqa: F811
     from app.models import TeamTask
-    monkeypatch.setattr(team, "auto", lambda client: {"tu_dang": 1, "tu_dang_mxh": 1})
+    monkeypatch.setattr(team_base, "auto", lambda client: {"tu_dang": 1, "tu_dang_mxh": 1})
     item = _draft(db, owner, noi_bo, "Bơm mực máy in quận 3")
     t = TeamTask(client_id=noi_bo.id, kind="BAI_MXH", ref=f"content:{item.id}", title=item.title)
     assert team.block_reason(db, t, item, noi_bo) == "chưa có ảnh"

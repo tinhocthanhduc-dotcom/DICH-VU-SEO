@@ -91,9 +91,9 @@ def test_google_khong_co_anh_nho_ve_anh_ngang_khong_chu(db, owner, td):  # noqa:
 def test_doi_ai_bai_facebook_chua_co_anh_thi_nho_ve(db, owner, noi_bo, connected, monkeypatch):  # noqa: F811
     from datetime import datetime, timezone
 
-    from app import team
+    from app import team, team_base
     from app.models import TeamTask
-    monkeypatch.setattr(team, "auto", lambda client: {"tu_dang": 1, "tu_dang_mxh": 1, "version": 1})
+    monkeypatch.setattr(team_base, "auto", lambda client: {"tu_dang": 1, "tu_dang_mxh": 1, "version": 1})
     item = _draft(db, owner, noi_bo, "Bơm mực máy in quận 3")
     t = TeamTask(client_id=noi_bo.id, kind="BAI_MXH", ref=f"content:{item.id}", title=item.title, status="CHO_DUYET",
                  ready_at=datetime.now(timezone.utc))

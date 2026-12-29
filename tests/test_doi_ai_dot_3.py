@@ -2,7 +2,7 @@
 Không bao giờ tự đăng bài mạng xã hội."""
 from datetime import datetime, timedelta, timezone
 
-from app import team
+from app import team, team_base
 from app import autopublish_policy
 from app.models import ContentItem, ProductSheet, ReviewReply, TeamTask, WebItem
 from tests.test_doi_ai import MON, SAT, no_network, owner, td  # noqa: F401  (fixture dùng chung)
@@ -30,7 +30,7 @@ def _web(db, td):
 
 def test_tat_bai_google_thi_giu_cho(db, owner, td, monkeypatch):
     """09/12/2026 anh tắt bài Google: suất Google giữ chỗ nên số bài Facebook không đổi (11/12 bật lại, GOOGLE_POSTS)."""
-    monkeypatch.setattr(team, "GOOGLE_POSTS", False)
+    monkeypatch.setattr(team_base, "GOOGLE_POSTS", False)
     td.weekly_posts = 0
     db.commit()
     _web(db, td)

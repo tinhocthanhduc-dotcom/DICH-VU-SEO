@@ -7,7 +7,7 @@ Khóa gốc chỉ đi qua tham số `secret`, không lưu vào biến toàn cụ
 (`scrub`) để không lộ khóa dù nhà cung cấp có lặp lại khóa trong thông báo.
 
 Nhà cung cấp đầu tiên: Anthropic (SDK chính thức `anthropic`). Thêm nhà cung cấp: viết một lớp có `generate`/`check`,
-đăng ký vào ADAPTERS và AI_PROVIDERS (app/models.py).
+đăng ký vào ADAPTERS và AI_PROVIDERS (app/models/growth.py).
 """
 from __future__ import annotations
 
