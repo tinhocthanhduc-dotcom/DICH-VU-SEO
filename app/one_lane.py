@@ -3,7 +3,7 @@
 Bài của app luôn được ưu tiên. Bài ONE giao (ContentItem.one_plan_id) trùng kênh, trùng ngày với bài app thì dời sang ngày
 trống gần nhất cùng tuần; không còn ngày trống, hoặc tuần đó app đã dùng hết suất Facebook, thì chuyển "Đã bỏ" kèm lý do
 (Lấy lại được ở Lịch nội dung) và lượt đồng bộ báo ONE. Bài ONE anh đã duyệt hoặc đã đăng thì không đụng tới.
-Bài web không xét: mỗi ngày nhiều bài web là bình thường, trùng chủ đề đã có dup_note lo.
+Bài mới nhận còn phải trong trần riêng mỗi tuần của làn (one_giao). Bài web không xét trùng ngày: mỗi ngày nhiều bài web là bình thường, trùng chủ đề đã có dup_note lo.
 """
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from . import one_giao
 from .content import DROPPABLE, _event, drop
 from .errors import BusinessError
 from .models import CHANNELS, ContentItem, User
@@ -34,6 +35,14 @@ def _days(session: Session, item: ContentItem) -> tuple[set[date], set[date]]:
         ContentItem.status != "DROPPED", ContentItem.planned_date >= week,
         ContentItem.planned_date < week + timedelta(days=7))).all()
     return {d for d, one in rows if one is None}, {d for d, _ in rows}
+
+
+def admit(session: Session, user: User, item: ContentItem, today: date) -> str:
+    """Bài ONE vừa nhận: xét trần riêng của làn (one_giao.over_cap) rồi xếp chỗ sau bài app (settle). Trả lý do nếu phải bỏ."""
+    why = one_giao.over_cap(session, item) if item.status in DROPPABLE else ""
+    if why:
+        return _give_up(session, user, item, why, one_giao.OVER_CAP)
+    return settle(session, user, item, today)
 
 
 def settle(session: Session, user: User, item: ContentItem, today: date) -> str:
@@ -60,7 +69,8 @@ def settle(session: Session, user: User, item: ContentItem, today: date) -> str:
     return ""
 
 
-def _give_up(session: Session, user: User, item: ContentItem, why: str) -> str:
+def _give_up(session: Session, user: User, item: ContentItem, why: str, reason: str = one_giao.APP_TAKEN) -> str:
+    item.one_reason = reason
     try:
         drop(session, user, item.id, why)
     except BusinessError as e:

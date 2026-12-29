@@ -663,7 +663,7 @@ def restore(session: Session, user: User, item_id: int) -> ContentItem:
     item = get_item(session, user, item_id)
     permissions.require_approve(session, user, f"content:{item.id}")
     _need(item, "DROPPED")
-    item.status = "DRAFT" if item.body else "IDEA"
+    item.status, item.one_reason = "DRAFT" if item.body else "IDEA", ""
     _event(item, user.full_name, "Lấy lại bài đã bỏ")
     audit.log(session, user.id, "content.restore", item.client_id, content_id=item.id)
     session.commit()

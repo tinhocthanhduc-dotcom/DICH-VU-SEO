@@ -53,6 +53,8 @@ from .web import report_views  # noqa: E402
 app.include_router(report_views.router)
 from .web import review_views  # noqa: E402
 app.include_router(review_views.router)
+from .web import one_giao_views  # noqa: E402
+app.include_router(one_giao_views.router)
 from .web import team_views  # noqa: E402
 app.include_router(team_views.router)
 from .web import automation_views  # noqa: E402

@@ -207,7 +207,7 @@ class FakeOneSkip(FakeOne):
     def __call__(self, request):
         if request.url.path.endswith(("/skip", "/unskip")):
             body = json.loads(request.content)
-            assert set(body) == {"app_ref"}  # ONE: extra=forbid
+            assert set(body) == ({"app_ref", "reason"} if request.url.path.endswith("/skip") else {"app_ref"})  # ONE: extra=forbid
             self.calls.append((request.method, request.url.path, {}, body))
             return httpx.Response(self.skip_status, json={"status": "ok"})
         return super().__call__(request)
@@ -223,7 +223,8 @@ def test_bo_bai_va_lay_lai_bao_one(db, owner, td, monkeypatch, status, ok):  # n
     monkeypatch.setattr(one_work, "_client", lambda: _http(fake))
     fake.calls.clear()
     content_views._drop(db, owner, item.id, {"reason": "trùng"})
-    assert fake.calls == [("POST", f"/ext/v1/content-plan/{FB['id']}/skip", {}, {"app_ref": f"BAI-{item.id}"})]
+    assert fake.calls == [("POST", f"/ext/v1/content-plan/{FB['id']}/skip", {},
+                           {"app_ref": f"BAI-{item.id}", "reason": "app_user"})]
     db.expire_all()
     assert db.get(ContentItem, item.id).status == "DROPPED"
     fake.calls.clear()
@@ -246,7 +247,8 @@ def test_bai_bo_o_cho_khac_luot_dong_bo_bao_one_bo_qua(db, owner, td):  # noqa: 
     fake.plan = [WEB | {"app_ref": f"BAI-{web.id}"}, FB | {"app_ref": f"BAI-{fb.id}"}]
     fake.calls.clear()
     one_work.run(db, owner, _http(fake), TODAY)
-    assert _calls(fake, "/skip") == [("POST", f"/ext/v1/content-plan/{FB['id']}/skip", {}, {"app_ref": f"BAI-{fb.id}"})]
+    assert _calls(fake, "/skip") == [("POST", f"/ext/v1/content-plan/{FB['id']}/skip", {},
+                                      {"app_ref": f"BAI-{fb.id}", "reason": "app_user"})]
     # ONE đã ghi bỏ qua, hoặc mục ONE ghi của app khác / bài khác: không báo nữa.
     for extra in ({"status": "skipped"}, {"app_ref": None}, {"app_ref": "BAI-999999"}):
         fake.plan = [WEB | {"app_ref": f"BAI-{web.id}"}, FB | {"app_ref": f"BAI-{fb.id}"} | extra]

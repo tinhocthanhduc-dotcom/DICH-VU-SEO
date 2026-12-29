@@ -20,7 +20,7 @@ router = APIRouter(include_in_schema=False)
 
 
 @router.get("/dieu-hanh", response_class=HTMLResponse)
-def page(request: Request, ok: str = "", loi: str = "", user: User = Depends(web_user),
+def page(request: Request, ok: str = "", loi: str = "", nguon: str = "", user: User = Depends(web_user),
          session: Session = Depends(get_session)):
     from ..dashboard import REMIND_AFTER_DAYS
     from ..models import CHANNELS, CONTENT_STATUSES, MEDIA_STATUSES
@@ -33,8 +33,10 @@ def page(request: Request, ok: str = "", loi: str = "", user: User = Depends(web
     clients = don_dep._clients(session, user)
     groups = don_dep.groups(session, clients, now)
     don_n = o.decide_count + sum(g.total for g in groups)
+    nguon = nguon if nguon in ("one", "app") else ""
+    queue = [q for q in o.queue if not nguon or q.one == (nguon == "one")]
     return render(request, "ops.jinja", user, o=o, t=o.today, now=now, one_on=one_sync.enabled(), don_n=don_n,
-                  lanes=ops_center.lanes(o.queue), groups=groups, bulk_max=ops_center.BULK_MAX,
+                  lanes=ops_center.lanes(queue), nguon=nguon, n_one=sum(1 for q in o.queue if q.one), groups=groups, bulk_max=ops_center.BULK_MAX,
                   bulk=ops_center.bulk_state(session, user, now), dang_duyet=ops_center.approve_states(session, user, now),
                   done_week=don_dep.done_this_week(session, clients, now) if clients else 0,
                   minutes=max(1, round(don_n * don_dep.SECONDS_PER_ITEM / 60)) if don_n else 0,

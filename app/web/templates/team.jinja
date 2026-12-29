@@ -98,6 +98,9 @@
 {% if brief %}<div class="card"><h3>Giao ban</h3><ul class="plain">{% for line in brief %}<li>{{ line }}</li>{% endfor %}</ul></div>{% endif %}
 <p class="muted">{% for s, label in STATUSES.items() if count[s] %}{{ label }}: <b>{{ count[s] }}</b>{% if not loop.last %} · {% endif %}{% else %}Tuần này chưa có việc.{% endfor %}</p>
 
+{% if n_one or nguon %}<div class="cal-filter" aria-label="Lọc theo nguồn">
+  {% for k, v in [('', 'Mọi nguồn'), ('app', 'App tự làm ' ~ (n_all - n_one)), ('one', 'ONE giao ' ~ n_one)] %}<a class="chip{{ ' on' if k == nguon }}" href="/doi-ai?khach={{ client.id }}&tuan={{ week.isoformat() }}{{ '&nguon=' ~ k if k }}"{% if k == nguon %} aria-current="true"{% endif %}>{{ v }}</a>{% endfor %}
+</div>{% endif %}
 <div class="team-board">
 {% for r, label in ROLES.items() %}
   <div class="card team-col">

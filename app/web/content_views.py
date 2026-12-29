@@ -125,12 +125,13 @@ async def plan_next_week(request: Request, client_id: int, user: User = Depends(
     return _back(f"/khach-hang/{client_id}/lich?thang={week:%Y-%m}")
 
 
+NGUON = {"app": "App tự làm", "one": "ONE giao"}
 CAL_SORTS = {"moi": "Mới nhất trước", "cu": "Cũ nhất trước"}
 
 
 @router.get("/khach-hang/{client_id}/lich", response_class=HTMLResponse)
 def calendar(request: Request, client_id: int, thang: str = "", loi: str = "", trang_thai: str = "", kenh: str = "",
-             sap: str = "moi", q: str = "", user: User = Depends(web_user), session: Session = Depends(get_session)):
+             sap: str = "moi", q: str = "", nguon: str = "", user: User = Depends(web_user), session: Session = Depends(get_session)):
     client = client_svc.get_client(session, user, client_id)
     first, planned, unplanned = content_svc.month_items(session, user, client_id, thang)
     prev_m = (first - timedelta(days=1)).strftime("%Y-%m")
@@ -138,11 +139,16 @@ def calendar(request: Request, client_id: int, thang: str = "", loi: str = "", t
     trang_thai = trang_thai if trang_thai in CONTENT_STATUSES else ""
     kenh = kenh if kenh in CHANNELS else ""
     sap = sap if sap in CAL_SORTS else "moi"
+    nguon = nguon if nguon in NGUON else ""
     q = " ".join(q.split())[:100]
     found = content_svc.search_items(session, user, client_id, q) if q else None
     # Nhãn đếm theo tháng, hoặc theo kết quả tìm, tính trước khi lọc để anh bấm lọc; đếm trạng thái theo kênh đang chọn và ngược lại.
     counts, ch_counts = {}, {}
-    for it in (found if found is not None else planned):
+    pool = found if found is not None else planned
+    has_one = bool(nguon) or any(it.one_plan_id for it in pool)
+    for it in pool:
+        if nguon and bool(it.one_plan_id) != (nguon == "one"):
+            continue
         if not kenh or it.channel == kenh:
             counts[it.status] = counts.get(it.status, 0) + 1
         if (it.status == trang_thai) if trang_thai else (it.status != "DROPPED"):
@@ -151,7 +157,7 @@ def calendar(request: Request, client_id: int, thang: str = "", loi: str = "", t
     def keep(items):
         # Bài đã bỏ chỉ hiện khi lọc "Đã bỏ"
         return [it for it in items if (it.status == trang_thai if trang_thai else it.status != "DROPPED")
-                and (not kenh or it.channel == kenh)]
+                and (not kenh or it.channel == kenh) and (not nguon or bool(it.one_plan_id) == (nguon == "one"))]
 
     newest = sap == "moi"
     if found is not None:
@@ -165,7 +171,7 @@ def calendar(request: Request, client_id: int, thang: str = "", loi: str = "", t
     today = today_vn()
     sent = overview.sent_dates(session, list(planned) + list(unplanned))
     steps = {i.id: overview.next_step(i, today, sent.get(i.id)) for i in list(planned) + list(unplanned)}
-    state = {"thang": first.strftime("%Y-%m"), "trang_thai": trang_thai, "kenh": kenh, "sap": sap, "q": q}
+    state = {"thang": first.strftime("%Y-%m"), "trang_thai": trang_thai, "kenh": kenh, "sap": sap, "q": q, "nguon": nguon}
 
     def link(**change):
         """Địa chỉ Lịch giữ các bộ lọc đang chọn, đổi những ô trong change (bấm lại nhãn đang chọn thì bỏ lọc)."""
@@ -178,7 +184,7 @@ def calendar(request: Request, client_id: int, thang: str = "", loi: str = "", t
                   unplanned=Page(request, unplanned, param="trang_cx"),
                   prev_m=prev_m, next_m=next_m, counts=counts, ch_counts=ch_counts, today=today, steps=steps,
                   link=link, thang=state["thang"], trang_thai=trang_thai, kenh=kenh, sap=sap, q=q, CAL_SORTS=CAL_SORTS,
-                  filtered=bool(trang_thai or kenh or q),
+                  nguon=nguon, NGUON=NGUON, has_one=has_one, filtered=bool(trang_thai or kenh or q or nguon),
                   warnings=overview.warnings(session, client),
                   keywords=keyword_svc.choices(session, client.id), error=loi or None)
 

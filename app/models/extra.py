@@ -217,6 +217,7 @@ class ShortVideo(Base):
     plan: Mapped[dict] = mapped_column(JSONB, default=dict)
     one_plan_id: Mapped[str | None] = mapped_column(String(64), nullable=True)  # id mục kế hoạch video bên ONE
     one_posted_url: Mapped[str | None] = mapped_column(String(500), nullable=True)  # link đã báo ONE (ONE-191)
+    one_reason: Mapped[str] = mapped_column(String(12), default="", server_default="")  # mã lý do app bỏ (one_giao)
     # [{"asset": id, "start": giây, "len": giây, "text": chữ trên hình}] theo thứ tự phát
     clips: Mapped[list] = mapped_column(JSONB, default=list)
     hook: Mapped[str] = mapped_column(String(120), default="")          # tiêu đề to 3 giây đầu

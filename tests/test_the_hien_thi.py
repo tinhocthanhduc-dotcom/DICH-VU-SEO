@@ -103,12 +103,12 @@ def test_nhan_vien_khong_an_duoc_the(browser, make_user, db):
 
 
 def test_gop_the_con_12_the_sau_khi_an():
-    """Sau khi ẩn 8 thẻ anh chốt 29/12/2026, menu khách còn 12 thẻ + trang Thẻ hiển thị."""
+    """Sau khi ẩn 8 thẻ anh chốt 29/12/2026, menu khách còn 12 thẻ, thẻ Việc ONE giao (chỉ khách nối ONE) + trang Thẻ hiển thị."""
     hidden = ["analyst", "email", "leads", "orders", "plan", "review", "sales_opps", "san"]
     seen = []
     for _, _, tabs in nav.CLIENT_GROUPS:
         seen += [t["label"] for t in nav._merge(1, nav._shown(tabs, set(hidden)), "")[0]]
-    assert seen == ["Tổng quan", "Lịch", "Từ khóa", "Web", "Đội AI", "Chiến dịch", "Sản phẩm", "Kênh", "Báo cáo",
+    assert seen == ["Tổng quan", "Lịch", "Từ khóa", "Web", "Đội AI", "Việc ONE giao", "Chiến dịch", "Sản phẩm", "Kênh", "Báo cáo",
                     "Thông tin", "Hồ sơ thương hiệu", "Kết nối web", "Thẻ hiển thị"]
 
 

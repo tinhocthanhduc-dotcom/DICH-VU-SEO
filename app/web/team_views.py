@@ -20,7 +20,7 @@ LATER = {"MXH": "Tuần này chưa có bài web mới, sản phẩm cần quản
          "VIDEO": "Làm khi có clip thật (Xưởng video)."}
 
 
-def _page(request, session, user, khach: int | None, tuan: str = "", http_status: int = 200, **extra):
+def _page(request, session, user, khach: int | None, tuan: str = "", nguon: str = "", http_status: int = 200, **extra):
     rows = [c for c in client_svc.list_clients(session, user) if c.status != "ENDED"]
     client = next((c for c in rows if c.id == khach), None) if khach else None
     if client is None:
@@ -36,6 +36,9 @@ def _page(request, session, user, khach: int | None, tuan: str = "", http_status
         except ValueError:
             week = weeks[0] if weeks else team.plan_week_of(today_vn())
         tasks = team.tasks(session, client.id, week)
+        one_ids = {t.id for t in tasks if team.from_one(t)}
+        nguon = nguon if nguon in ("one", "app") else ""
+        shown = [t for t in tasks if not nguon or (t.id in one_ids) == (nguon == "one")]
         ctx.update(auto=team.auto(client), AUTO_LABELS=team.AUTO_LABELS, brief=team.brief(session, client, week),
                    due=lambda t: team.due_at(session, t, client) if team.auto(client)["tu_dang"]
                    and client.package == "NOI_BO" else None, AUTO_KINDS=team.AUTO_KINDS,
@@ -45,15 +48,15 @@ def _page(request, session, user, khach: int | None, tuan: str = "", http_status
                            daily_posts.connected(session, client.id, ch)) for ch, k in daily_posts.KEYS.items()],
                    fb_extra=len(team.fb_extra(session, client)), WEEKDAYS=team.WEEKDAYS, QUOTA_MAX=team.QUOTA_MAX,
                    week=week, weeks=weeks, quota=team.quota(client), next_week=team.plan_week_of(today_vn()),
-                   by_role={r: [t for t in tasks if t.role == r] for r in TEAM_ROLES},
+                   nguon=nguon, n_one=len(one_ids), n_all=len(tasks), by_role={r: [t for t in shown if t.role == r] for r in TEAM_ROLES},
                    count={s: sum(1 for t in tasks if t.status == s) for s in TEAM_STATUSES})
     return render(request, "team.jinja", user, http_status=http_status, **ctx)
 
 
 @router.get("/doi-ai", response_class=HTMLResponse)
-def team_page(request: Request, khach: int | None = None, tuan: str = "", ok: str = "", loi: str = "",
+def team_page(request: Request, khach: int | None = None, tuan: str = "", ok: str = "", loi: str = "", nguon: str = "",
               user: User = Depends(web_user), session: Session = Depends(get_session)):
-    return _page(request, session, user, khach, tuan, message=ok, error=loi)
+    return _page(request, session, user, khach, tuan, nguon, message=ok, error=loi)
 
 
 @router.post("/doi-ai/{client_id}/{action}")

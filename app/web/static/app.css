@@ -1217,3 +1217,11 @@ details.way[open] > summary { border-bottom: 1px solid var(--line); padding-bott
 .lane .head h3 { margin: 0; }
 .lane-nhanh .head h3 { color: var(--ok); }
 .lane-chu .head h3 { color: var(--primary); }
+
+/* Màn Việc ONE giao (29/12/2026) */
+.one-takes li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.one-takes form { margin: 0 0 0 auto; }
+.one-caps { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; align-items: end; }
+.one-caps input[type=number] { width: 100%; }
+.one-list, .one-takes { display: grid; gap: 10px; }
+.one-list li { overflow-wrap: anywhere; }

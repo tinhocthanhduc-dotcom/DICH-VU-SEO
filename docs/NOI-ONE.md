@@ -127,6 +127,21 @@ Anh chốt 11/12/2026: ONE là bộ não (mục tiêu, Việc, KPI, tiền), app
 - "Bản giao kịch bản" của app: lấy mã ONE làm "Mã nội dung", thêm "3 giây đầu nói ngay vấn đề của khách", người xem,
   luật giá, chỗ tải file. Mã app `VID-<id>` vẫn dùng để báo nhận và gửi số liệu.
 - Bấm "Bỏ video" / "Khôi phục" với mục từ ONE: app gọi `POST /ext/v1/content-plan/{id}/skip` / `/unskip` body
-  `{"app_ref": "VID-<id>"}` (cần quyền content.read hoặc content.write bên ONE). **ONE chưa có hai đường này (19/12)**:
+  `{"app_ref": "VID-<id>"}`, khi bỏ kèm `reason` (cần quyền content.read hoặc content.write bên ONE). **ONE chưa có hai đường này (19/12)**:
   khi ONE trả lỗi, app báo anh vào Lịch nội dung bên ONE bấm Bỏ qua. ONE thêm đường thì app tự dùng, không cần sửa app.
 - Bỏ qua bên ONE (status "skipped") thì lượt đồng bộ sau app tự bỏ video (chỉ khi còn Chờ kịch bản / Chờ làm).
+
+## Màn Việc ONE giao (29/12/2026)
+Trang khách › Nội dung › **Việc ONE giao** (chỉ hiện với khách nối ONE). App tự lên lịch, viết, đăng như thường kể cả khi ONE tắt;
+việc ONE giao là làn riêng, code ở `app/one_giao.py` và `app/one_lane.py`.
+- **Công tắc nhận** từng loại: chiến dịch, bài web, Facebook, Zalo OA, Google, video. Tắt thì mục mới nằm chờ bên ONE, việc đã nhận làm
+  tiếp. Bật lại thì chỉ nhận mục có ngày từ hôm bật.
+- **Trần riêng mỗi tuần** từng kênh (mặc định web 7, Facebook 3, Zalo OA 7, Google 7, video 7). Vượt thì app bỏ mục và báo ONE. Bài
+  Facebook còn phải nằm trong mức chung ở trang Đội AI.
+- **So hai nguồn** 30 ngày, danh sách việc kèm lý do bỏ. Lịch nội dung, Điều hành, Đội AI có bộ lọc "App tự làm / ONE giao".
+
+App báo ONE:
+- `POST /ext/v1/content-plan/{id}/skip` `{"app_ref", "reason"}`: `app_taken` (trùng bài app hoặc hết suất Facebook), `over_cap` (quá trần
+  riêng), `app_user` (người bỏ trong app). ONE bản cũ trả 422 thì app gửi lại không kèm `reason`.
+- `POST /ext/v1/schedule` `{"from", "days": 14, "items": [{"day", "channel", "topic"}], "off": [...]}`: bài app tự xếp trong 14 ngày (chỉ ngày,
+  kênh, chủ đề) và loại đang tắt nhận, gửi lại cả danh sách mỗi giờ. ONE bản cũ (404) thì bỏ qua.

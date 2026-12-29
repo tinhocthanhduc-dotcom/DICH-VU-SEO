@@ -16,7 +16,7 @@ CLIENT_GROUPS = [
                               ("kw", "/tu-khoa", "Từ khóa"),
                               ("plan", "/ke-hoach", "Kế hoạch"), ("web", "/tren-web", "Bài trên web"),
                               ("diem", "/diem-seo", "Điểm SEO"), ("links", "/lien-ket", "Liên kết nội bộ"),
-                              ("team", "/doi-ai?khach=", "Đội AI")]),
+                              ("team", "/doi-ai?khach=", "Đội AI"), ("one", "/viec-one-giao", "Việc ONE giao")]),
     ("ban-hang", "Bán hàng", [("campaigns", "/chien-dich", "Chiến dịch"), ("email", "/email", "Email"),
                               ("sales_opps", "/co-hoi-ban", "Cơ hội bán"),
                               ("leads", "/khach-hoi", "Khách hỏi"), ("orders", "/don-hang", "Đơn hàng"),
