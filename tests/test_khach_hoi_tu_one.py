@@ -177,15 +177,15 @@ def _by_hand(db, owner, td, minute=0, **form):
     return leads.record(db, owner, td.id, {"channel": "ZALO", "need": "hỏi mực 136X", **form}, now=at)
 
 
-def test_ghi_ca_hai_noi_thi_gop_mot_dong(db, owner, td, camp):
-    lead = _by_hand(db, owner, td, 10)
+def test_ghi_ca_hai_noi_cung_ma_thi_gop_mot_dong(db, owner, td, camp):
+    lead = _by_hand(db, owner, td, 10, code_heard="TD136X")
     leads.set_status(db, owner, lead.id, "DA_BAO_GIA", "BG-1", "")
     res = one_sync.run(db, http=_http(FakeOne([([item(campaign_code="TD136X")], False)])))
     assert (res.new, res.updated) == (0, 1)
     db.expire_all()
     row = db.query(Lead).filter_by(client_id=td.id).one()
     assert (row.id, row.source_system, row.ext_id) == (lead.id, "ONE", item()["id"])
-    # Giữ điều người đã ghi trong app; ONE bổ sung chiến dịch còn thiếu, không kéo trạng thái lùi về "Mới".
+    # Giữ điều người đã ghi trong app, không kéo trạng thái lùi về "Mới".
     assert (row.need, row.status, row.erp_quote_id, row.campaign_id) == ("hỏi mực 136X", "DA_BAO_GIA", "BG-1", camp.id)
     one_sync.run(db, http=_http(FakeOne([([item(stage="won")], False)])))
     db.expire_all()
@@ -193,16 +193,87 @@ def test_ghi_ca_hai_noi_thi_gop_mot_dong(db, owner, td, camp):
 
 
 @pytest.mark.parametrize("minute,channel", [(16, "ZALO"), (5, "DIEN_THOAI")])
-def test_khac_gio_hoac_khac_kenh_la_hai_khach(db, owner, td, minute, channel):
-    _by_hand(db, owner, td, minute, channel=channel)
-    assert one_sync.run(db, http=_http(FakeOne([([item()], False)]))).new == 1
+def test_khac_gio_hoac_khac_kenh_la_hai_khach(db, owner, td, camp, minute, channel):
+    _by_hand(db, owner, td, minute, channel=channel, code_heard="TD136X")
+    assert one_sync.run(db, http=_http(FakeOne([([item(campaign_code="TD136X")], False)]))).new == 1
     assert db.query(Lead).filter_by(client_id=td.id).count() == 2
 
 
-def test_hai_khach_one_khong_gop_chung_mot_dong_app(db, owner, td):
-    _by_hand(db, owner, td, 1)
-    two = [item(), item(iid="22222222-2222-4222-8222-222222222222", changed_at="2027-01-12T09:02:00+07:00")]
+def test_hai_khach_one_khong_gop_chung_mot_dong_app(db, owner, td, camp):
+    _by_hand(db, owner, td, 1, code_heard="TD136X")
+    two = [item(campaign_code="TD136X"), item(iid="22222222-2222-4222-8222-222222222222", campaign_code="TD136X",
+                                              changed_at="2027-01-12T09:02:00+07:00")]
     assert one_sync.run(db, http=_http(FakeOne([(two, False)]))).new == 1
+    assert db.query(Lead).filter_by(client_id=td.id).count() == 2
+
+
+def test_khong_ma_thi_khong_doan_ma_cho_nguoi_gop(browser, db, owner, td, camp):
+    """Khách A gọi 9:12 ghi ở app, khách B 9:00 ghi ở ONE: không được mất ai. Người xem thấy trùng thật thì bấm gộp."""
+    now = datetime.now(timezone.utc)
+    mine = leads.record(db, owner, td.id, {"channel": "ZALO", "need": "hỏi mực"}, now=now)
+    leads.set_status(db, owner, mine.id, "DA_BAO_GIA", "BG-9", "")
+    one_sync.run(db, http=_http(FakeOne([([item(received_at=now.isoformat(), campaign_code="TD136X", stage="won")], False)])))
+    one = db.query(Lead).filter_by(client_id=td.id, source_system="ONE").one()
+    assert db.query(Lead).filter_by(client_id=td.id).count() == 2 and one_sync.maybe_same(db, td)[one.id].id == mine.id
+    one.campaign_id, one.evidence = camp.id, "MA_CD"
+    db.commit()
+    browser.login("tuan")
+    page = browser.get(f"/khach-hang/{td.id}/khach-hoi").text
+    assert f"Có thể trùng {mine.code}" in page
+    import re
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    r = browser.post(f"/khach-hoi/{one.id}/gop", data={"csrf": csrf, "vao": str(mine.id)}, follow_redirects=False)
+    assert r.status_code == 303
+    db.expire_all()
+    row = db.query(Lead).filter_by(client_id=td.id).one()
+    assert (row.id, row.source_system, row.ext_id, row.need, row.status, row.erp_quote_id) == \
+        (mine.id, "ONE", item()["id"], "hỏi mực", "DA_MUA", "BG-9")
+    assert row.campaign_id == camp.id                       # ONE bổ sung chiến dịch còn thiếu
+    one_sync.run(db, http=_http(FakeOne([([item(received_at=now.isoformat())], False)])))
+    assert db.query(Lead).filter_by(client_id=td.id).count() == 1   # lượt đọc sau không tạo lại dòng đã gộp
+
+
+def test_one_ve_truoc_nguoi_ghi_sau_cung_ma(db, owner, td, camp):
+    one_sync.run(db, http=_http(FakeOne([([item(campaign_code="TD136X", stage="quoted")], False)])))
+    lead = _by_hand(db, owner, td, 8, code_heard="TD136X")
+    row = db.query(Lead).filter_by(client_id=td.id).one()
+    assert (row.id, row.ext_id, row.need, row.status) == (lead.id, item()["id"], "hỏi mực 136X", "DA_BAO_GIA")
+
+
+@pytest.mark.parametrize("stage", ["quoted", "lost", "new"])
+def test_one_khong_keo_lui_da_mua(db, owner, td, camp, stage):
+    lead = _by_hand(db, owner, td, 1, code_heard="TD136X")
+    leads.set_status(db, owner, lead.id, "DA_MUA", "", "DB-1")
+    one_sync.run(db, http=_http(FakeOne([([item(campaign_code="TD136X", stage=stage)], False)])))
+    db.expire_all()
+    row = db.query(Lead).filter_by(client_id=td.id).one()
+    assert (row.status, row.erp_order_id, row.source_system) == ("DA_MUA", "DB-1", "ONE")
+
+
+def _messenger(db, td, conv, minute, mid):
+    from app import facebook_messages
+    from app.models import FacebookMessage
+    at = datetime(2027, 1, 12, 2, minute, tzinfo=timezone.utc)
+    row = FacebookMessage(client_id=td.id, conv_id=conv, psid=f"u-{conv}", last_mid=mid, message="hỏi mực", received_at=at)
+    db.add(row)
+    db.flush()
+    facebook_messages._lead(db, td.id, row, at)
+    db.commit()
+    return row
+
+
+@pytest.mark.parametrize("one_first", [True, False])
+def test_khach_messenger_khong_dem_hai_lan(db, owner, td, one_first):
+    """ONE bật nguồn Messenger cũng gửi cuộc đó về (source facebook): bên nào về trước cũng chỉ một dòng."""
+    feed = lambda: one_sync.run(db, http=_http(FakeOne([([item(source="facebook", received_at="2027-01-12T09:01:00+07:00")], False)])))  # noqa: E731
+    if one_first:
+        feed()
+    first = _messenger(db, td, "t_1", 1, "m1")
+    if not one_first:
+        feed()
+    assert db.query(Lead).filter_by(client_id=td.id).count() == 1
+    assert _messenger(db, td, "t_1", 30, "m2").lead_id == first.lead_id      # khách nhắn tiếp: vẫn khách hỏi cũ
+    _messenger(db, td, "t_2", 2, "m3")                                       # khách khác nhắn gần giờ: dòng riêng
     assert db.query(Lead).filter_by(client_id=td.id).count() == 2
 
 
