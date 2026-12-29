@@ -9,6 +9,7 @@
   {% else %}<span class="q-score q-none" aria-hidden="true"></span>{% endif %}
   <div class="q-body">
   <div class="q-head"><b><a href="{{ q.url }}">{{ q.title }}</a></b>
+    {% if q.one %}<span class="tag tag-one">ONE giao</span>{% endif %}
     {% if q.late %}<span class="tag tag-ended">{{ 'Quá ngày đăng' if q.kind == 'BAI' else 'Cần làm ngay' }}</span>{% endif %}
   </div>
   <div class="muted q-meta">{{ q.client.code }} · {{ KIND_LABEL[q.kind] }}{% if q.planned %} · đăng {{ q.planned.strftime('%d/%m') }}{% endif %}{% if q.since %} · từ {{ q.since | vn_time }}{% endif %}</div>

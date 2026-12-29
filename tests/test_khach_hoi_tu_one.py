@@ -76,7 +76,7 @@ def camp(db, owner, td):
 
 def test_tat_khi_chua_co_khoa(db, owner, td, monkeypatch):
     monkeypatch.setattr(get_settings(), "one_feed_key", "")
-    assert not one_sync.enabled() and not one_sync.manual_off(td)
+    assert not one_sync.enabled() and not one_sync.linked(td)
     with pytest.raises(BusinessError):
         one_sync.run(db)
     # Chưa nối ONE thì vẫn ghi tay như cũ.
@@ -165,24 +165,53 @@ def test_loi_one_khong_ghi_gi(db, td):
     assert db.query(Lead).count() == 0 and db.get(SyncState, "one:inquiries") is None
 
 
-def test_da_noi_one_thi_tat_ghi_tay(db, owner, td):
-    assert one_sync.manual_off(td)
-    with pytest.raises(BusinessError) as e:
-        leads.record(db, owner, td.id, {"channel": "ZALO"})
-    assert "ONE" in e.value.message
-    with pytest.raises(BusinessError):
-        leads.record_call(db, owner, td.id, {"source": "MAPS", "kind": "MUC"})
-    # Khách ngoài (không nhận dữ liệu ERP/ONE) vẫn ghi tay được.
-    other = create_client(db, owner, ClientInput(name="Khách B", status="ACTIVE", package="SEO_DIA_PHUONG", weekly_posts="1"))
-    assert leads.record(db, owner, other.id, {"channel": "ZALO"}).client_id == other.id
+def test_noi_one_van_ghi_tay_trong_app(db, owner, td):
+    """29/12/2026: app chạy độc lập, nối ONE hay ONE tắt đều ghi khách hỏi và cuộc gọi trong app được."""
+    assert one_sync.linked(td)
+    assert leads.record(db, owner, td.id, {"channel": "ZALO"}).client_id == td.id
+    assert leads.record_call(db, owner, td.id, {"source": "MAPS", "kind": "MUC"}).channel == "MAPS"
 
 
-def test_trang_khach_hoi_an_form(browser, owner, db, td):
+def _by_hand(db, owner, td, minute=0, **form):
+    at = datetime(2027, 1, 12, 2, minute, tzinfo=timezone.utc)   # 09:00 giờ VN + minute
+    return leads.record(db, owner, td.id, {"channel": "ZALO", "need": "hỏi mực 136X", **form}, now=at)
+
+
+def test_ghi_ca_hai_noi_thi_gop_mot_dong(db, owner, td, camp):
+    lead = _by_hand(db, owner, td, 10)
+    leads.set_status(db, owner, lead.id, "DA_BAO_GIA", "BG-1", "")
+    res = one_sync.run(db, http=_http(FakeOne([([item(campaign_code="TD136X")], False)])))
+    assert (res.new, res.updated) == (0, 1)
+    db.expire_all()
+    row = db.query(Lead).filter_by(client_id=td.id).one()
+    assert (row.id, row.source_system, row.ext_id) == (lead.id, "ONE", item()["id"])
+    # Giữ điều người đã ghi trong app; ONE bổ sung chiến dịch còn thiếu, không kéo trạng thái lùi về "Mới".
+    assert (row.need, row.status, row.erp_quote_id, row.campaign_id) == ("hỏi mực 136X", "DA_BAO_GIA", "BG-1", camp.id)
+    one_sync.run(db, http=_http(FakeOne([([item(stage="won")], False)])))
+    db.expire_all()
+    assert db.query(Lead).filter_by(client_id=td.id).one().status == "DA_MUA"
+
+
+@pytest.mark.parametrize("minute,channel", [(16, "ZALO"), (5, "DIEN_THOAI")])
+def test_khac_gio_hoac_khac_kenh_la_hai_khach(db, owner, td, minute, channel):
+    _by_hand(db, owner, td, minute, channel=channel)
+    assert one_sync.run(db, http=_http(FakeOne([([item()], False)]))).new == 1
+    assert db.query(Lead).filter_by(client_id=td.id).count() == 2
+
+
+def test_hai_khach_one_khong_gop_chung_mot_dong_app(db, owner, td):
+    _by_hand(db, owner, td, 1)
+    two = [item(), item(iid="22222222-2222-4222-8222-222222222222", changed_at="2027-01-12T09:02:00+07:00")]
+    assert one_sync.run(db, http=_http(FakeOne([(two, False)]))).new == 1
+    assert db.query(Lead).filter_by(client_id=td.id).count() == 2
+
+
+def test_trang_khach_hoi_luon_co_form(browser, owner, db, td):
     browser.login("tuan")
     r = browser.get(f"/khach-hang/{td.id}/khach-hoi")
-    assert r.status_code == 200 and "Khách hỏi ghi ở ONE" in r.text and "Ghi khách hỏi mới" not in r.text
-    r = browser.get(f"/khach-hang/{td.id}/ghi-goi", follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"].endswith("/khach-hoi")
+    assert r.status_code == 200 and "data-one-khach-hoi" in r.text and "Ghi khách hỏi mới" in r.text
+    assert browser.get(f"/khach-hang/{td.id}/ghi-goi", follow_redirects=False).status_code == 200
+    assert "Ghi cuộc gọi" in browser.get("/dieu-hanh").text
 
 
 def test_thoi_gian(db, td):

@@ -46,7 +46,7 @@
     <span class="cal-date">{% if it.planned_date %}<b>{{ it.planned_date.strftime('%d') }}</b><small>th{{ it.planned_date.strftime('%m') | int }}{% if q and it.planned_date.year != today.year %}/{{ it.planned_date.strftime('%y') }}{% endif %}</small>{% else %}<b>—</b>{% endif %}</span>
     <div class="cal-body">
       <a href="/bai/{{ it.id }}" class="cal-title">{{ it.title }}</a>
-      <div class="cal-meta"><span>{{ CHANNELS[it.channel] }}</span>{% if it.keyword %}<span>Từ khóa: {{ it.keyword.keyword }}</span>{% endif %}</div>
+      <div class="cal-meta"><span>{{ CHANNELS[it.channel] }}</span>{% if it.one_plan_id %}<span class="tag tag-one">ONE giao</span>{% endif %}{% if it.keyword %}<span>Từ khóa: {{ it.keyword.keyword }}</span>{% endif %}</div>
       {% if steps.get(it.id) %}<div class="cal-next" title="Việc tiếp theo">{{ steps.get(it.id) }}</div>{% endif %}
     </div>
     <span class="tag st-{{ it.status | lower }}">{{ CONTENT_STATUSES[it.status] }}</span>

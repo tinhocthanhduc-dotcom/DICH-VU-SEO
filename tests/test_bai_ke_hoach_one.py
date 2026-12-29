@@ -253,3 +253,72 @@ def test_bai_bo_o_cho_khac_luot_dong_bo_bao_one_bo_qua(db, owner, td):  # noqa: 
         fake.calls.clear()
         one_work.run(db, owner, _http(fake), TODAY)
         assert not _calls(fake, "/skip")
+
+
+# ---------- 29/12/2026: làn ONE giao xếp sau bài app (one_lane.py) ----------
+
+GG = WEB | {"id": "11111111-aaaa-4bbb-8ccc-000000000003", "topic": "Nạp mực tận nơi", "keyword": None,
+            "channel": "google_business"}      # 20/01/2027 là thứ Tư
+
+
+def _app_post(db, td, channel, day, status="DRAFT"):
+    item = ContentItem(client_id=td.id, title=f"Bài app {channel} {day}", channel=channel, planned_date=day, status=status)
+    db.add(item)
+    db.commit()
+    return item
+
+
+def test_trung_ngay_voi_bai_app_thi_bai_one_doi_ngay(db, owner, td):  # noqa: F811
+    mine = _app_post(db, td, "GOOGLE", date(2027, 1, 20))
+    _app_post(db, td, "GOOGLE", date(2027, 1, 19), "DROPPED")   # bài đã bỏ không chiếm ngày
+    fake = FakeOne([GG])
+    assert one_work.run(db, owner, _http(fake), TODAY)["bai_moi"] == 1
+    db.expire_all()
+    one = db.query(ContentItem).filter_by(one_plan_id=GG["id"]).one()
+    assert (one.status, one.planned_date) == ("IDEA", date(2027, 1, 19)) and not _calls(fake, "/skip")
+    assert db.get(ContentItem, mine.id).planned_date == date(2027, 1, 20)
+
+
+def test_het_ngay_trong_thi_bo_kem_ly_do_va_bao_one(db, owner, td):  # noqa: F811
+    for d in range(18, 25):
+        _app_post(db, td, "GOOGLE", date(2027, 1, d))
+    fake = FakeOne([GG])
+    one_work.run(db, owner, _http(fake), TODAY)
+    db.expire_all()
+    one = db.query(ContentItem).filter_by(one_plan_id=GG["id"]).one()
+    assert one.status == "DROPPED" and one.ai_status is None
+    assert any("không còn ngày trống" in (e.note or "") for e in one.events)
+    assert [c[1] for c in _calls(fake, "/skip")] == [f"/ext/v1/content-plan/{GG['id']}/skip"]
+
+
+def test_facebook_het_suat_tuan_thi_bo_bai_one(db, owner, td):  # noqa: F811
+    for d in (18, 19, 22):
+        _app_post(db, td, "FACEBOOK", date(2027, 1, d))
+    fake = FakeOne([FB])
+    one_work.run(db, owner, _http(fake), TODAY)
+    db.expire_all()
+    one = db.query(ContentItem).filter_by(one_plan_id=FB["id"]).one()
+    assert one.status == "DROPPED" and any("đã đủ 3 bài Facebook" in (e.note or "") for e in one.events)
+    assert len(_calls(fake, "/skip")) == 1
+
+
+def test_bai_web_va_bai_one_da_nhan_truoc_khong_xet_lai(db, owner, td):  # noqa: F811
+    _app_post(db, td, "WEB", date(2027, 1, 20))
+    fake = FakeOne([WEB, GG])
+    one_work.run(db, owner, _http(fake), TODAY)
+    one = db.query(ContentItem).filter_by(one_plan_id=GG["id"]).one()
+    _app_post(db, td, "GOOGLE", date(2027, 1, 20))
+    fake.plan = [WEB | {"app_ref": "BAI-1"}, GG | {"app_ref": f"BAI-{one.id}"}]
+    one_work.run(db, owner, _http(fake), TODAY)
+    db.expire_all()
+    assert {i.planned_date for i in db.query(ContentItem).filter(ContentItem.one_plan_id.is_not(None))} == {date(2027, 1, 20)}
+
+
+def test_nhan_one_giao_tren_man_hinh(db, owner, td, browser):  # noqa: F811
+    one_work.run(db, owner, _http(FakeOne([WEB])), TODAY)
+    _app_post(db, td, "WEB", date(2027, 1, 21))
+    browser.login("tuan")
+    lich = browser.get(f"/khach-hang/{td.id}/lich?thang=2027-01").text
+    assert lich.count("tag-one") == 1
+    item = db.query(ContentItem).filter_by(one_plan_id=WEB["id"]).one()
+    assert "ONE giao</span>" in browser.get(f"/bai/{item.id}").text

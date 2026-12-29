@@ -73,11 +73,9 @@
 <div class="card">
   <h2>5. Trả lời đánh giá</h2>
   {% if one_replies %}
-  <p><b>Trả lời đánh giá duyệt ở ONE.</b> App tự đọc đánh giá Google mới mỗi giờ và gửi ONE; anh/chị duyệt câu trả lời ở
-    ONE (Khách hàng › Chăm sóc khách), app tự đăng lên Google. Không dán đánh giá ở đây để khỏi trả lời hai lần.
-    Các câu đã dán trước đây vẫn ở dưới.</p>
-  {% else %}
-  {% if one_broken %}
+  <p><b>Đánh giá mới cũng tự sang ONE.</b> Anh/chị duyệt câu trả lời ở ONE thì app tự đăng lên Google; hoặc dán vào đây nhờ
+    máy soạn rồi tự chép lên. Đánh giá nào đã trả lời trên Google thì app không ghi đè.</p>
+  {% elif one_broken %}
   <p class="error"><b>Đánh giá Google chưa sang được ONE</b> (kết nối Google chưa sẵn sàng hoặc 6 giờ qua chưa gửi được).
     Sửa kết nối ở trang Google Business. Trong lúc chờ, dán đánh giá mới ở đây để không sót.</p>
   {% endif %}
@@ -95,7 +93,6 @@
     <textarea name="review_text" rows="3" maxlength="4000" placeholder="Dán nội dung đánh giá (để trống nếu khách chỉ chấm sao)"></textarea>
     <button>Nhờ máy soạn trả lời</button>
   </form>
-  {% endif %}
   {% for r in replies %}
   <div class="card" style="margin-top:12px">
     <p><b>{{ r.author or 'Khách' }}</b> · <span style="color:#f5b301">{{ '★' * r.stars }}</span>{{ '☆' * (5 - r.stars) }}

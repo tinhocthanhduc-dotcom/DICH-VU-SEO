@@ -1,18 +1,19 @@
 """Đọc khách hỏi từ ONE (Office AI ONE) qua cổng chỉ đọc /feeds/inquiries (anh Tuấn chốt 11/12/2026).
 
-- Nhân viên Thành Đức chỉ ghi khách hỏi ở ONE (có SĐT/MST để ONE tự tìm đơn đầu). App này đọc lại mỗi giờ, cùng lượt
-  n8n đọc app quản lý, rồi ghi vào bảng leads (source_system = "ONE", ext_id = id bên ONE).
+- Khách hỏi nhân viên ghi ở ONE (có SĐT/MST để ONE tự tìm đơn đầu): app này đọc lại mỗi giờ, cùng lượt n8n đọc app quản
+  lý, rồi ghi vào bảng leads (source_system = "ONE", ext_id = id bên ONE).
 - ONE chỉ gửi: lúc hỏi, nguồn, mã khách đọc, giai đoạn, id đơn đầu bên app quản lý. Không có tên, SĐT, MST, nhu cầu,
   số tiền: app này vẫn không lưu thông tin cá nhân của khách.
 - Mã khách đọc khớp chiến dịch thì gắn chiến dịch (bằng chứng "khách đọc mã", mức A). Đơn đầu ONE tìm được thì ghi
   số đơn vào khách hỏi để đơn đó quy về chiến dịch; đơn chưa đồng bộ về thì giữ "DON:<id>" và lượt sau gắn tiếp.
-- Khi đã nối ONE, form ghi khách hỏi tay trong app tắt (tránh đếm đôi). Khóa đọc nằm trong deploy/.env (ONE_FEED_KEY),
+- App chạy độc lập với ONE (anh Tuấn 29/12/2026): form ghi khách hỏi trong app luôn mở, ONE tắt vẫn ghi được. Khỏi đếm đôi:
+  khách ONE gửi về mà app đã có người ghi cùng kênh, cách nhau không quá SAME_MINUTES phút thì gộp vào dòng đó. Khóa đọc nằm trong deploy/.env (ONE_FEED_KEY),
   không lưu vào database. App không ghi gì sang ONE.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 from sqlalchemy import select, text
@@ -33,6 +34,7 @@ STATUSES = {"new": "MOI", "replied": "MOI", "quoted": "DA_BAO_GIA", "won": "DA_M
 ERP_KINDS = ("postgres_ro",)  # nguồn đơn bên ONE là app quản lý (đọc PostgreSQL chỉ đọc)
 PENDING = "DON:"              # đơn đầu chưa đồng bộ về app này: giữ id ERP, lượt sau đổi thành số đơn
 MAX_PAGES = 20
+SAME_MINUTES = 15            # ghi cùng một khách ở cả app và ONE thường cách nhau vài phút
 PAGE = 500
 STATE = "one:inquiries"
 LOCK = 0x4F4E4531  # khóa tư vấn Postgres: mỗi lúc chỉ một lượt đọc ONE (n8n mỗi giờ và nút bấm tay, review #183 L1)
@@ -57,8 +59,8 @@ def enabled() -> bool:
     return bool(s.one_feed_key) and not s.is_staging
 
 
-def manual_off(client: Client) -> bool:
-    """Khách nhận khách hỏi từ ONE thì không ghi tay trong app nữa (một chỗ ghi, không đếm đôi)."""
+def linked(client: Client) -> bool:
+    """Khách này đang nối ONE (chỉ để ghi chú trên màn hình; không tắt việc nào của app)."""
     return enabled() and client.code == get_settings().erp_client_code
 
 
@@ -108,6 +110,20 @@ def _order_number(session: Session, client_id: int, first: dict | None) -> str:
     return o.ext_id if o is not None else key
 
 
+def _heard(item: dict) -> str:
+    return "".join(ch for ch in str(item.get("campaign_code") or "").upper() if ch.isalnum() or ch == "-")[:24]
+
+
+def _same_by_hand(session: Session, client: Client, channel: str, at: datetime) -> Lead | None:
+    """Khách hỏi người đã ghi tay trong app, cùng kênh, gần giờ nhất trong SAME_MINUTES phút: coi là cùng một khách với
+    dòng ONE vừa gửi. Dòng máy ghi (Messenger...) có ext_id riêng nên không gộp."""
+    gap = timedelta(minutes=SAME_MINUTES)
+    rows = session.scalars(select(Lead).where(
+        Lead.client_id == client.id, Lead.source_system != "ONE", Lead.ext_id == "", Lead.channel == channel,
+        Lead.at >= at - gap, Lead.at <= at + gap)).all()
+    return min(rows, key=lambda x: (abs(x.at - at), x.id), default=None)
+
+
 def _apply(session: Session, client: Client, item: dict, res: SyncResult) -> list[str]:
     if not isinstance(item, dict) or not item.get("id"):
         raise _broken()
@@ -121,8 +137,15 @@ def _apply(session: Session, client: Client, item: dict, res: SyncResult) -> lis
         raise _broken()
     lead = session.scalar(select(Lead).where(Lead.client_id == client.id, Lead.source_system == "ONE",
                                              Lead.ext_id == ext))
+    if lead is None and (lead := _same_by_hand(session, client, channel, at)) is not None:
+        lead.source_system, lead.ext_id = "ONE", ext
+        heard = _heard(item)
+        if lead.campaign_id is None and heard:
+            campaign, evidence = leads.match_campaign(session, client.id, heard, at)
+            if campaign is not None:
+                lead.campaign_id, lead.evidence, lead.code_heard = campaign.id, evidence, heard
     if lead is None:
-        heard = "".join(ch for ch in str(item.get("campaign_code") or "").upper() if ch.isalnum() or ch == "-")[:24]
+        heard = _heard(item)
         campaign, evidence = leads.match_campaign(session, client.id, heard, at)
         for _ in range(3):
             lead = Lead(client_id=client.id, code=leads._next_code(session, client.id, at), at=at, channel=channel,
@@ -140,9 +163,14 @@ def _apply(session: Session, client: Client, item: dict, res: SyncResult) -> lis
         res.new += 1
     else:
         res.updated += 1
+    by_hand = lead.taken_by != "ONE"  # dòng người ghi trong app rồi gộp: giữ điều người đã ghi, ONE chỉ bổ sung
     lead.channel = channel
-    lead.status = STATUSES.get(str(item.get("stage") or ""), lead.status)
+    status = STATUSES.get(str(item.get("stage") or ""), lead.status)
+    if not (by_hand and status == "MOI"):
+        lead.status = status
     number = _order_number(session, client.id, item.get("first_order"))
+    if by_hand and lead.erp_order_id and not lead.erp_order_id.startswith(PENDING):
+        number = ""
     touched = []
     if number and number != lead.erp_order_id:
         touched = [lead.erp_order_id, number]

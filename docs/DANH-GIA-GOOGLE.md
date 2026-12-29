@@ -18,9 +18,9 @@ Dán đánh giá mới (tên, số sao, nội dung) → máy AI trên Z2 của k
 Google đã duyệt Business Profile API (dự án 893784205595). Anh chọn: app giữ kết nối Google duy nhất, ONE là nơi duyệt.
 
 - **Đọc**: mỗi giờ (lượt đồng bộ ERP / nút Đồng bộ), app đọc tối đa 200 đánh giá mới cập nhật của địa điểm đã chọn ở trang Kết nối Google Business (API v4 `accounts/*/locations/*/reviews`) và gửi ONE (`POST /ext/v1/reviews`). Không gửi tên/ảnh người đánh giá.
-- **Trả lời**: anh sửa nháp của agent CSKH ở ONE › Chăm sóc khách hàng, bấm "Duyệt và đăng lên Google". Mỗi 10 phút app nhận câu đã duyệt (`POST /ext/v1/review-replies/take`), đăng đúng chữ đó (`PUT .../reviews/{id}/reply`), báo ONE `posted` hoặc `failed` (quota, not_found, auth, api_disabled, location_changed, not_connected). Mạng lỗi thì không báo, ONE giao lại sau 15 phút; gửi lại cùng chữ chỉ ghi đè.
+- **Trả lời**: anh sửa nháp của agent CSKH ở ONE › Chăm sóc khách hàng, bấm "Duyệt và đăng lên Google". Mỗi 10 phút app nhận câu đã duyệt (`POST /ext/v1/review-replies/take`), đăng đúng chữ đó (`PUT .../reviews/{id}/reply`), báo ONE `posted` hoặc `failed` (quota, not_found, auth, api_disabled, location_changed, not_connected, already_replied). Đánh giá đã có câu trả lời khác trên Google thì không ghi đè (already_replied); muốn sửa câu cũ thì sửa thẳng trên Google. Mạng lỗi thì không báo, ONE giao lại sau 15 phút; gửi lại cùng chữ chỉ ghi đè.
 - Cần ở ONE › Thiết lập › App kết nối › Đổi quyền: bật "Gửi đánh giá Google" và "Đăng lên Google câu trả lời đánh giá anh/chị đã duyệt" (khóa `ONE_FEED_KEY` giữ nguyên).
-- Phần dán tay (mục 5) vẫn dùng được cho khách khác chưa nối ONE. Code: `app/one_reviews.py`, `app/google_business.py` (list_reviews, put_reply).
+- Phần dán tay (mục 5) luôn dùng được, có nối ONE hay không (29/12/2026). Code: `app/one_reviews.py`, `app/google_business.py` (list_reviews, put_reply).
 
 ## Bài Google Business đăng qua API (15/12/2026)
 
@@ -36,4 +36,4 @@ Google đã duyệt Business Profile API (dự án 893784205595). Anh chọn: ap
 - Không có dấu duyệt (người bấm, hoặc máy theo ô bài Google ở trang Tự động) cho đúng bộ đang hiệu lực thì không bao giờ tự đăng: bài nháp, bài sửa lại sau khi duyệt, bài đã duyệt từ trước bản này.
 - Lỗi rõ ràng thử lại tối đa 3 lần rồi thẻ hiện lại kèm lý do. Không rõ Google đã nhận chưa: không tự đăng lại. Trễ quá 2 ngày hoặc mất kết nối Google: chờ người.
 - Vẫn còn nút "Duyệt & đăng lên Google" (lên ngay). Bài ONE giao cho ngày xa hơn 7 ngày chưa hiện ở Điều hành để không ngập hàng chờ; mở trong Lịch nội dung vẫn duyệt được.
-- Ngày đã có bài Google ONE giao thì Đội AI không soạn thêm bài chia sẻ thứ Bảy.
+- Thứ Bảy Đội AI vẫn soạn bài Google của mình; bài ONE giao cùng ngày chưa duyệt thì nhường ngày, đã duyệt thì Đội AI thôi (29/12/2026).

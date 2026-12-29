@@ -53,16 +53,37 @@ def test_bat_lai_bai_google_thu_7(db, owner, td):
     assert "không ghi số điện thoại" in prompt and "Gọi ngay" in prompt and "[điền giá]" not in prompt and "báo giá" in prompt  # 27/12/2026 thôi để chỗ trống giá
 
 
-def test_one_da_giao_bai_google_ngay_do_thi_khong_soan_them(db, owner, td):
-    """24/12/2026: ONE giao Google mỗi ngày một bài, thứ Bảy không thêm bài chia sẻ thứ hai."""
-    td.weekly_posts = 0
-    db.add(ContentItem(client_id=td.id, title="Bài ONE giao", channel="GOOGLE", planned_date=MON + timedelta(days=5),
-                       one_plan_id="11111111-aaaa-4bbb-8ccc-000000000009"))
+def _one_google(db, td, days, status="IDEA"):
+    item = ContentItem(client_id=td.id, title="Bài ONE giao", channel="GOOGLE", planned_date=MON + timedelta(days=days),
+                       one_plan_id=f"11111111-aaaa-4bbb-8ccc-00000000000{days}", status=status)
+    db.add(item)
     db.commit()
+    return item
+
+
+def test_bai_google_one_da_duyet_thi_khong_soan_them(db, owner, td):
+    """Mỗi ngày một bài Google (24/12/2026): anh đã duyệt bài ONE giao cho thứ Bảy thì app không soạn bài thứ hai."""
+    td.weekly_posts = 0
+    one = _one_google(db, td, 5, "APPROVED")
     _web(db, td)
     team.run_client(db, owner, td.id, SAT)
     items = [db.get(ContentItem, int(t.ref.split(":")[1])) for t in _mxh(db, td)]
     assert [i.channel for i in items] == ["FACEBOOK", "FACEBOOK"]
+    db.refresh(one)
+    assert (one.status, one.planned_date) == ("APPROVED", MON + timedelta(days=5))
+
+
+def test_bai_google_one_chua_duyet_nhuong_ngay_cho_app(db, owner, td):
+    """29/12/2026: app soạn bài thứ Bảy của mình, bài ONE cùng ngày dời sang ngày trống gần nhất."""
+    td.weekly_posts = 0
+    one = _one_google(db, td, 5)
+    _one_google(db, td, 4)
+    _web(db, td)
+    team.run_client(db, owner, td.id, SAT)
+    items = [db.get(ContentItem, int(t.ref.split(":")[1])) for t in _mxh(db, td)]
+    assert [i.channel for i in items] == ["FACEBOOK", "FACEBOOK", "GOOGLE"]
+    db.refresh(one)
+    assert (one.status, one.planned_date) == ("IDEA", MON + timedelta(days=6))   # thứ Sáu đã có bài, còn Chủ nhật
 
 
 def test_giao_bai_mxh_theo_han_muc_va_khong_trung(db, owner, td, monkeypatch):

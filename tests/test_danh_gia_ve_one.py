@@ -61,6 +61,8 @@ class FakeGoogle:
         self.calls.append((req.method, url))
         if url.startswith(gbp.TOKEN_URL):
             return httpx.Response(200, json={"access_token": "a2"})
+        if req.method == "GET" and "/reviews/" in url:
+            return httpx.Response(200, json=next((r for r in self.reviews if r.get("name") and url.endswith(r["name"])), {}))
         if req.method == "GET" and url.startswith(f"{gbp.REVIEWS_API}/{PATH}/reviews"):
             return httpx.Response(200, json={"reviews": self.reviews})
         if req.method == "PUT":
@@ -200,29 +202,31 @@ def _sent(db, td, hours_ago=1):
     db.commit()
 
 
-def test_dan_tay_chi_tat_khi_danh_gia_dang_sang_one(db, owner, td, connected):
+def test_dan_tay_luon_dung_duoc(db, owner, td, connected):
+    """29/12/2026: app chạy độc lập; đánh giá đang sang ONE vẫn dán, nhờ máy soạn trong app được."""
     from app import review_replies
-    assert not one_reviews.flowing(db, td)  # chưa có lượt gửi thành công nào: vẫn dán được
-    assert review_replies.add(db, owner, td.id, "An", "5", "Tốt").client_id == td.id
     _sent(db, td, hours_ago=one_reviews.FLOWING_HOURS + 1)
-    assert not one_reviews.flowing(db, td)  # lượt gửi cuối quá cũ: coi như đứt
+    assert not one_reviews.flowing(db, td)
     _sent(db, td)
     assert one_reviews.flowing(db, td)
-    with pytest.raises(BusinessError) as e:
-        review_replies.add(db, owner, td.id, "Bình", "4", "Ổn")
-    assert e.value.code == "ONE_REVIEWS"
-    connected.status = "LOI"  # kết nối Google hỏng: mở lại dán tay để không sót đánh giá
-    db.commit()
-    assert not one_reviews.flowing(db, td)
     assert review_replies.add(db, owner, td.id, "Bình", "4", "Ổn").client_id == td.id
-    other = create_client(db, owner, ClientInput(name="Khách B", status="ACTIVE", package="SEO_DIA_PHUONG", weekly_posts="1"))
-    assert review_replies.add(db, owner, other.id, "An", "5", "Tốt").client_id == other.id
 
 
-def test_trang_danh_gia_theo_trang_thai(browser, db, owner, td, connected):
+def test_trang_danh_gia_luon_co_form(browser, db, owner, td, connected):
     browser.login("tuan")
     r = browser.get(f"/khach-hang/{td.id}/danh-gia")
     assert "Đánh giá Google chưa sang được ONE" in r.text and "Nhờ máy soạn trả lời" in r.text
     _sent(db, td)
     r = browser.get(f"/khach-hang/{td.id}/danh-gia")
-    assert r.status_code == 200 and "Trả lời đánh giá duyệt ở ONE" in r.text and "Nhờ máy soạn trả lời" not in r.text
+    assert r.status_code == 200 and "Đánh giá mới cũng tự sang ONE" in r.text and "Nhờ máy soạn trả lời" in r.text
+
+
+def test_da_tra_loi_tren_google_thi_khong_ghi_de(db, connected):
+    one = FakeOne([{"id": "u1", "review_id": "rev2", "location": PATH, "text": "Câu ONE duyệt", "queued_at": "x"}])
+    google = FakeGoogle()   # rev2 đã có câu "Cảm ơn" do người trả lời tay
+    assert one_reviews.post_replies(db, http=_one(one), google=_google(google))["failed"] == 1
+    assert google.puts == [] and one.results == [("u1", {"result": "failed", "error": "already_replied"})]
+    # ONE giao lại đúng câu đã lên (lần trước đăng được mà chưa báo được): ghi nhận đã đăng, không đăng lần nữa.
+    one.replies[0]["text"], one.results = " Cảm ơn ", []
+    assert one_reviews.post_replies(db, http=_one(one), google=_google(google))["posted"] == 1
+    assert google.puts == [] and one.results == [("u1", {"result": "posted"})]

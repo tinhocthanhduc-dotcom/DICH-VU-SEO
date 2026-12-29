@@ -366,6 +366,13 @@ def list_reviews(api: Api, token: str, path: str) -> list[dict]:
     return out[:MAX_REVIEWS]
 
 
+def current_reply(api: Api, token: str, path: str, review_id: str) -> str:
+    """Câu trả lời đang có trên Google của đánh giá này ("" = chưa trả lời)."""
+    reply = api.get(f"{REVIEWS_API}/{path}/reviews/{review_id}", token, {}).get("reviewReply")
+    text = reply.get("comment") if isinstance(reply, dict) else None
+    return text.strip() if isinstance(text, str) else ""
+
+
 def put_reply(api: Api, token: str, path: str, review_id: str, text: str) -> dict:
     """Đăng (hoặc ghi đè) câu trả lời của doanh nghiệp. Gửi lại cùng chữ chỉ ghi đè, không thành hai câu."""
     return api.put(f"{REVIEWS_API}/{path}/reviews/{review_id}/reply", token, {"comment": text})

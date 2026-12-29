@@ -49,8 +49,8 @@ from .team_base import (  # noqa: F401
     FB_DAYS, FB_WEEK, FB_WEEK_MAX, FINAL, GOOGLE_DAY, GOOGLE_POSTS,
     KINDS_SHORT, NOTICE_HOURS, NOTICE_MIN_HOURS, ONE_FLAG, PRODUCT_REPEAT_DAYS, QUOTA,
     QUOTA_LABELS, QUOTA_MAX, RESCAN_HOURS, REVIEW_DAYS, Run, SHARE_DAYS,
-    STATUS_ORDER, UNDO_DAYS, WEEKDAYS, _fb_from_form, _fb_one, _task,
-    fb_cap, fb_days, fb_per_week, fb_room, mxh_plan,
+    STATUS_ORDER, UNDO_DAYS, WEEKDAYS, _fb_from_form, _task,
+    fb_cap, fb_days, fb_one_room, fb_per_week, fb_room, mxh_plan,
     plan_week_of, quota,
 )
 from .team_plan import (  # noqa: F401

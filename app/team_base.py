@@ -32,10 +32,11 @@ QUOTA_MAX = {"sua": 28, "anh_dd": 10, "bo_anh": 10, "link": 30, "mxh": 14, "trun
 FB_DAYS = (1, 3)              # mặc định Thứ 3, Thứ 5 (0 = Thứ 2 ... 6 = Chủ nhật)
 GOOGLE_DAY = 5                # bài Google Business: Thứ 7
 # 29/12/2026 (Marketing 2.0 Đợt 2) anh Tuấn chọn giảm bài Facebook: 50 bài đăng 30 ngày gần như không ai tương tác.
-# Mỗi tuần (Thứ 2 đến Chủ nhật) tối đa FB_WEEK bài Facebook, TÍNH CẢ bài ONE giao; bài ONE được giữ suất trước, còn dư
-# suất mới tới bài app tự soạn. Anh chỉnh ở trang Đội AI (0 = app không tự soạn và không tự đăng bài Facebook của app).
+# Mỗi tuần (Thứ 2 đến Chủ nhật) tối đa FB_WEEK bài Facebook, TÍNH CẢ bài ONE giao; bài app xếp trước, bài ONE chỉ lấy suất
+# còn dư (app chạy độc lập với ONE, cùng ngày 29/12; xem one_lane.py). Bài ONE anh đã duyệt thì tính là đã chiếm suất. Anh chỉnh ở trang Đội AI (0 = app không tự soạn và không tự đăng bài Facebook của app).
 FB_WEEK = 3
 FB_WEEK_MAX = 7
+FB_TAKEN = ("APPROVED", "ON_WEB_DRAFT", "PUBLISHED")   # bài ONE giao đã chiếm suất tuần
 # 09/12/2026 anh thôi soạn bài Google Business (bài duyệt rồi không ai đăng). 11/12/2026 anh bật lại: 1 bài thứ 7,
 # hiện ở Điều hành với nút Chép + "Đã đăng lên Google" để anh đăng tay (chưa có quyền API Google Business).
 GOOGLE_POSTS = True
@@ -121,17 +122,19 @@ def fb_per_week(client: Client) -> int:
     return min(fb_cap(client), sum(1 for _, ch, _ in mxh_plan(client, quota(client)["mxh"]) if ch == "FACEBOOK"))
 
 
-def _fb_one(session: Session, client_id: int, week: date) -> int:
-    """Bài Facebook ONE giao có ngày dự kiến trong tuần (chưa bỏ): được giữ suất trước."""
+def _fb_count(session: Session, client_id: int, week: date, one: bool, statuses: tuple[str, ...],
+              skip_id: int | None = None) -> int:
+    """Số bài Facebook có ngày dự kiến trong tuần: bài ONE giao (one) hoặc bài của app, theo trạng thái."""
+    plan = ContentItem.one_plan_id
     return session.scalar(select(func.count(ContentItem.id)).where(
-        ContentItem.client_id == client_id, ContentItem.channel == "FACEBOOK", ContentItem.one_plan_id.is_not(None),
-        ContentItem.status != "DROPPED", ContentItem.planned_date >= week,
-        ContentItem.planned_date < week + timedelta(days=7))) or 0
+        ContentItem.client_id == client_id, ContentItem.channel == "FACEBOOK",
+        plan.is_not(None) if one else plan.is_(None), ContentItem.status.in_(statuses), ContentItem.id != (skip_id or 0),
+        ContentItem.planned_date >= week, ContentItem.planned_date < week + timedelta(days=7))) or 0
 
 
 def fb_room(session: Session, client: Client, week: date, skip_id: int | None = None) -> int:
-    """Còn bao nhiêu suất Facebook cho bài app TỰ SOẠN trong tuần: trần tuần trừ bài ONE giao (giữ suất), trừ bài app
-    soạn đã đăng trong tuần hoặc đã duyệt hẹn ngày trong tuần. skip_id: không tính chính bài đang xét."""
+    """Còn bao nhiêu suất Facebook trong tuần: trần tuần trừ bài ONE giao anh đã duyệt / đã đăng, trừ bài app đã đăng
+    trong tuần hoặc đã duyệt hẹn ngày trong tuần. Bài ONE chưa ai quyết không giữ suất. skip_id: bài đang xét."""
     from zoneinfo import ZoneInfo
     vn = ZoneInfo("Asia/Ho_Chi_Minh")
     lo = datetime(week.year, week.month, week.day, tzinfo=vn)
@@ -145,7 +148,16 @@ def fb_room(session: Session, client: Client, week: date, skip_id: int | None = 
         ContentItem.status == "APPROVED", ContentItem.planned_date >= week,
         ContentItem.planned_date < week + timedelta(days=7))))
     done.discard(skip_id)
-    return fb_cap(client) - _fb_one(session, client.id, week) - len(done)
+    return fb_cap(client) - _fb_count(session, client.id, week, True, FB_TAKEN, skip_id) - len(done)
+
+
+def fb_one_room(session: Session, client: Client, week: date, skip_id: int | None = None) -> int:
+    """Còn bao nhiêu suất Facebook cho bài ONE giao: phần còn lại sau bài app. Tuần app chưa soạn thì trừ sẵn số bài Đội AI
+    sẽ soạn (fb_per_week); bài ONE khác đang chờ cũng chiếm suất."""
+    mine = fb_room(session, client, week, skip_id) - _fb_count(session, client.id, week, False, content.DROPPABLE)
+    if client.team_on and week >= planner.next_monday(today_vn()):  # tuần chưa tới: Đội AI còn soạn đủ hạn mức
+        mine = min(mine, fb_cap(client) - fb_per_week(client) - _fb_count(session, client.id, week, True, FB_TAKEN, skip_id))
+    return mine - _fb_count(session, client.id, week, True, content.DROPPABLE, skip_id)
 
 
 def _fb_from_form(form: dict) -> dict:

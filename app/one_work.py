@@ -17,7 +17,8 @@ Hai chiều, chạy cùng lượt đồng bộ mỗi giờ (/n8n/dong-bo-erp) v�
    không đụng chiến dịch): cùng quyền content.read, đọc thêm channel wordpress / facebook_page / zalo_oa / google_business. Mỗi mục ONE
    thành một BÀI trong Lịch nội dung (Ý tưởng, đúng kênh WEB / FACEBOOK / ZALO / GOOGLE, đúng ngày ONE đặt; khách bật "tự
    viết" thì máy Z2 tự viết như bài thường), báo ONE accept {app_ref: "BAI-<id>"}. Bài vẫn qua anh duyệt rồi mới đăng
-   như mọi bài. Đăng xong (Đã đăng), app báo ONE POST /ext/v1/content-plan/{id}/posted {app_ref, url?} kèm link lượt
+   như mọi bài. Bài app xếp trước: trùng kênh + ngày thì bài ONE dời ngày hoặc bỏ kèm lý do (one_lane.py, 29/12/2026).
+   Đăng xong (Đã đăng), app báo ONE POST /ext/v1/content-plan/{id}/posted {app_ref, url?} kèm link lượt
    đăng (nếu có). ONE bỏ qua mục: bài chưa đăng, kể cả đã duyệt hẹn ngày, thì app chuyển "Đã bỏ" (Lấy lại được).
 1d. Số mỗi ngày (19/12/2026, ONE-191, quyền "Gửi kết quả theo tháng"): mỗi lượt đồng bộ app gửi ONE
    POST /ext/v1/content-plan/stats {day: hôm nay, items} số cộng dồn của từng mục ONE app đã nhận và đã đăng: bài
@@ -41,7 +42,7 @@ import httpx
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from . import audit, campaigns, one_sync, one_tasks, orders
+from . import audit, campaigns, one_lane, one_sync, one_tasks, orders
 from .config import get_settings
 from .errors import BusinessError
 from .models import (COUNTED_STATUSES, SHORT_VIDEO_CHANNELS, Attribution, Campaign, Client, ErpOrder, Lead, Product,
@@ -473,6 +474,9 @@ def take_post_plan(session: Session, owner: User, client: Client, http: httpx.Cl
                                      json={"app_ref": f"BAI-{item.id}"})
                 except httpx.HTTPError:
                     continue  # lượt sau báo lại
+                if r.status_code == 200 and one_lane.settle(session, owner, item, today):
+                    # Đụng bài app (trùng ngày, hết suất Facebook): đã bỏ kèm lý do trong app, báo ONE luôn (29/12/2026)
+                    _catch_up_skip(http, it | {"app_ref": f"BAI-{item.id}"}, f"BAI-{item.id}")
                 if r.status_code == 409 and item.status in content.DROPPABLE:
                     # ONE đã soạn bài cho mục này hoặc app khác nhận trước: bỏ bài để không đăng trùng (review #222 L1)
                     try:

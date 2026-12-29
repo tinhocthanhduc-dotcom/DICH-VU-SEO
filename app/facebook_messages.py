@@ -9,7 +9,7 @@ các tin liền nhau của khách chưa được Page trả lời gộp thành m
 Cửa sổ 24 giờ của Messenger: chỉ gửi được khi tin cuối của khách chưa quá 24 giờ; quá thì ghi "Quá 24 giờ", anh trả lời
 trong Meta Business Suite (app không dùng thẻ tin nhắn để lách luật).
 Mỗi cuộc trò chuyện mới (30 ngày chưa có) ghi một khách hỏi nguồn "Facebook Messenger", không lưu tên / số điện thoại.
-Khách nhận khách hỏi từ ONE (one_sync.manual_off) thì không ghi thêm ở đây để khỏi đếm đôi.
+App luôn tự ghi, có nối ONE hay không (29/12/2026: app chạy đủ khi ONE tắt); ONE không gửi khách Messenger về nên không đếm đôi.
 """
 from __future__ import annotations
 
@@ -146,10 +146,8 @@ def fetch_due(session: Session, http: httpx.Client | None = None, now: datetime 
 
 def _lead(session: Session, client_id: int, row: FacebookMessage, now: datetime) -> None:
     """Cuộc trò chuyện mới → một khách hỏi nguồn Facebook Messenger (không tên, không SĐT)."""
-    from . import one_sync
     from .leads import _next_code
-    client = session.get(Client, client_id)
-    if row.lead_id or one_sync.manual_off(client):
+    if row.lead_id:
         return
     ext = f"fbm:{row.conv_id}"[:60]
     old = session.scalar(select(Lead).where(Lead.client_id == client_id, Lead.ext_id == ext,

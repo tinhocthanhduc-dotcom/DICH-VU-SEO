@@ -22,7 +22,7 @@ from .web_publish import today_vn
 from . import team_base as base  # noqa: F401
 from .team_base import (  # noqa: F401
     ACTOR, ADOPT_DAYS, APP_CHANNELS, AUTO_KINDS, DAILY_CAP, KINDS_SHORT, NOTICE_HOURS, NOTICE_MIN_HOURS,
-    ONE_FLAG, UNDO_DAYS, fb_cap, fb_room,
+    ONE_FLAG, UNDO_DAYS, fb_cap, fb_one_room, fb_room,
 )
 from .team_track import (  # noqa: F401
     _monday, adopt_ahead, refresh,
@@ -74,7 +74,8 @@ def block_reason(session: Session, t: TeamTask, item: ContentItem, client: Clien
             return "chưa nối Facebook Page"
         if not facebook.has_photo(session, item):
             return "chưa có ảnh"
-        if not from_one(t) and fb_room(session, client, _monday(today_vn()), skip_id=item.id) <= 0:
+        room = fb_one_room if from_one(t) else fb_room   # bài ONE chỉ lấy suất còn dư sau bài app (29/12/2026)
+        if room(session, client, _monday(today_vn()), skip_id=item.id) <= 0:
             return f"tuần này đã đủ {fb_cap(client)} bài Facebook"
         return ""
     if t.kind != "BAI_MOI":

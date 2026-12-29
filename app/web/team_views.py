@@ -26,7 +26,8 @@ def _page(request, session, user, khach: int | None, tuan: str = "", http_status
     if client is None:
         client = next((c for c in rows if c.team_on), rows[0] if rows else None)
     ctx = dict(clients=rows, client=client, ROLES=TEAM_ROLES, KINDS=TEAM_KINDS, STATUSES=TEAM_STATUSES, LATER=LATER,
-               QUOTA_LABELS=team.QUOTA_LABELS, today=today_vn(), late=team.late, link=team.link, can_undo=team.can_undo, **extra)
+               QUOTA_LABELS=team.QUOTA_LABELS, today=today_vn(), late=team.late, link=team.link, can_undo=team.can_undo,
+               from_one=team.from_one, **extra)
     if client is not None:
         team.refresh(session, [client.id])
         weeks = team.weeks(session, client.id)
