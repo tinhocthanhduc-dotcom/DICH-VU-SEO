@@ -1,5 +1,5 @@
 """Đọc khách hỏi từ ONE (cổng chỉ đọc /feeds/inquiries), gắn chiến dịch theo mã khách đọc và gắn đơn đầu (11/12/2026)."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -405,6 +405,13 @@ def test_thoi_gian(db, td):
     assert lead.at == datetime(2027, 1, 12, 2, 30, tzinfo=timezone.utc)
 
 
+def _hong_du_lau(monkeypatch):
+    """Coi như ONE đã hỏng đủ lâu và đang trong giờ thức (one_notice chờ 2 giờ, chỉ nhắn 8:00–20:59)."""
+    from app import one_notice
+    monkeypatch.setattr(one_notice, "FAIL_AFTER", timedelta(0))
+    monkeypatch.setattr(one_notice, "HOURS", range(24))
+
+
 def test_cong_n8n_doc_ca_one(db, owner, td, camp, browser, monkeypatch):
     monkeypatch.setattr(erp_sync, "_client", lambda: _erp_http(FakeErp([order(id=41, number="DB-0041", lead_source=None)])))
     first = {"external_id": "41", "ordered_at": "2027-01-13T10:00:00+07:00", "source_kind": "postgres_ro",
@@ -422,10 +429,15 @@ def test_cong_n8n_doc_ca_one(db, owner, td, camp, browser, monkeypatch):
     db.expire_all()
     o = db.query(ErpOrder).filter_by(client_id=td.id, ext_id="DB-0041").one()
     assert o.attribution.campaign_id == camp.id
-    # ONE lỗi: lượt ERP vẫn xong, n8n nhắn một dòng.
+    # ONE lỗi: lượt ERP vẫn xong, chưa nhắn ngay; hỏng đủ lâu thì nhắn một dòng, lượt sau trong ngày im (30/12/2026).
     monkeypatch.setattr(one_sync, "_client", lambda: _http(lambda request: httpx.Response(404)))
     out = browser.post("/n8n/dong-bo-erp", headers={"Authorization": "Bearer khoa-n8n"}).json()
+    assert out["ok"] is True and out["co_tin"] is False
+    _hong_du_lau(monkeypatch)
+    out = browser.post("/n8n/dong-bo-erp", headers={"Authorization": "Bearer khoa-n8n"}).json()
     assert out["ok"] is True and out["co_tin"] is True and "ONE" in out["tin"]
+    out = browser.post("/n8n/dong-bo-erp", headers={"Authorization": "Bearer khoa-n8n"}).json()
+    assert out["ok"] is True and out["co_tin"] is False
 
 
 def test_nut_dong_bo_doc_ca_one(db, owner, td, browser, monkeypatch):
@@ -482,6 +494,7 @@ def test_n8n_van_nhan_tin_khi_one_tra_du_lieu_hong(db, owner, td, browser, monke
     monkeypatch.setattr(erp_sync, "_client", lambda: _erp_http(FakeErp([])))
     monkeypatch.setattr(one_sync, "_client", lambda: _http(lambda request: httpx.Response(200, text="<html>")))
     monkeypatch.setattr(get_settings(), "n8n_key", "khoa-n8n")
+    _hong_du_lau(monkeypatch)
     r = browser.post("/n8n/dong-bo-erp", headers={"Authorization": "Bearer khoa-n8n"})
     assert r.status_code == 200
     out = r.json()

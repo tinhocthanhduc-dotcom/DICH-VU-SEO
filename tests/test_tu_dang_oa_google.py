@@ -196,7 +196,7 @@ def test_trang_tu_dong_luu_hai_o_moi(db, owner, noi_bo, browser):  # noqa: F811
     browser.login("tuan")
     import re
     page = browser.get("/tu-dong").text
-    assert "tu_dang_oa" in page and "tu_dang_google" in page and "Lịch nội dung" in page
+    assert "tu_dang_oa" in page and "tu_dang_google" in page and "bài ONE giao thêm chỉnh ở ONE" in page
     csrf = re.search(r'name="csrf" value="([0-9a-f]+)"', page).group(1)
     r = browser.post(f"/tu-dong/{noi_bo.id}/tu-dang", data={
         "csrf": csrf, "tu_dang": "1", "tu_dang_oa": "1", "tu_dang_google": "1", "cho_sua": "24", "cho_moi": "24",
