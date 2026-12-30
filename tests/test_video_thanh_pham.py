@@ -622,3 +622,90 @@ def test_video_da_bo_ma_one_chua_nhan_thi_luot_sau_bao_bu(db, owner, td, monkeyp
     fake.calls.clear()
     one_work.run(db, owner, _http(fake), date(2027, 1, 12))
     assert not [c for c in fake.calls if c[1].endswith("/skip")]
+
+
+# ---------- 30/12/2026 việc #21: script D:\video-kit đẩy video theo mã VID-<id>, chỉ qua cổng 8025 ----------
+
+PUSH_KEY = "khoa-day-video-test-" + "x" * 20
+
+
+def test_script_day_video_theo_ma_vid_chi_lan(browser, db, owner, khach, tmp_path, monkeypatch):  # noqa: F811
+    import uuid
+
+    from fastapi.testclient import TestClient
+
+    from app import lan_upload as lan
+    from app.clients import ClientInput, create_client
+    from app.main import app as main_app
+    from app.upload_gate import app as gate_app
+
+    browser.login("tuan")
+    _new(browser, khach, topic="Video nạp mực L3250", need_script="")
+    v = db.query(ShortVideo).one()
+    kh2 = create_client(db, owner, ClientInput(name="Tiệm B", status="ACTIVE", package="NOI_BO"))
+    other = ShortVideo(client_id=kh2.id, kind="THANH", title="Khác", status="CHO_LAM")
+    db.add(other)
+    db.commit()
+    lan.reset_fails()
+    hdr = {"Authorization": f"Bearer {PUSH_KEY}"}
+    data = _mp4(tmp_path).read_bytes()
+    total = -(-len(data) // vtp.CHUNK)
+    uid = uuid.uuid4().hex
+
+    with TestClient(gate_app, base_url="http://192.168.1.10:8025", client=("192.168.1.20", 50000)) as gate:
+        def part(i, ref=f"VID-{v.id}", headers=hdr):
+            f = {"upload_id": uid, "index": i, "total": total, "size": len(data), "name": "VID-x_l3250.mp4"}
+            return gate.post(f"/api/video/{ref}/phan", data=f, headers=headers,
+                             files={"chunk": ("phan", data[i * vtp.CHUNK:(i + 1) * vtp.CHUNK])})
+
+        # Chưa đặt khóa trên Z2: đường này tắt.
+        monkeypatch.delenv("SEO_VIDEO_PUSH_TOKEN", raising=False)
+        get_settings.cache_clear()
+        assert gate.get(f"/api/video/VID-{v.id}", headers=hdr).status_code == 404
+
+        monkeypatch.setenv("SEO_VIDEO_PUSH_TOKEN", PUSH_KEY)
+        monkeypatch.setenv("SEO_VIDEO_PUSH_CLIENT", khach.code)
+        get_settings.cache_clear()
+        assert gate.get(f"/api/video/VID-{v.id}").status_code == 401
+        assert gate.get(f"/api/video/VID-{v.id}", headers={"Authorization": "Bearer sai"}).status_code == 401
+        info = gate.get(f"/api/video/VID-{v.id}", headers=hdr).json()
+        assert info["ma"] == f"VID-{v.id}" and info["nhan_file"] and not info["co_file"] and info["phan"] == vtp.CHUNK
+        # Mục của khách khác, mã sai: không nhận.
+        assert gate.get(f"/api/video/VID-{other.id}", headers=hdr).status_code == 404
+        assert part(0, ref="BAI-1").status_code == 404
+        assert part(0, ref=f"VID-{other.id}").status_code == 404
+
+        # Gửi phần 0, 1 rồi "mất mạng"; chạy lại script từ phần 0 thì Z2 báo gửi tiếp từ phần 2.
+        assert part(0).json() == {"done": False, "next": 1}
+        assert part(1).json()["next"] == 2
+        assert part(0).json() == {"done": False, "next": 2}
+        for i in range(2, total):
+            r = part(i)
+            assert r.status_code == 200, r.text
+        assert r.json() == {"done": True, "video_id": v.id}
+        info = gate.get(f"/api/video/VID-{v.id}", headers=hdr).json()
+        assert info["co_file"] and info["trang_thai"] == "CHO_DUYET" and not info["dang_xu_ly"], info
+
+        # Sai khóa nhiều lần thì khóa 15 phút, kể cả khi sau đó gửi đúng khóa.
+        for _ in range(lan.FAIL_PER_IP):
+            gate.get(f"/api/video/VID-{v.id}", headers={"Authorization": "Bearer sai"})
+        assert gate.get(f"/api/video/VID-{v.id}", headers=hdr).status_code == 429
+    lan.reset_fails()
+
+    # Đi qua Cloudflare/proxy vào cổng 8025: chặn. App chính không có đường này.
+    with TestClient(gate_app, base_url="http://192.168.1.10:8025", client=("192.168.1.20", 50000)) as gate:
+        r = gate.get(f"/api/video/VID-{v.id}", headers=hdr | {"CF-Connecting-IP": "1.2.3.4"})
+        assert r.status_code == 403
+    with TestClient(gate_app, base_url="http://192.168.1.10:8025", client=("8.8.8.8", 50000)) as gate:
+        assert gate.get(f"/api/video/VID-{v.id}", headers=hdr).status_code == 403
+    r = TestClient(main_app).get(f"/api/video/VID-{v.id}", headers=hdr, follow_redirects=False)
+    assert r.status_code in (303, 401, 404)
+
+    # Không tự duyệt, không tự đăng; nhật ký ghi đường đẩy.
+    db.expire_all()
+    v = db.get(ShortVideo, v.id)
+    assert v.status == "CHO_DUYET" and not v.approved_by and v.file.endswith(".mp4")
+    from app.models import AuditLog
+    row = db.query(AuditLog).filter(AuditLog.action == "video.upload").order_by(AuditLog.id.desc()).first()
+    assert row is not None and (row.detail or {}).get("via") == "day-video", row and row.detail
+    get_settings.cache_clear()

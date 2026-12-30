@@ -49,3 +49,29 @@ video chụp thật).
    rồi kiểm + nén như tải trong app; xem và duyệt ở app › Video ngắn › #N. Chỉ hiện mục của khách gắn với mã, còn sửa
    được (chưa đăng, chưa bỏ). Dùng khi tải qua Cloudflare hay đứt "Mất kết nối" (19/12/2026).
 5. Mất điện thoại, nghỉ việc: Thu hồi mã đó.
+
+## Script đẩy video từ máy dựng (D:\video-kit, 30/12/2026)
+
+Máy Windows dựng video xong, chạy **một lệnh** là file MP4 vào đúng mục VID-<id>, không cần mở trình duyệt. Chỉ chạy
+trong mạng cửa hàng (anh Tuấn chốt "chỉ LAN"): đường này chỉ có ở cổng 8025, đi qua Cloudflare là bị chặn.
+
+Cài một lần:
+
+1. Trên Z2 tạo khóa: `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`, dán vào `deploy/.env`:
+   `VIDEO_PUSH_TOKEN=<khóa>` (khách nhận video: `VIDEO_PUSH_CLIENT=KH001`, mặc định đã là KH001). Rồi chạy lại
+   `docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d tai-len`.
+2. Chép `tools/day-video.ps1` vào `D:\video-kit\`. Cạnh nó tạo file `day-video.env`:
+   ```
+   VIDEO_PUSH_TOKEN=<khóa ở bước 1>
+   VIDEO_PUSH_URL=http://192.168.10.200:8025
+   ```
+
+Dùng: đặt tên file có mã mục, ví dụ `out\VID-12_l6370.mp4`, rồi trong `D:\video-kit` chạy
+`powershell -ExecutionPolicy Bypass -File day-video.ps1` (đẩy mọi file mới trong `out\`) hoặc thêm tên một file.
+
+- Script hỏi Z2 mục còn nhận file không, gửi từng phần 2 MB, đứt mạng thì tự thử lại; chạy lại script là tải tiếp
+  chỗ đã dừng. Chờ Z2 kiểm + nén xong mới báo "xong".
+- Video chỉ về **Chờ duyệt**, không bao giờ tự duyệt, tự đăng. Mục đã đăng hoặc đã bỏ thì không nhận.
+- File gốc giữ nguyên ở `out\`; file đã đẩy ghi vào `out\da-day.txt` (xóa dòng đó nếu muốn đẩy lại).
+- Sai khóa 8 lần trong 15 phút thì khóa 15 phút (chung bộ đếm với mã 8 số). Lộ khóa: đổi `VIDEO_PUSH_TOKEN` trên Z2
+  rồi chạy lại lệnh ở bước 1. Để trống là tắt hẳn.

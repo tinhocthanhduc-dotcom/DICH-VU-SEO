@@ -56,6 +56,11 @@ class Settings(BaseSettings):
     # lan_upload_nets: dải mạng được phép, cách nhau dấu phẩy; trống thì 10/8, 172.16/12, 192.168/16.
     lan_upload_url: str = ""
     lan_upload_nets: str = ""
+    # Khóa cho script D:\video-kit\day-video.ps1 đẩy video thành phẩm vào đúng mục VID-<id> (việc #21, 30/12/2026).
+    # Chỉ dùng ở cổng 8025 (trong mạng cửa hàng), chỉ được tải file video thành phẩm của khách video_push_client.
+    # Trống thì tắt đường /api/video. Tạo: python -c "import secrets; print(secrets.token_urlsafe(32))".
+    video_push_token: str = ""
+    video_push_client: str = "KH001"
 
     # Phiên bản Graph API của Facebook (mỗi bản sống khoảng 2 năm; Meta báo trước khi tắt).
     facebook_graph_version: str = "v24.0"

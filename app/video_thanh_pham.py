@@ -27,7 +27,7 @@ from .clients import get_client
 from .errors import BusinessError
 from .field_media import _UPLOAD_ID, _tmp_root, ffmpeg_ok, poster_of, take_part
 from .images import path_of
-from .models import SHORT_VIDEO_CHANNELS, ShortVideo, User
+from .models import SHORT_VIDEO_CHANNELS, Client, ShortVideo, User
 
 log = logging.getLogger(__name__)
 
@@ -229,7 +229,7 @@ def handoff(v: ShortVideo) -> str:
 # ---------- Tải file thành phẩm lên (từng phần 8 MB) ----------
 
 def receive_chunk(session: Session, user: User, video_id: int, upload_id: str, index: int, total: int, size: int,
-                  name: str, data: bytes) -> dict:
+                  name: str, data: bytes, via: str = "") -> dict:
     v = _get(session, user, video_id)
     _need_editable(v)
     if not ffmpeg_ok():
@@ -264,7 +264,7 @@ def receive_chunk(session: Session, user: User, video_id: int, upload_id: str, i
     if v.status == "DA_DUYET":
         v.status, v.approved_by, v.approved_at = "CHO_DUYET", "", None
     v.version += 1
-    audit.log(session, user.id, "video.upload", v.client_id, video_id=v.id, nbytes=size)
+    audit.log(session, user.id, "video.upload", v.client_id, video_id=v.id, nbytes=size, **({"via": via} if via else {}))
     session.commit()
     from .short_video import kick
     kick()
@@ -287,6 +287,41 @@ def receive_chunk_lan(session: Session, user: User, client_id: int, video_id: in
         raise BusinessError("NOT_FOUND", "Chọn mục video thành phẩm trong danh sách (tải lại trang nếu vừa thêm mục mới).",
                             status=404)
     return receive_chunk(session, user, v.id, upload_id, index, total, size, name, data)
+
+
+# ---------- Script đẩy video từ máy dựng (việc #21, 30/12/2026) ----------
+
+VID_RE = re.compile(r"^VID-(\d{1,9})$", re.IGNORECASE)
+
+
+def push_who(session: Session) -> tuple[User, Client]:
+    """Người đứng tên + khách cho script đẩy video (khóa SEO_VIDEO_PUSH_TOKEN): tài khoản Chủ đầu tiên còn hoạt động,
+    khách theo mã SEO_VIDEO_PUSH_CLIENT (mặc định KH001). Nhật ký ghi tên người này kèm via="day-video"."""
+    from sqlalchemy import select
+
+    from .config import get_settings
+    owner = session.scalar(select(User).where(User.role == "owner", User.active).order_by(User.id))
+    code = get_settings().video_push_client.strip()
+    client = session.scalar(select(Client).where(Client.code == code)) if code else None
+    if owner is None or client is None:
+        raise BusinessError("NOT_READY", "Z2 chưa có tài khoản Chủ hoặc chưa có khách " + (code or "?") + ".", status=503)
+    return owner, client
+
+
+def push_video(session: Session, client_id: int, ref: str) -> ShortVideo:
+    """Mục video thành phẩm theo mã VID-<id> của khách. Sai mã, khách khác, video dựng từ clip: 404."""
+    m = VID_RE.match((ref or "").strip())
+    v = session.get(ShortVideo, int(m.group(1))) if m else None
+    if v is None or v.client_id != client_id or not is_finished(v):
+        raise BusinessError("NOT_FOUND", f"Không có mục video thành phẩm {ref} (xem mã ở trang Video ngắn).", status=404)
+    return v
+
+
+def push_status(v: ShortVideo) -> dict:
+    """Trạng thái cho script: còn nhận file không, Z2 đã nén xong chưa."""
+    return {"ma": f"VID-{v.id}", "tieu_de": v.title, "trang_thai": v.status, "nhan_file": v.status in EDITABLE,
+            "dang_xu_ly": v.render in ("CHO", "DANG"), "loi": v.render_note if v.render == "LOI" else "",
+            "co_file": bool(v.file), "ten_file": (v.plan or {}).get("ten_file", ""), "phan": CHUNK}
 
 
 def _rm(rel: str) -> None:

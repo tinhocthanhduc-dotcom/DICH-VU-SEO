@@ -174,6 +174,11 @@ def _note_fail(ip: str) -> None:
         _fails.setdefault(ip, []).append(time.monotonic())
 
 
+def note_fail(ip: str) -> None:
+    """Đếm một lần sai khóa (dùng chung bộ đếm với mã 8 số: sai nhiều thì khóa 15 phút)."""
+    _note_fail(ip)
+
+
 def reset_fails() -> None:
     with _fail_lock:
         _fails.clear()

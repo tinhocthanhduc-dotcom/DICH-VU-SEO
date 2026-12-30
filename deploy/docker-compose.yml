@@ -96,6 +96,9 @@ services:
       SEO_MEDIA_DIR: /data/media
       # Dải mạng được phép (cách nhau dấu phẩy). Trống: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16.
       SEO_LAN_UPLOAD_NETS: ${LAN_UPLOAD_NETS:-}
+      # Khóa cho script D:\video-kit\day-video.ps1 đẩy video thành phẩm theo mã VID-<id> (chỉ ở cổng này). Trống = tắt.
+      SEO_VIDEO_PUSH_TOKEN: ${VIDEO_PUSH_TOKEN:-}
+      SEO_VIDEO_PUSH_CLIENT: ${VIDEO_PUSH_CLIENT:-KH001}
     volumes:
       - media:/data/media
     depends_on:

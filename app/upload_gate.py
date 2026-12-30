@@ -4,11 +4,13 @@
 
 Chỉ có: trang nhập mã / trang tải ảnh-video (GET /), nhận mã (POST /vao), nhận từng phần 8 MB (POST /phan, dùng lại
 app/field_media.receive_chunk của trang "Tải ảnh, video chụp thật"), báo xong một đợt sản phẩm / ảnh cho bài viết (POST /dot-xong),
-video thành phẩm vào đúng mục Video ngắn (POST /video-thanh-pham/phan, 2 MB một phần), thoát (POST /thoat) và file CSS/logo. Mọi đường
+video thành phẩm vào đúng mục Video ngắn (POST /video-thanh-pham/phan, 2 MB một phần), script máy dựng đẩy video theo mã
+VID-<id> bằng khóa VIDEO_PUSH_TOKEN (GET /api/video/VID-<id>, POST /api/video/VID-<id>/phan), thoát (POST /thoat) và file CSS/logo. Mọi đường
 khác trả 404. Không có route nào của app chính ở đây, nên dù lộ mã cũng không mở được trang nào khác.
 """
 from __future__ import annotations
 
+import hmac
 import logging
 from pathlib import Path
 
@@ -159,6 +161,69 @@ async def finished_video_chunk(request: Request, session: Session = Depends(get_
         session.rollback()
         log.exception("Cổng 8025 nhận video thành phẩm lỗi")
         return JSONResponse({"loi": f"Z2 lỗi khi nhận file ({type(e).__name__}). Báo kỹ thuật kiểm Z2."}, status_code=500)
+    return JSONResponse(out)
+
+
+# ---------- Script đẩy video từ máy dựng D:\video-kit (việc #21, 30/12/2026) ----------
+# Chỉ ở cổng này (anh Tuấn chốt 30/12: "bật API chỉ LAN"), nên middleware lan_only ở trên đã chặn máy ngoài mạng cửa hàng
+# và mọi yêu cầu đi qua Cloudflare. Khóa SEO_VIDEO_PUSH_TOKEN trong deploy/.env; trống thì đường này trả 404.
+# Chỉ nhận file vào mục video thành phẩm còn sửa được của khách SEO_VIDEO_PUSH_CLIENT; tải xong mục về "Chờ duyệt",
+# KHÔNG BAO GIỜ tự duyệt hay tự đăng.
+
+def _push_auth(request: Request, session: Session):
+    from .config import get_settings
+    key = get_settings().video_push_token
+    if not key:
+        raise BusinessError("OFF", "Chưa bật đường đẩy video (thiếu VIDEO_PUSH_TOKEN trong deploy/.env).", status=404)
+    ip = _ip(request)
+    if lan.blocked(ip):
+        raise BusinessError("LOCKED", "Sai khóa quá nhiều lần. Đợi 15 phút rồi thử lại.", status=429)
+    auth = request.headers.get("authorization", "")
+    given = auth[7:].strip() if auth[:7].lower() == "bearer " else ""
+    if not given or not hmac.compare_digest(given.encode(), key.encode()):
+        lan.note_fail(ip)
+        raise BusinessError("BAD_KEY", "Khóa đẩy video không đúng (xem VIDEO_PUSH_TOKEN trên Z2).", status=401)
+    return vtp.push_who(session)
+
+
+def _push_error(session: Session, e: Exception) -> JSONResponse:
+    session.rollback()
+    if isinstance(e, BusinessError):
+        return JSONResponse({"loi": e.message}, status_code=e.status if e.status >= 400 else 400)
+    log.exception("Cổng 8025 nhận video từ script lỗi")
+    return JSONResponse({"loi": f"Z2 lỗi khi nhận file ({type(e).__name__}). Báo kỹ thuật kiểm Z2."}, status_code=500)
+
+
+@app.get("/api/video/{ref}")
+def push_info(ref: str, request: Request, session: Session = Depends(get_session)):
+    """Script hỏi trước khi gửi và hỏi lại sau khi gửi (Z2 nén xong chưa, có lỗi không)."""
+    try:
+        _, client = _push_auth(request, session)
+        return JSONResponse(vtp.push_status(vtp.push_video(session, client.id, ref)))
+    except Exception as e:  # noqa: BLE001 — script cần JSON để báo đúng lỗi
+        return _push_error(session, e)
+
+
+@app.post("/api/video/{ref}/phan")
+async def push_chunk(ref: str, request: Request, session: Session = Depends(get_session)):
+    """Một phần (2 MB) của file MP4: cùng tham số và cùng hàm lưu với ô "Tải video thành phẩm" của trang này."""
+    try:
+        user, client = _push_auth(request, session)
+        v = vtp.push_video(session, client.id, ref)
+        form = await request.form()
+        f = form.get("chunk")
+        data = await f.read(vtp.CHUNK + 1) if hasattr(f, "read") else b""
+
+        def num(key: str, default: int) -> int:
+            try:
+                return int(str(form.get(key, "")))
+            except ValueError:
+                return default
+
+        out = vtp.receive_chunk(session, user, v.id, str(form.get("upload_id", "")), num("index", -1), num("total", 0),
+                                num("size", 0), str(form.get("name", ""))[:200], data, via="day-video")
+    except Exception as e:  # noqa: BLE001
+        return _push_error(session, e)
     return JSONResponse(out)
 
 
