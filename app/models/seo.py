@@ -1,8 +1,8 @@
 """Cờ và khóa hệ thống, báo cáo tháng, gợi ý Search Console, đánh giá Google, link nội bộ, bài trùng."""
 from datetime import date, datetime
 
-from sqlalchemy import (BigInteger, Boolean, Date, DateTime, Float, ForeignKey, ForeignKeyConstraint, Integer, String, Text,
-                        UniqueConstraint, func)
+from sqlalchemy import (BigInteger, Boolean, Date, DateTime, Float, ForeignKey, ForeignKeyConstraint, Index, Integer, String, Text,
+                        UniqueConstraint, func, text)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -91,12 +91,14 @@ class ReviewSnapshot(Base):
 
 
 REPLY_STATUSES = {"CHO_MAY": "Chờ máy soạn", "DANG_SOAN": "Máy đang soạn", "CHO_DUYET": "Chờ duyệt",
-                  "DA_DANG": "Đã đăng lên Google", "LOI": "Máy không soạn được"}
+                  "DA_DANG": "Đã đăng lên Google", "LOI": "Máy không soạn được", "BO_QUA": "Bỏ qua"}
 
 
 class ReviewReply(Base):
-    """Một đánh giá Google người dán vào; máy AI trên Z2 soạn câu trả lời, người duyệt rồi tự chép lên Google."""
+    """Một đánh giá Google: app tự đọc về (có google_review_id, duyệt xong app đăng) hoặc người dán vào (tự chép lên Google)."""
     __tablename__ = "review_replies"
+    __table_args__ = (Index("uq_review_replies_google", "client_id", "google_review_id", unique=True,
+                            postgresql_where=text("google_review_id <> ''")),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), index=True)
     author: Mapped[str] = mapped_column(String(120), default="")     # tên người đánh giá
@@ -110,6 +112,10 @@ class ReviewReply(Base):
     created_by: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    google_review_id: Mapped[str] = mapped_column(String(200), default="", server_default="")   # "" = dán tay
+    google_location: Mapped[str] = mapped_column(String(80), default="", server_default="")     # accounts/<a>/locations/<l>
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # khách viết lúc nào
+    post_error: Mapped[str] = mapped_column(Text, default="", server_default="")
 
     client: Mapped[Client] = relationship()
 

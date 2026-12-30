@@ -434,13 +434,13 @@ def _social(session: Session, user: User, run: Run, n: int) -> None:
 
 
 def _reviews(session: Session, run: Run, today: date) -> None:
-    """Đánh giá Google anh dán vào app (máy trên Z2 soạn trả lời): mỗi đánh giá một phiếu để theo dõi tới khi đăng."""
+    """Đánh giá Google app tự đọc về hoặc anh dán vào (máy trên Z2 soạn trả lời): mỗi đánh giá một phiếu để theo dõi tới khi đăng."""
     from .models import ReviewReply
     c = run.client
     since = datetime.combine(today - timedelta(days=REVIEW_DAYS), datetime.min.time(), tzinfo=timezone.utc)
     have = set(session.scalars(select(TeamTask.ref).where(TeamTask.client_id == c.id, TeamTask.kind == "DANH_GIA")))
     for r in session.scalars(select(ReviewReply).where(ReviewReply.client_id == c.id,
-                                                       ReviewReply.status != "DA_DANG",
+                                                       ReviewReply.status.not_in(("DA_DANG", "BO_QUA")),
                                                        ReviewReply.created_at >= since).order_by(ReviewReply.id)):
         ref = f"review:{r.id}"
         if ref in have:
@@ -449,7 +449,8 @@ def _reviews(session: Session, run: Run, today: date) -> None:
         t = _task(session, c, run.week, "DANH_GIA", ref, f"Trả lời đánh giá {r.stars} sao của {who}"[:300],
                   f"Đánh giá Google {r.stars} sao chưa trả lời." + (" Đánh giá thấp: trả lời sớm, mời liên hệ."
                                                                      if r.stars <= 3 else ""),
-                  "Khách thấy cửa hàng trả lời; anh đọc, sửa rồi chép lên Google và bấm Đã đăng.", today + timedelta(days=2))
+                  ("Khách thấy cửa hàng trả lời; anh đọc, sửa rồi bấm Duyệt và đăng lên Google." if r.google_review_id else
+                   "Khách thấy cửa hàng trả lời; anh đọc, sửa rồi chép lên Google và bấm Đã đăng."), today + timedelta(days=2))
         if t:
             run.made.append(t)
     session.commit()

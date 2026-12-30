@@ -96,6 +96,13 @@ Anh chốt 11/12/2026: ONE là bộ não (mục tiêu, Việc, KPI, tiền), app
   báo ONE. App không tự viết, không tự đăng câu nào ONE không giao. Chi tiết: docs/DANH-GIA-GOOGLE.md.
 - Cần 2 quyền cho khóa app: **Gửi đánh giá Google** và **Đăng lên Google câu trả lời đánh giá anh/chị đã duyệt**.
 
+## ONE tắt hoặc treo (30/12/2026)
+
+- Đánh giá Google: app tự lấy và tự đăng câu anh duyệt (`app/google_reviews.py`), không chờ ONE. Đường qua ONE vẫn chạy song song; đã trả lời
+  ở một nơi thì nơi kia không ghi đè.
+- Lỗi nối ONE nhắn Zalo **tối đa một lần mỗi ngày**, chỉ khi hỏng liên tục từ 2 giờ và trong 8:00–20:59 (`app/one_notice.py`).
+- ONE treo: hết giờ chờ một lần thì app nghỉ gọi 5 phút (`app/one_http.py`), lượt mỗi giờ không bị kéo dài.
+
 ## Cài một lần (anh làm trên Z2)
 
 1. **ONE**: cập nhật ONE (`git pull`, `docker compose up -d --build`): compose tạo mạng riêng `one_inquiry_feed` chỉ có api của

@@ -215,10 +215,10 @@ def test_dan_tay_luon_dung_duoc(db, owner, td, connected):
 def test_trang_danh_gia_luon_co_form(browser, db, owner, td, connected):
     browser.login("tuan")
     r = browser.get(f"/khach-hang/{td.id}/danh-gia")
-    assert "Đánh giá Google chưa sang được ONE" in r.text and "Nhờ máy soạn trả lời" in r.text
+    assert "App tự lấy đánh giá mới từ Google" in r.text and "cũng sang ONE" not in r.text and "Nhờ máy soạn trả lời" in r.text
     _sent(db, td)
     r = browser.get(f"/khach-hang/{td.id}/danh-gia")
-    assert r.status_code == 200 and "Đánh giá mới cũng tự sang ONE" in r.text and "Nhờ máy soạn trả lời" in r.text
+    assert r.status_code == 200 and "Các đánh giá này cũng sang ONE" in r.text and "Nhờ máy soạn trả lời" in r.text
 
 
 def test_da_tra_loi_tren_google_thi_khong_ghi_de(db, connected):

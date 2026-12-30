@@ -91,7 +91,8 @@ def _state(session: Session, t: TeamTask) -> tuple[str, str]:
         if r is None:
             return "BO", "Đánh giá đã bị xóa."
         return {"CHO_MAY": ("GIAO", "Máy trên Z2 đang soạn trả lời."), "CHO_DUYET": ("CHO_DUYET", ""),
-                "DA_DANG": ("XONG", ""), "LOI": ("LOI", r.ai_error[:300])}.get(r.status, (t.status, t.note))
+                "DA_DANG": ("XONG", ""), "BO_QUA": ("BO", "Anh chọn không trả lời đánh giá này."),
+                "LOI": ("LOI", r.ai_error[:300])}.get(r.status, (t.status, t.note))
     if kind == "dup":
         from .dup_fix import task_state
         return task_state(session, t)

@@ -6,7 +6,7 @@ OAuth Client ID + Secret (loại Web application), bấm "Kết nối Google" �
 app giữ refresh token (mã hóa) → kiểm tra quyền → chọn địa điểm.
 
 Phần này kết nối, kiểm tra quyền và (15/12/2026, Google đã duyệt) đọc đánh giá / đăng trả lời qua API v4 cho
-app/one_reviews.py: ONE là nơi anh duyệt từng câu trả lời, app chỉ đăng đúng chữ đã duyệt. Bản thử (staging) chỉ đọc.
+app/google_reviews.py (duyệt trong app) và app/one_reviews.py (duyệt ở ONE): chỉ đăng đúng chữ anh đã duyệt. Bản thử (staging) chỉ đọc.
 """
 from __future__ import annotations
 
@@ -326,7 +326,7 @@ def recheck_due(session: Session, http: httpx.Client | None = None, now: datetim
     return n
 
 
-# ---------- Đánh giá (API v4, 15/12/2026): đọc và đăng trả lời đã duyệt ở ONE ----------
+# ---------- Đánh giá (API v4, 15/12/2026): đọc và đăng trả lời đã duyệt ----------
 
 REVIEWS_API = "https://mybusiness.googleapis.com/v4"
 PAGE_SIZE = 50

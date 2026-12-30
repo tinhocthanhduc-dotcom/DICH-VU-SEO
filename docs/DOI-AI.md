@@ -126,7 +126,7 @@ Anh Tuấn 24/12/2026: "app tự duyệt và tự đăng giống facebook". Hai 
   (`autopublish_switch.held`, xét ngay lúc đăng); bài anh tự bấm duyệt vẫn lên. Bài Google bị giữ hiện lại ở Điều hành. Bài máy duyệt đăng lỗi hết 3 lượt thử
   tính là một lần lỗi, 2 lần liên tiếp thì tự Dừng.
 - **Gỡ** trên phiếu: chưa tới giờ thì gỡ hẹn, bài về Nháp. Đã lên Zalo OA / Google thì ẩn hoặc xóa trên kênh đó.
-- **Số bài** Zalo OA và Google mỗi tuần: chỉnh ở ONE › Lịch nội dung › Số bài mỗi tuần.
+- **Số bài** Zalo OA và Google mỗi tuần app tự soạn: chỉnh ở trang Đội AI. Bài ONE giao thêm: chỉnh ở ONE › Lịch nội dung.
 
 ## Tự vẽ ảnh giữa bài (17/11/2026)
 

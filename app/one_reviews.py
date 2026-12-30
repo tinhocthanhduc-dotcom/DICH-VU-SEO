@@ -23,7 +23,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import audit, one_sync
+from . import audit, one_http, one_sync
 from . import google_business as gbp
 from .config import get_settings
 from .errors import BusinessError
@@ -68,9 +68,7 @@ def _client_row(session: Session) -> Client | None:
 
 
 def _one() -> httpx.Client:
-    s = get_settings()
-    return httpx.Client(base_url=s.one_feed_url.rstrip("/"), timeout=30,
-                        headers={"Authorization": f"Bearer {s.one_feed_key}"})
+    return one_http.client()
 
 
 def _post(http: httpx.Client, path: str, body: dict | None = None) -> dict:
