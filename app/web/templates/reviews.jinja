@@ -117,7 +117,7 @@
         <button name="do" value="luu" class="secondary-btn">Lưu sửa</button>
         <button type="button" class="secondary-btn" onclick="var t=document.getElementById('tl-{{ r.id }}');t.select();navigator.clipboard&&navigator.clipboard.writeText(t.value);this.textContent='Đã chép'">Chép</button>
         {% if r.google_review_id and google_on %}{% if can_post %}<button name="do" value="duyet-dang" onclick="return confirm('Đăng câu trả lời này lên Google?')">Duyệt và đăng lên Google</button>{% else %}<span class="muted">Chờ Người duyệt hoặc Chủ đăng</span>{% endif %}
-        {% else %}<button name="do" value="da-dang">Đã đăng lên Google</button>{% endif %}
+        {% elif can_post or not r.google_review_id %}<button name="do" value="da-dang">Đã đăng lên Google</button>{% endif %}
         {% endif %}
         {% if r.status != 'DANG_SOAN' and not (r.google_review_id and r.status == 'DA_DANG') %}<button name="do" value="soan-lai" class="secondary-btn">Máy soạn lại</button>{% endif %}
         {% if r.google_review_id %}{% if r.status not in ('DA_DANG', 'BO_QUA') %}<button name="do" value="xoa" class="secondary-btn">Bỏ qua, không trả lời</button>{% endif %}

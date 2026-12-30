@@ -160,6 +160,21 @@ def pull_now(session: Session, user: User, client_id: int, http: httpx.Client | 
     return f"Có {n} đánh giá mới, máy đang soạn câu trả lời." if n else "Không có đánh giá mới cần trả lời."
 
 
+def _still_same(session: Session, r: ReviewReply, raw: dict, path: str) -> None:
+    """Khách vừa sửa đánh giá (5 sao thành 1 sao) sau lượt đọc gần nhất: không đăng câu soạn cho bản cũ, cho máy soạn lại."""
+    item = to_item(raw, path)
+    if item is None:
+        session.commit()  # giữ chữ người duyệt vừa sửa
+        raise BusinessError("GBP_REVIEW", "Google chưa trả đủ thông tin đánh giá này nên app chưa đăng. Thử lại sau ít phút.")
+    stars, text = item["rating"], clean(item["comment"])
+    if _same(r, stars, text):
+        return
+    r.stars, r.review_text, r.reply, r.status, r.ai_tries, r.ai_error, r.post_error = stars, text, "", "CHO_MAY", 0, "", ""
+    session.commit()
+    raise BusinessError("REVIEW_CHANGED", f"Khách vừa sửa đánh giá này (giờ là {stars} sao) nên app chưa đăng câu cũ. "
+                                          "Máy đang soạn lại, tải lại trang sau ít phút.")
+
+
 def approve(session: Session, user: User, reply_id: int, text: str, http: httpx.Client | None = None) -> str:
     """Người duyệt bấm nút: đăng đúng chữ đang thấy lên Google. Bấm lại khi mạng lỗi là an toàn (cùng một câu trả lời)."""
     r = session.scalar(select(ReviewReply).where(ReviewReply.id == reply_id).with_for_update()
@@ -192,8 +207,10 @@ def approve(session: Session, user: User, reply_id: int, text: str, http: httpx.
     try:
         api = gbp.Api(http)
         token = gbp.access_token(conn, api)
-        now_reply = gbp.current_reply(api, token, path, r.google_review_id)
+        raw = gbp.get_review(api, token, path, r.google_review_id)
+        now_reply = gbp.reply_of(raw)
         if not now_reply:
+            _still_same(session, r, raw, path)
             gbp.put_reply(api, token, path, r.google_review_id, text)
     except gbp.GoogleError as e:
         r.post_error = e.message[:500]

@@ -97,6 +97,40 @@ def test_khach_sua_danh_gia_thi_soan_lai(db, td, connected, owner, no_one):  # n
         gr.approve(db, owner, r.id, "Cảm ơn 5 sao", http=_google(FakeGoogle([review(1)])))
 
 
+def test_khach_vua_sua_danh_gia_thi_khong_dang_cau_cu(db, td, connected, owner, no_one):  # noqa: F811
+    r = drafted(db, td, FakeGoogle([review(1, "FIVE", "Tốt")]))
+    fake = FakeGoogle([review(1, "ONE", "Quay lại hỏng tiếp")])    # sửa sau lượt đọc gần nhất, người duyệt chưa thấy
+    with pytest.raises(BusinessError) as exc:
+        gr.approve(db, owner, r.id, "Cảm ơn 5 sao", http=_google(fake))
+    db.rollback()
+    row, = rows(db)
+    assert exc.value.code == "REVIEW_CHANGED" and "1 sao" in exc.value.message and fake.puts == []
+    assert (row.status, row.stars, row.review_text, row.reply) == ("CHO_MAY", 1, "Quay lại hỏng tiếp", "")
+
+
+def test_google_tra_thieu_thi_khong_dang(db, td, connected, owner, no_one):  # noqa: F811
+    r = drafted(db, td, FakeGoogle([review(1)]))
+    fake = FakeGoogle([])
+    with pytest.raises(BusinessError) as exc:
+        gr.approve(db, owner, r.id, "x", http=_google(fake))
+    db.rollback()
+    assert exc.value.code == "GBP_REVIEW" and fake.puts == [] and rows(db)[0].status == "CHO_DUYET"
+
+
+def test_nhan_vien_khong_tu_danh_dau_da_dang(db, td, connected, owner, no_one, make_user):  # noqa: F811
+    from app.models import ClientMember
+    r = drafted(db, td, FakeGoogle([review(1)]))
+    staff = make_user("nhanvien", "editor")
+    db.add(ClientMember(client_id=td.id, user_id=staff.id))
+    db.commit()
+    with pytest.raises(BusinessError) as exc:
+        review_replies.act(db, staff, r.id, "da-dang", "x")
+    db.rollback()
+    assert exc.value.status == 403 and rows(db)[0].status == "CHO_DUYET"
+    review_replies.act(db, owner, r.id, "da-dang", "x")
+    assert rows(db)[0].status == "DA_DANG"
+
+
 def test_da_dan_tay_thi_khong_tao_dong_hai(db, td, connected, owner, no_one):  # noqa: F811
     review_replies.add(db, owner, td.id, "Bình", "2", "Chậm  quá")
     assert pull(db, td, FakeGoogle([review(1, "TWO", "Chậm quá")])) == 0
