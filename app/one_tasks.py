@@ -24,7 +24,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import audit, google_posts, ops_center, one_sync
+from . import audit, google_posts, one_http, one_sync, ops_center
 from .config import get_settings
 from .errors import BusinessError
 from .models import Client, User
@@ -84,9 +84,7 @@ def items(session: Session, client: Client, now: datetime, actions: bool = False
 
 
 def _client() -> httpx.Client:
-    s = get_settings()
-    return httpx.Client(base_url=s.one_feed_url.rstrip("/"), timeout=30,
-                        headers={"Authorization": f"Bearer {s.one_feed_key}"})
+    return one_http.client()
 
 
 def _owner(session: Session) -> User | None:

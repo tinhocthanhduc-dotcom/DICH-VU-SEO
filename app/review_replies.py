@@ -3,7 +3,8 @@
 Luôn dùng được, có nối ONE hay không (anh Tuấn 29/12/2026: app chạy độc lập với ONE). Câu trả lời duyệt ở ONE đi đường riêng
 (one_reviews.py); đánh giá đã trả lời trên Google thì app không ghi đè bằng câu của ONE.
 
-App không đăng thẳng (Business Profile API cần xin duyệt) nên luôn có người duyệt trước khi khách thấy.
+Đã nối Google Business thì đánh giá mới tự về đây và người duyệt bấm là app đăng (google_reviews.py, 30/12/2026). Không bao giờ
+tự đăng: luôn có người duyệt trước khi khách thấy.
 """
 import json
 import re
@@ -48,7 +49,7 @@ def add(session: Session, user: User, client_id: int, author: str, stars: str, t
 
 def list_for(session: Session, client_id: int, limit: int | None = 30) -> list[ReviewReply]:
     return list(session.scalars(select(ReviewReply).where(ReviewReply.client_id == client_id)
-                                .order_by(ReviewReply.status == "DA_DANG", ReviewReply.created_at.desc()).limit(limit)))
+                                .order_by(ReviewReply.status.in_(("DA_DANG", "BO_QUA")), ReviewReply.created_at.desc()).limit(limit)))
 
 
 def _mine(session: Session, user: User, reply_id: int) -> ReviewReply:
@@ -61,6 +62,9 @@ def _mine(session: Session, user: User, reply_id: int) -> ReviewReply:
 
 def act(session: Session, user: User, reply_id: int, action: str, reply_text: str = "") -> ReviewReply:
     r = _mine(session, user, reply_id)
+    session.refresh(r, with_for_update=True)
+    if r.google_review_id and r.status == "DA_DANG":
+        raise BusinessError("ALREADY_DONE", "Đánh giá này đã trả lời trên Google. Muốn sửa câu trả lời thì sửa thẳng trên Google.")
     if action == "luu":
         text = (reply_text or "").strip()
         if not text:
@@ -74,6 +78,8 @@ def act(session: Session, user: User, reply_id: int, action: str, reply_text: st
         r.status, r.done_at = "DA_DANG", _now()
     elif action == "soan-lai":
         r.status, r.ai_tries, r.ai_error = "CHO_MAY", 0, ""
+    elif action == "xoa" and r.google_review_id:  # xóa hẳn thì lượt đọc Google sau lại đưa về
+        r.status, r.done_at = "BO_QUA", _now()
     elif action == "xoa":
         cid = r.client_id
         session.delete(r)
@@ -186,6 +192,10 @@ def submit(session: Session, reply_id: int, answer: str) -> dict:
         session.commit()
         return {"ok": False, "ly_do": r.ai_error}
     r.reply, r.status, r.ai_error, r.ai_changed_at = text, "CHO_DUYET", "", _now()
+    if r.google_review_id:  # app tự đọc về: anh chưa biết có đánh giá này, nhắn một lần
+        from . import outbox
+        outbox.add(session, "DANH_GIA", {"sao": r.stars, "duong_dan": f"/khach-hang/{r.client_id}/danh-gia"}, r.client_id,
+                   f"danh-gia:{r.id}")
     session.commit()
     return {"ok": True}
 

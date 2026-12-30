@@ -394,6 +394,11 @@ def erp_sync(session: Session = Depends(get_session)):
         google_business.recheck_due(session)
     except Exception:  # noqa: BLE001
         session.rollback()
+    try:  # đi nhờ lượt mỗi giờ: đánh giá Google mới tự về app, không qua ONE (30/12/2026)
+        from . import google_reviews
+        google_reviews.run(session)
+    except Exception:  # noqa: BLE001
+        session.rollback()
     try:  # đi nhờ lượt mỗi giờ: Codex tự sửa bài kẹt (soát chéo không đạt, thông số web đổi, câu bảo hành), 09/12/2026
         from . import stuck_fix
         owner = _owner(session)
@@ -424,38 +429,42 @@ def erp_sync(session: Session = Depends(get_session)):
     except BusinessError as e:  # lỗi tính lãi không làm hỏng lượt đồng bộ
         note = f" Chưa tính được lãi: {e.message}"
     from . import one_sync
+    one_errors = []
     if one_sync.enabled():  # sau đơn ERP: khách hỏi từ ONE gắn được đơn đầu vừa đồng bộ (11/12/2026)
         try:
             one_sync.run(session)
         except BusinessError as e:  # lỗi đọc ONE không làm hỏng lượt đồng bộ ERP
-            note += f" Chưa đọc được khách hỏi từ ONE: {e.message}"
+            one_errors.append(f"Chưa đọc được khách hỏi từ ONE: {e.message}")
         from . import one_inquiries
         try:  # khách hỏi mới ở kênh app nối (bình luận hỏi giá) thành khách hỏi bên ONE (12/12/2026)
             one_inquiries.run(session)
         except BusinessError as e:  # không ghi gì trước khi ONE trả lời: không cần rollback
-            note += f" Chưa gửi được khách hỏi sang ONE: {e.message}"
+            one_errors.append(f"Chưa gửi được khách hỏi sang ONE: {e.message}")
         from . import one_tasks
         try:  # hàng việc chờ thành Việc bên ONE; lượt 10 phút ở hộp thư im lặng, lượt mỗi giờ này báo lỗi qua Zalo
             one_tasks.run(session)
         except BusinessError as e:  # one_tasks không ghi gì trước khi ONE trả lời: không cần rollback
-            note += f" Chưa gửi được việc chờ sang ONE: {e.message}"
+            one_errors.append(f"Chưa gửi được việc chờ sang ONE: {e.message}")
         from . import one_work
         try:  # nhận việc ONE giao (chiến dịch nháp), gửi kết quả tháng về ONE (12/12/2026)
             one_work.run(session, _owner(session))
         except BusinessError as e:
             session.rollback()
-            note += f" {e.message}"
+            one_errors.append(e.message)
         from . import one_reviews
         try:  # đánh giá Google về ONE, đăng trả lời anh đã duyệt ở ONE (15/12/2026, ONE-160)
             one_reviews.send_reviews(session)
         except BusinessError as e:
             session.rollback()
-            note += f" {e.message}"
+            if e.code != "GBP_READ":  # lỗi Google đã có google_reviews theo dõi và nhắn
+                one_errors.append(e.message)
         try:
             one_reviews.post_replies(session)
         except BusinessError as e:
             session.rollback()
-            note += f" Chưa đăng được trả lời đánh giá: {e.message}"
+            one_errors.append(f"Chưa đăng được trả lời đánh giá: {e.message}")
+    from . import one_notice
+    note += one_notice.daily(session, one_errors)  # mỗi ngày tối đa một tin, ONE tắt không làm phiền mỗi giờ (30/12/2026)
     from . import zalo
     return zalo.deliver(session, {"ok": True, "co_tin": bool(note),
                                   "tin": (f"Marketing:{note}" if note else res.summary()),

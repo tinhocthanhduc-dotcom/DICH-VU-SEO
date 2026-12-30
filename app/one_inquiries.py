@@ -19,7 +19,7 @@ import httpx
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import audit, one_sync
+from . import audit, one_http, one_sync
 from .config import get_settings
 from .errors import BusinessError
 from .models import Client, FacebookComment, SyncState
@@ -86,9 +86,7 @@ def _remember(session: Session, listed: list[dict], skipped: dict, now: datetime
 
 
 def _client() -> httpx.Client:
-    s = get_settings()
-    return httpx.Client(base_url=s.one_feed_url.rstrip("/"), timeout=30,
-                        headers={"Authorization": f"Bearer {s.one_feed_key}"})
+    return one_http.client()
 
 
 def run(session: Session, http: httpx.Client | None = None, now: datetime | None = None) -> dict:

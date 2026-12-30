@@ -7,11 +7,23 @@ Tab **Đánh giá Google** trong trang khách (`/khach-hang/{id}/danh-gia`):
 3. **Tin Zalo mẫu**: 3 tình huống (sau sửa máy, sau giao hàng/nạp mực, khách quen), bấm chép rồi gửi tay. Tin mời mọi khách, không lọc khách hài lòng, không hứa quà (đúng chính sách Google).
 4. **Theo dõi số đánh giá**: ghi tay số sao + tổng số đánh giá theo ngày (ghi lại cùng ngày là sửa). Báo cáo tháng lấy dòng cuối tháng so với dòng cuối tháng trước, hiện khối "Đánh giá trên Google" và câu tóm tắt.
 
-Không dùng API Google Business Profile (cần xin duyệt), nên không tự đọc số đánh giá. Migration `0023` (clients.review_link, bảng review_snapshots). Thư viện mới: `segno` (tạo QR, thuần Python).
+Số sao và tổng số đánh giá vẫn ghi tay. Migration `0023` (clients.review_link, bảng review_snapshots). Thư viện mới: `segno` (tạo QR, thuần Python).
 
 ## Trả lời đánh giá (mục 5)
 
-Dán đánh giá mới (tên, số sao, nội dung) → máy AI trên Z2 của khách (Codex/Claude theo "máy viết mặc định") soạn câu trả lời qua cổng `/ai/danh-gia/viec` (script `scripts/may_ai.py`, hàm `viec_danh_gia`, chạy chung cron máy viết, không cần cài thêm). Đánh giá 1–3 sao được soạn trước, lời dặn bắt xin lỗi, không cãi, mời liên hệ số điện thoại của khách. Người đọc, sửa, chép lên Google rồi bấm "Đã đăng lên Google". App không tự đăng. Migration `0024` (bảng review_replies).
+Dán đánh giá mới (tên, số sao, nội dung) → máy AI trên Z2 của khách (Codex/Claude theo "máy viết mặc định") soạn câu trả lời qua cổng `/ai/danh-gia/viec` (script `scripts/may_ai.py`, hàm `viec_danh_gia`, chạy chung cron máy viết, không cần cài thêm). Đánh giá 1–3 sao được soạn trước, lời dặn bắt xin lỗi, không cãi, mời liên hệ số điện thoại của khách. Người đọc, sửa, chép lên Google rồi bấm "Đã đăng lên Google". Migration `0024` (bảng review_replies).
+
+## App tự lấy đánh giá, duyệt là đăng (30/12/2026)
+
+Khách đã nối Google Business ("Sẵn sàng") thì không cần dán tay, không cần ONE:
+
+- Mỗi giờ (hoặc nút **Lấy đánh giá mới ngay**) app đọc Google, đánh giá chưa trả lời trong 30 ngày thành một dòng ở mục 5, máy trên Z2 soạn câu trả lời,
+  soạn xong nhắn Zalo một lần. Đánh giá anh đã dán tay thì gắn vào dòng cũ, không nhân đôi.
+- Chủ hoặc Người duyệt đọc, sửa rồi bấm **Duyệt và đăng lên Google**: app đăng đúng chữ đó. Không có chỗ nào tự đăng.
+- Đã có câu trả lời khác trên Google thì không ghi đè. Trả lời ở nơi khác (Google, ONE) thì lượt sau dòng tự thành "Đã đăng".
+- Khách sửa đánh giá khi chưa trả lời: máy soạn lại theo chữ mới. **Bỏ qua, không trả lời**: không hiện lại nữa.
+- Không lưu tên, ảnh người đánh giá; số điện thoại, email trong nội dung được che.
+- Google lỗi quá 1 ngày thì nhắn Zalo mỗi ngày một lần, lỗi hiện trên trang. Code: `app/google_reviews.py`, migration `0091`.
 
 ## Đánh giá qua API và trả lời duyệt ở ONE (15/12/2026, ONE-160)
 

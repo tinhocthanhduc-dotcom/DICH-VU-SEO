@@ -7,7 +7,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
 from .. import clients as client_svc
-from .. import one_reviews, one_sync, review_replies, reviews
+from .. import google_business as gbp
+from .. import google_reviews, one_reviews, permissions, review_replies, reviews
 from ..db import get_session
 from ..errors import BusinessError
 from ..models import REPLY_STATUSES, User
@@ -19,13 +20,15 @@ router = APIRouter(include_in_schema=False)
 def _page(request, session, user, client_id, **extra):
     client = client_svc.get_client(session, user, client_id)
     snaps = reviews.snapshots(session, client.id)
+    google_state = google_reviews.state(session, client.id)
+    google_at = datetime.fromisoformat(google_state["luc"]) if google_state.get("luc") else None
     return render(request, "reviews.jinja", user, client=client, snaps=snaps,
                   messages=reviews.messages(client) if client.review_link else [],
                   qr=reviews.qr_data_uri(client.review_link, 6) if client.review_link else "",
                   today=datetime.now(reviews.VN).date().isoformat(),
                   replies=Page(request, review_replies.list_for(session, client.id, limit=None), 20), REPLY_STATUSES=REPLY_STATUSES,
-                  one_replies=one_reviews.flowing(session, client),
-                  one_broken=one_sync.linked(client) and not one_reviews.flowing(session, client), **extra)
+                  one_replies=one_reviews.flowing(session, client), google_on=gbp.ready(session, client.id) is not None,
+                  google_state=google_state, google_at=google_at, can_post=permissions.can_approve(session, user), **extra)
 
 
 def _back(client_id: int, msg: str) -> RedirectResponse:
@@ -54,11 +57,15 @@ async def review_action(request: Request, client_id: int, action: str, user: Use
             review_replies.add(session, user, client_id, form.get("author", ""), form.get("stars", ""),
                                form.get("review_text", ""))
             msg = "Đã nhận đánh giá. Máy trên Z2 sẽ soạn câu trả lời trong vài phút, tải lại trang để xem."
+        elif action == "lay-moi":
+            msg = google_reviews.pull_now(session, user, client_id)
+        elif action == "tra-loi" and form.get("do") == "duyet-dang":
+            msg = google_reviews.approve(session, user, int(form.get("id", "0") or 0), form.get("reply", ""))
         elif action == "tra-loi":
             r = review_replies.act(session, user, int(form.get("id", "0") or 0), form.get("do", ""),
                                    form.get("reply", ""))
             msg = {"luu": "Đã lưu câu trả lời.", "da-dang": "Đã đánh dấu đã đăng lên Google.",
-                   "soan-lai": "Đã gửi máy soạn lại.", "xoa": "Đã xóa đánh giá."}.get(form.get("do", ""), "Xong.")
+                   "soan-lai": "Đã gửi máy soạn lại.", "xoa": "Đã bỏ đánh giá khỏi danh sách chờ."}.get(form.get("do", ""), "Xong.")
         elif action == "xoa-so":
             reviews.delete_snapshot(session, user, int(form.get("id", "0") or 0))
             msg = "Đã xóa dòng."

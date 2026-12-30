@@ -20,7 +20,7 @@ import httpx
 from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
-from . import audit, leads, orders
+from . import audit, leads, one_http, orders
 from .config import get_settings
 from .errors import BusinessError
 from .models import Client, ErpOrder, FacebookMessage, Lead, SyncState, User
@@ -69,9 +69,7 @@ def linked(client: Client) -> bool:
 
 
 def _client() -> httpx.Client:
-    s = get_settings()
-    return httpx.Client(base_url=s.one_feed_url.rstrip("/"), timeout=30,
-                        headers={"Authorization": f"Bearer {s.one_feed_key}"})
+    return one_http.client()
 
 
 def _get(http: httpx.Client, params: dict) -> dict:

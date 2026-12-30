@@ -24,6 +24,8 @@ TOPICS = {"AI_LOI": "Máy AI cần người xem", "AI_CHO": "Việc AI đang n�
           "SP_CAN_XEM": "Sản phẩm từ ảnh không tự đăng được, cần anh xem ở Đăng web",
           "SP_BO_ANH": "Bộ ảnh sản phẩm từ ảnh chụp đã lên trang web",
           "SP_THONG_SO": "AI tự đối chiếu thông số: có dòng bị sửa theo web hoặc bị bỏ",
+          "DANH_GIA": "Đánh giá Google mới, câu trả lời máy soạn chờ duyệt",
+          "GOOGLE_LOI": "Không đọc được đánh giá Google quá 1 ngày",
           "EMAIL": "Kênh Email: thư chờ Chủ duyệt, khách từ chối nhận, lỗi gửi"}
 MAX_ATTEMPTS = 12  # n8n lấy 12 lần (~2 giờ) mà không báo đã gửi thì bỏ, tránh nhắn mãi một tin hỏng
 
@@ -60,6 +62,10 @@ def _line(e: OutboxEvent, code: str, base: str = "") -> str:
     if e.topic == "FB_TIN_NHAN":
         return (f"- {code}Tin nhắn Messenger ({p.get('loai', '')}): \"{p.get('trich', '')[:140]}\" → câu gợi ý đã soạn, "
                 "duyệt và gửi ở tab Facebook (trong 24 giờ)")
+    if e.topic == "DANH_GIA":
+        return f"- {code}Đánh giá Google {p.get('sao', '')} sao mới, máy đã soạn câu trả lời → duyệt để đăng: {base}{p.get('duong_dan', '')}"
+    if e.topic == "GOOGLE_LOI":
+        return f"- {code}Hơn 1 ngày chưa đọc được đánh giá Google: {p.get('loi', '')[:200]} → {base}{p.get('duong_dan', '')}"
     if e.topic == "SEO_KT":
         return f"- {p.get('loi', '')[:1500]}"
     if e.topic in ("AI_CHO", "HE_THONG", "EMAIL"):
@@ -89,6 +95,7 @@ def take(session: Session, base: str = "", limit: int = 20) -> dict:
             else "Marketing: bộ ảnh sản phẩm đã lên web" if all(r.topic == "SP_BO_ANH" for r in rows)
             else "Marketing: AI đã tự đối chiếu thông số (có dòng sửa / bỏ)" if all(r.topic == "SP_THONG_SO" for r in rows)
             else "Marketing: kết quả quét SEO kỹ thuật tuần này" if all(r.topic == "SEO_KT" for r in rows)
+            else "Marketing: đánh giá Google" if all(r.topic in ("DANH_GIA", "GOOGLE_LOI") for r in rows)
             else "Marketing: kênh Email" if all(r.topic == "EMAIL" for r in rows)
             else "Marketing: máy AI cần anh xem")
     tail = [f"Mở app: {base}/"] if base else []
