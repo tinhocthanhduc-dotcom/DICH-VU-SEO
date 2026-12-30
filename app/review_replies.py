@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from . import audit
+from . import audit, permissions
 from .clients import get_client
 from .errors import BusinessError
 from .models import Client, ReviewReply, User
@@ -71,6 +71,8 @@ def act(session: Session, user: User, reply_id: int, action: str, reply_text: st
             raise BusinessError("EMPTY", "Câu trả lời đang trống.")
         r.reply, r.status = text[:3000], "CHO_DUYET"
     elif action == "da-dang":
+        if r.google_review_id:  # đánh giá tự về từ Google: đánh dấu đã đăng cũng là quyền của người duyệt
+            permissions.require_approve(session, user)
         if not r.reply.strip():
             raise BusinessError("EMPTY", "Chưa có câu trả lời để đăng.")
         if reply_text.strip():
