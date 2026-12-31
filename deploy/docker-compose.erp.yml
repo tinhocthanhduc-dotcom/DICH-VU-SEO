@@ -1,15 +1,11 @@
-# Nối app Marketing vào mạng của app quản lý (THANHDUC-APP, mạng "deploy_default") để đọc cổng chỉ đọc
-# http://api:8000/marketing/v1. scripts/len-z2.sh tự thêm file này cho bản thật khi mạng deploy_default có trên Z2.
-# Mạng kia cũng có dịch vụ tên "db" (database app quản lý): web của mình gọi database của mình bằng tên riêng
-# "dichvuseo-db" để không bao giờ nhầm sang database app quản lý.
+# Nối app Marketing vào mạng riêng của cổng api app quản lý (THANHDUC-APP tạo, tên "thanhduc_one_feed") để đọc
+# http://thanhduc-api:8000/marketing/v1. scripts/_compose.sh tự thêm file này cho bản thật khi mạng đó có trên Z2.
+# Mạng này chỉ có api của app quản lý, không có database, nên tên "db" luôn là database của mình. Tên "thanhduc-api" là
+# tên riêng: không dùng "api" vì ONE cũng có dịch vụ tên đó (31/12/2026).
 services:
-  db:
-    networks:
-      default:
-        aliases: [dichvuseo-db]
   web:
     environment:
-      SEO_DATABASE_URL: postgresql+psycopg://seo:${DB_PASSWORD}@dichvuseo-db:5432/seo
+      SEO_ERP_API_URL: http://thanhduc-api:8000
     networks:
       - default
       - erp
@@ -17,4 +13,4 @@ services:
 networks:
   erp:
     external: true
-    name: deploy_default
+    name: thanhduc_one_feed

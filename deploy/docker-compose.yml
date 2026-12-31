@@ -1,5 +1,6 @@
 # Chạy trên Z2, trong thư mục repo:
-#   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+#   scripts/len-z2.sh <commit> that     (lên bản)
+#   scripts/dc.sh up -d <dịch vụ>       (chỉ dựng lại một dịch vụ, ví dụ sau khi sửa deploy/.env)
 # Tên dự án "dichvuseo" tách hẳn khỏi app Thành Đức: database, mạng, ổ dữ liệu riêng.
 name: dichvuseo
 services:
@@ -73,9 +74,10 @@ services:
       SEO_YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
     volumes:
       - media:/data/media
+    # Không phụ thuộc web: dựng riêng dịch vụ này thì Docker không dựng lại web (31/12/2026: web rơi mạng app quản lý).
     depends_on:
-      web:
-        condition: service_started
+      db:
+        condition: service_healthy
 
   # Cổng tải lên trong mạng cửa hàng (app/upload_gate.py, docs/CONG-TAI-LEN-NOI-BO.md): điện thoại bắt Wi-Fi cửa hàng mở
   # http://<IP Z2>:8025, nhập mã tải lên 8 số (không phải mật khẩu app). Chỉ có trang tải ảnh/video, chỉ nhận địa chỉ
@@ -101,9 +103,10 @@ services:
       SEO_VIDEO_PUSH_CLIENT: ${VIDEO_PUSH_CLIENT:-KH001}
     volumes:
       - media:/data/media
+    # Không phụ thuộc web: dựng riêng dịch vụ này thì Docker không dựng lại web (31/12/2026: web rơi mạng app quản lý).
     depends_on:
-      web:
-        condition: service_started
+      db:
+        condition: service_healthy
     # LAN_UPLOAD_BIND = IP của Z2 trong mạng cửa hàng (vd 192.168.1.10) để chỉ mở trên card mạng đó.
     # Trống thì mở trên mọi card mạng của Z2 (app vẫn tự chặn máy ngoài mạng nội bộ).
     ports:

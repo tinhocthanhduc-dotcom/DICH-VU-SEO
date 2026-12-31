@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     # Mã commit đang chạy, do scripts/len-z2.sh truyền vào lúc build. /health trả về để biết Z2 chạy bản nào.
     git_commit: str = "unknown"
     # Đọc app quản lý (ERP) qua cổng chỉ đọc /marketing/v1. Khóa "Growth OS" tạo ở app quản lý › Quản trị › Trợ lý AI,
-    # anh tự dán vào deploy/.env (ERP_API_KEY). Trống thì tắt đồng bộ. Chỉ gọi được từ trong Z2 (mạng deploy_default).
+    # anh tự dán vào deploy/.env (ERP_API_KEY). Trống thì tắt đồng bộ. Chỉ gọi được từ trong Z2 (deploy/docker-compose.erp.yml).
     erp_api_url: str = "http://api:8000"
     erp_api_key: str = ""
     # Khóa thứ hai "Growth OS · Lãi đóng góp (có giá vốn)" (phạm vi marketing_cost), chỉ để gọi POST /contribution.

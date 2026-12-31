@@ -18,8 +18,7 @@ n8n **chỉ đọc**: không duyệt, không đăng. Anh bấm link trong tin, �
    ```
 2. Cập nhật app:
    ```bash
-   cd ~/DICH-VU-SEO && git pull
-   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+   cd ~/DICH-VU-SEO && git fetch && scripts/len-z2.sh "$(git rev-parse --short=7 origin/main)" that
    ```
 3. Kiểm tra cổng (thay `<khóa>`):
    ```bash

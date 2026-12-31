@@ -152,8 +152,7 @@ Dán **từng dòng một**:
 
 ```sh
 cd ~/DICH-VU-SEO
-git pull
-docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+git fetch && scripts/len-z2.sh "$(git rev-parse --short=7 origin/main)" that
 curl -s http://127.0.0.1:8020/health
 ```
 
