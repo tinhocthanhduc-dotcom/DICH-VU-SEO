@@ -29,7 +29,7 @@ Dán **từng dòng một**. Đã cài Codex theo bản hướng dẫn cũ thì 
    ```
 4. Cập nhật và khởi động lại app:
    ```
-   cd ~/DICH-VU-SEO && git pull && docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+   cd ~/DICH-VU-SEO && git fetch && scripts/len-z2.sh "$(git rev-parse --short=7 origin/main)" that
    ```
 
 ### Codex (gói ChatGPT)

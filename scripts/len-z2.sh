@@ -26,23 +26,24 @@ else
   COMPOSE=deploy/docker-compose.staging.yml; ENVFILE=deploy/.env.staging; PORT=8021
 fi
 [ -f "$ENVFILE" ] || { echo "Thiếu $ENVFILE (xem docs/BAN-THU-VA-TRIEN-KHAI.md)"; exit 1; }
+# Lấy danh sách file trước khi đổi commit: quay về bản cũ chưa có _compose.sh vẫn chạy được.
+if [ "$WHERE" = "that" ]; then . scripts/_compose.sh; else FILES="-f $COMPOSE"; fi
 git checkout --quiet --detach "$FULL"
 echo "$(date '+%F %T') $WHERE $SHORT" >> "$HOME/len-z2.log"
-FILES="-f $COMPOSE"
-# Bản thật: có app quản lý trên Z2 thì nối vào mạng của nó để đọc /marketing/v1 (docs/NOI-APP-QUAN-LY.md).
-if [ "$WHERE" = "that" ] && docker network inspect deploy_default >/dev/null 2>&1; then
-  FILES="$FILES -f deploy/docker-compose.erp.yml"
-fi
-# Bản thật: có ONE trên Z2 thì nối vào mạng của nó để đọc khách hỏi /feeds/inquiries (docs/NOI-ONE.md).
-if [ "$WHERE" = "that" ] && docker network inspect one_inquiry_feed >/dev/null 2>&1; then
-  FILES="$FILES -f deploy/docker-compose.one.yml"
-fi
 # shellcheck disable=SC2086
 GIT_COMMIT="$SHORT" docker compose $FILES --env-file "$ENVFILE" up -d --build
 i=0
 while [ $i -lt 30 ]; do
   OUT="$(curl -fsS "http://127.0.0.1:$PORT/health" 2>/dev/null || true)"
-  case "$OUT" in *"\"commit\":\"$SHORT\""*) echo "Xong: $WHERE đang chạy $SHORT -> $OUT"; exit 0;; esac
+  case "$OUT" in *"\"commit\":\"$SHORT\""*) 
+      echo "Xong: $WHERE đang chạy $SHORT -> $OUT"
+      # App đã lên nên lỗi kết nối chỉ báo (màn hình + Zalo), không coi là lên bản hỏng.
+      if [ "$WHERE" = "that" ] && [ -f scripts/kiem_noi.py ]; then
+        # shellcheck disable=SC2086
+        docker compose $FILES --env-file "$ENVFILE" exec -T web python -m scripts.kiem_noi </dev/null || true
+      fi
+      exit 0;;
+  esac
   i=$((i + 1)); sleep 4
 done
 echo "Đã build nhưng /health chưa báo commit $SHORT sau 2 phút. Xem: docker compose $FILES logs web --tail 50"

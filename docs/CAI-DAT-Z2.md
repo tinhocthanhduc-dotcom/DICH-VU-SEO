@@ -32,7 +32,7 @@ nano deploy/.env       # dán TUNNEL_TOKEN ở bước 1
 Dán **từng dòng một**, mỗi dòng bấm Enter.
 
 ```sh
-docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+scripts/dc.sh up -d --build
 curl -s http://127.0.0.1:8020/health    # thấy {"ok":true} là chạy
 ```
 

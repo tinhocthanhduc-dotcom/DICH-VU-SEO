@@ -55,7 +55,7 @@ của công ty; ảnh giữa bài, sơ đồ, phiếu Xưởng ảnh vẫn do Co
 Bật trên Z2:
 1. Tạo khóa ở aistudio.google.com/apikey, bật thanh toán (nạp tối thiểu 5 USD).
 2. Ghi vào `deploy/.env`: `GEMINI_API_KEY=...` và (tùy chọn) `GEMINI_MONTH_VND=200000`.
-3. `docker compose up -d ai-api` (hoặc lên bản như thường lệ).
+3. `cd ~/DICH-VU-SEO && scripts/dc.sh up -d ai-api` (hoặc lên bản như thường lệ).
 
 Cách chạy: máy `ai-api` hỏi việc mỗi 30 giây, nhận ảnh đại diện / ảnh FB đang chờ, gọi Gemini, gửi ảnh về app ghép.
 Quay về Codex khi: chưa có khóa; tiền tháng này (ước tính `SEO_GEMINI_IMAGE_VND`, mặc định 1.800đ/ảnh) chạm trần;
@@ -88,8 +88,7 @@ Dán **từng dòng một**, mỗi dòng bấm Enter:
 
 ```sh
 cd ~/DICH-VU-SEO
-git pull
-docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+git fetch && scripts/len-z2.sh "$(git rev-parse --short=7 origin/main)" that
 curl -s http://127.0.0.1:8020/health
 ```
 

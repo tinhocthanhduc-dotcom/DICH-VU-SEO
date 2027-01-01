@@ -10,7 +10,8 @@ Không ghi gì sang app quản lý, không thấy giá vốn, tên hay SĐT khá
 2. **Dán khóa**: trên Z2, mở `~/DICH-VU-SEO/deploy/.env` (anh tự mở, Claude không đọc file này), thêm dòng
    `ERP_API_KEY=tdai_…` rồi lưu.
 3. **Cập nhật**: `cd ~/DICH-VU-SEO && git fetch && scripts/len-z2.sh <commit> that`.
-   Script thấy mạng `deploy_default` của app quản lý thì tự nối (file `deploy/docker-compose.erp.yml`).
+   Script thấy mạng `thanhduc_one_feed` của app quản lý thì tự nối (file `deploy/docker-compose.erp.yml`), lên xong tự kiểm kết nối; hỏng thì in
+   "LỖI KẾT NỐI" và nhắn Zalo.
 4. **Thử**: app Marketing › khách Thành Đức › tab **Đơn hàng** › bấm **Đồng bộ app quản lý ngay**. Dòng thông báo ghi số sản phẩm,
    tồn, nhóm biên, đơn/báo giá đã đọc.
 5. **Chạy mỗi giờ**: n8n › Import `deploy/n8n/dong-bo-erp.json`, điền ô Cấu hình như các workflow cũ (khóa n8n, Zalo), bật Active.
@@ -36,9 +37,9 @@ Không ghi gì sang app quản lý, không thấy giá vốn, tên hay SĐT khá
 | Thông báo | Làm gì |
 |---|---|
 | Khóa đọc app quản lý sai hoặc đã thu hồi | Tạo lại khóa, dán lại vào `deploy/.env`, chạy lại `len-z2.sh` |
-| App quản lý từ chối: gọi từ ngoài Z2 | Chạy lại `len-z2.sh` để nối mạng `deploy_default` (app quản lý phải đang chạy trước) |
+| App quản lý từ chối: gọi từ ngoài Z2 | Chạy lại `len-z2.sh` để nối mạng `thanhduc_one_feed` (app quản lý phải đang chạy trước) |
 | Giám đốc đang tạm dừng khóa | Bật lại khóa ở app quản lý › Trợ lý AI |
-| Không gọi được app quản lý | App quản lý đang tắt hoặc chưa nối mạng; xem `docker network inspect deploy_default` |
+| Không gọi được app quản lý | App quản lý đang tắt, hoặc web rơi khỏi mạng vì ai đó gõ tay `docker compose ... up` thiếu file nối. Kiểm: `scripts/dc.sh exec web python -m scripts.kiem_noi`. Sửa: chạy lại `len-z2.sh`. Đừng dùng `docker network connect` |
 
 ## Lãi đóng góp theo chiến dịch (tùy chọn)
 

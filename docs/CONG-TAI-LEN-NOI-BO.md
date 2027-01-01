@@ -59,7 +59,7 @@ Cài một lần:
 
 1. Trên Z2 tạo khóa: `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`, dán vào `deploy/.env`:
    `VIDEO_PUSH_TOKEN=<khóa>` (khách nhận video: `VIDEO_PUSH_CLIENT=KH001`, mặc định đã là KH001). Rồi chạy lại
-   `docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d tai-len`.
+   `cd ~/DICH-VU-SEO && scripts/dc.sh up -d tai-len`.
 2. Chép `tools/day-video.ps1` vào `D:\video-kit\`. Cạnh nó tạo file `day-video.env`:
    ```
    VIDEO_PUSH_TOKEN=<khóa ở bước 1>
